@@ -125,7 +125,7 @@ export function FileTOCSection({
       className="flex-1 min-h-0 bg-card flex flex-col"
       data-testid="file-toc-section"
     >
-      <div className="flex-shrink-0 px-2 py-1.5 border-b border-border text-xs text-muted-foreground font-mono truncate">
+      <div className="flex-shrink-0 px-2 py-1.5 border-b border-border text-xs text-muted-foreground tabular-nums truncate">
         {t('blockViewer.toc.title')}
         {realFunctions.length > 0 && ` · ${realFunctions.length}`}
         {totalLines != null && ` · ${totalLines} ${t('common.lines')}`}

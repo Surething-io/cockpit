@@ -280,8 +280,8 @@ export function RunningTerminalsPanel({ collapsed, currentCwd, projectOrder, onF
               command), on the text itself rather than the whole row — the row
               also hosts the short-id badge and stop button, which have their own. */}
           <span
-            className="flex-1 min-w-0 truncate text-sm font-mono text-foreground"
-            data-tooltip={`${term.command}\npid ${term.pid}`}
+            className={`flex-1 min-w-0 truncate text-sm text-foreground${term.title ? '' : ' font-mono'}`}
+            data-tooltip={`${term.command}\npid ${term.pid}`} data-tooltip-mono
           >
             {label}
           </span>
@@ -305,7 +305,7 @@ export function RunningTerminalsPanel({ collapsed, currentCwd, projectOrder, onF
         {detail && !confirming && (
           <div
             className="mt-0.5 pl-[22px] text-xs text-muted-foreground truncate font-mono"
-            data-tooltip={[term.title ? term.command : '', term.cwd].filter(Boolean).join('\n')}
+            data-tooltip={[term.title ? term.command : '', term.cwd].filter(Boolean).join('\n')} data-tooltip-mono
           >
             {detail}
           </div>

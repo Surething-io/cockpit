@@ -280,7 +280,7 @@ export function SkillsModal({ isOpen, onClose }: SkillsModalProps) {
                           className="sticky top-0 z-10 px-3 py-1.5 bg-card rounded-t-lg border-b border-border/60 text-[11px] font-medium text-muted-foreground flex items-center gap-1.5"
                           data-tooltip={group.key === BUILTIN_GROUP ? undefined : group.key}
                         >
-                          <span className="truncate font-mono">
+                          <span className={`truncate${group.key === BUILTIN_GROUP ? '' : ' font-mono'}`}>
                             {group.key === BUILTIN_GROUP ? t('skills.builtinGroup') : tildify(group.key)}
                           </span>
                           <span className="ml-auto tabular-nums text-foreground-subtle">{group.items.length}</span>

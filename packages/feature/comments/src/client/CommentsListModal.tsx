@@ -276,7 +276,7 @@ export function CommentsListModal({ isOpen, onClose, cwd, onNavigateToComment }:
                 <div key={filePath} className="border border-border rounded-lg overflow-hidden">
                   {/* File header */}
                   <div className="px-3 py-2 border-b border-border">
-                    <span className="text-sm font-medium text-foreground font-mono">
+                    <span className={`text-sm font-medium text-foreground${filePath === CHAT_COMMENT_FILE ? '' : ' font-mono'}`}>
                       {filePath === CHAT_COMMENT_FILE ? t('comments.aiReply') : filePath}
                     </span>
                     <span className="ml-2 text-xs text-muted-foreground">
@@ -296,7 +296,7 @@ export function CommentsListModal({ isOpen, onClose, cwd, onNavigateToComment }:
                             <div className="flex items-center gap-2 mb-1">
                               {(comment.startLine > 0 || comment.endLine > 0) ? (
                                 <>
-                                  <span className="text-xs text-brand font-mono">
+                                  <span className="text-xs text-brand tabular-nums">
                                     {t('common.line')} {comment.startLine === comment.endLine
                                       ? comment.startLine
                                       : `${comment.startLine}-${comment.endLine}`}

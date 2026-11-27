@@ -23,7 +23,7 @@ export function SessionLinkChip({
     <a
       href={href}
       title={`${target.cwd}\n${target.sessionId}`}
-      className="inline-flex items-center gap-1 px-1.5 rounded bg-brand/10 hover:bg-brand/20 text-brand font-mono text-[0.9em] align-baseline whitespace-nowrap no-underline"
+      className="inline-flex items-center gap-1 px-1.5 rounded bg-brand/10 hover:bg-brand/20 text-brand text-[0.9em] align-baseline whitespace-nowrap no-underline"
       onClick={onClick}
       {...(newTab ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
     >

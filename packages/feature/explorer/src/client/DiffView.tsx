@@ -791,7 +791,7 @@ export function DiffView({ oldContent, newContent, filePath, isNew = false, isDe
                             <span className="opacity-50 flex-shrink-0">·</span>
                             <span
                               className="truncate min-w-0 font-medium"
-                              data-tooltip={formatSignature(row.enclosingFn)}
+                              data-tooltip={formatSignature(row.enclosingFn)} data-tooltip-mono
                             >
                               {formatSignature(row.enclosingFn)}
                             </span>

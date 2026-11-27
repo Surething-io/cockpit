@@ -89,7 +89,7 @@ export function QuickRepliesEditor({
               placeholder={t('quickReply.editPlaceholder')}
               rows={6}
               spellCheck={false}
-              className="w-full px-2 py-1.5 text-xs font-mono bg-background border border-border rounded text-foreground focus:outline-none focus:border-brand resize-y"
+              className="w-full px-2 py-1.5 text-xs bg-background border border-border rounded text-foreground focus:outline-none focus:border-brand resize-y"
             />
             <p className="text-xs text-muted-foreground">
               {t('quickReply.customizedFor', {

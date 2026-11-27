@@ -318,7 +318,7 @@ export function ToolCallModal({ toolCall, cwd, sessionId, disableOverlays = fals
           <>
             <span
               className="text-xs text-muted-foreground truncate flex-1 min-w-0"
-              data-tooltip={displayInfo || ''}
+              data-tooltip={displayInfo || ''} data-tooltip-mono
             >
               {displayPath}
             </span>

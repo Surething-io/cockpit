@@ -104,7 +104,7 @@ export function TerminalPreview({ terminal, subtitle, onOpenTerminal }: Terminal
     <div className="flex-1 flex flex-col h-full min-w-0">
       <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border flex-shrink-0">
         <div className="min-w-0 flex-1">
-          <div className="text-xs font-medium text-foreground font-mono truncate" data-tooltip={terminal.command}>
+          <div className={`text-xs font-medium text-foreground truncate${terminal.title ? '' : ' font-mono'}`} data-tooltip={terminal.command} data-tooltip-mono>
             {terminal.title || terminal.command.split('\n')[0]}
           </div>
           <div className="text-[11px] text-muted-foreground font-mono truncate" data-tooltip={terminal.cwd}>

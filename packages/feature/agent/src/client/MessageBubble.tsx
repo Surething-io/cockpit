@@ -511,10 +511,11 @@ const CommandPromptBody = memo(function CommandPromptBody({ prompt }: { prompt: 
           {open && (
             <ul className="mt-1 space-y-0.5 pl-4">
               {references.map((ref, i) => (
-                <li key={i} className="truncate font-mono" data-tooltip={ref.detail || undefined}>
-                  <span className="mr-1.5 font-sans">{t(`chat.commandRef_${ref.kind}`)}</span>
+                <li key={i} className="truncate" data-tooltip={ref.detail || undefined} data-tooltip-mono>
+                  <span className="mr-1.5">{t(`chat.commandRef_${ref.kind}`)}</span>
+                  {/* A name can be a session title (free text, often CJK); the detail is a path or JSON. */}
                   <span className="text-foreground">{ref.name}</span>
-                  {ref.detail && <span className="ml-1.5">{ref.detail}</span>}
+                  {ref.detail && <span className="ml-1.5 font-mono">{ref.detail}</span>}
                 </li>
               ))}
             </ul>

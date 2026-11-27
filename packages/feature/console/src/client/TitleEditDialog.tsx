@@ -152,7 +152,7 @@ export function TitleEditDialog({ open, anchorRef, initialValue, onCancel, onSav
         }}
         placeholder={t('shortIdBadge.dialogPlaceholder')}
         maxLength={64}
-        className="w-full rounded border border-border bg-background px-2 py-1.5 text-sm font-mono outline-none focus:border-brand"
+        className="w-full rounded border border-border bg-background px-2 py-1.5 text-sm outline-none focus:border-brand"
       />
       <div className="mt-3 flex justify-end gap-2 text-sm">
         <button

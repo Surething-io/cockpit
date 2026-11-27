@@ -21,23 +21,26 @@ import { createPortal } from 'react-dom';
  *      forwards `data-tooltip` to its child via `cloneElement`. Same
  *      ergonomics as before, no behavior change at call sites.
  *
- * Visual: brand-bordered popover with mono font. Single source of truth —
- * change once, the whole app updates.
+ * Visual: one popover style for the whole app — change once, everything updates.
+ * The text is in the UI font: most tips are labels, titles and messages, often
+ * Chinese, which a monospace stack renders spaced out. A tip that shows code — a
+ * command, a signature, SQL — adds `data-tooltip-mono` beside `data-tooltip`.
  */
 
 const SHOW_DELAY_MS = 300;
 
 interface TooltipState {
   text: string;
+  mono: boolean;
   x: number;
   y: number;
 }
 
-function findTooltipText(target: EventTarget | null): string | null {
+function findTooltip(target: EventTarget | null): { text: string; mono: boolean } | null {
   let el = target as HTMLElement | null;
   while (el) {
-    const t = el.dataset?.tooltip;
-    if (t) return t;
+    const text = el.dataset?.tooltip;
+    if (text) return { text, mono: el.dataset.tooltipMono !== undefined };
     el = el.parentElement;
   }
   return null;
@@ -64,15 +67,15 @@ export function TooltipProvider() {
     };
 
     const onOver = (e: MouseEvent) => {
-      const text = findTooltipText(e.target);
-      if (!text) {
+      const found = findTooltip(e.target);
+      if (!found) {
         cancelTimer();
         if (tipRef.current) setTip(null);
         return;
       }
       // Already showing the same text — just track cursor.
-      if (tipRef.current && tipRef.current.text === text) {
-        setTip({ text, x: e.clientX, y: e.clientY });
+      if (tipRef.current && tipRef.current.text === found.text) {
+        setTip({ ...found, x: e.clientX, y: e.clientY });
         return;
       }
       // New target — schedule the show.
@@ -80,7 +83,7 @@ export function TooltipProvider() {
       const x = e.clientX;
       const y = e.clientY;
       timerRef.current = setTimeout(() => {
-        setTip({ text, x, y });
+        setTip({ ...found, x, y });
         timerRef.current = null;
       }, SHOW_DELAY_MS);
     };
@@ -89,13 +92,13 @@ export function TooltipProvider() {
       // Skip the parent walk on every pixel move when no tip is showing —
       // mouseover already handles target changes.
       if (!tipRef.current) return;
-      const text = findTooltipText(e.target);
-      if (!text) {
+      const found = findTooltip(e.target);
+      if (!found) {
         cancelTimer();
         setTip(null);
         return;
       }
-      setTip({ text, x: e.clientX, y: e.clientY });
+      setTip({ ...found, x: e.clientX, y: e.clientY });
     };
 
     const onLeave = () => {
@@ -147,7 +150,7 @@ export function TooltipProvider() {
          layer in the app — above menus (z-9999) and modal dialogs (z-10000)
          alike, or a button's tip inside a dialog renders behind it. It never
          takes the pointer, so sitting on top costs nothing. */
-      className="fixed z-[10001] max-w-[min(80vw,64rem)] px-2 py-1 bg-tooltip text-tooltip-foreground text-xs font-mono rounded shadow-lv3 border border-line-1 whitespace-pre-wrap break-words pointer-events-none"
+      className={`fixed z-[10001] max-w-[min(80vw,64rem)] px-2 py-1 bg-tooltip text-tooltip-foreground text-xs ${tip.mono ? 'font-mono ' : ''}rounded shadow-lv3 border border-line-1 whitespace-pre-wrap break-words pointer-events-none`}
       style={{ left: pos.left, top: pos.top }}
     >
       {tip.text}

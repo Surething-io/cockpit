@@ -10,6 +10,8 @@ import { BOTS_FILE, COCKPIT_DIR, SKILLS_FILE } from '@cockpit/shared-utils';
 import { mentionableBots, resolveBot } from '../../shared/bots';
 import { matchSessionMention, type MentionableSession } from '../../shared/sessionMention';
 import { footerHeader } from '../../shared/commandPrompt';
+// Shared with the composer, which marks the same lines this file dispatches on.
+import { COMMAND_LINE_RE } from '../../shared/commandLine';
 import { listBuiltinBots, realpathOr } from './builtinBots';
 import {
   listBuiltinSkillExtras,
@@ -45,21 +47,6 @@ function deriveBaseUrl(): string {
 
 type StepMarker = '/' | '/@' | '@';
 
-// One command line: `/skill …`, `/@skill …` or `@bot …` at the start of a line
-// (leading whitespace allowed). `/@` must precede `/` in the alternation so
-// `/@research` is never read as a main-session skill named `@research`. The verb is every non-space char up to the first
-// whitespace — deliberately NO character class.
-//
-// This regex only TOKENIZES; `isKnown()` below is the gate. Widening it is
-// therefore free: a line the registry doesn't recognize (`/Users/me/foo.ts`,
-// `@somebody`) falls through to the untouched-prose path exactly as before.
-// A character class here, by contrast, is a silent killer — it rejected
-// `/5e` (digit-first) BEFORE the registry was ever consulted, so a skill that
-// was registered, listed, and offered by autocomplete still no-opped with no
-// error. Skill names legitimately carry digits/`_`/`:`/`.` (see
-// sanitizeName in parseSkillMd.ts), so no class can track them without drifting
-// again. Let the registry decide what exists.
-const COMMAND_LINE_RE = /^\s*(\/@|\/|@)(\S+?)(?:\s+|$)/;
 
 // Resolves skill and Bot commands before the prompt is sent to the model.
 //

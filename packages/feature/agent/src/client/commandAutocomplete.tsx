@@ -14,6 +14,9 @@ import { useTranslation } from 'react-i18next';
 import { loadBots, loadSessionBots, onBotsChanged, onSkillsChanged, type BotInfo } from '@cockpit/shared-api';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { loadSkills as loadSkillsEff, loadSlashCommands } from './effect/agentClient';
+import { matchCommandLine, type CommandSpan } from '../shared/commandLine';
+import type { MentionableSession } from '../shared/sessionMention';
+import { COMMAND_CHIP_BASE_CLASS } from './CommandTextarea';
 
 // ============================================
 // Shared line-led `/`, `/@`, and `@` autocomplete for plain <textarea> hosts.
@@ -44,6 +47,8 @@ export interface CommandInfo {
   sessionKey?: string;
   /** Only for source === 'session': the session it addresses. */
   sessionId?: string;
+  /** Only for source === 'session': that session's project. */
+  cwd?: string;
 }
 
 /** A session Bot's project, shown beside its name so two same-named sessions can be told apart. */
@@ -97,26 +102,39 @@ export interface CommandAutocomplete {
   handleKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => boolean;
   /** Keep the caret offset in sync — call from onChange and onSelect. */
   trackCaret: (el: HTMLTextAreaElement) => void;
+  /** The command token a line leads with, as the server will read it (see useCommandRegistry). */
+  matchLine: LineMatcher;
 }
 
-export function useCommandAutocomplete({
-  value,
-  onChange,
-  textareaRef,
-  extraCommands,
-  selfSessionId,
-}: UseCommandAutocompleteOptions): CommandAutocomplete {
-  const [caret, setCaret] = useState(value.length);
+export type LineMatcher = (line: string) => CommandSpan | null;
+
+export interface CommandRegistryState {
+  commands: CommandInfo[];
+  skills: CommandInfo[];
+  bots: CommandInfo[];
+  sessionBots: CommandInfo[];
+  /** Re-read session Bots now; their titles change on any rename anywhere. */
+  refreshSessionBots: () => Promise<void>;
+  /**
+   * Which lines are commands, by the server's own rule (shared/commandLine): line-led, and
+   * only names these lists know. Stable until a list changes, so hosts can memo on it.
+   */
+  matchLine: LineMatcher;
+}
+
+/**
+ * The commands, skills, Bots and session Bots a composer can address, loaded once and kept
+ * current on the skills / Bots buses. Feeds the autocomplete menu and, through matchLine,
+ * the command highlighting in the composer and in task previews.
+ */
+export function useCommandRegistry({ extraCommands, selfSessionId }: {
+  extraCommands?: CommandInfo[];
+  selfSessionId?: string;
+} = {}): CommandRegistryState {
   const [commands, setCommands] = useState<CommandInfo[]>([]);
   const [skills, setSkills] = useState<CommandInfo[]>([]);
   const [bots, setBots] = useState<CommandInfo[]>([]);
   const [sessionBots, setSessionBots] = useState<CommandInfo[]>([]);
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  // Start dismissed when the host opens with pre-filled text (editing an
-  // existing scheduled task whose message is exactly `/qa` would otherwise pop
-  // the menu open on mount). Any edit clears this.
-  const [dismissed, setDismissed] = useState(() => value.length > 0);
-  const listRef = useRef<HTMLDivElement>(null);
 
   // Load command list (builtin only; project/global `.claude/commands/*.md`
   // sourcing was retired with Claude Code's commands convention)
@@ -178,6 +196,68 @@ export function useCommandAutocomplete({
     return onBotsChanged(refreshBots);
   }, [refreshBots]);
 
+  // Session Bots (sessions ticked "can be @-mentioned") are named by their CURRENT title,
+  // which can change on any rename anywhere — so they are read up front (a highlighted
+  // `@<title>` line needs them before any menu opens), on the Bots bus, and again each time
+  // an `@` menu opens (useCommandAutocomplete). A local read is a few milliseconds.
+  // Refreshes overlap (menu open + bus event); only the latest may land, or an older
+  // response finishing last would put back a list from before the change.
+  const sessionBotsRequest = useRef(0);
+  const refreshSessionBots = useCallback(async () => {
+    const request = ++sessionBotsRequest.current;
+    const exit = await BrowserRuntime.runPromiseExit(loadSessionBots());
+    if (request !== sessionBotsRequest.current) return;
+    if (exit._tag === 'Success') {
+      // Only a session whose title is a valid name has one; others are listed in the Bots
+      // panel (with the reason) but cannot be typed.
+      setSessionBots(exit.value.flatMap((bot) => bot.name && bot.engine
+        ? [{
+          name: `@${bot.name}`,
+          description: projectName(bot.cwd),
+          source: 'session' as const,
+          sessionKey: `${bot.cwd}\n${bot.sessionId}`,
+          sessionId: bot.sessionId,
+          cwd: bot.cwd,
+        }]
+        : []));
+    } else {
+      console.error('Failed to load session Bots:', exit.cause);
+    }
+  }, []);
+  useEffect(() => {
+    void refreshSessionBots();
+    return onBotsChanged(refreshSessionBots);
+  }, [refreshSessionBots]);
+
+  const matchLine = useMemo<LineMatcher>(() => {
+    const skillNames = new Set([...(extraCommands ?? []), ...commands, ...skills].map((c) => c.name.slice(1)));
+    const botNames = new Set(bots.map((b) => b.name.slice(1)));
+    const sessions: MentionableSession[] = sessionBots.map((b) => ({
+      title: b.name.slice(1), cwd: b.cwd ?? '', sessionId: b.sessionId ?? '',
+    }));
+    const registry = { isSkill: (n: string) => skillNames.has(n), isBot: (n: string) => botNames.has(n), sessions, selfSessionId };
+    return (line) => matchCommandLine(line, registry);
+  }, [extraCommands, commands, skills, bots, sessionBots, selfSessionId]);
+
+  return { commands, skills, bots, sessionBots, refreshSessionBots, matchLine };
+}
+
+export function useCommandAutocomplete({
+  value,
+  onChange,
+  textareaRef,
+  extraCommands,
+  selfSessionId,
+}: UseCommandAutocompleteOptions): CommandAutocomplete {
+  const { commands, skills, bots, sessionBots, refreshSessionBots, matchLine } = useCommandRegistry({ extraCommands, selfSessionId });
+  const [caret, setCaret] = useState(value.length);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  // Start dismissed when the host opens with pre-filled text (editing an
+  // existing scheduled task whose message is exactly `/qa` would otherwise pop
+  // the menu open on mount). Any edit clears this.
+  const [dismissed, setDismissed] = useState(() => value.length > 0);
+  const listRef = useRef<HTMLDivElement>(null);
+
   // The line containing the caret — commands are line-led, so autocomplete keys
   // off the current line, not the whole (possibly multi-line) input.
   const activeLine = useMemo(() => {
@@ -196,40 +276,14 @@ export function useCommandAutocomplete({
   // listed while that text is still part of its title; once the line runs past the
   // title (the task has started), nothing matches and the menu closes by itself.
   const commandQuery = useMemo(() => {
-    // Verb char class kept in sync with the server (slashCommands' COMMAND_LINE_RE).
+    // Narrower than the server's COMMAND_LINE_RE on purpose: this only decides when to
+    // offer the menu. Whether a line IS a command is matchLine's call (shared/commandLine).
     const m = activeLine.text.match(/^\s*(\/@|\/|@)([a-zA-Z0-9-]*)$/);
     if (m) return { marker: m[1], verb: m[2].toLowerCase(), text: m[2] };
     const at = activeLine.text.match(/^\s*@(\S.*)$/);
     return at ? { marker: '@', verb: null, text: at[1] } : null;
   }, [activeLine.text]);
 
-  // Session Bots (sessions ticked "can be @-mentioned") are named by their CURRENT title,
-  // which can change on any rename anywhere — so they are re-read each time an `@` menu
-  // opens, as well as on the Bots bus. A local read is a few milliseconds.
-  // Refreshes overlap (menu open + bus event); only the latest may land, or an older
-  // response finishing last would put back a list from before the change.
-  const sessionBotsRequest = useRef(0);
-  const refreshSessionBots = useCallback(async () => {
-    const request = ++sessionBotsRequest.current;
-    const exit = await BrowserRuntime.runPromiseExit(loadSessionBots());
-    if (request !== sessionBotsRequest.current) return;
-    if (exit._tag === 'Success') {
-      // Only a session whose title is a valid name has one; others are listed in the Bots
-      // panel (with the reason) but cannot be typed.
-      setSessionBots(exit.value.flatMap((bot) => bot.name && bot.engine
-        ? [{
-          name: `@${bot.name}`,
-          description: projectName(bot.cwd),
-          source: 'session' as const,
-          sessionKey: `${bot.cwd}\n${bot.sessionId}`,
-          sessionId: bot.sessionId,
-        }]
-        : []));
-    } else {
-      console.error('Failed to load session Bots:', exit.cause);
-    }
-  }, []);
-  useEffect(() => onBotsChanged(refreshSessionBots), [refreshSessionBots]);
   const atMenu = commandQuery?.marker === '@';
   useEffect(() => {
     if (atMenu) void refreshSessionBots();
@@ -345,6 +399,7 @@ export function useCommandAutocomplete({
     selectCommand,
     handleKeyDown,
     trackCaret,
+    matchLine,
   };
 }
 
@@ -429,7 +484,8 @@ export function CommandAutocompleteMenu({ ac, className = '' }: CommandAutocompl
               }`}
             >
               <div className="flex items-center gap-3">
-                <span className="font-mono text-sm font-medium text-foreground">
+                {/* The same chip the line shows once picked: in the composer and in the sent message. */}
+                <span className={`${COMMAND_CHIP_BASE_CLASS} shrink-0 text-sm`}>
                   {marker + cmd.name.slice(1)}
                 </span>
                 <span className="flex-1 text-sm text-muted-foreground truncate">

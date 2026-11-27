@@ -7,6 +7,7 @@ import { TextCursorInput } from 'lucide-react';
 import { ImagePreview } from '@cockpit/shared-ui';
 import { QuickInstructionsPopover } from './QuickInstructionsPopover';
 import { useCommandAutocomplete, CommandAutocompleteMenu, type CommandInfo } from './commandAutocomplete';
+import { CommandTextarea } from './CommandTextarea';
 
 // Migrated from src/components/project/ChatInput.tsx.
 
@@ -293,8 +294,9 @@ export const ChatInput = memo(function ChatInput({ onSend, disabled, running, cw
           )}
         </div>
 
-        <textarea
-          ref={textareaRef}
+        <CommandTextarea
+          textareaRef={textareaRef}
+          matchLine={commandAutocomplete.matchLine}
           value={input}
           onChange={(e) => {
             setInput(e.target.value);
@@ -305,7 +307,10 @@ export const ChatInput = memo(function ChatInput({ onSend, disabled, running, cw
           onPaste={handlePaste}
           placeholder={disabled ? t('chat.placeholderDisabled') : running ? t('chat.placeholderRunning') : suggestion || t('chat.placeholder')}
           rows={1}
-          className="flex-1 resize-none px-4 py-2 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-ring bg-card text-foreground"
+          wrapperClassName="flex-1 min-w-0"
+          boxClassName="px-4 py-2 border border-border rounded-lg"
+          colorClassName="bg-card text-foreground"
+          className="resize-none focus:outline-none focus:ring-2 focus:ring-ring"
         />
       </div>
 

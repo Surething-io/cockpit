@@ -6,6 +6,8 @@ import { AlarmClock } from 'lucide-react';
 import { toast, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { getTaskSummary } from './useScheduledTasks';
+import { useCommandRegistry } from './commandAutocomplete';
+import { CommandText } from './CommandTextarea';
 import type { ScheduledTask } from './useScheduledTasks';
 import { ScheduleTaskPopover } from './ScheduleTaskPopover';
 import { MdPreviewModal } from './MdPreviewModal';
@@ -184,6 +186,8 @@ export function ScheduledTasksPanel({
 }: ScheduledTasksPanelProps) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
+  // Command lines in a task message show as chips, as they will in the session it runs in.
+  const { matchLine: matchCommandLine } = useCommandRegistry();
   // Editing hangs off the row's Edit button as a popover, the same shape the
   // create flow uses from ChatInput — so the anchor element travels with the state.
   const [editingTask, setEditingTask] = useState<ScheduledTask | null>(null);
@@ -502,7 +506,7 @@ export function ScheduledTasksPanel({
 
         {/* Task message */}
         <div className="text-xs text-foreground line-clamp-3 mb-1 whitespace-pre-wrap break-words" data-tooltip={getTaskSummary(task)}>
-          {getTaskSummary(task)}
+          <CommandText text={getTaskSummary(task)} matchLine={matchCommandLine} variant="chip" />
         </div>
 
         {/* Schedule + next fire */}

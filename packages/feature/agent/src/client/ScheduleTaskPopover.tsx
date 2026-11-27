@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import i18n from '@cockpit/shared-i18n';
 import { modKey } from '@cockpit/shared-utils';
 import { useCommandAutocomplete, CommandAutocompleteMenu } from './commandAutocomplete';
+import { CommandTextarea } from './CommandTextarea';
 import { splitMinutes, toMinutes, type DurationUnit } from './scheduleDuration';
 
 // Convert cron expression to human-readable description
@@ -323,8 +324,9 @@ export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, o
           </div>
           {source === 'message' ? (
             <div className="relative">
-              <textarea
-                ref={messageRef}
+              <CommandTextarea
+                textareaRef={messageRef}
+                matchLine={commandAutocomplete.matchLine}
                 value={message}
                 onChange={(e) => {
                   setMessage(e.target.value);
@@ -334,7 +336,9 @@ export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, o
                 onKeyDown={(e) => { commandAutocomplete.handleKeyDown(e); }}
                 placeholder={t('scheduledTasks.messagePlaceholder')}
                 rows={5}
-                className="w-full px-2 py-1.5 text-sm border border-border rounded bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-ring resize-y min-h-[6rem]"
+                boxClassName="px-2 py-1.5 text-sm border border-border rounded"
+                colorClassName="bg-card text-foreground"
+                className="focus:outline-none focus:ring-1 focus:ring-ring resize-y min-h-[6rem]"
               />
               {/* Opens downward: the textarea sits at the top of the dialog, so
                   there is no room above it. */}

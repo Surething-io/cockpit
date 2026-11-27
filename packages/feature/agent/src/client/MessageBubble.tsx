@@ -28,6 +28,7 @@ import { parseLocalFileLink, getFilePreviewKind, type FilePreviewRequest } from 
 import { splitDecisionContext } from '../shared/decisionContext';
 import { parseMessageOrigin } from '../shared/messageOrigin';
 import { parseCommandPrompt, typedPromptText, type ParsedCommandPrompt } from '../shared/commandPrompt';
+import { COMMAND_CHIP_CLASS } from './CommandTextarea';
 
 // Migrated from src/components/project/MessageBubble.tsx.
 
@@ -495,7 +496,7 @@ const CommandPromptBody = memo(function CommandPromptBody({ prompt }: { prompt: 
         {lines.map((line, i) => (
           <div key={i}>
             {line.command && (
-              <span className="mr-1.5 inline-block rounded bg-brand/15 px-1.5 font-mono text-[0.85em] text-brand">{line.command}</span>
+              <span className={COMMAND_CHIP_CLASS}>{line.command}</span>
             )}
             {line.text || (line.command ? null : '\u00a0')}
           </div>

@@ -112,6 +112,21 @@ export interface SnapshotRecordResult {
   readonly hash?: string
 }
 
+/** A point to measure or undo against: the tree as it is right now. */
+export interface SnapshotMarkResult {
+  /** Snapshot commit holding the current tree; null when nothing exists yet. */
+  readonly hash: string | null
+}
+
+export interface SnapshotRestoreResult {
+  readonly base: string
+  /** Files put back to their state at `base`: rewritten, or deleted because
+   *  they did not exist there. */
+  readonly restored: ReadonlyArray<{ readonly path: string; readonly action: "rewritten" | "deleted" }>
+  /** Mark taken after the restore (null only if the tree became empty). */
+  readonly head: string | null
+}
+
 // ─────────────────────────────────────────────────────────
 // Service Tag
 // ─────────────────────────────────────────────────────────
@@ -177,6 +192,28 @@ export interface SnapshotService {
     rev: string,
     file: string
   ) => Effect.Effect<Uint8Array<ArrayBuffer>, AppError | ValidationError | NotFoundError>
+  /**
+   * Commit whatever is pending right now and return the commit that holds the
+   * current tree — a point an agent can later diff against (`rangeDiff`) or
+   * undo to (`restore`). Waits briefly for queued tool records so their
+   * per-call diffs stay intact. Fails while the runaway guard has snapshots
+   * suspended: a stale hash would make a later restore wrong.
+   */
+  readonly mark: (
+    cwd: string,
+    label: string
+  ) => Effect.Effect<SnapshotMarkResult, AppError>
+  /**
+   * Put the working tree back to `base` for the files that changed since it
+   * (optionally only `files`, cwd-relative): changed files are rewritten,
+   * files created since are deleted. Untouched files — including everything
+   * the snapshot never tracked (gitignored, oversize) — are left alone.
+   */
+  readonly restore: (
+    cwd: string,
+    base: string,
+    files?: ReadonlyArray<string>
+  ) => Effect.Effect<SnapshotRestoreResult, AppError | ValidationError | NotFoundError>
   /** Retention pass: drop day branches beyond keepDays, gc, remove dead repos. */
   readonly cleanup: Effect.Effect<void, AppError>
 }

@@ -40,6 +40,8 @@ import {
   type SnapshotRangeDiff,
   type SnapshotFileDiff,
   type SnapshotRecordResult,
+  type SnapshotMarkResult,
+  type SnapshotRestoreResult,
 } from "@cockpit/effect-services"
 
 // ─────────────────────────────────────────────────────────
@@ -522,7 +524,9 @@ const ensureDayBranch = (
 const sanitizeSubject = (s: string): string =>
   s.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80)
 
-const buildCommitMessage = (trigger: SnapshotTrigger, relFiles: string[], kind: "tool" | "baseline"): string => {
+type SnapshotKind = "tool" | "baseline" | "mark"
+
+const buildCommitMessage = (trigger: SnapshotTrigger, relFiles: string[], kind: SnapshotKind): string => {
   // Subject detail: declared files when present; otherwise the tool's
   // human-readable detail (Bash/Task description, or the raw command).
   const detail =
@@ -534,7 +538,9 @@ const buildCommitMessage = (trigger: SnapshotTrigger, relFiles: string[], kind: 
   const subject =
     kind === "baseline"
       ? "baseline"
-      : sanitizeSubject(`[${trigger.toolName ?? "tool"}] ${detail}`)
+      : kind === "mark"
+        ? sanitizeSubject(`mark: ${trigger.toolDetail ?? ""}`)
+        : sanitizeSubject(`[${trigger.toolName ?? "tool"}] ${detail}`)
   const trailers = [
     `Cockpit-Kind: ${kind}`,
     `Cockpit-Session: ${trigger.sessionKey}`,
@@ -550,7 +556,7 @@ const snapshotOnce = (
   snapshotsRoot: string,
   maxFileBytes: number,
   trigger: SnapshotTrigger,
-  kind: "tool" | "baseline"
+  kind: SnapshotKind
 ): Effect.Effect<SnapshotRecordResult, AppError> =>
   Effect.gen(function* () {
     const cwd = trigger.cwd
@@ -693,19 +699,29 @@ const snapshotOnce = (
 
         yield* ensureRepo(repoDir, cwd)
 
-        // Guard backoff: suspended repo → skip without scanning.
+        // Guard backoff: suspended repo → skip without scanning. A mark must
+        // not return a hash that misses pending changes, so it fails instead.
         const metaBefore = yield* readMeta(repoDir)
         if (
           metaBefore?.guardTrippedAt &&
           Date.now() - metaBefore.guardTrippedAt < GUARD_BACKOFF_MS
         ) {
+          if (kind === "mark") {
+            return yield* Effect.fail(new AppError({ message: `snapshots are suspended for ${cwd} (runaway guard)` }))
+          }
           return skip
         }
 
         yield* ensureDayBranch(repoDir, cwd, localDay(new Date()))
 
+        // A mark with nothing pending is the current HEAD (null on an unborn
+        // branch: the tree is still empty).
+        const currentHead = Effect.map(
+          runGit(repoDir, cwd, ["rev-parse", "--quiet", "--verify", "HEAD"]),
+          (h) => ({ committed: false, ...(h.code === 0 ? { hash: h.stdout.trim() } : {}) }) satisfies SnapshotRecordResult
+        )
         const stage = yield* stageOnce.pipe(Effect.retry({ times: 1 }))
-        if (!stage.staged) return skip
+        if (!stage.staged) return kind === "mark" ? yield* currentHead : skip
 
         const relFiles = (trigger.toolFiles ?? []).map((f) => toRelative(cwd, f))
         const msg = buildCommitMessage(trigger, relFiles, kind)
@@ -718,7 +734,7 @@ const snapshotOnce = (
               new AppError({ message: `git commit failed: ${(commit.stderr || commit.stdout).slice(0, 400)}` })
             )
           }
-          return skip
+          return kind === "mark" ? yield* currentHead : skip
         }
         const head = yield* runGitOk(repoDir, cwd, ["rev-parse", "HEAD"])
 
@@ -1038,6 +1054,115 @@ const rangeDiffImpl = (
   }).pipe(Effect.withSpan("snapshot.rangeDiff", { attributes: { cwd, base: base ?? "empty-tree", head } }))
 
 // ─────────────────────────────────────────────────────────
+// Mark / restore (an agent measuring and undoing its own edits)
+// ─────────────────────────────────────────────────────────
+
+const HASH_RE = /^[0-9a-f]{6,40}$/i
+
+/** Queued tool records must land first, or a mark would sweep their changes
+ *  into its own commit and leave those calls with an empty per-call diff. */
+const awaitPendingRecords = (cwd: string): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    for (let i = 0; i < 100 && pendingRecordCount(cwd) > 0; i++) {
+      yield* Effect.sleep("100 millis")
+    }
+  })
+
+const markImpl = (
+  snapshotsRoot: string,
+  maxFileBytes: number,
+  cwd: string,
+  label: string
+): Effect.Effect<SnapshotMarkResult, AppError> =>
+  Effect.gen(function* () {
+    if (!isAbsolute(cwd)) {
+      return yield* Effect.fail(new AppError({ message: "cwd must be an absolute path" }))
+    }
+    yield* awaitPendingRecords(cwd)
+    const r = yield* snapshotOnce(
+      snapshotsRoot,
+      maxFileBytes,
+      { cwd, sessionKey: "api", provider: "api", toolDetail: label },
+      "mark"
+    )
+    return { hash: r.hash ?? null } satisfies SnapshotMarkResult
+  }).pipe(Effect.withSpan("snapshot.mark", { attributes: { cwd } }))
+
+const validRelPath = (f: string): boolean =>
+  !!f && !isAbsolute(f) && !f.split("/").includes("..") && !f.includes("\0")
+
+const restoreImpl = (
+  snapshotsRoot: string,
+  maxFileBytes: number,
+  cwd: string,
+  base: string,
+  files?: ReadonlyArray<string>
+): Effect.Effect<SnapshotRestoreResult, AppError | ValidationError | NotFoundError> =>
+  Effect.gen(function* () {
+    if (!HASH_RE.test(base)) {
+      return yield* Effect.fail(new ValidationError({ field: "base", reason: "invalid commit hash" }))
+    }
+    if (files && !files.every(validRelPath)) {
+      return yield* Effect.fail(new ValidationError({ field: "files", reason: "invalid path" }))
+    }
+    const repoDir = yield* resolveRepoDir(snapshotsRoot, cwd)
+    const repoExists = yield* fsTry("stat HEAD", () =>
+      stat(join(repoDir, "HEAD")).then(() => true)
+    ).pipe(Effect.orElseSucceed(() => false))
+    if (!repoExists) {
+      return yield* Effect.fail(new NotFoundError({ resource: "snapshot-repo", id: cwd }))
+    }
+    const baseOk = yield* runGit(repoDir, cwd, ["cat-file", "-e", `${base}^{commit}`])
+    if (baseOk.code !== 0) {
+      return yield* Effect.fail(new ValidationError({ field: "base", reason: "commit not found" }))
+    }
+
+    // Capture the tree as it is now, so the diff below sees every change since
+    // base — including ones no tool record has committed yet.
+    const now = yield* markImpl(snapshotsRoot, maxFileBytes, cwd, `before restore to ${base.slice(0, 12)}`)
+    if (!now.hash) {
+      return yield* Effect.fail(new AppError({ message: "nothing to restore: the snapshot tree is empty" }))
+    }
+    const head = now.hash
+
+    const restored = yield* withRepoLock(
+      repoDir,
+      Effect.gen(function* () {
+        const paths = files ? ["--", ...files.map((f) => `:(top,literal)${f}`)] : []
+        const ns = yield* runGitOk(repoDir, cwd, [
+          "diff-tree", "-r", "-z", "--no-renames", "--name-status", base, head, ...paths,
+        ])
+        const parts = ns.stdout.split("\0").filter(Boolean)
+        const rewrite: string[] = []
+        const remove: string[] = []
+        for (let i = 0; i + 1 < parts.length; i += 2) {
+          // A = created since base → delete; M / D / T → put back base's copy.
+          if (parts[i] === "A") remove.push(parts[i + 1])
+          else rewrite.push(parts[i + 1])
+        }
+        if (rewrite.length > 0) {
+          yield* runGitOk(
+            repoDir,
+            cwd,
+            ["checkout", base, "--pathspec-from-file=-", "--pathspec-file-nul"],
+            rewrite.map((p) => `:(top,literal)${p}`).join("\0")
+          )
+        }
+        for (const p of remove) {
+          yield* fsTry("rm", () => rm(join(cwd, p), { force: true }))
+        }
+        return [
+          ...rewrite.map((path) => ({ path, action: "rewritten" as const })),
+          ...remove.map((path) => ({ path, action: "deleted" as const })),
+        ]
+      })
+    )
+
+    const after = yield* markImpl(snapshotsRoot, maxFileBytes, cwd, `restored to ${base.slice(0, 12)}`)
+    return { base, restored, head: after.hash } satisfies SnapshotRestoreResult
+  }).pipe(Effect.withSpan("snapshot.restore", { attributes: { cwd, base } }))
+
+// ─────────────────────────────────────────────────────────
 // Cleanup (retention)
 // ─────────────────────────────────────────────────────────
 
@@ -1211,6 +1336,9 @@ export const SnapshotServiceLive = Layer.scoped(
       diff: (cwd, commitHash, file) => diffImpl(snapshotsRoot, cwd, commitHash, file),
       rangeDiff: (cwd, base, head, file) => rangeDiffImpl(snapshotsRoot, cwd, base, head, file),
       blob: (cwd: string, rev: string, file: string) => blobImpl(snapshotsRoot, cwd, rev, file),
+      mark: (cwd: string, label: string) => markImpl(snapshotsRoot, maxFileBytes, cwd, label),
+      restore: (cwd: string, base: string, files?: ReadonlyArray<string>) =>
+        restoreImpl(snapshotsRoot, maxFileBytes, cwd, base, files),
       cleanup,
     })
   })

@@ -505,3 +505,88 @@ describe('SnapshotServiceLive', () => {
     await rm(work2, { recursive: true, force: true });
   });
 });
+
+describe('SnapshotServiceLive mark / restore', () => {
+  let w: string;
+
+  beforeAll(async () => {
+    w = await mkdtemp(join(tmpdir(), 'cockpit-snap-mark-'));
+    await mkdir(join(w, 'src'), { recursive: true });
+    await writeFile(join(w, 'src', 'keep.ts'), 'export const keep = 1;\n');
+    await writeFile(join(w, 'src', 'edit.ts'), 'export const edit = 1;\n');
+    await writeFile(join(w, 'src', 'gone.ts'), 'export const gone = 1;\n');
+    await svc((s) => s.baseline(w, 'session-m', 'claude'));
+  });
+
+  afterAll(async () => {
+    await rm(w, { recursive: true, force: true });
+  });
+
+  it('a mark captures pending work and returns HEAD when nothing is pending', async () => {
+    // The engineer's own uncommitted work, never seen by a tool record.
+    await writeFile(join(w, 'src', 'theirs.ts'), 'export const theirs = 1;\n');
+    const m1 = await svc((s) => s.mark(w, 'rf fix start'));
+    expect(m1.hash).toMatch(/^[0-9a-f]{40}$/);
+    const m2 = await svc((s) => s.mark(w, 'again'));
+    expect(m2.hash).toBe(m1.hash);
+  });
+
+  it('diff between two marks is exactly the edits made in between', async () => {
+    const m1 = (await svc((s) => s.mark(w, 'before'))).hash!;
+    await writeFile(join(w, 'src', 'edit.ts'), 'export const edit = 2;\n');
+    await rm(join(w, 'src', 'gone.ts'));
+    await writeFile(join(w, 'src', 'new.ts'), 'export const fresh = 1;\n');
+    const m2 = (await svc((s) => s.mark(w, 'after'))).hash!;
+    const d = await svc((s) => s.rangeDiff(w, m1, m2));
+    expect(d.files.map((f) => `${f.status} ${f.path}`).sort()).toEqual([
+      'added src/new.ts',
+      'deleted src/gone.ts',
+      'modified src/edit.ts',
+    ]);
+    // Put the tree back for the next test.
+    const r = await svc((s) => s.restore(w, m1));
+    expect(r.restored.map((x) => `${x.action} ${x.path}`).sort()).toEqual([
+      'deleted src/new.ts',
+      'rewritten src/edit.ts',
+      'rewritten src/gone.ts',
+    ]);
+    expect(await readFile(join(w, 'src', 'edit.ts'), 'utf8')).toBe('export const edit = 1;\n');
+    expect(await readFile(join(w, 'src', 'gone.ts'), 'utf8')).toBe('export const gone = 1;\n');
+    expect(existsSync(join(w, 'src', 'new.ts'))).toBe(false);
+    // The engineer's pre-mark work is untouched.
+    expect(await readFile(join(w, 'src', 'theirs.ts'), 'utf8')).toBe('export const theirs = 1;\n');
+    // The restore is itself recorded: nothing left between base and the new head.
+    const after = await svc((s) => s.rangeDiff(w, m1, r.head!));
+    expect(after.files).toEqual([]);
+  });
+
+  it('restore limited to files leaves other changes in place, including uncommitted ones', async () => {
+    const m1 = (await svc((s) => s.mark(w, 'before'))).hash!;
+    await writeFile(join(w, 'src', 'edit.ts'), 'export const edit = 3;\n');
+    await writeFile(join(w, 'src', 'keep.ts'), 'export const keep = 2;\n'); // someone else's edit
+    const r = await svc((s) => s.restore(w, m1, ['src/edit.ts']));
+    expect(r.restored).toEqual([{ path: 'src/edit.ts', action: 'rewritten' }]);
+    expect(await readFile(join(w, 'src', 'edit.ts'), 'utf8')).toBe('export const edit = 1;\n');
+    expect(await readFile(join(w, 'src', 'keep.ts'), 'utf8')).toBe('export const keep = 2;\n');
+  });
+
+  it('restore rejects a bad base and paths escaping the tree', async () => {
+    await expect(svc((s) => s.restore(w, 'not-a-hash'))).rejects.toThrow();
+    await expect(svc((s) => s.restore(w, 'deadbeef'))).rejects.toThrow();
+    const m = (await svc((s) => s.mark(w, 'x'))).hash!;
+    await expect(svc((s) => s.restore(w, m, ['../etc/passwd']))).rejects.toThrow();
+  });
+
+  it('a mark waits for a queued tool record instead of sweeping its changes', async () => {
+    await writeFile(join(w, 'src', 'edit.ts'), 'export const edit = 4;\n');
+    notePendingRecord(w);
+    const marking = svc((s) => s.mark(w, 'during record'));
+    await Effect.runPromise(Effect.sleep('150 millis'));
+    const rec = await svc((s) =>
+      s.record({ cwd: w, sessionKey: 'session-m', provider: 'claude', toolId: 'toolu_m1', toolName: 'Edit' })
+    );
+    settlePendingRecord(w);
+    expect(rec.committed).toBe(true);
+    expect((await marking).hash).toBe(rec.hash);
+  });
+});

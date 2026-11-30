@@ -291,6 +291,34 @@ export function extractImportBindings(root: Node): ImportBinding[] {
   return out;
 }
 
+/**
+ * Python bindings including imports inside function and class bodies — a common
+ * way to break import cycles (`def f(): from .web import g; g()`). Top-level
+ * bindings win a name clash; a nested one is visible file-wide here, a small
+ * over-approximation of Python's function scope that lets its calls resolve.
+ */
+export function extractPythonImportBindingsDeep(root: Node): ImportBinding[] {
+  const out = extractImportBindings(root);
+  const bound = new Set(out.map((b) => b.localName));
+  const stack: Node[] = [];
+  for (let i = 0; i < root.namedChildCount; i++) {
+    const n = root.namedChild(i);
+    if (n && n.type !== 'import_statement' && n.type !== 'import_from_statement') stack.push(n);
+  }
+  while (stack.length) {
+    const n = stack.pop()!;
+    if (n.type === 'import_statement' || n.type === 'import_from_statement') {
+      const nested: ImportBinding[] = [];
+      if (n.type === 'import_statement') extractPythonImportBindings(n, nested);
+      else extractPythonFromBindings(n, nested);
+      for (const b of nested) if (!bound.has(b.localName)) { bound.add(b.localName); out.push(b); }
+      continue;
+    }
+    for (let i = 0; i < n.namedChildCount; i++) { const c = n.namedChild(i); if (c) stack.push(c); }
+  }
+  return out;
+}
+
 /** JS/TS `import ... from '<spec>'` (and side-effect imports). */
 function extractJsTsBindings(n: Node, src: Node, out: ImportBinding[]): void {
   const specifier = stripQuotes(src.text);

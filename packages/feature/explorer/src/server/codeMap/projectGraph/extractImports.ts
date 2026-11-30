@@ -126,7 +126,17 @@ function walkForPythonImports(root: Node): string[] {
       }
       case 'import_from_statement': {
         const spec = readPythonModuleSpec(node);
-        if (spec) out.push(spec);
+        if (!spec) return;
+        out.push(spec);
+        // `from pkg import name` may import a SUBMODULE (`pkg/name.py`), not a
+        // name defined in pkg. Emit the submodule spec too: it resolves only
+        // when that file exists, and an unresolved spec is simply dropped.
+        for (let i = 0; i < node.childCount; i++) {
+          const c = node.child(i);
+          if (!c || node.fieldNameForChild(i) !== 'name') continue;
+          const nameNode = c.type === 'aliased_import' ? c.childForFieldName('name') : c;
+          if (nameNode?.type === 'dotted_name') out.push(pythonSubmoduleSpec(spec, nameNode.text));
+        }
         return;
       }
     }
@@ -156,6 +166,11 @@ function walkForPythonImports(root: Node): string[] {
  * whether it's relative (starts with a dot) and how many levels to
  * ascend by counting them.
  */
+/** `from <spec> import <name>` read as a module path: `.` + `x` → `.x`, `a.b` + `x` → `a.b.x`. */
+export function pythonSubmoduleSpec(spec: string, name: string): string {
+  return /^\.+$/.test(spec) ? spec + name : `${spec}.${name}`;
+}
+
 export function readPythonModuleSpec(node: Node): string {
   const moduleNode = node.childForFieldName('module_name');
   if (!moduleNode) return '';

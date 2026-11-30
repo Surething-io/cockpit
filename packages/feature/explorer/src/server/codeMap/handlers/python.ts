@@ -22,11 +22,11 @@ import type {
 } from './types';
 import { extractSymbolsFromTree } from '../extractSymbols';
 import {
-  extractImportBindings,
+  extractPythonImportBindingsDeep,
   extractRawCalls,
   type RawCall,
 } from '../extractCalls';
-import { extractImportsFromTree } from '../projectGraph/extractImports';
+import { extractImportsFromTree, pythonSubmoduleSpec } from '../projectGraph/extractImports';
 import type { ExtractedSymbol } from '../types';
 import type {
   IndexedFile,
@@ -155,7 +155,7 @@ export const pythonHandler: LanguageHandler = {
     // here; Python ASTs contain no `export_statement` node so it'd be
     // a wasted walk anyway.
     const specs = extractImportsFromTree(root, 'python');
-    const bindings = extractImportBindings(root);
+    const bindings = extractPythonImportBindingsDeep(root);
     return { specs, bindings };
   },
 
@@ -229,14 +229,17 @@ export const pythonHandler: LanguageHandler = {
       const recvBinding = fromFile.bindingsByLocalName.get(call.receiverName);
       if (!recvBinding) return [];
       const recvFilePath = fromFile.resolvedImports.get(recvBinding.specifier);
-      if (!recvFilePath) return [];
-      const recvTarget = allFiles.get(recvFilePath);
-      if (!recvTarget) return [];
-      const sym = findReceiverMethodPy(
-        recvTarget,
-        recvBinding.importedName,
-        call.calleeName,
-      );
+      const recvTarget = recvFilePath ? allFiles.get(recvFilePath) : undefined;
+      // `from pkg import mod` then `mod.f()`: `mod` is a submodule file, not a
+      // name inside pkg — look the method up as a top-level function there.
+      // Tried even when pkg itself does not resolve (no __init__.py).
+      const subFile = recvBinding.importedName !== '*'
+        ? fromFile.resolvedImports.get(pythonSubmoduleSpec(recvBinding.specifier, recvBinding.importedName))
+        : undefined;
+      const subTarget = subFile ? allFiles.get(subFile) : undefined;
+      if (!recvTarget && !subTarget) return [];
+      const sym = (recvTarget ? findReceiverMethodPy(recvTarget, recvBinding.importedName, call.calleeName) : null)
+        ?? (subTarget ? findReceiverMethodPy(subTarget, '*', call.calleeName) : null);
       if (sym) {
         return [
           {

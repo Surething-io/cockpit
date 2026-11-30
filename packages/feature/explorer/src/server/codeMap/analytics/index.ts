@@ -9,3 +9,5 @@ export type {
   AffectedTestEntry,
   AffectedStats,
 } from './affected';
+export { buildArchitectureMaps, renderArchitectureMaps, globToRegExp } from './architectureMaps';
+export type { ArchitectureMaps, LayersSpec, MapsInput, EntryReach } from './architectureMaps';

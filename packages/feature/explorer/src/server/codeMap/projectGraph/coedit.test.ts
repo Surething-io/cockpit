@@ -63,6 +63,32 @@ describe('coedit Git outcomes', () => {
     expect(await coEditFromGit(cwd, 'core.ts')).toMatchObject({ totalCommits: 1 });
   });
 
+  it('lists the files committed together with the target, not only the target itself', async () => {
+    commit();
+    await fs.writeFile(path.join(cwd, 'core.ts'), 'export function target() { return 1; }');
+    await fs.writeFile(path.join(cwd, 'partner.ts'), 'export function partner() { return 1; }');
+    commit();
+    await fs.writeFile(path.join(cwd, 'core.ts'), 'export function target() { return 2; }');
+    commit();
+
+    const result = await coEditFromGit(cwd, 'core.ts');
+    expect(result.totalCommits).toBe(3);
+    expect(result.history).toEqual([
+      expect.objectContaining({ filePath: 'partner.ts', cooccurrence: 2, probability: 2 / 3 }),
+    ]);
+  });
+
+  it('keeps following the target across a rename', async () => {
+    commit();
+    git('mv', 'core.ts', 'renamed.ts');
+    await fs.writeFile(path.join(cwd, 'partner.ts'), 'export function partner() { return 1; }');
+    commit();
+
+    const result = await coEditFromGit(cwd, 'renamed.ts');
+    expect(result.totalCommits).toBe(2);
+    expect(result.history.map((entry) => entry.filePath)).toContain('partner.ts');
+  });
+
   it.each(['log', 'status', 'all'] as const)('propagates %s failures through coedit HTTP and degrades related', async (command) => {
     commit();
     const index = await getCodeIndex(cwd);

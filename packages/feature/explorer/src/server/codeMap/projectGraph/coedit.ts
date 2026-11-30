@@ -110,15 +110,62 @@ const BIG_COMMIT_THRESHOLD = 30;
 const DEFAULT_COMMITS = 100;
 const MAX_COMMITS = 1000;
 
+/** Sentinel separator: `---SEP---<hash>|<ISO-date>` is a line that can't
+ *  appear inside a filename, so splitting on the sentinel is safe. */
+const SEP = '---SEP---';
+const PRETTY = `--pretty=format:${SEP}%H|%cI`;
+
+/** Hashes per name-listing call: keeps argv far below Windows' 32K command-line
+ *  limit even at MAX_COMMITS. */
+const HASH_BATCH = 100;
+
 /**
- * Run `git log --follow` against the target and parse co-edit signal.
+ * The per-commit file lists for the target's history.
  *
- * The `--follow` flag lets git track renames so a file that was moved still
- * accumulates history. The trade-off: --follow only works on a single
- * pathspec; passing multiple files at once doesn't.
+ * A pathspec limits not just which commits `git log` walks but also which files
+ * `--name-only` prints, so `git log --name-only -- <target>` lists only the
+ * target itself and every co-edit is filtered out. `--full-diff` lifts that,
+ * but git refuses it together with `--follow` ("--follow requires exactly one
+ * pathspec").
  *
- * `--name-only` lists every file touched per commit; we delimit commits with
- * a fixed sentinel line so parsing is unambiguous.
+ * - "commit" granularity therefore runs in two steps: `--follow` picks the
+ *   commits (so a renamed file keeps its history), then the full file list of
+ *   exactly those commits is read without any pathspec.
+ * - "merge" granularity (P0-2) walks first-parent merge commits with
+ *   --merges --first-parent. On squash-style projects (where each commit
+ *   touches a single file but a PR contains a logical cluster of changes),
+ *   this surfaces the cluster — exactly the co-edit signal we want. It has no
+ *   `--follow` (merges can rename across many files; we accept that renames
+ *   may break a merge's coupling chain), so `--full-diff` works directly.
+ */
+async function historyLog(
+  cwd: string,
+  filePath: string,
+  commits: number,
+  granularity: 'commit' | 'merge',
+): Promise<string> {
+  const maxBuffer = 50 * 1024 * 1024;
+  if (granularity === 'merge') {
+    return gitOutput(cwd,
+      ['log', '-n', String(commits), '--merges', '--first-parent', '--full-diff', '--name-only', PRETTY, '--', filePath],
+      maxBuffer, true);
+  }
+  const hashes = (await gitOutput(cwd,
+    ['log', '-n', String(commits), '--follow', '--format=%H', '--', filePath],
+    maxBuffer, true)).split('\n').map((line) => line.trim()).filter(Boolean);
+  let stdout = '';
+  for (let i = 0; i < hashes.length; i += HASH_BATCH) {
+    stdout += await gitOutput(cwd,
+      ['log', '--no-walk=unsorted', '--name-only', PRETTY, ...hashes.slice(i, i + HASH_BATCH)],
+      maxBuffer);
+    stdout += '\n';
+  }
+  return stdout;
+}
+
+/**
+ * Collect the target's history and parse co-edit signal. Commits are
+ * delimited with a fixed sentinel line so parsing is unambiguous.
  */
 async function collectHistory(
   cwd: string,
@@ -126,24 +173,7 @@ async function collectHistory(
   commits: number,
   granularity: 'commit' | 'merge' = 'commit',
 ): Promise<{ history: CoEditHistoryEntry[]; totalCommits: number }> {
-  // Sentinel separator: `---SEP---<hash>|<ISO-date>` is a line that can't
-  // appear inside a filename, so splitting on the sentinel is safe.
-  const SEP = '---SEP---';
-  // P0-2: "merge" granularity walks first-parent merge commits with
-  //   --merges --first-parent. On squash-style projects (where each
-  //   commit touches a single file but a PR contains a logical cluster
-  //   of changes), this surfaces the cluster — which is exactly the
-  //   co-edit signal we want. `--follow` doesn't apply (it's a single-
-  //   pathspec flag and merges can rename across many files), so we
-  //   accept the trade-off that file renames may break a merge's
-  //   coupling chain. For modern workflows this is rarely a problem.
-  const baseFlags =
-    granularity === 'merge'
-      ? ['--merges', '--first-parent', '--name-only']
-      : ['--follow', '--name-only'];
-  const stdout = await gitOutput(cwd,
-    ['log', '-n', String(commits), ...baseFlags, `--pretty=format:${SEP}%H|%cI`, '--', filePath],
-    50 * 1024 * 1024, true);
+  const stdout = await historyLog(cwd, filePath, commits, granularity);
 
   // Parse into commits. Each commit chunk: a separator line, then 0+ file
   // lines until the next separator (or EOF). The first chunk may have an

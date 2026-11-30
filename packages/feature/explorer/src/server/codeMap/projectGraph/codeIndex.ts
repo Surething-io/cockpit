@@ -73,6 +73,7 @@ import { dedupeQualifiedNames } from '../extractSymbols';
 import { IndexSharing, type SharedParse } from './indexSharing';
 import { isTestFile } from './testFiles';
 import { SearchTopK } from './searchRanking';
+import { computeComplexity } from '../complexity';
 
 // ============================================================================
 // Index types
@@ -123,6 +124,9 @@ export interface IndexedSymbol extends SymbolAddr {
    *  so the chip header can render `(req, res, next)`. See
    *  `ExtractedSymbol.params` for semantics; we just pass it through. */
   params?: string[];
+  /** Cyclomatic complexity (functions / methods, grammars with a decision
+   *  table — see codeMap/complexity.ts). */
+  complexity?: number;
 }
 
 export interface IndexedFile {
@@ -403,6 +407,11 @@ async function parseOneFile(relPath: string, input: SourceContent): Promise<Pars
     // own extraction paths and never see extractSymbolsFromTree.
     dedupeQualifiedNames(symbolsTree);
     const flatSymbols = flattenSymbols(relPath, symbolsTree);
+    const complexity = computeComplexity(tree.rootNode, grammar, flatSymbols);
+    for (const s of flatSymbols) {
+      const c = complexity.get(s.qualifiedName);
+      if (c !== undefined) s.complexity = c;
+    }
     const { specs: importSpecifiers, bindings: importBindings } =
       handler.extractImports(tree.rootNode);
     const rawCalls = handler.extractCallSites(tree.rootNode, flatSymbols);

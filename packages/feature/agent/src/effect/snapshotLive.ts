@@ -207,7 +207,11 @@ const runGit = (
       new Promise<GitResult>((resolve) => {
         const child = execFile(
           "git",
-          args as string[],
+          // Snapshots must hold and restore the exact bytes on disk. Git for
+          // Windows ships core.autocrlf=true in its system config, which would
+          // store CRLF files as LF and check LF files out as CRLF. Passed per
+          // call so repos created before this flag existed get it too.
+          ["-c", "core.autocrlf=false", ...args],
           {
             env: {
               ...process.env,

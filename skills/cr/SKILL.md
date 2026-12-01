@@ -79,9 +79,11 @@ def run_cr(target, user_args):
                                                 # session's rationale. Later rounds reuse the
                                                 # round-1 text VERBATIM: invariants, mechanisms
                                                 # and fixes added since are not intent
-    snap = mark_snapshot(target)                # §1.1 — POST /api/snapshots/mark
-    prev = last_mark(conversation)              # from the previous "## Review" heading, if any
-    diff = Full(target) if prev is None else Increment(prev, snap, base=merge_base(target))
+    task = (branch_or_pr(target), intent)       # what is under review — §1.1
+    prev = last_review_heading(conversation, same_task=task)
+    new_task = prev is None or user_says_new_task(user_args)   # "new", "新任务", other task
+    round = 1 if new_task else prev.round + 1
+    diff = GitDiff(merge_base(target)) + untracked()   # EVERY round reviews the whole change
     registered = registered_residuals()         # flat list, one line each, no rationale
     tier = choose_tier(diff, user_args)
     scopes = {
@@ -91,7 +93,9 @@ def run_cr(target, user_args):
     }[tier]
     # tier == "hard" and no slices → note "no dynamic slice, fan-out degenerates to 1 static"
 
-    reports = parallel(spawn_clean(PROMPT.fill(diff, intent, registered, s)) for s in scopes)
+    brief = PROMPT.fill(round, diff, intent, registered)
+    assert dispatch_check(brief, round)                   # §1.2 — before anything is sent
+    reports = parallel(spawn_clean(brief.with_scope(s)) for s in scopes)
 
     for r in reports:
         while (errors := format_gate(r)):        # §4 — countable checks only
@@ -135,48 +139,51 @@ def assemble(reports):
                   coverage(reports))
 ```
 
-### 1.1 Snapshot and increment
+### 1.1 Rounds — every round reviews the whole change
 
-Each round marks the tree with Cockpit's shadow snapshots (the project's own .git is never
-touched; uncommitted and untracked work is included):
+Each round reviews the whole change (`git diff <merge-base>` plus untracked files), not only
+what changed since the last round. One review misses things, and it misses different things
+each time; a later full round is the second look that catches what an earlier one missed.
+Reviewing only the increment would leave every miss of round 1 unreviewed for good.
 
-```bash
-curl -sS --fail-with-body -X POST "{{BASE_URL}}/api/snapshots/mark" \
-  -H "Content-Type: application/json" \
-  -d '{"cwd": "<abs repo path>", "label": "cr round <N>"}'      # → { hash }
-```
+What keeps the change from growing is not looking less but fixing less: every finding is
+classified against the intent (§3 — in scope, or outside and only registered), and only
+in-scope findings enter the fix plan (§5). Registered residuals are listed in the brief so a
+full round does not report them again unless this change makes one worse.
 
-- The main session takes both marks and passes them in the brief; the reviewer never calls
-  `/mark` (it stays read-only and only reads `range-diff`).
-- Round 1 reviews `git diff <base>` (merge-base with the target branch) as before, and
-  records its mark.
-- Round N reviews the increment between the two marks:
-  `GET {{BASE_URL}}/api/snapshots/range-diff?cwd=<abs>&base=<prev mark>&head=<this mark>`
-  — JSON per file (status, ± lines, old/new content); re-request with `&file=<path>` when
-  `contentDeferred` is set. The reviewer may read the cumulative `git diff <base>` for
-  context; a finding must sit in the increment, be activated by it, or be a regression the
-  increment causes in the cumulative change.
-- The heading carries the mark: `## Review: <target> (round N, mark <hash:10>)` — that is
-  how the next round finds `prev`.
-- Fall back to a full review, and say why in the heading, when the mark call fails
-  (snapshots suspended, or not running under Cockpit) or `prev` is gone (snapshots are kept
-  for a limited time).
+**Rounds belong to a task, not to the conversation.** One main session often finishes a
+task and starts the next on the same branch; the next task's first review is round 1 again.
+
+- Same task → next round: the same branch / PR and the same intent, and the work since the
+  last review is fixing that review's findings.
+- New task → round 1: another branch or PR, or the intent changed (a new feature on the same
+  PR), or the user says so (`/cr new`). Unsure which → ask the user one question. On a
+  branch that already carries earlier tasks, their code is in the diff too; findings that
+  belong to an earlier task's intent and that this task neither wrote nor activated go to
+  "outside".
+- The heading carries the task and the round: `## Review: <task> (round N)` — that is how
+  the next round finds `prev`.
 
 ### 1.2 Brief — fill in verbatim, add nothing
 
-Every reviewer, in-process subagent or a session delegated with `/dl`, gets exactly this:
+One template, two openings — pick by the role of whoever receives it:
+
+- **Handing the whole review to another session or agent**: exactly **one** brief, opening
+  `You run this review from §1 choose_tier on: spawn the reviewers, gate and assemble.
+  Round and intent below are given.` (no scope line). It sends
+  its reviewers the second opening; the result comes back as one assembled report.
+- **A reviewer** (one per scope, spawned by whoever runs §1), opening
+  `You are the clean reviewer (§2). Your scope: <all | static | dynamic | slice: <name>>.`
+
+This template is the whole brief, however it is transported.
 
 ```text
-Read and follow <absolute path to this SKILL.md>. You are the clean reviewer (§2).
-Your scope: <all | static | dynamic | slice: <name>>. Write the report in <user's language>;
-identifiers and file:line unchanged.
+Read and follow <absolute path to this SKILL.md>. <opening, as above>
+Write the report in <user's language>; identifiers and file:line unchanged.
 
 ## Change under review
 Repo: <abs path>   Branch: <name>   PR: <url or "none">
-Round <N>. <Round 1:  review `git diff <base>` plus untracked files.>
-           <Round ≥2: review the increment
-            {{BASE_URL}}/api/snapshots/range-diff?cwd=<abs>&base=<prev mark>&head=<this mark>;
-            read `git diff <base>` for context only.>
+Round <N>. Review the whole change: `git diff <merge-base>` plus untracked files.
 
 ## Intent (round 1 text, unchanged)
 <requirements_only(target) — PR text / requirement / commit message, copied from round 1>
@@ -185,7 +192,7 @@ Round <N>. <Round 1:  review `git diff <base>` plus untracked files.>
 <one line per residual, no rationale; "none" if empty>
 
 ## Constraints
-Read-only: no edits, commits, pushes, PR comments or external writes; do not call /mark.
+Read-only: no edits, commits, pushes, PR comments or external writes.
 Tests: <exact commands> | not allowed.   <environment limits the user stated, or omit>
 
 ## Output
@@ -200,6 +207,22 @@ If you believe the reviewer needs something else, the intent is incomplete: tell
 instead of adding it to the brief. A user request to "generate review instructions" means
 filling in this template.
 
+```python
+def dispatch_check(brief, round):              # main session, before sending; any False →
+    return all([                                 # fix the brief, never send it as is
+        brief.sections == TEMPLATE.sections,     # nothing added, nothing dropped
+        brief.intent == round_1_intent(task),    # verbatim
+        f"Round {round}" in brief,               # counted per task (§1.1)
+        brief.range == "git diff <merge-base> + untracked",   # the whole change, every round
+        not handed_off or briefs_sent == 1,      # a hand-off → one session runs the review
+    ])
+```
+
+The reviewer's side: a brief that is not this template (no round, extra sections, a range
+narrower than the whole change) is not repaired by the reviewer. Review the whole change
+anyway, head the report `## Review: <target> (round ?)` when the round is missing, and make
+the last coverage line `brief does not follow §1.2: <what is missing>`.
+
 ---
 
 ## 2. Reviewer
@@ -209,10 +232,6 @@ def review(scope):
     static_surface  = all_changes(diff)
     dynamic_surface = slices_touching(diff, "state | timing | concurrency | retries | cross-process hop")
     # A judges as-written; B judges over-time. Same spot can be in both.
-    if diff.is_increment:                        # round ≥ 2, §1.1
-        static_surface  = all_changes(diff.increment)
-        dynamic_surface = slices_touching(diff.increment, ...)       # same archetypes
-        # read the cumulative diff to understand; judge only what the increment changes
 
     findings = []
     if scope in ("all", "static"):
@@ -353,7 +372,7 @@ Webhook dedup (this change)
 
 ```python
 REPORT = [                                  # exactly these five parts, nothing else
-    "heading+verdict",   # "## Review: <target> (round N, mark <hash:10>)" +
+    "heading+verdict",   # "## Review: <task> (round N)" +
                          # "<N> findings (🔴a 🟡b ⚪c). Worst: <Consequence verbatim>"
                          # — counts only introduced / activated / intent-blocking findings
     "diagram",           # §3; unmarked if no findings
@@ -471,8 +490,8 @@ def plan_fixes(report):
         # 1. the cause lives in code this change wrote or modified, not shared or old code
         # 2. the fix adds no mechanism (below) and touches no module the diff didn't
         # 3. it is not much larger than patching the symptoms one by one
-        # the same class back two rounds running → recommend /rf (converge.md), not a wider
-        # fix inside this review loop
+        # the same class back two rounds running → recommend a separate structural
+        # diagnosis of that class, not a wider fix inside this review loop
         if fix.adds_mechanism:          # new state, persisted shape, error / status code,
                                         # background or retry path, or an edit in a module
                                         # the diff didn't touch
@@ -483,13 +502,14 @@ def plan_fixes(report):
     present(groups)                     # the appended plan above; a plain yes applies the
                                         # ★ groups, naming ①② or #n applies those
     if diff_grew_well_past(round_1) or touches_new_module():
-        recommend("/rf before the next round")   # the scope is growing, not converging
+        recommend("step back before the next round")   # the scope is growing, not converging:
+                                                       # re-check scope against the intent
     if no introduced/activated 🔴 remains:
         recommend("commit now; another round is optional")   # say it, don't only offer fixes
 
-# Findings from /rf on an in-flight change pass the same gate: rf's plan marks each root
-# cause "now" or "follow-up", and only "now" goes into this change. Accepting the
-# recommendation means the "now" causes, not every finding in the report.
+# Findings from any other diagnosis of this change pass the same gate: only what the
+# intent needs goes into this change, the rest is a follow-up. Accepting a recommendation
+# means that needed set, not every finding in the report.
 ```
 
 Why: every mechanism added to fix a finding becomes the next round's review surface, and
@@ -513,8 +533,8 @@ assert blank line before "## Review"; index (> 5 findings) is a "- " list, one p
 assert every behavioural claim rests on real code / source, not a proxy            # P3
 assert diagram arrows == real control flow; each ✗#n once, right-hand column       # P4
 assert every slice ✓ / ✗#n / not-modelled; every finding has an Origin             # coverage
-assert brief == §1.2 template filled in, nothing added; round ≥ 2 → intent is round 1's
-       verbatim and the increment between two main-session marks was reviewed      # §1.1, §1.2
+assert dispatch_check passed: brief == §1.2 template filled in, nothing added;
+       round counted per task; round 1's intent verbatim; the whole change reviewed  # §1.1, §1.2
 assert pre-existing, non-activated, non-blocking → outside list, not a finding      # §3, §4
 assert findings > 0 → a fix plan follows the report, headed as the main session's   # §5
 ```

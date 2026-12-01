@@ -182,8 +182,13 @@ export function CommandTextarea({
           if (marked) sync();
           onScroll?.(e);
         }}
+        // While marked, the selected glyphs stay transparent (the layer shows the text), so the
+        // highlight must be given explicitly: once ::selection is styled at all, Chrome stops
+        // painting its default highlight, and a drag-select looked like it did nothing. The
+        // system `Highlight` colour keeps it identical to an unmarked box's selection; a brand
+        // tint was too faint on dark and read as part of the brand-tinted chips.
         className={`relative block w-full whitespace-pre-wrap break-words ${boxClassName} ${
-          marked ? 'bg-transparent text-transparent caret-foreground selection:text-transparent' : colorClassName
+          marked ? 'bg-transparent text-transparent caret-foreground selection:text-transparent selection:bg-[Highlight]' : colorClassName
         } ${className}`}
         {...rest}
       />

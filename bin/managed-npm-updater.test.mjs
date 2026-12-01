@@ -1,12 +1,12 @@
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
 import { createManagedUpdater } from './managed-npm-updater.mjs';
-import { acquireLocalUpdate, MANAGED_PACKAGE_PATH, managedInstallRoot, registerLocalUpdatePeer, requestManagedUpdate } from './update-control.mjs';
+import { acquireLocalUpdate, canonicalPath, MANAGED_PACKAGE_PATH, managedInstallRoot, registerLocalUpdatePeer, requestManagedUpdate } from './update-control.mjs';
 
 it('checks the public origin and preserves the host and client IP for Cockpit authentication', async () => {
   const data = await mkdtemp(join(tmpdir(), 'cockpit-managed-auth-'));
@@ -88,7 +88,9 @@ it('accepts a managed CLI request while Cockpit is stopped and records an up-to-
   let control;
   try {
     await mkdir(packageRoot, { recursive: true });
-    expect(managedInstallRoot(packageRoot)).toBe(await realpath(root));
+    // canonicalPath, not fs/promises realpath: on Windows the latter expands 8.3
+    // short names (RUNNER~1) that realpathSync keeps, so the two never match.
+    expect(managedInstallRoot(packageRoot)).toBe(canonicalPath(root));
     expect(managedInstallRoot(join(root, 'normal', MANAGED_PACKAGE_PATH))).toBeUndefined();
     await writeFile(join(packageRoot, 'package.json'), '{"version":"1.1.9"}');
     await symlink(release, join(root, 'current'));

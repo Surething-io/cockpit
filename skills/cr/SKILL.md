@@ -241,7 +241,7 @@ def review(scope):
         slices = enumerate_all_slices(dynamic_surface, ARCHETYPES)   # list ALL first
         for s in slices:                         # a missed slice = all its risks missed
             model = build_model(s)               # state diagram · timeline · trajectory
-            for risk in RISKS:                   # §2.B, all six, every slice
+            for risk in RISKS:                   # §2.B, all seven, every slice
                 findings += evaluate(risk, model)
             coverage.add(s, "✗#n" if s has finding else "✓")
         # slice not modelled → coverage.add(s, "— not modelled: <reason>")
@@ -267,6 +267,10 @@ Only semantic problems tools can't judge (style / format / unused / type errors 
   overflow / negative / unicode / over-length? Error path as correct as happy path,
   including the error **shapes** that actually arrive (P3)? Resources closed, state
   consistent on early return? External input treated as untrusted?
+  For inputs that control identity, access, resource selection, or side effects, trace
+  omitted vs explicit empty / zero / null / false vs valid values to the branch that uses
+  them. Check where they collapse into one or fall into a default (`||` / `??`, truthiness
+  checks, JSON dropping `undefined`, query-string / form coercion).
 - **A3 vs surroundings** — contract drift (all consumers updated?); **dependency
   contracts** checked in the dependency's source or docs (returns / throws / internal
   behaviour / defaults / units, P3); convention / layering; types bypassed by `any` / casts;
@@ -281,7 +285,8 @@ Only semantic problems tools can't judge (style / format / unused / type errors 
 - shared-state init + multi-write · state reused across processes / re-entry ·
   check-then-act across an async gap (TOCTOU) · fire-and-forget write + later read ·
   implicit context across a hop · **state machines inside a dependency** (auto-retry,
-  backoff, cache, pool, buffer — what does the caller observe while it runs and once it ends?)
+  backoff, cache, pool, buffer — what does the caller observe while it runs and once it ends?) ·
+  side-effecting call that fails or times out (outcome unknown to the caller)
 
 `build_model` — read who reads / writes (across features, callers, into dependencies), then
 draw for yourself: **state diagram** (who changes it under what condition), **timeline**
@@ -296,6 +301,7 @@ draw for yourself: **state diagram** (who changes it under what condition), **ti
 | Overlap / undercount | same event recorded twice, or by nobody |
 | Lost update | stale read overwrites the correct value |
 | Fail-open wrong value | degradation lets a wrong / missing value through; read the guard's actual comparison (`NaN` is false both ways) |
+| Ambiguous outcome | a failure after the side effect may have landed; did the guard (idempotency key / txn / lock) hold; caller saw an error or no reply; auto-retry or "try again" guidance repeats or loses the effect |
 | Cross-process / re-entry | reused state cross-talks; implicit context lost over the hop |
 | Provenance break | key value no-op'd / overwritten / wrapped / type-erased between source and use |
 

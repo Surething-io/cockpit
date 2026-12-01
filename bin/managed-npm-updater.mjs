@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // Runs under its own user-level systemd unit. Keep this entry point outside
 // the release tree so it can switch versions without replacing itself.
 import { execFile, spawn } from 'node:child_process';

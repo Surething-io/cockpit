@@ -3,74 +3,121 @@
 import { SessionTitle } from '../SessionTitle';
 
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, History, Plus } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
-import { loadSessionEngineState } from '../effect';
+import { loadSessionEngineState, saveSessionEngineState, loadOllamaDefaultModel } from '../effect';
+import { requestSessionTitle } from '../effect/sessionTitlesClient';
+import { acceptSessionTitle, effectiveTitle, titleSnapshot } from '../sessionTitleState';
+import type { SessionTitleChange } from '../../shared/sessionTitle';
 import { useChatHistory } from '../useChatHistory';
 import { useChatStream, NO_BG_TASKS } from '../useChatStream';
 import { TaskStoreContext, createTaskStore } from '../taskStore';
 import { useLiveStream } from '../useLiveStream';
 import { MessageList, type MessageListHandle } from '../MessageList';
+import { usePiThinking } from '../usePiThinking';
+import {
+  DEFAULT_CLAUDE_MODEL,
+  DEFAULT_CODEX_MODEL,
+  resolveClaudeEffortForModel,
+  resolveCodexReasoningEffortForModel,
+} from '../AgentModelTraitsPicker';
+import { ENGINE_IDS, ENGINE_LABELS, EngineIcon } from '../engineAccents';
 import { MobileChatInput } from './MobileChatInput';
-import type { ChatEngine, EngineModelId, LiveOutputTokens, BackgroundTaskInfo } from '../types';
-
-// Per-session engine + model + execution mode, persisted by the desktop tab system in the
-// project's session.json. This is the same source useTabState resumes from —
-// the reliable way to send ollama on its original model (the transcript doesn't
-// record it, and the server otherwise falls back to a default).
-interface ResolvedRun {
-  engine?: ChatEngine;
-  ollamaModel?: string;
-  deepseekModel?: EngineModelId;
-  kimiModel?: EngineModelId;
-  glmModel?: EngineModelId;
-  grokModel?: string;
-  grokReasoningEffort?: string;
-}
+import { MobileEngineOptions } from './MobileEngineOptions';
+import { MobileProjectSessionsSheet } from './MobileProjectSessionsSheet';
+import type { OpenableSession } from './MobileSessionList';
+import type { GlobalSession } from '../GlobalSessionMonitor';
+import {
+  newChatRunConfig,
+  runConfigFromState,
+  runConfigToState,
+  type MobileRunConfig,
+} from './mobileRunConfig';
+import type { ChatEngine, LiveOutputTokens, BackgroundTaskInfo } from '../types';
 
 // Mobile chat surface for /m. Reuses the proven streaming orchestration from
 // Chat.tsx (history + stream + live viewer) but with a touch-only shell: a back
-// bar, the shared MessageList renderer, and the minimal MobileChatInput.
+// bar (with a new-chat menu), the engine's model/trait pickers, the shared
+// MessageList renderer, and the minimal MobileChatInput.
 //
-// Deliberately omitted vs desktop Chat: header/sidebar, PTY mode + floating
-// window, plan-mode toggle, ollama/deepseek pickers, image paste, and the
+// Per-session engine + model choices live in the project's session.json — the same
+// maps the desktop tab system persists — so the phone sends on what the desk chose
+// and vice versa. Deliberately omitted vs desktop Chat: sidebar, PTY mode + floating
+// window, plan-mode / independent-task toggles, image paste, and the
 // git/comments/note/scheduled-task buttons.
 interface MobileChatProps {
   cwd: string;
-  initialSessionId: string;
+  // Absent for a brand-new chat: the session id arrives with the first send.
+  initialSessionId?: string;
+  // Engine a brand-new chat runs on. Ignored for an existing session, whose engine
+  // comes from its transcript store / session.json.
+  initialEngine?: ChatEngine;
   initialTitle?: string;
   onBack: () => void;
+  // Header "+" → start a new chat in this project on the chosen engine.
+  onNewChat: (engine: ChatEngine) => void;
+  // A new chat just got its session id (so the host can keep it across Back/Forward).
+  onSessionStarted?: (sessionId: string) => void;
+  // Header history → this project's sessions → switch the chat to the one picked.
+  onOpenSession: (session: OpenableSession) => void;
+  // /ws/global-state feed, for the history sheet's running / unread marks.
+  globalSessions: GlobalSession[];
   // Whether this chat screen is the one on-screen. Kept mounted (slid off-screen)
   // when false so swipe-back/forward never re-fetches history; forwarded to
   // MessageList, which re-scrolls to bottom when it becomes active again.
   isActive?: boolean;
 }
 
-export function MobileChat({ cwd, initialSessionId, initialTitle, onBack, isActive = true }: MobileChatProps) {
+export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle, onBack, onNewChat, onSessionStarted, onOpenSession, globalSessions, isActive = true }: MobileChatProps) {
+  const { t } = useTranslation();
+  const isNewChat = !initialSessionId;
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [title, setTitle] = useState<string>(initialTitle ?? '');
-  const [resolved, setResolved] = useState<ResolvedRun>({});
+  // Choices made on this screen, layered over what session.json held. A new chat starts
+  // on the desktop's new-tab seed for its engine.
+  const [config, setConfig] = useState<MobileRunConfig>(() =>
+    isNewChat ? newChatRunConfig(initialEngine ?? 'claude') : {},
+  );
+  const configRef = useRef(config);
+  configRef.current = config;
+  // Owned by EngineConfigPicker (it alone reads the credential endpoint); lifted so Pi
+  // thinking options load only once a key exists — same as Chat.tsx.
+  const [engineHasKey, setEngineHasKey] = useState(false);
   const messageListRef = useRef<MessageListHandle>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
-  // Resolve this session's persisted engine + model from session.json (same as
-  // the desktop tab system). Runs once; failures are non-fatal (we fall back to
-  // the engine echoed by history and the server's default model).
+  // Existing session: resolve its persisted engine + model from session.json (same as
+  // the desktop tab system). Loaded values go UNDER anything already picked here, so a
+  // choice made while this was in flight is not undone. Failures are non-fatal (we fall
+  // back to the engine echoed by history and the defaults).
   useEffect(() => {
+    if (!initialSessionId) return;
     BrowserRuntime.runPromiseExit(loadSessionEngineState(cwd)).then((exit) => {
       if (exit._tag === 'Success' && exit.value) {
-        const d = exit.value;
-        setResolved({
-          engine: d.engines?.[initialSessionId] as ChatEngine | undefined,
-          ollamaModel: d.ollamaModels?.[initialSessionId],
-          deepseekModel: d.deepseekModels?.[initialSessionId] as EngineModelId | undefined,
-          kimiModel: d.kimiModels?.[initialSessionId] as EngineModelId | undefined,
-          glmModel: d.glmModels?.[initialSessionId] as EngineModelId | undefined,
-          grokModel: d.grokModels?.[initialSessionId],
-          grokReasoningEffort: d.grokReasoningEfforts?.[initialSessionId],
-        });
+        const loaded = runConfigFromState(exit.value, initialSessionId);
+        setConfig((prev) => ({ ...loaded, ...prev }));
       }
     });
   }, [cwd, initialSessionId]);
+
+  // New ollama chat: its ids are whatever this machine pulled, so seed from the server's
+  // default rather than a literal (mirrors useTabState.handleNewOllamaTab).
+  useEffect(() => {
+    if (!isNewChat || initialEngine !== 'ollama') return;
+    void BrowserRuntime.runPromise(loadOllamaDefaultModel()).then((model) => {
+      if (model) setConfig((prev) => (prev.ollamaModel ? prev : { ...prev, ollamaModel: model }));
+    });
+  }, [isNewChat, initialEngine]);
+
+  // Mirrors Chat.fetchSessionTitle: a new chat learns its title after the first turn.
+  const fetchSessionTitle = useCallback(async (sid: string) => {
+    const exit = await BrowserRuntime.runPromiseExit(requestSessionTitle(cwd, sid));
+    if (exit._tag === 'Success' && exit.value && typeof exit.value.title === 'string') {
+      if (typeof exit.value.titleRevision === 'number') acceptSessionTitle({ ...exit.value, cwd, sessionId: sid } as SessionTitleChange);
+      setTitle(effectiveTitle(titleSnapshot(), cwd, sid, exit.value.title, exit.value.titleRevision as number | undefined));
+    }
+  }, [cwd]);
 
   // #10 (mirrors Chat.tsx): whether the live stream is currently rendering this
   // run, so the initial disk load defers to it instead of double-rendering.
@@ -100,6 +147,7 @@ export function MobileChat({ cwd, initialSessionId, initialTitle, onBack, isActi
     loadMoreHistory,
     loadedSessionId,
     loadedEngine,
+    loadedModel,
     loadedBot,
   } = useChatHistory(sessionId, {
     enabled: isActive,
@@ -112,11 +160,50 @@ export function MobileChat({ cwd, initialSessionId, initialTitle, onBack, isActi
   });
 
   // Send on the session's native engine. Same precedence as Chat.tsx: what the transcript's
-  // store proves outranks the persisted tab value (which is a cache and can be stale/wrong);
+  // store proves outranks the persisted value (which is a cache and can be stale/wrong);
   // the persisted value only fills what the store can't tell.
-  const engine: ChatEngine | undefined = loadedEngine ?? resolved.engine ?? undefined;
+  const engine: ChatEngine | undefined = loadedEngine ?? config.engine ?? undefined;
+  const liveSessionId = loadedSessionId || sessionId;
 
-  const noop = useCallback(() => {}, []);
+  // Effective values, defaults applied exactly as Chat.tsx does, so the pickers show
+  // what the next send will use.
+  const claudeModel = config.claudeModel ?? DEFAULT_CLAUDE_MODEL;
+  const claudeEffort = resolveClaudeEffortForModel(claudeModel, config.claudeEffort);
+  const codexModel = config.codexModel ?? DEFAULT_CODEX_MODEL;
+  const codexReasoningEffort = resolveCodexReasoningEffortForModel(codexModel, config.codexReasoningEffort);
+  const grokModel = config.grokModel ?? (loadedEngine === 'grok' ? loadedModel ?? undefined : undefined);
+  const engineModel =
+    engine === 'kimi' ? config.kimiModel : engine === 'glm' ? config.glmModel : config.deepseekModel;
+  const piThinking = usePiThinking(engine, engine === 'ollama' ? config.ollamaModel : engineModel, cwd, sessionId, engineHasKey);
+  const effectiveConfig = useMemo<MobileRunConfig>(() => ({
+    ...config,
+    claudeModel,
+    claudeEffort,
+    codexModel,
+    codexReasoningEffort,
+    grokModel,
+  }), [config, claudeModel, claudeEffort, codexModel, codexReasoningEffort, grokModel]);
+
+  // A picker changed something: apply it, and record it for the session once one exists
+  // (a new chat's choices are written together when its id arrives, below).
+  const sessionIdRef = useRef<string | null>(null);
+  sessionIdRef.current = liveSessionId ?? null;
+  const handleConfigChange = useCallback((patch: Partial<MobileRunConfig>) => {
+    setConfig((prev) => ({ ...prev, ...patch }));
+    const sid = sessionIdRef.current;
+    if (sid) void BrowserRuntime.runPromiseExit(saveSessionEngineState(cwd, runConfigToState(sid, patch)));
+  }, [cwd]);
+
+  // A new chat just got its session id: persist the engine + everything chosen so far
+  // under it (this is what the desktop's tab save does for a new tab), and tell the host.
+  const startedRef = useRef(false);
+  useEffect(() => {
+    if (!isNewChat || !liveSessionId || startedRef.current) return;
+    startedRef.current = true;
+    void BrowserRuntime.runPromiseExit(saveSessionEngineState(cwd, runConfigToState(liveSessionId, configRef.current)));
+    onSessionStarted?.(liveSessionId);
+  }, [isNewChat, liveSessionId, cwd, onSessionStarted]);
+
   const {
     drainingSubscriptions,
     isLoading,
@@ -131,17 +218,19 @@ export function MobileChat({ cwd, initialSessionId, initialTitle, onBack, isActi
     cwd,
     engine,
     planMode: false,
-    ollamaModel: resolved.ollamaModel,
-    grokModel: resolved.grokModel,
-    grokReasoningEffort: resolved.grokReasoningEffort,
-    engineModel:
-      engine === 'kimi'
-        ? resolved.kimiModel
-        : engine === 'glm'
-          ? resolved.glmModel
-          : resolved.deepseekModel,
+    ollamaModel: config.ollamaModel,
+    engineModel,
+    piThinkingLevel: piThinking.level,
+    claudeModel,
+    claudeEffort,
+    claudeFastMode: config.claudeFastMode,
+    claudeThinking: config.claudeThinking,
+    codexModel,
+    codexReasoningEffort,
+    grokModel,
+    grokReasoningEffort: config.grokReasoningEffort,
     onSessionId: setSessionId,
-    onFetchTitle: noop,
+    onFetchTitle: fetchSessionTitle,
     onSendStart: onSenderStart,
     onRunAccepted,
     onSendFailure,
@@ -157,7 +246,6 @@ export function MobileChat({ cwd, initialSessionId, initialTitle, onBack, isActi
   // Live viewer: tail the active run whenever we're viewing this session and not
   // the one currently sending. Lets a run started elsewhere (desktop / scheduled
   // task) stream live on the phone — the core "did it finish?" monitoring case.
-  const liveSessionId = loadedSessionId || sessionId;
   const liveViewerEnabled = isActive && !isLoading && !!liveSessionId;
   useLiveStream(liveSessionId, setRunMessages, liveViewerEnabled, engine, {
     onSnapshotStart: onLiveSnapshotStart,
@@ -198,7 +286,7 @@ export function MobileChat({ cwd, initialSessionId, initialTitle, onBack, isActi
   return (
     <TaskStoreContext.Provider value={taskStore}>
     {drainingSubscriptions}
-    <div className="flex h-[100dvh] flex-col bg-card">
+    <div className="relative flex h-[100dvh] flex-col bg-card">
       {/* Back bar */}
       <div className="flex flex-shrink-0 items-center gap-1 border-b border-border bg-card px-2 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <button
@@ -210,10 +298,31 @@ export function MobileChat({ cwd, initialSessionId, initialTitle, onBack, isActi
           <ChevronLeft className="h-6 w-6" />
         </button>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-medium"><SessionTitle cwd={cwd} sessionId={sessionId || ''} title={title || '…'} editable={false} /></div>
+          <div className="truncate text-sm font-medium">
+            {liveSessionId
+              ? <SessionTitle cwd={cwd} sessionId={liveSessionId} title={title || '…'} editable={false} />
+              : (title || t('mobile.newChat'))}
+          </div>
           <div className="truncate text-xs text-muted-foreground">{cwd.split('/').pop()}</div>
         </div>
+        <button
+          type="button"
+          onClick={() => setHistoryOpen(true)}
+          aria-label={t('sessions.projectSessions')}
+          className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-muted-foreground active:bg-active"
+        >
+          <History className="h-5 w-5" />
+        </button>
+        <NewChatMenu onPick={onNewChat} />
       </div>
+
+      <MobileEngineOptions
+        engine={engine}
+        config={effectiveConfig}
+        onChange={handleConfigChange}
+        onHasKeyChange={setEngineHasKey}
+        piThinking={piThinking}
+      />
 
       {/* Messages */}
       {isLoadingHistory ? (
@@ -239,8 +348,22 @@ export function MobileChat({ cwd, initialSessionId, initialTitle, onBack, isActi
         />
       )}
 
+      {historyOpen && (
+        <MobileProjectSessionsSheet
+          cwd={cwd}
+          currentSessionId={liveSessionId ?? null}
+          globalSessions={globalSessions}
+          onSelect={(session) => {
+            setHistoryOpen(false);
+            onOpenSession(session);
+          }}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
+
       {/* Composer */}
       <MobileChatInput
+        cwd={cwd}
         onSend={onSend}
         onStop={handleStop}
         isRunning={isRunning}
@@ -248,5 +371,50 @@ export function MobileChat({ cwd, initialSessionId, initialTitle, onBack, isActi
       />
     </div>
     </TaskStoreContext.Provider>
+  );
+}
+
+/**
+ * Header "+" → engine list → new chat in this project. The menu and its tap-away
+ * backdrop are `absolute` within the chat screen, NOT `fixed`: MobileApp's page track
+ * is transformed, which would make `fixed` resolve against the 200%-wide track.
+ */
+function NewChatMenu({ onPick }: { onPick: (engine: ChatEngine) => void }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-label={t('mobile.newChat')}
+        aria-expanded={open}
+        className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-muted-foreground active:bg-active"
+      >
+        <Plus className="h-6 w-6" />
+      </button>
+      {open && (
+        <>
+          <div className="absolute inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="absolute right-2 top-[calc(max(0.5rem,env(safe-area-inset-top))+2.75rem)] z-50 min-w-[180px] rounded-xl border border-border bg-popover py-1 shadow-lv2">
+            <div className="px-4 pb-1 pt-1.5 text-xs text-muted-foreground">{t('mobile.newChat')}</div>
+            {ENGINE_IDS.map((id) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onPick(id);
+                }}
+                className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-foreground active:bg-active"
+              >
+                <EngineIcon engine={id} className="h-4 w-4" />
+                {ENGINE_LABELS[id]}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </>
   );
 }

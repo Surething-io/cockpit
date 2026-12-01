@@ -60,6 +60,12 @@ interface GlobalState {
 //   - … and never more than MAX_SESSIONS.
 // The live WS feed carries only the top 20 (sliced on the WS push path).
 const MAX_SESSIONS = 100;
+/**
+ * Snapshot size the mobile list (/m) asks for: everything retained. The desktop
+ * keeps the default 20 — its sidebar dots and recent lists need only the head, and
+ * every state.json change re-pushes the whole snapshot to every open socket.
+ */
+export const FULL_SNAPSHOT_LIMIT = MAX_SESSIONS;
 const MIN_SESSIONS = 20;
 const RETENTION_WINDOW_MS = 7 * 24 * 60 * 60 * 1000; // one week
 const MAX_TEXT_LEN = 50; // max character count for title and other short labels

@@ -11,6 +11,7 @@ import {
   EngineCheck,
   EngineIcon,
   EnginePickerTrigger,
+  useKeepMenuInViewport,
 } from './engineAccents';
 import {
   loadOllamaModelsWithAutoStart,
@@ -68,6 +69,7 @@ export function OllamaModelPicker({ currentModel, onModelChange }: OllamaModelPi
   const menuRef = useRef<HTMLDivElement>(null);
   const keyInputRef = useRef<HTMLInputElement>(null);
   const [pos, setPos] = useState({ top: 0, left: 0 });
+  useKeepMenuInViewport(menuRef, open, pos.left);
   const panelTarget = usePanelPortalTarget();
 
   // Close on outside click

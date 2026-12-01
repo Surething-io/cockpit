@@ -11,6 +11,7 @@ import {
   EngineCheck,
   EngineIcon,
   EnginePickerTrigger,
+  useKeepMenuInViewport,
 } from './engineAccents';
 import type { EngineModelId } from './types';
 import { defaultRegionForLanguage } from '@cockpit/shared-utils';
@@ -145,6 +146,7 @@ export function EngineConfigPicker({
     onHasKeyChangeRef.current?.(hasKey);
   }, [hasKey]);
   const [pos, setPos] = useState({ top: 0, left: 0 });
+  useKeepMenuInViewport(menuRef, open, pos.left);
   const panelTarget = usePanelPortalTarget();
 
   // Resolve the button label on mount, not on first open: the label doubles as the key

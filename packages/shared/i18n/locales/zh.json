@@ -244,7 +244,14 @@
     "enableNotifications": "开启通知",
     "disableNotifications": "关闭通知",
     "notifyError": "无法开启通知",
-    "useMobile": "手机版"
+    "useMobile": "手机版",
+    "newChat": "新会话",
+    "voiceInput": "语音输入",
+    "voiceStop": "停止语音输入",
+    "voiceListening": "正在听…",
+    "voiceDenied": "麦克风权限被拒绝，请在浏览器设置里允许",
+    "voiceFailed": "语音输入失败：{{reason}}",
+    "quickInstructionsHint": "点一下填入输入框"
   },
   "sessions": {
     "recentSessions": "最近会话",

@@ -23,11 +23,12 @@ const HEARTBEAT_INTERVAL = Schedule.spaced("30 seconds")
  * /m SSR page via getGlobalSessionsSnapshot) and send it via the connection.
  */
 const sendGlobalState = (
-  conn: WSConnection
+  conn: WSConnection,
+  limit?: number
 ): Effect.Effect<void, WSError | FSError> =>
   Effect.gen(function* () {
     const sessions = yield* Effect.tryPromise({
-      try: () => getGlobalSessionsSnapshot(),
+      try: () => getGlobalSessionsSnapshot(limit),
       catch: (cause) =>
         new FSError({ path: GLOBAL_STATE_FILE, op: "read", cause }),
     })
@@ -85,7 +86,8 @@ const watchStateFile = (
  * sender fibers are all interrupted automatically.
  */
 export const handleGlobalState = (
-  conn: WSConnection
+  conn: WSConnection,
+  limit?: number
 ): Effect.Effect<void, WSError | FSError, Scope.Scope> =>
   Effect.gen(function* () {
     // Heartbeat
@@ -106,7 +108,7 @@ export const handleGlobalState = (
     yield* Stream.fromQueue(trigger).pipe(
       Stream.debounce("50 millis"),
       Stream.mapEffect(() =>
-        sendGlobalState(conn).pipe(
+        sendGlobalState(conn, limit).pipe(
           Effect.catchAll((e) =>
             Effect.sync(() => console.error("[ws/global-state]", e))
           )
@@ -125,11 +127,11 @@ export const handleGlobalState = (
  * entire Scope, cleaning up the heartbeat, watcher, fibers, and any pubsub
  * listeners.
  */
-export const runGlobalStateHandler = (ws: WebSocket): void => {
+export const runGlobalStateHandler = (ws: WebSocket, limit?: number): void => {
   const program = Effect.scoped(
     Effect.gen(function* () {
       const conn = yield* fromWebSocket(ws, "global-state")
-      yield* handleGlobalState(conn)
+      yield* handleGlobalState(conn, limit)
     })
   )
   // Interrupt the fiber on WS close

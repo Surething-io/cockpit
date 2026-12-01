@@ -118,7 +118,10 @@ const wss: WebSocketServer = g_ws.__cockpitWss ?? (() => {
       // Keep globalStateClients populated so broadcastToGlobalState can reach this socket
       globalStateClients.add(ws);
       ws.on('close', () => globalStateClients.delete(ws));
-      runGlobalStateHandler(ws);
+      // `?limit=N` widens the snapshot past the default 20 (the mobile list asks
+      // for everything retained). Clamped server-side by what state.json keeps.
+      const limit = Number(query.limit);
+      runGlobalStateHandler(ws, Number.isInteger(limit) && limit > 0 ? limit : undefined);
     } else if (pathname === '/ws/terminal') {
       runTerminalHandler(ws, query.projectCwd as string);
     } else if (pathname === '/ws/bash') {

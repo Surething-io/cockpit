@@ -11,6 +11,7 @@ import { onWsReconnect, sessionNumberClass, useWebSocket } from '@cockpit/shared
 import { requestSessionTitle, suggestSessionTitle } from './effect/sessionTitlesClient';
 import { acceptSessionTitle, effectiveTitle, serverTitleSnapshot, subscribeTitles, titleSnapshot, trackTitle, trackedTitles } from './sessionTitleState';
 import { titleNameProblem, type SessionTitleChange, type TitleNameProblem } from '../shared/sessionTitle';
+import { globalStateFeedUrlForPage } from './globalStateFeed';
 
 export const useSessionTitleOverrides = () => useSyncExternalStore(subscribeTitles, titleSnapshot, serverTitleSnapshot);
 export { effectiveTitle } from './sessionTitleState';
@@ -26,7 +27,10 @@ export function SessionTitlesBridge() {
       }
     }
   }, []);
-  useWebSocket({ url: '/ws/global-state', onMessage });
+  // Same URL as the page's other feed subscriber, so they share one socket (see
+  // globalStateFeed.ts). Fixed for the life of the page.
+  const [url] = useState(globalStateFeedUrlForPage);
+  useWebSocket({ url, onMessage });
   useEffect(() => onWsReconnect(() => {
     for (const { cwd, sessionId } of trackedTitles()) {
       BrowserRuntime.runFork(requestSessionTitle(cwd, sessionId).pipe(

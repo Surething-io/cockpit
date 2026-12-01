@@ -8,6 +8,7 @@ import {
   EngineCheck,
   EngineIcon,
   EnginePickerTrigger,
+  useKeepMenuInViewport,
 } from './engineAccents';
 import { formatCodexModelLabel, formatModelLabel } from './modelLabel';
 import type {
@@ -314,6 +315,7 @@ export function TraitSelect<T extends string>({
   const [pos, setPos] = useState({ top: 0, left: 0 });
   const panelTarget = usePanelPortalTarget();
   const description = items.find((item) => item.id === selected)?.description;
+  useKeepMenuInViewport(menuRef, open, pos.left);
 
   const updatePosition = () => {
     const rect = btnRef.current?.getBoundingClientRect();

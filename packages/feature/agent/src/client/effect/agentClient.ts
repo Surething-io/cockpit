@@ -74,7 +74,7 @@ const httpPutJson = <A>(
   })
 
 // ─────────────────────────────────────────────────────────
-// /api/project-state (read-only slice: per-session engine + model)
+// /api/project-state (slice: per-session engine + model)
 // ─────────────────────────────────────────────────────────
 
 export interface SessionEngineState {
@@ -83,6 +83,12 @@ export interface SessionEngineState {
   deepseekModels?: Record<string, string>
   kimiModels?: Record<string, string>
   glmModels?: Record<string, string>
+  claudeModels?: Record<string, string>
+  claudeEfforts?: Record<string, string>
+  claudeFastModes?: Record<string, boolean>
+  claudeThinkings?: Record<string, boolean>
+  codexModels?: Record<string, string>
+  codexReasoningEfforts?: Record<string, string>
   grokModels?: Record<string, string>
   grokReasoningEfforts?: Record<string, string>
 }
@@ -91,6 +97,19 @@ export const loadSessionEngineState = (
   cwd: string
 ): Effect.Effect<SessionEngineState, AppError> =>
   httpJson<SessionEngineState>(`/api/project-state?cwd=${encodeURIComponent(cwd)}`)
+
+/**
+ * Merge per-session engine/model settings into the project's session.json without
+ * touching its open-tab set. The POST handler UNIONS `sessions` and only removes ids
+ * listed in `closedSessionIds`, and keeps activeSessionId / paneSessionIds when they are
+ * omitted — so an empty `sessions` here changes nothing but the maps it carries. Used by
+ * the mobile chat, which owns no desktop tabs but must still record what a session runs on.
+ */
+export const saveSessionEngineState = (
+  cwd: string,
+  maps: SessionEngineState
+): Effect.Effect<unknown, AppError> =>
+  httpPostJson('/api/project-state', { cwd, sessions: [], ...maps })
 
 // ─────────────────────────────────────────────────────────
 // /api/session/user-messages

@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useLayoutEffect } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 import type { ChatEngine } from './types';
 
@@ -143,6 +143,28 @@ export const ENGINE_SETUP_TONE = 'text-rose-600 dark:text-rose-400';
  */
 export const ENGINE_MENU_CLASS =
   'fixed z-[9999] max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-popover py-2 shadow-lv2';
+
+/**
+ * Keep an open picker menu inside the viewport horizontally. Every picker anchors its
+ * menu at the trigger's left edge, which is right on a desktop toolbar but runs off the
+ * right side of a phone screen (/m) when the trigger sits mid-row. Applied as a transform
+ * on the measured element rather than through the caller's position state, so each
+ * picker keeps its own positioning code and gains one line.
+ */
+export function useKeepMenuInViewport(
+  menuRef: React.RefObject<HTMLElement | null>,
+  open: boolean,
+  left: number,
+) {
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!open || !el) return;
+    el.style.transform = '';
+    const r = el.getBoundingClientRect();
+    const overflow = r.right - (window.innerWidth - 8);
+    if (overflow > 0) el.style.transform = `translateX(-${Math.min(overflow, Math.max(0, r.left - 8))}px)`;
+  }, [menuRef, open, left]);
+}
 
 /** The vendor logo, in the vendor's colors. Every engine has one under /agent-icons. */
 export function EngineIcon({

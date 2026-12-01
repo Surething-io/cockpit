@@ -1,0 +1,144 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { ChevronDown, ChevronRight, Folder, X } from 'lucide-react';
+import { BrowserRuntime } from '@cockpit/effect-runtime';
+import {
+  loadGlobalInstructionsConfig,
+  loadProjectInstructionsConfig,
+  isInstructionGroup,
+  type InstructionItem,
+  type InstructionNode,
+} from '../effect/agentClient';
+
+interface MobileQuickInstructionsSheetProps {
+  cwd: string;
+  // Fill the composer (append, never overwrite). Always allowed — it sends nothing.
+  onInsert: (text: string) => void;
+  onClose: () => void;
+}
+
+/**
+ * The composer's quick-instruction list on /m — the same global + project trees the
+ * desktop QuickInstructionsPopover reads, as a bottom sheet. Read-only: creating,
+ * grouping and reordering stay on the desktop, whose popover is built for a pointer
+ * (hover flyouts, drag handles) and has no touch equivalent worth carrying here.
+ *
+ * Tapping a row only FILLS the input; the composer's send button sends. Deliberately
+ * NOT the desktop popover's behaviour (click sends, side icon fills): on a phone a stray
+ * tap while scrolling a list is common, and a fill can be undone where a sent turn
+ * cannot. The desktop keeps click-to-send — tried fill-only there and reverted it.
+ *
+ * `absolute`, not `fixed`: MobileApp's page track is transformed (see MobileChat).
+ */
+export function MobileQuickInstructionsSheet({ cwd, onInsert, onClose }: MobileQuickInstructionsSheetProps) {
+  const { t } = useTranslation();
+  const [global, setGlobal] = useState<InstructionNode[] | null>(null);
+  const [project, setProject] = useState<InstructionNode[] | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+
+  // Reloaded on every open (the sheet unmounts on close), so desktop edits show up.
+  // A failed scope reads as empty rather than blocking the other one.
+  useEffect(() => {
+    let cancelled = false;
+    BrowserRuntime.runPromiseExit(loadGlobalInstructionsConfig()).then((exit) => {
+      if (!cancelled) setGlobal(exit._tag === 'Success' ? exit.value.instructions ?? [] : []);
+    });
+    BrowserRuntime.runPromiseExit(loadProjectInstructionsConfig(cwd)).then((exit) => {
+      if (!cancelled) setProject(exit._tag === 'Success' ? exit.value.instructions ?? [] : []);
+    });
+    return () => { cancelled = true; };
+  }, [cwd]);
+
+  const toggleGroup = (key: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  const renderItem = (item: InstructionItem, indent: boolean) => (
+    <button
+      key={item.id}
+      type="button"
+      onClick={() => onInsert(item.text)}
+      className={`block w-full border-b border-border/50 px-4 py-3 text-left text-sm active:bg-active ${indent ? 'pl-10' : ''}`}
+    >
+      <span className="line-clamp-3 whitespace-pre-wrap break-words">{item.text}</span>
+    </button>
+  );
+
+  const renderScope = (scope: 'global' | 'project', label: string, nodes: InstructionNode[] | null) => {
+    // An empty scope is skipped entirely — the "nothing at all" hint covers the case
+    // where both are.
+    if (nodes && nodes.length === 0) return null;
+    return (
+      <section key={scope}>
+        <div className="sticky top-0 z-10 border-b border-border/60 bg-card px-4 py-1.5 text-xs font-medium text-muted-foreground">
+          {label}
+        </div>
+        {!nodes ? (
+          <div className="px-4 py-3 text-sm text-muted-foreground">…</div>
+        ) : (
+          nodes.map((node) => {
+            if (!isInstructionGroup(node)) return renderItem(node, false);
+            const key = `${scope}:${node.id}`;
+            const open = expanded.has(key);
+            return (
+              <div key={node.id}>
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(key)}
+                  aria-expanded={open}
+                  className="flex w-full items-center gap-2 border-b border-border/50 px-4 py-3 text-left text-sm font-medium active:bg-active"
+                >
+                  <Folder className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 truncate">{node.name}</span>
+                  <span className="text-xs text-muted-foreground">{node.items.length}</span>
+                  {open ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
+                </button>
+                {open && node.items.map((item) => renderItem(item, true))}
+              </div>
+            );
+          })
+        )}
+      </section>
+    );
+  };
+
+  const bothEmpty = global?.length === 0 && project?.length === 0;
+
+  return (
+    <div className="absolute inset-0 z-50 flex flex-col justify-end">
+      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
+      <div className="relative flex max-h-[75%] flex-col rounded-t-2xl border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-lv2">
+        <div className="flex flex-shrink-0 items-center gap-2 px-4 pb-2 pt-3">
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-medium">{t('chat.quickInstructions')}</div>
+            <div className="truncate text-xs text-muted-foreground">{t('mobile.quickInstructionsHint')}</div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t('common.close')}
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground active:bg-active"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-border">
+          {bothEmpty ? (
+            <div className="px-4 py-8 text-center text-sm text-muted-foreground">{t('chat.noQuickInstructions')}</div>
+          ) : (
+            <>
+              {renderScope('global', t('chat.globalInstructions'), global)}
+              {renderScope('project', t('chat.projectInstructions'), project)}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

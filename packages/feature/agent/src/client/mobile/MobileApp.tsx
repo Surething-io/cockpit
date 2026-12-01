@@ -3,7 +3,9 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { MobileSessionList, type OpenableSession } from './MobileSessionList';
 import { MobileChat } from './MobileChat';
+import { useGlobalSessions } from './useGlobalSessions';
 import type { GlobalSession } from '../GlobalSessionMonitor';
+import type { ChatEngine } from '../types';
 
 // Root of the mobile experience (/m). Two screens — recent-session list and a
 // single chat — laid out SIDE BY SIDE in a 2-page track. We own the horizontal
@@ -24,9 +26,18 @@ interface MobileAppProps {
 
 interface OpenSession {
   cwd: string;
-  sessionId: string;
+  // Absent while a new chat has not sent its first turn.
+  sessionId?: string;
   title?: string;
+  // Engine of a new chat (an existing session's comes from its transcript).
+  engine?: ChatEngine;
+  // Identity of the mounted chat. Fixed when the chat opens and NOT recomputed when a
+  // new chat's session id arrives — re-keying then would remount it mid-stream.
+  key: string;
 }
+
+let newChatSeq = 0;
+const sessionKey = (cwd: string, sessionId: string) => `${cwd}-${sessionId}`;
 
 // Marker stamped on the history entry pushed when a chat opens, so popstate
 // (system Back/Forward button) can tell chat-entry from list-entry.
@@ -40,7 +51,7 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
   // different session is opened (key change → genuine remount).
   const [active, setActive] = useState<OpenSession | null>(
     initialCwd && initialSessionId
-      ? { cwd: initialCwd, sessionId: initialSessionId }
+      ? { cwd: initialCwd, sessionId: initialSessionId, key: sessionKey(initialCwd, initialSessionId) }
       : null,
   );
   // Which page is settled on-screen (false = list, true = chat).
@@ -52,6 +63,7 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
   const [dragging, setDragging] = useState(false);
   const [pageWidth, setPageWidth] = useState(0);
 
+  const { sessions: globalSessions, now: globalNow } = useGlobalSessions(initialSessions);
   const pushedRef = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
   // Mirror reactive values into refs so the imperative (non-passive) touch
@@ -84,11 +96,51 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
   }, []);
 
   const handleOpen = useCallback((session: OpenableSession) => {
-    const next = { cwd: session.cwd, sessionId: session.sessionId, title: session.title };
+    const next = { cwd: session.cwd, sessionId: session.sessionId, title: session.title, key: sessionKey(session.cwd, session.sessionId) };
     setActive(next);
     setShowChat(true);
     window.history.pushState({ [CHAT_MARKER]: next }, '');
     pushedRef.current = true;
+  }, []);
+
+  // Header "+" in the chat: a blank chat in the same project. It REPLACES the chat
+  // history entry rather than pushing one — Back from a new chat returns to the list,
+  // like Back from any chat, instead of stepping through every chat opened before.
+  const handleNewChat = useCallback((engine: ChatEngine) => {
+    const cwd = activeRef.current?.cwd;
+    if (!cwd) return;
+    const next: OpenSession = { cwd, engine, key: `${cwd}-new-${++newChatSeq}` };
+    setActive(next);
+    setShowChat(true);
+    if (pushedRef.current) window.history.replaceState({ [CHAT_MARKER]: next }, '');
+    else {
+      window.history.pushState({ [CHAT_MARKER]: next }, '');
+      pushedRef.current = true;
+    }
+  }, []);
+
+  // Header history sheet: switch the open chat to another session of the project.
+  // Replaces the chat history entry for the same reason handleNewChat does.
+  const handleSwitchSession = useCallback((session: OpenableSession) => {
+    const next: OpenSession = { cwd: session.cwd, sessionId: session.sessionId, title: session.title, key: sessionKey(session.cwd, session.sessionId) };
+    setActive(next);
+    setShowChat(true);
+    if (pushedRef.current) window.history.replaceState({ [CHAT_MARKER]: next }, '');
+    else {
+      window.history.pushState({ [CHAT_MARKER]: next }, '');
+      pushedRef.current = true;
+    }
+  }, []);
+
+  // A new chat got its session id: record it on the open chat (same key — no remount)
+  // and on the history entry, so Back/Forward or a reload of state lands on the session
+  // rather than on another blank chat.
+  const handleSessionStarted = useCallback((sessionId: string) => {
+    const cur = activeRef.current;
+    if (!cur || cur.sessionId) return;
+    const next = { ...cur, sessionId };
+    setActive(next);
+    if (pushedRef.current) window.history.replaceState({ [CHAT_MARKER]: next }, '');
   }, []);
 
   // Escape hatch: remember the choice so boot.js stops auto-redirecting, then
@@ -104,7 +156,7 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
   useEffect(() => {
     if (initialCwd && initialSessionId) {
       window.history.pushState(
-        { [CHAT_MARKER]: { cwd: initialCwd, sessionId: initialSessionId } },
+        { [CHAT_MARKER]: { cwd: initialCwd, sessionId: initialSessionId, key: sessionKey(initialCwd, initialSessionId) } },
         '',
       );
       pushedRef.current = true;
@@ -117,7 +169,10 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
     const onPop = (e: PopStateEvent) => {
       const s = (e.state as Record<string, OpenSession> | null)?.[CHAT_MARKER];
       if (s) {
-        setActive({ cwd: s.cwd, sessionId: s.sessionId, title: s.title });
+        // Keep the mounted chat when the entry is the one already open (same key);
+        // entries written before keys existed fall back to cwd+session identity.
+        const key = s.key ?? (s.sessionId ? sessionKey(s.cwd, s.sessionId) : `${s.cwd}-new-${++newChatSeq}`);
+        setActive((cur) => (cur && cur.key === key ? cur : { ...s, key }));
         setShowChat(true);
         pushedRef.current = true;
       } else {
@@ -253,16 +308,21 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
         }}
       >
         <div className="h-full w-1/2 overflow-hidden">
-          <MobileSessionList onOpen={handleOpen} onUseDesktop={handleUseDesktop} initialSessions={initialSessions} />
+          <MobileSessionList onOpen={handleOpen} onUseDesktop={handleUseDesktop} sessions={globalSessions} now={globalNow} />
         </div>
         <div className="h-full w-1/2 overflow-hidden">
           {active && (
             <MobileChat
-              key={`${active.cwd}-${active.sessionId}`}
+              key={active.key}
               cwd={active.cwd}
               initialSessionId={active.sessionId}
+              initialEngine={active.engine}
               initialTitle={active.title}
               onBack={exitChat}
+              onNewChat={handleNewChat}
+              onSessionStarted={handleSessionStarted}
+              onOpenSession={handleSwitchSession}
+              globalSessions={globalSessions}
               isActive={showChat}
             />
           )}

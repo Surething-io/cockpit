@@ -46,6 +46,7 @@ function genRunId(): string {
 }
 
 import type { RunMessageUpdate, LiveHistoryRun, HistoryFailure, HistoryMessageUpdate } from './chatHistoryState';
+import { globalStateFeedUrlForPage } from './globalStateFeed';
 
 // Migrated from src/components/project/useChatStream.ts.
 
@@ -772,7 +773,9 @@ export function useChatStream(
     if (!sid || msg.data?.sessionId !== sid || !text) return;
     setSuggestion({ sessionId: sid, text });
   }, []);
-  useWebSocket({ url: '/ws/global-state', enabled: engine === 'codex', onMessage: onGlobalStateMessage });
+  // Page's feed URL, so this rides the socket the title bridge already holds (globalStateFeed.ts).
+  const [globalStateUrl] = useState(globalStateFeedUrlForPage);
+  useWebSocket({ url: globalStateUrl, enabled: engine === 'codex', onMessage: onGlobalStateMessage });
 
   // Send message
   const handleSend = useCallback(

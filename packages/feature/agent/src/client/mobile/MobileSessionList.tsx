@@ -5,7 +5,7 @@ import { SessionTitle } from '../SessionTitle';
 import { useState, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pin, Bell, BellOff, Sun, Moon } from 'lucide-react';
-import { useWebSocket, useTheme } from '@cockpit/shared-ui';
+import { useTheme } from '@cockpit/shared-ui';
 import { usePinnedSessions } from '../usePinnedSessions';
 import { usePushSubscription } from '../usePushSubscription';
 import { sortSessionsForDisplay } from '../sessionOrder';
@@ -20,37 +20,26 @@ export interface OpenableSession {
 }
 
 // Touch-friendly session list for /m, with two entries:
-//   - Recent: the realtime /ws/global-state feed (cross-project, sorted, top 20).
+//   - Recent: the realtime /ws/global-state feed (cross-project, sorted, every
+//     retained session — up to 100).
 //   - Pinned: user's "常用会话" (/api/pinned-sessions via usePinnedSessions).
 interface MobileSessionListProps {
   onOpen: (session: OpenableSession) => void;
   onUseDesktop: () => void;
-  // SSR snapshot from /m page.tsx — paints the list with the HTML instead of
-  // waiting for JS + hydration + the WS handshake. The first /ws/global-state
-  // frame replaces it.
-  initialSessions?: GlobalSession[];
+  // The /ws/global-state feed (useGlobalSessions, owned by MobileApp) and the
+  // moment its last frame arrived, which relative times are cut against.
+  sessions: GlobalSession[];
+  now: number;
 }
 
 type Tab = 'recent' | 'pinned';
 
-export function MobileSessionList({ onOpen, onUseDesktop, initialSessions }: MobileSessionListProps) {
+export function MobileSessionList({ onOpen, onUseDesktop, sessions, now }: MobileSessionListProps) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<Tab>('recent');
-  const [sessions, setSessions] = useState<GlobalSession[]>(() => initialSessions ?? []);
-  const [now, setNow] = useState(() => Date.now());
   const { pinnedSessions } = usePinnedSessions();
   const { supported: pushSupported, isSubscribed, busy: pushBusy, subscribe, unsubscribe } = usePushSubscription();
   const { resolvedTheme, setTheme } = useTheme();
-
-  const handleMessage = useCallback((msg: unknown) => {
-    const parsed = msg as { type?: string; data?: { sessions?: GlobalSession[] } };
-    if (parsed.type !== 'global-state') return;
-    if (!parsed.data) return;
-    setSessions(parsed.data.sessions || []);
-    setNow(Date.now());
-  }, []);
-
-  useWebSocket({ url: '/ws/global-state', onMessage: handleMessage });
 
   const formatTime = useCallback((timestamp: number) => {
     const minutes = Math.floor((now - timestamp) / 60000);

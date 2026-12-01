@@ -1,4 +1,4 @@
-**Skills** are reusable work instructions you load with `/` in any Agent tab. The AI uses them together with the current request and conversation context; follow-up turns can build on the goals, constraints, and authorizations already discussed. OpenCockpit ships **16 visible built-in Skills** (`/qa /spec /design /pair /fx /ex /go /cg /cc /cr`, plus `/html /new-branch /skillify /ss /dl /bot`); you can also write your own as `SKILL.md` files and install them the same way. Both flavours live in the same `/` menu.
+**Skills** are reusable work instructions you load with `/` in any Agent tab. The AI uses them together with the current request and conversation context; follow-up turns can build on the goals, constraints, and authorizations already discussed. OpenCockpit ships **17 visible built-in Skills** (`/qa /spec /design /pair /fx /ex /go /cg /cc /cr /rf`, plus `/html /new-branch /skillify /ss /dl /bot`); you can also write your own as `SKILL.md` files and install them the same way. Both flavours live in the same `/` menu.
 
 > Don't confuse these with the slash menu inside **Notes** (the project-notes editor), which is a formatter palette for headings, lists, tables and so on. The chat input only recognises Skills — typing `/` there opens a menu listing the built-ins plus any installed `/skill-name`.
 
@@ -16,6 +16,7 @@
 | **`/cg`** | CodeGraph project exploration | ❌ | ❌ |
 | **`/cc`** | Cockpit CLI: browsers, terminal observation, codegraph | If the target remains unclear | ❌ (operates the CLI) |
 | **`/cr`** | Full code review (static + dynamic) | ❌ | ❌ (produces findings, no edits) |
+| **`/rf`** | Find what makes the code harder to change; root-cause fix plan | For the plan and calls only you can make | ✅ Only after you approve the plan |
 | **`/html`** | Build an interactive local React app wired to the [bash SDK](/en/docs/agent/html-apps/) | Confirms the app and directory first | ✅ Yes |
 | **`/new-branch`** | Cut and verify a clean branch from the latest `origin/main` | If naming or working-tree state needs a choice | ❌ (git only) |
 | **`/skillify`** | Assess and distil a proven workflow into a reusable Skill | For the save directory if missing | ✅ If worth extracting |
@@ -160,6 +161,19 @@ Use when a PR is done and you want one complete review pass — both static corr
 
 It's a self-contained methodology with no external tooling; tiny changes use one reviewer, while the default separates static and dynamic review. Dynamic modeling depends on the surfaces touched; `hard` explicitly requests one reviewer per dynamic slice. Typically paired with [`/go`](#go-land-the-change) — `/go` lands the change, `/cr` does the quality pass.
 
+## `/rf` — Find what makes the code harder to change
+
+Use it when: a directory keeps getting harder to change, or a change has grown and you want to know what to clean up before (or after) landing it.
+
+```text
+/rf src/server
+/rf review the current branch's refactoring debt
+```
+
+`/rf` reviews from four independent angles in clean subagents — **knowledge written in more than one place**, **code that should not be there** (dead code, half migrations, defensive branches nobody decided on), **decisions in the wrong place**, and **boundaries and contracts**. The reviewers of the last two also get architecture maps from the code graph (layers, cycles, entry point → writes, most complex functions). The report opens with a diagram, then groups the findings under 2–6 root causes, each marked *now / follow-up / not worth it*, with a recommended default.
+
+Reply with a plain yes to apply the recommended plan, or name causes or findings. Fix mode plans batches first, marks a snapshot before each batch and undoes a batch that goes red. A fix is accepted only if it leaves **less code with quality no worse** — tests, invariants and the architecture measures are compared before and after. It never commits.
+
 ## `/ss` — Find a past session
 
 Use when you remember what a conversation was about, but not which project, engine or day it happened in.
@@ -205,6 +219,7 @@ A typical investigation task combines Skills:
 /fx why is the endpoint slow?                  ← analyse
 /go add a Redis cache with 60s TTL             ← execute
 /cr review this change                         ← review
+/rf packages/cache                             ← clean up what the change left harder
 ```
 
 The right entry point depends on what you have:
@@ -218,6 +233,7 @@ The right entry point depends on what you have:
 - If you want a programming partner for exploration, design, coding, review, or verification → `/pair`
 - If the plan is ready → `/go`
 - If a change is done and needs review → `/cr`
+- If code keeps getting harder to change, or a change keeps growing → `/rf`
 - If you need an earlier conversation back → `/ss`
 - If the work belongs in another project or on another engine → `/dl`
 

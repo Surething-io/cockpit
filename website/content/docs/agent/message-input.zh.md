@@ -58,7 +58,7 @@ AI 收到目录列表 + 你的备注。从聊天里给 AI 提供系统事实最�
 
 在输入框开头打 `/`,菜单弹出来,分成两段:
 
-- **Commands**(内置) —— `/qa`、`/fx`、`/ex`、`/go`、`/cg`、`/cc`、`/cr`(见 [AI 模式命令](/zh/docs/agent/skills/))。
+- **Commands**(内置) —— `/qa`、`/fx`、`/ex`、`/go`、`/cg`、`/cc`、`/cr`、`/rf`(见 [AI 模式命令](/zh/docs/agent/skills/))。
 - **Skills**(你装过的) —— `/你的-skill-名`(见 [Skills](/zh/docs/agent/skills/#custom-skills))。
 
 输入即过滤。`Tab` 或 `Enter` 把选中命令插入输入 —— 然后你打实际消息,回车发送。

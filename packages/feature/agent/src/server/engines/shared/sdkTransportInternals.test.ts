@@ -22,7 +22,9 @@ describe('Claude SDK transport internals used by waitForSdkChildExit', () => {
   });
 
   it('ProcessTransport has waitForExit() and tracks the child as `process`', () => {
-    expect(bundle).toMatch(/async waitForExit\(\)\{[^]{0,200}this\.process\.exitCode/);
+    // 0.3.331 read `this.process.exitCode` directly; 0.3.333 aliases it first
+    // (`let e=this.process;if(!e||e.exitCode===0…`). Either way the child is `process`.
+    expect(bundle).toMatch(/async waitForExit\(\)\{[^]{0,200}this\.process\b[^]{0,60}\.exitCode/);
   });
 
   it('returns at once for a child that already exited, and is bounded otherwise', async () => {

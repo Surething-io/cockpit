@@ -168,8 +168,11 @@ FAIL=0
 # /api/version must also report the new version string (not empty) — the
 # handler used to read process.cwd()/package.json which silently returned
 # empty when the prod-install was running from outside the repo.
+# Compare against package.json, never a hardcoded prefix: a "1\.0\." grep
+# silently failed every probe once the line moved to 1.1.x.
+VER=$(node -p "require('./package.json').version")
 VERSION_BODY=$(curl -fsS "http://localhost:$SMOKE_PORT/api/version") || FAIL=1
-echo "$VERSION_BODY" | grep -q "1\.0\." || { echo "version body unexpected: $VERSION_BODY"; FAIL=1; }
+echo "$VERSION_BODY" | grep -qF "\"version\":\"$VER\"" || { echo "expected $VER, got: $VERSION_BODY"; FAIL=1; }
 curl -fsS "http://localhost:$SMOKE_PORT/api/commands?cwd=$PWD"                                                >/dev/null || FAIL=1
 curl -fsS "http://localhost:$SMOKE_PORT/api/projectGraph/file-functions?cwd=$PWD&path=packages/feature/explorer/src/server/codeMap/types.ts" >/dev/null || FAIL=1
 # First-run path. $SMOKE_HOME is a fresh dir, so this instance has no projects —
@@ -430,8 +433,11 @@ npm view @surething/cockpit version
 gh release view v1.0.x --repo Surething-io/cockpit --json name,publishedAt,url
 
 # 3. Website changelog has the new entry at the top
-curl -s --http1.1 "https://opencockpit.dev/en/changelog/" | grep -oE 'v1\.0\.[0-9]+' | head -3
-curl -s --http1.1 "https://opencockpit.dev/zh/changelog/" | grep -oE 'v1\.0\.[0-9]+' | head -3
+VER=$(node -p "require('./package.json').version")
+for l in en zh; do
+  curl -s --http1.1 "https://opencockpit.dev/$l/changelog/" | grep -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -1 \
+    | grep -qx "v$VER" && echo "$l ok" || echo "❌ $l changelog top is not v$VER"
+done
 
 # 4. Sanity: no "Full Changelog: …compare…" tail in the release body
 gh release view v1.0.x --repo Surething-io/cockpit --json body --jq .body | tail -c 200

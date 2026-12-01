@@ -1,6 +1,6 @@
 # rf converge — when review findings keep coming
 
-Input: review findings, usually from several rounds (`/cr` reports, PR comments, a pasted
+Input: review findings, usually from several rounds (code-review reports, PR comments, a pasted
 list). Symptom: each round's finding is fixed by one more branch, so the next round finds
 the next case. Cause: a principle nobody wrote down, approximated one example at a time —
 usually around a mechanism the change itself added. The diagnosis is the cause, not the

@@ -19,7 +19,7 @@ REPORT = [                                # in this order, nothing else
     "plan",          # the findings regrouped by ROOT CAUSE — what the engineer actually picks
     "decisions",     # everything waiting on the engineer, in one place, each with a ★ default:
                      #   product calls, "Branches for you to classify", conflicts with written rules
-    "notes",         # Unverifiable · Bugs seen (for /cr) · Read / Angles / Sources / Maps path
+    "notes",         # Unverifiable · Bugs seen (for a code review) · Read / Angles / Sources / Maps path
     "next",          # one line, in the engineer's language: reply yes to fix the recommended
                      #   plan, or name root causes (①③) or finding numbers. Someone else's
                      #   change → offer review comments
@@ -128,6 +128,6 @@ def format_gate(report) -> list[str]:       # countable checks only; never judge
 - Findings are not capped: removals are cheap and certain, structural ones are expensive —
   both belong on the list, ranked, so neither crowds out the other.
 - A correctness bug is not a finding — it goes to "Bugs seen". A contract that fails open
-  for old consumers is a finding (evolution) and also goes to /cr.
+  for old consumers is a finding (evolution) and also goes to "Bugs seen".
 - Language = the engineer's; identifiers and `file:line` unchanged. No essays; a blank line
   before every heading and around every code block.

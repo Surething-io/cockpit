@@ -53,7 +53,7 @@ knowledge, and acceptance on **less code, quality no worse**.
 ```python
 def scope_of(target):
     if picks_findings(target): return Fix        # a yes, "①③", "3 5" after an rf report → fix.md
-    if names_findings(target): return Findings   # /cr reports, PR comments → converge.md first
+    if names_findings(target): return Findings   # code-review reports, PR comments → converge.md first
     if names_a_change(target): return Change     # "pr", "#123", branch, commit, "this change"
     if target == "audit":      return Repo       # whole tree
     if names_a_path(target):   return Area

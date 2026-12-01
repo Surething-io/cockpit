@@ -44,7 +44,7 @@ export function MobileChatInput({ cwd, onSend, onStop, isRunning, disabled }: Mo
   }, [lang]);
   const speech = useSpeechInput({ lang, onTranscript });
   const toggleDictation = useCallback(() => {
-    if (!speech.listening) dictationBaseRef.current = input;
+    if (!speech.active) dictationBaseRef.current = input;
     speech.toggle();
   }, [speech, input]);
 
@@ -103,9 +103,11 @@ export function MobileChatInput({ cwd, onSend, onStop, isRunning, disabled }: Mo
           onClick={speech.clearError}
           className="mb-1.5 block w-full truncate text-left text-xs text-red-500"
         >
-          {speech.error === 'not-allowed' || speech.error === 'service-not-allowed'
-            ? t('mobile.voiceDenied')
-            : t('mobile.voiceFailed', { reason: speech.error })}
+          {speech.error === 'unsupported'
+            ? t('mobile.voiceUnsupported')
+            : speech.error === 'not-allowed'
+              ? t('mobile.voiceDenied')
+              : t('mobile.voiceFailed', { reason: speech.error })}
         </button>
       )}
       <div className="flex items-end gap-1.5">
@@ -121,10 +123,14 @@ export function MobileChatInput({ cwd, onSend, onStop, isRunning, disabled }: Mo
         <button
           type="button"
           onClick={toggleDictation}
-          aria-label={speech.listening ? t('mobile.voiceStop') : t('mobile.voiceInput')}
-          aria-pressed={speech.listening}
+          aria-label={speech.active ? t('mobile.voiceStop') : t('mobile.voiceInput')}
+          aria-pressed={speech.active}
           className={`flex h-11 w-10 flex-shrink-0 items-center justify-center rounded-full active:scale-95 ${
-            speech.listening ? 'animate-pulse bg-red-500 text-white' : 'text-muted-foreground active:bg-active'
+            speech.listening
+              ? 'animate-pulse bg-red-500 text-white'
+              : speech.active
+                ? 'bg-red-500/40 text-white'
+                : 'text-muted-foreground active:bg-active'
           }`}
         >
           <Mic className="h-5 w-5" />
@@ -135,7 +141,7 @@ export function MobileChatInput({ cwd, onSend, onStop, isRunning, disabled }: Mo
         value={input}
         onChange={(e) => {
           // Typing takes over from dictation; otherwise the next result would overwrite the edit.
-          if (speech.listening) speech.stop();
+          if (speech.active) speech.stop();
           setInput(e.target.value);
         }}
         onKeyDown={handleKeyDown}

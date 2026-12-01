@@ -60,7 +60,9 @@ does both tracks.
                           │ merge accomplices, place ✗#n │
                           └──────────────┬───────────────┘
                                          ▼
-                          heading+verdict → diagram → findings → coverage
+          heading+verdict → diagram → findings → outside → coverage
+                                         ▼
+              fix plan  §5 — appended by the main session, marked as its own
 ```
 
 ---
@@ -72,9 +74,16 @@ does both tracks.
 
 ```python
 def run_cr(target, user_args):
-    intent = requirements_only(target)          # PR text / requirement / commit message;
-                                                # never the dev session's rationale
-    tier = choose_tier(target, user_args)
+    intent = frozen_intent(target)              # round 1: requirements_only(target) — PR text /
+                                                # requirement / commit message, never the dev
+                                                # session's rationale. Later rounds reuse the
+                                                # round-1 text VERBATIM: invariants, mechanisms
+                                                # and fixes added since are not intent
+    snap = mark_snapshot(target)                # §1.1 — POST /api/snapshots/mark
+    prev = last_mark(conversation)              # from the previous "## Review" heading, if any
+    diff = Full(target) if prev is None else Increment(prev, snap, base=merge_base(target))
+    registered = registered_residuals()         # flat list, one line each, no rationale
+    tier = choose_tier(diff, user_args)
     scopes = {
         "single":  [Scope("all")],
         "default": [Scope("static"), Scope("dynamic")],
@@ -82,7 +91,7 @@ def run_cr(target, user_args):
     }[tier]
     # tier == "hard" and no slices → note "no dynamic slice, fan-out degenerates to 1 static"
 
-    reports = parallel(spawn_clean(PROMPT.format(target, intent, s)) for s in scopes)
+    reports = parallel(spawn_clean(PROMPT.fill(diff, intent, registered, s)) for s in scopes)
 
     for r in reports:
         while (errors := format_gate(r)):        # §4 — countable checks only
@@ -96,9 +105,7 @@ def choose_tier(target, user_args):
     if clearly_tiny(target): return "single"     # size only — dynamic-surface is the
     return "default"                             # reviewer's call; unsure → default
 
-PROMPT = """Read this skill (<absolute path to this file>); review {diff range};
-the change intends: {intent}; running tests is <allowed / not allowed>.
-Apply §2 to {scope}, triage it yourself, emit a ReviewerReport (§3)."""
+PROMPT = BRIEF_TEMPLATE                          # §1.2 — filled in verbatim, nothing added
 ```
 
 ```python
@@ -124,8 +131,74 @@ def assemble(reports):
                                                   # (incl. the > 5 findings index, §4),
                   diagram,                        # together with the coverage block
                   [f.block for f in findings],
+                  outside(reports),               # union, deduped by file:line, verbatim
                   coverage(reports))
 ```
+
+### 1.1 Snapshot and increment
+
+Each round marks the tree with Cockpit's shadow snapshots (the project's own .git is never
+touched; uncommitted and untracked work is included):
+
+```bash
+curl -sS --fail-with-body -X POST "{{BASE_URL}}/api/snapshots/mark" \
+  -H "Content-Type: application/json" \
+  -d '{"cwd": "<abs repo path>", "label": "cr round <N>"}'      # → { hash }
+```
+
+- The main session takes both marks and passes them in the brief; the reviewer never calls
+  `/mark` (it stays read-only and only reads `range-diff`).
+- Round 1 reviews `git diff <base>` (merge-base with the target branch) as before, and
+  records its mark.
+- Round N reviews the increment between the two marks:
+  `GET {{BASE_URL}}/api/snapshots/range-diff?cwd=<abs>&base=<prev mark>&head=<this mark>`
+  — JSON per file (status, ± lines, old/new content); re-request with `&file=<path>` when
+  `contentDeferred` is set. The reviewer may read the cumulative `git diff <base>` for
+  context; a finding must sit in the increment, be activated by it, or be a regression the
+  increment causes in the cumulative change.
+- The heading carries the mark: `## Review: <target> (round N, mark <hash:10>)` — that is
+  how the next round finds `prev`.
+- Fall back to a full review, and say why in the heading, when the mark call fails
+  (snapshots suspended, or not running under Cockpit) or `prev` is gone (snapshots are kept
+  for a limited time).
+
+### 1.2 Brief — fill in verbatim, add nothing
+
+Every reviewer, in-process subagent or a session delegated with `/dl`, gets exactly this:
+
+```text
+Read and follow <absolute path to this SKILL.md>. You are the clean reviewer (§2).
+Your scope: <all | static | dynamic | slice: <name>>. Write the report in <user's language>;
+identifiers and file:line unchanged.
+
+## Change under review
+Repo: <abs path>   Branch: <name>   PR: <url or "none">
+Round <N>. <Round 1:  review `git diff <base>` plus untracked files.>
+           <Round ≥2: review the increment
+            {{BASE_URL}}/api/snapshots/range-diff?cwd=<abs>&base=<prev mark>&head=<this mark>;
+            read `git diff <base>` for context only.>
+
+## Intent (round 1 text, unchanged)
+<requirements_only(target) — PR text / requirement / commit message, copied from round 1>
+
+## Already registered — report only if this change makes one worse
+<one line per residual, no rationale; "none" if empty>
+
+## Constraints
+Read-only: no edits, commits, pushes, PR comments or external writes; do not call /mark.
+Tests: <exact commands> | not allowed.   <environment limits the user stated, or omit>
+
+## Output
+The report exactly as §4 says.
+```
+
+Anything not in this template — focus areas ("please assess …"), earlier rounds' findings or
+how they were fixed, invariants written while fixing, call-graph entry points or line numbers,
+a test list, a restated report format — does not go in. Each of these aims the reviewer at the
+author's newest mechanism, and the next round then reviews whatever the last fix added (P1).
+If you believe the reviewer needs something else, the intent is incomplete: tell the user
+instead of adding it to the brief. A user request to "generate review instructions" means
+filling in this template.
 
 ---
 
@@ -136,6 +209,10 @@ def review(scope):
     static_surface  = all_changes(diff)
     dynamic_surface = slices_touching(diff, "state | timing | concurrency | retries | cross-process hop")
     # A judges as-written; B judges over-time. Same spot can be in both.
+    if diff.is_increment:                        # round ≥ 2, §1.1
+        static_surface  = all_changes(diff.increment)
+        dynamic_surface = slices_touching(diff.increment, ...)       # same archetypes
+        # read the cumulative diff to understand; judge only what the increment changes
 
     findings = []
     if scope in ("all", "static"):
@@ -220,6 +297,9 @@ def revert_counterfactual(f):
     if harmless_if_reverted(f):      return "activated"    # this change made it reachable
     return "pre-existing"
     # never blank; unsure → likeliest + what would settle it. Orthogonal to severity.
+    # pre-existing AND not activated → not a finding; it goes to the "outside" list (§4)
+    # unless it defeats the stated intent (the change cannot deliver its promise while it
+    # stands) — then it stays a finding, Why: "blocks intent: <how>"
 
 def rate(f):
     if f.impact == "big" and (f.probability != "negligible" or f.irreversible):
@@ -272,10 +352,14 @@ Webhook dedup (this change)
 ## 4. Report format and gate
 
 ```python
-REPORT = [                                  # exactly these four parts, nothing else
-    "heading+verdict",   # "## Review: <target>" + "<N> findings (🔴a 🟡b ⚪c). Worst: <Consequence verbatim>"
+REPORT = [                                  # exactly these five parts, nothing else
+    "heading+verdict",   # "## Review: <target> (round N, mark <hash:10>)" +
+                         # "<N> findings (🔴a 🟡b ⚪c). Worst: <Consequence verbatim>"
+                         # — counts only introduced / activated / intent-blocking findings
     "diagram",           # §3; unmarked if no findings
     "findings",          # one block each, sorted
+    "outside",           # pre-existing, not activated: one line each, no block, not counted;
+                         # omitted when empty
     "coverage",          # ```text block
 ]
 # > 5 findings → index before the diagram, a Markdown list, one item per finding:
@@ -294,10 +378,15 @@ def format_gate(report) -> list[str]:          # countable checks only; never ju
         if body.has_sub_bullets():             errors.append(f"#{f.n}: sub-bullets")
         if f.block.heading != f"### #{f.n} {f.severity} {f.consequence}":
                                                errors.append(f"#{f.n}: heading ≠ Consequence")
+        if f.origin == "pre-existing" and "blocks intent" not in f.why:
+                                               errors.append(f"#{f.n}: pre-existing, not intent-"
+                                                             "blocking → move to outside")
+    for line in report.outside.lines():
+        if len(line) > 120:                    errors.append("outside: one line per item, ≤ 120")
     for line in report.coverage.slice_lines():
         if words(line.name) > 6:               errors.append(f"coverage: '{line.name}' > 6 words")
     if report.diagram.marks_per_finding() > 1: errors.append("a ✗#n marked more than once")
-    if report.has_parts_outside(REPORT):       errors.append("content outside the four parts")
+    if report.has_parts_outside(REPORT):       errors.append("content outside the five parts")
     return errors
 ```
 
@@ -320,6 +409,15 @@ Fix:    key on the delivery id alone; add a test that redelivers the same payloa
 
 `Break` may carry a flat zoom-in of at most 3 lines when the mechanism needs it.
 
+Outside block — only when non-empty; severity is still rated (§3) so a serious old problem
+stays visible, but it is registered, not fixed in this change:
+
+```text
+Seen outside this change (pre-existing, not activated — register, don't fix here)
+🔴 queue.ts:88 — When a job times out after its side effect, the retry repeats the effect
+🟡 parse.ts:31 — When the input is empty, the error names the wrong field
+```
+
 Coverage block — always present, one slice per line, marks `✗#n` / `✓` / `— not modelled:`:
 
 ```text
@@ -330,6 +428,77 @@ S3 retry after handler crash      — not modelled: no retry path in diff
 ```
 
 Static-only reviewer → `slices: none (static only)`.
+
+---
+
+## 5. After the report — the fix plan (main session)
+
+The reviewers' report ends at coverage and is relayed untouched (P2). The main session then
+**always appends a fix plan** in the same message, under its own heading so it never reads as a
+reviewer's verdict — a list of findings with no next step leaves the user picking one by one.
+Written in the user's language, like the report:
+
+````
+---
+## Fix plan (main session — not a review finding)
+```text
+① <cause, one line>                         #<n> #<m>
+   fix   <one change at the cause>  · ~<lines> · new review surface: <…>
+   when  this PR | separate PR (why)
+#<k>  <fix> · this PR
+```
+★ Recommended: <which groups in this PR, in what order; what goes separate; what is only registered>
+Reply with a plain yes in your language to apply it, or name groups (①②) / findings (#n).
+````
+
+Built only from the findings' own Break / Fix lines — no new analysis, no re-rating. No
+findings → no plan; only "outside" items → one line "nothing to fix in this change; N
+registered". When the user replies, apply the chosen groups by the same rules:
+
+```python
+def plan_fixes(report):
+    for item in report.outside:
+        register(item)                  # wherever the project tracks issues, or the PR's
+                                        # residual list;
+                                        # fixed here only if the user names it
+    groups = group_by_cause(report.findings)  # findings one missing rule explains → one group;
+                                              # the rest stay single. Round ≥ 2: a finding in a
+                                              # class the last fix covered only by example →
+                                              # say "the last round fixed an example"
+    for g in groups:
+        fix = design_fix(g)             # at the cause only if ALL three hold — else patch each
+                                        # symptom minimally here and register the cause:
+        # 1. the cause lives in code this change wrote or modified, not shared or old code
+        # 2. the fix adds no mechanism (below) and touches no module the diff didn't
+        # 3. it is not much larger than patching the symptoms one by one
+        # the same class back two rounds running → recommend /rf (converge.md), not a wider
+        # fix inside this review loop
+        if fix.adds_mechanism:          # new state, persisted shape, error / status code,
+                                        # background or retry path, or an edit in a module
+                                        # the diff didn't touch
+            ask_user("this PR or a separate one?", default="separate")
+        if fix.root_outside_diff:       # "fix the root cause" whose root is shared or old code
+            contain_minimally_here(); propose_separate_pr(fix.root)
+        fix.cost += "new review surface: <what the next round will now have to review>"
+    present(groups)                     # the appended plan above; a plain yes applies the
+                                        # ★ groups, naming ①② or #n applies those
+    if diff_grew_well_past(round_1) or touches_new_module():
+        recommend("/rf before the next round")   # the scope is growing, not converging
+    if no introduced/activated 🔴 remains:
+        recommend("commit now; another round is optional")   # say it, don't only offer fixes
+
+# Findings from /rf on an in-flight change pass the same gate: rf's plan marks each root
+# cause "now" or "follow-up", and only "now" goes into this change. Accepting the
+# recommendation means the "now" causes, not every finding in the report.
+```
+
+Why: every mechanism added to fix a finding becomes the next round's review surface, and
+each round then finds the edges of the last fix. Fixing pre-existing problems "while we're
+here" makes a small change grow round after round even when every finding is correct — the
+reviewer is right each time, the scope is not. The opposite failure is fixing only the
+example a reviewer named, so the next round reports the next example of the same class. A
+cause fixed inside the change's own code ends that loop; a cause chased into shared or old
+code restarts the first one — hence the three conditions.
 
 ---
 
@@ -344,4 +513,8 @@ assert blank line before "## Review"; index (> 5 findings) is a "- " list, one p
 assert every behavioural claim rests on real code / source, not a proxy            # P3
 assert diagram arrows == real control flow; each ✗#n once, right-hand column       # P4
 assert every slice ✓ / ✗#n / not-modelled; every finding has an Origin             # coverage
+assert brief == §1.2 template filled in, nothing added; round ≥ 2 → intent is round 1's
+       verbatim and the increment between two main-session marks was reviewed      # §1.1, §1.2
+assert pre-existing, non-activated, non-blocking → outside list, not a finding      # §3, §4
+assert findings > 0 → a fix plan follows the report, headed as the main session's   # §5
 ```

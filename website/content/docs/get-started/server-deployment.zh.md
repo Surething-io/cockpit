@@ -132,4 +132,63 @@ sudo systemctl stop opencockpit
 sudo npm install -g @surething/cockpit@PREVIOUS_VERSION && sudo systemctl start opencockpit
 ```
 
+### 受管安装的网页更新
+
+如果 Cockpit 和更新器分别由用户级 systemd 服务运行，可以用 npm 包附带的
+`bin/managed-npm-updater.mjs`，复用 Cockpit 已安装的 Node，并使用 Ubuntu 自带的
+GNU tar。更新器会在新目录中准备 npm 正式版，然后重启 Cockpit 并检查新版本。
+健康检查失败时会恢复上一版。
+
+安装目录由服务账户持有，通过 `COCKPIT_INSTALL_BASE` 指定，默认为
+`~/.local/share/opencockpit-server`。目录下要有存放版本的 `releases/`，
+以及指向当前版本的 `current` 符号链接。Cockpit 服务通过 `current/bin/cockpit`
+启动。新建受管安装时，以服务账户执行以下命令。已有受管安装可以沿用原目录。
+
+```bash
+managed_root="$HOME/.local/share/opencockpit-server"
+install -d -m 0700 "$managed_root/releases"
+release=$(mktemp -d "$managed_root/releases/initial.XXXXXX")
+npm install -g --prefix "$release" --include=optional @surething/cockpit@latest &&
+  ln -s "$release" "$managed_root/current"
+```
+
+将用户级 `opencockpit.service` 的启动命令设为 `current/bin/cockpit` 的绝对路径，
+并加上 `--port 3457 --no-open`。从同一 npm 版本的 `lib/node_modules/@surething/cockpit/bin/` 复制
+`managed-npm-updater.mjs`、`update-control.mjs` 和 `instanceLock.mjs` 到 `releases/` 以外的同一个
+固定目录。更新服务的 `ExecStart` 设为
+`/绝对路径/node /绝对路径/managed-npm-updater.mjs`。升级更新器时同时替换这三个
+文件，再重启更新服务。两个服务使用相同的 `COCKPIT_TOKEN` 和绝对
+`COCKPIT_HOME`，更新器的 `COCKPIT_UPDATE_ORIGIN` 填公网 HTTPS 源地址。
+更新器默认使用 `ExecStart` 中的 Node 和同目录下的 npm，可通过
+`COCKPIT_NODE` 指定其他 Node 路径。
+
+新版 Cockpit 使用安装目录里的私有 Unix 套接字提交更新任务，网页走常规的
+Cockpit HTTPS 反代。通过 SSH 执行 `current/bin/cockpit update` 也会使用
+同一更新服务，即使 Cockpit 本身已停止。
+
+已有受管安装先升级更新服务。迁移期可保留下面的 HAProxy 规则，旧版页面
+可继续通过 `127.0.0.1:3459` 更新。保留 `Host`、`Origin` 和认证凭据，
+将 `X-Forwarded-Proto` 设置为 `https`，并用单个已验证的客户端地址设置
+`X-Forwarded-For`。
+
+```haproxy
+    use_backend cockpit_npm_updater if METH_POST { path -m str /api/update }
+```
+
+为更新器后端单独设置等待时间。
+
+```haproxy
+backend cockpit_npm_updater
+    timeout server 8m
+    server updater 127.0.0.1:3459
+```
+
+依赖安装最多等待 7 分钟，代理等待 8 分钟，给下载和校验正式包预留时间。
+更新器为 npm 的用户配置和全局配置使用不同路径，并优先使用已有的依赖缓存。
+更新日志位于服务账户的 `~/.cockpit/logs/updater.log`，或 `COCKPIT_HOME` 下
+的对应路径。
+
+手动恢复时，先检查该日志和用户级服务状态，停止 Cockpit，把 `current`
+指回保留的上一版，再启动同一个用户级服务。
+
 遇到启动或访问错误，可按状态码排查。 [常见问题与排查](/zh/docs/reference/faq/)

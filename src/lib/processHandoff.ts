@@ -19,11 +19,10 @@
  * Plain module (not Effect): outside EFFECT.md's enforced globs — src/app/api/**
  * and src/lib/effect/** — same as src/lib/auth.ts.
  */
-import { copyFileSync, mkdirSync } from "fs"
-import { join } from "path"
 import { spawn } from "child_process"
 import { createServer } from "net"
 import { COCKPIT_DIR, sanitizedSpawnEnv } from "@cockpit/shared-utils"
+import { stageLocalUpdater } from "../../bin/update-control.mjs"
 
 export interface HandoffOptions {
   /** Install directory (COCKPIT_ROOT) — where bin/updater.mjs lives. */
@@ -37,6 +36,7 @@ export interface HandoffOptions {
    * gone. Omit to run without a progress channel.
    */
   readonly statusPort?: number
+  readonly updateId?: string
 }
 
 /**
@@ -64,18 +64,17 @@ export function pickFreePort(): Promise<number | undefined> {
 
 /**
  * Stage the helper outside the install directory and launch it detached.
- * Returns its pid. Throws if the script cannot be staged.
+ * Returns after the helper owns the installation lock.
  */
-export function spawnHandoff(opts: HandoffOptions): number | undefined {
-  const { installRoot, fromVersion, restartOnly, statusPort } = opts
+export async function spawnHandoff(opts: HandoffOptions): Promise<number | undefined> {
+  const { installRoot, fromVersion, restartOnly, statusPort, updateId } = opts
+  const processState = globalThis as { __cockpitHandedOffPid?: number }
+  if (processState.__cockpitHandedOffPid) throw new Error("A Cockpit handoff is already running")
 
   // Copy out of the install directory before running: `npm i -g` replaces that
   // directory wholesale and would delete the script mid-run. Harmless for a
   // restart, but keeping one path avoids two subtly different behaviours.
-  const updaterDir = join(COCKPIT_DIR, "updater")
-  const updaterPath = join(updaterDir, "updater.mjs")
-  mkdirSync(updaterDir, { recursive: true })
-  copyFileSync(join(installRoot, "bin", "updater.mjs"), updaterPath)
+  const updaterPath = stageLocalUpdater(installRoot, COCKPIT_DIR)
 
   const args = [
     updaterPath,
@@ -86,6 +85,7 @@ export function spawnHandoff(opts: HandoffOptions): number | undefined {
   ]
   if (restartOnly) args.push("--restart-only")
   if (statusPort) args.push("--status-port", String(statusPort))
+  if (updateId) args.push("--update-id", updateId)
 
   const child = spawn(process.execPath, args, {
     // Never the install dir: on Windows a process's cwd blocks that directory
@@ -101,17 +101,37 @@ export function spawnHandoff(opts: HandoffOptions): number | undefined {
     }),
     detached: true,
     windowsHide: true,
-    stdio: "ignore",
+    stdio: ["ignore", "ignore", "ignore", "ipc"],
   })
-  child.unref()
 
   // Exempt it from server.mjs's exit-time child cleanup. That hook runs
   // `pkill -P <server pid>`, and `detached: true` does NOT sever the
   // parent/child link — it only moves the child to a new session and process
   // group. Without this the server kills the process that was supposed to
   // bring it back, leaving the machine with no server at all.
-  ;(globalThis as { __cockpitHandedOffPid?: number }).__cockpitHandedOffPid =
-    child.pid
+  processState.__cockpitHandedOffPid = child.pid
 
-  return child.pid
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const ready = AbortSignal.timeout(5_000)
+      ready.addEventListener("abort", () => reject(new Error("Updater did not acknowledge the handoff")), { once: true })
+      child.once("error", reject)
+      child.once("exit", (code) => reject(new Error(`Updater exited before accepting the handoff (${code})`)))
+      child.once("message", (message) => {
+        if (typeof message === "object" && message !== null && "ready" in message && message.ready === true) resolve()
+        else reject(new Error(
+          typeof message === "object" && message !== null && "error" in message && typeof message.error === "string"
+            ? message.error : "Updater refused the handoff",
+        ))
+      })
+    })
+    return child.pid
+  } catch (error) {
+    delete processState.__cockpitHandedOffPid
+    child.kill()
+    throw error
+  } finally {
+    if (child.connected) child.disconnect()
+    child.unref()
+  }
 }

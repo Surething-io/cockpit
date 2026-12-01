@@ -44,7 +44,7 @@ export const POST = handler((req) =>
       })
     }
 
-    yield* Effect.try({
+    yield* Effect.tryPromise({
       try: () =>
         spawnHandoff({
           installRoot,

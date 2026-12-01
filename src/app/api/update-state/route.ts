@@ -16,22 +16,23 @@
  */
 import { Effect } from "effect"
 import { readFile } from "fs/promises"
-import { join } from "path"
 import { handler, ok } from "@cockpit/effect-runtime/server"
 import { COCKPIT_DIR } from "@cockpit/shared-utils"
+import { updatePaths, updateStateFile, validUpdateId } from "../../../../bin/update-control.mjs"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
-const STATE_PATH = join(COCKPIT_DIR, "update-state.json")
+const { logPath } = updatePaths(COCKPIT_DIR)
 
-export const GET = handler(() =>
+export const GET = handler((req) =>
   Effect.gen(function* () {
-    // Read and parse inside the same tryPromise: a JSON.parse in a later
-    // Effect.map would throw as a DEFECT, which orElseSucceed does not catch,
-    // and a half-written file (the updater writes it non-atomically) would 500.
+    const id = new URL(req.url).searchParams.get("job")
+    if (id !== null && !validUpdateId(id)) return ok({ state: null, logPath }, 400)
+    const statePath = updateStateFile(COCKPIT_DIR, id)
+    // Also tolerate older updaters that did not write this record atomically.
     const state = yield* Effect.tryPromise(async () => {
-      const raw = await readFile(STATE_PATH, "utf-8")
+      const raw = await readFile(statePath, "utf-8")
       return JSON.parse(raw) as Record<string, unknown>
     }).pipe(
       // Absent, unreadable or mid-write all mean the same thing here: nothing
@@ -39,6 +40,6 @@ export const GET = handler(() =>
       Effect.orElseSucceed(() => null)
     )
 
-    return ok({ state, logPath: join(COCKPIT_DIR, "logs", "updater.log") })
+    return ok({ state, logPath, serverTime: Date.now() })
   })
 )

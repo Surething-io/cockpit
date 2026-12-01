@@ -1,15 +1,15 @@
 import { createServer } from 'http';
 import { createGzip, constants as zlibConstants } from 'zlib';
 import { exec, execSync } from 'child_process';
-import { homedir } from 'os';
 import { writeFileSync, mkdirSync, readFileSync, realpathSync, unlinkSync } from 'fs';
-import { join, dirname, resolve } from 'path';
+import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import next from 'next';
 import { rotateIfLarge } from './bin/rotateLog.mjs';
 import { acquireInstanceLock } from './bin/instanceLock.mjs';
 import { installNativeHost, registerInstance } from './bin/bridgeInstall.mjs';
 import { randomBytes } from 'crypto';
+import { managedInstallRoot, registerLocalUpdatePeer, resolveCockpitHome } from './bin/update-control.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 process.env.COCKPIT_ROOT = __dirname;
@@ -28,9 +28,7 @@ process.env.COCKPIT_BRIDGE_TOKEN = randomBytes(24).toString('hex');
 let unregisterBridgeInstance = null;
 
 // Data dir (COCKPIT_HOME-aware) — single source for the instance lock + server.json.
-const cockpitHome = process.env.COCKPIT_HOME
-  ? resolve(process.env.COCKPIT_HOME.replace(/^~(?=$|\/)/, homedir()))
-  : join(homedir(), '.cockpit');
+const cockpitHome = resolveCockpitHome();
 
 // Normalize a data-dir path for comparison (resolve symlinks) so a symlinked COCKPIT_HOME
 // doesn't read as a different home and defeat the single-instance guard. Falls back to the raw
@@ -287,6 +285,10 @@ if (!process.env.COCKPIT_FORCE) {
   releaseInstanceLock = lock.release;
 }
 
+if (!dev && !managedInstallRoot(__dirname)) {
+  process.once('exit', registerLocalUpdatePeer(__dirname));
+}
+
 const app = next({ dev });
 const handle = app.getRequestHandler();
 
@@ -388,12 +390,16 @@ app.prepare().then(async () => {
   //
   // We ALWAYS overwrite any inbound x-cockpit-local first: without this a remote
   // client could send the header and impersonate a local admin.
+  // A separate marker records HTTPS authentication for an opted-in managed
+  // installation. Its updater still checks the configured public origin.
   // ============================================
   const LOCAL_HEADER = 'x-cockpit-local';
   const markLocalRequest = (req) => {
     const gi = gateInput(req, false);
     const isLocal = !gi.forwarded && auth.isLoopbackAddr(gi.remoteAddr);
     req.headers[LOCAL_HEADER] = isLocal ? '1' : '0';
+    req.headers['x-cockpit-authenticated-update'] =
+      !isLocal && auth.tokenEnabled() && gi.isHttps && req.headers.origin ? '1' : '0';
   };
 
   // ============================================

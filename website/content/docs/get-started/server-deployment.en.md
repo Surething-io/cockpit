@@ -132,4 +132,69 @@ sudo systemctl stop opencockpit
 sudo npm install -g @surething/cockpit@PREVIOUS_VERSION && sudo systemctl start opencockpit
 ```
 
+### Web updates for a managed installation
+
+An installation that runs Cockpit and its updater as separate user-level systemd
+services can use the bundled `bin/managed-npm-updater.mjs` with the same Node
+installation as Cockpit and Ubuntu's GNU tar. The updater stages the official
+npm release in a new directory, then restarts the Cockpit service and checks
+the new build. It restores the previous release if that health check fails.
+
+This setup expects the service account to own an installation directory
+(`COCKPIT_INSTALL_BASE`, defaulting to `~/.local/share/opencockpit-server`)
+with a `releases/` directory and a `current` symlink to the active release.
+For a new managed installation, run this as the service account. An existing
+managed installation can keep its current layout.
+
+```bash
+managed_root="$HOME/.local/share/opencockpit-server"
+install -d -m 0700 "$managed_root/releases"
+release=$(mktemp -d "$managed_root/releases/initial.XXXXXX")
+npm install -g --prefix "$release" --include=optional @surething/cockpit@latest &&
+  ln -s "$release" "$managed_root/current"
+```
+
+Set the user-level `opencockpit.service` to use the absolute path to
+`current/bin/cockpit` with `--port 3457 --no-open`. Copy
+`managed-npm-updater.mjs`, `update-control.mjs`, and `instanceLock.mjs` from the
+same release's `lib/node_modules/@surething/cockpit/bin/` into a stable
+directory outside `releases/`. Set the updater unit's `ExecStart` to
+`/absolute/path/to/node /absolute/path/to/managed-npm-updater.mjs`. Replace
+all three files together and restart the updater unit when upgrading the updater.
+Give both services the same `COCKPIT_TOKEN` and absolute `COCKPIT_HOME`.
+Set `COCKPIT_UPDATE_ORIGIN` to the public HTTPS origin.
+The updater uses the Node binary in `ExecStart` and the npm beside it.
+`COCKPIT_NODE` can override that Node path.
+
+Use the normal Cockpit HTTPS proxy for new installations. Cockpit submits
+updates through a private Unix socket in the installation directory. Over SSH,
+`current/bin/cockpit update` uses the same updater, even when Cockpit is stopped.
+
+On an existing managed installation, upgrade the updater first. Keep the
+HAProxy rule below during migration so older browsers can update through
+`127.0.0.1:3459`. Preserve `Host`, `Origin`, and the authentication credentials.
+Set `X-Forwarded-Proto` to `https` and set `X-Forwarded-For` to the verified
+client IP as a single address.
+
+```haproxy
+    use_backend cockpit_npm_updater if METH_POST { path -m str /api/update }
+```
+
+Define the backend with its own timeout.
+
+```haproxy
+backend cockpit_npm_updater
+    timeout server 8m
+    server updater 127.0.0.1:3459
+```
+
+The updater allows npm up to seven minutes to install dependencies. The
+proxy's eight-minute timeout leaves time to download and verify the release.
+Managed updates use distinct npm user and global configuration paths, and
+reuse cached dependencies when available. See `~/.cockpit/logs/updater.log`
+under the service account, or the equivalent path under `COCKPIT_HOME`.
+
+For manual recovery, check the log and user-level unit status. Stop Cockpit,
+point `current` back at the previous release, and start the same unit.
+
 For startup and access errors, see [FAQ & Troubleshooting](/en/docs/reference/faq/).

@@ -3,14 +3,11 @@
 // app code; that one cannot be shared here without pulling TS into the CLI, but
 // there is no reason for the .mjs side to hold two copies of it.
 //
-// Keep the two in sync: COCKPIT_HOME wins, `~` expands, and the path is
-// resolved so a relative value behaves.
-import { homedir } from 'os';
-import { join, resolve } from 'path';
+// The updater and all plain-JS entry points use the same path resolution.
+import { join } from 'path';
+import { resolveCockpitHome } from './update-control.mjs';
 
-export const COCKPIT_HOME_DIR = process.env.COCKPIT_HOME
-  ? resolve(process.env.COCKPIT_HOME.replace(/^~(?=$|\/)/, homedir()))
-  : join(homedir(), '.cockpit');
+export const COCKPIT_HOME_DIR = resolveCockpitHome();
 
 export const SERVER_JSON_PATH = join(COCKPIT_HOME_DIR, 'server.json');
 export const LOG_DIR = join(COCKPIT_HOME_DIR, 'logs');

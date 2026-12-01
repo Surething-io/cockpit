@@ -1,11 +1,11 @@
 // Out-of-process updater. Started detached by POST /api/update, runs while the
 // server is down, and brings it back up afterwards.
 //
-// SELF-CONTAINED BY REQUIREMENT — do not add imports of cockpit's own modules.
+// SELF-CONTAINED BY REQUIREMENT — only import modules also copied out by processHandoff.ts.
 // This script is copied out to <cockpitHome>/updater/ before being run, because
 // `npm i -g` replaces the whole install directory underneath it. A script
 // running from that directory, or importing anything inside it, can vanish
-// mid-execution. Node builtins only.
+// mid-execution. The copied files use only Node builtins.
 //
 // Why an external process at all: a process cannot reinstall the package it is
 // running from. On Windows that is a hard block (node-pty's pty.node/conpty.node
@@ -18,10 +18,11 @@
 // losing the token would silently turn a tunnel-exposed instance into an open
 // one, so it must never be re-derived from defaults.
 import { spawn, spawnSync } from 'child_process';
-import { appendFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from 'fs';
+import { appendFileSync, mkdirSync, openSync, readFileSync, rmSync } from 'fs';
 import { createServer } from 'http';
-import { createRequire } from 'module';
-import { dirname, join } from 'path';
+import { basename, dirname, join } from 'path';
+import { fileURLToPath } from 'node:url';
+import { acquireLocalUpdate, canonicalPath, checkUpdateBinaries, createUpdateRecord, updateJob, updatePaths, waitForUpdateHealth } from './update-control.mjs';
 
 const PKG = '@surething/cockpit';
 const EXIT_WAIT_MS = 30_000;
@@ -54,14 +55,14 @@ const statusPort = Number(arg('status-port', '0')) || 0;
 // environment from whatever shell the user happens to be in, which silently
 // drops the token and leaves the instance open.
 const restartOnly = process.argv.includes('--restart-only');
+const offline = process.argv.includes('--offline');
 
 if (!installRoot || !cockpitHome) {
   console.error('updater: --root and --home are required');
   process.exit(2);
 }
 
-const logPath = join(cockpitHome, 'logs', 'updater.log');
-const statePath = join(cockpitHome, 'update-state.json');
+const { logPath } = updatePaths(cockpitHome);
 
 function log(line) {
   const stamped = `[${new Date().toISOString()}] ${line}\n`;
@@ -70,28 +71,11 @@ function log(line) {
   } catch { /* logging must never abort an update */ }
 }
 
-// The previous run's timings, read BEFORE we overwrite the file. `installMs` is
-// the only anchor the UI has for "how long will this take" — carry it forward
-// even through a failed run, or one bad update erases the baseline for good.
-function readPrevState() {
-  try {
-    return JSON.parse(readFileSync(statePath, 'utf8'));
-  } catch {
-    return null;
-  }
-}
-const prevState = readPrevState();
-const prevInstallMs = Number(prevState?.installMs) || Number(prevState?.prevInstallMs) || null;
-
-// Mirrored in memory so the status server can answer without touching the disk.
-let currentState = {};
-
-function writeState(patch) {
-  currentState = { from: fromVersion, target, pid: process.pid, prevInstallMs, ...patch };
-  try {
-    writeFileSync(statePath, JSON.stringify(currentState, null, 2));
-  } catch { /* best effort */ }
-}
+const mode = restartOnly ? 'restart' : 'update';
+const job = { ...updateJob(fromVersion, arg('update-id', undefined) ?? undefined), mode, target, pid: process.pid };
+const recordError = (error) => log(`Could not record update status: ${error.message}`);
+let record;
+const writeState = (patch) => record?.write(patch);
 
 /**
  * Serve the live update state to the browser while the server is down.
@@ -117,7 +101,7 @@ function startStatusServer() {
         'access-control-allow-origin': '*',
         'cache-control': 'no-store',
       });
-      res.end(JSON.stringify(currentState));
+      res.end(JSON.stringify(record.state));
     });
     srv.on('error', (e) => log(`status server unavailable: ${e.message}`));
     srv.listen(statusPort, '127.0.0.1', () => log(`status server on 127.0.0.1:${statusPort}`));
@@ -136,6 +120,10 @@ async function finish(code) {
       statusServer.close();
     } catch { /* exiting anyway */ }
   }
+  const staged = dirname(fileURLToPath(import.meta.url));
+  if (basename(staged).startsWith('run-') && canonicalPath(dirname(staged)) === canonicalPath(join(cockpitHome, 'updater'))) {
+    try { rmSync(staged, { recursive: true, force: true }); } catch { /* cleanup is best effort */ }
+  }
   process.exit(code);
 }
 
@@ -151,68 +139,7 @@ function pidAlive(pid) {
   }
 }
 
-/**
- * Which bundled agent CLIs are missing their platform-specific native binary.
- *
- * DUPLICATED from scripts/agentBinaries.mjs — change both together. This file
- * cannot import it: it runs from <cockpitHome>/updater/ precisely because
- * `npm i -g` deletes the install directory mid-run (see the header).
- *
- * Resolution is anchored at installRoot rather than import.meta.url. This
- * script lives OUTSIDE the install tree, so resolving from its own location
- * would search <cockpitHome>/updater/node_modules and report "missing" every
- * single time — which, given what the caller does about it, would mean
- * uninstalling and reinstalling cockpit on every update.
- */
-function missingAgentBinaries() {
-  const missing = [];
-  let req;
-  try {
-    req = createRequire(join(installRoot, 'package.json'));
-  } catch {
-    // Install tree unreadable — same answer as everything missing.
-    return ['Claude', 'Codex', 'Grok'];
-  }
-
-  const dirOf = (name) => {
-    try {
-      return dirname(req.resolve(`${name}/package.json`));
-    } catch {
-      return null;
-    }
-  };
-
-  const base = `${process.platform}-${process.arch}`;
-  // linux ships glibc and musl variants of the Claude binary under distinct package names.
-  const claudeVariants = process.platform === 'linux' ? [base, `${base}-musl`] : [base];
-  const hasClaude = claudeVariants.some((variant) => {
-    const dir = dirOf(`@anthropic-ai/claude-agent-sdk-${variant}`);
-    if (!dir) return false;
-    const bin = join(dir, 'claude');
-    return existsSync(bin) || existsSync(`${bin}.exe`);
-  });
-  if (!hasClaude) missing.push('Claude');
-
-  // Codex nests its binary under a Rust target triple; scan vendor/ rather than
-  // reproducing codex-sdk's private platform->triple table. No musl split here.
-  let hasCodex = false;
-  const codexDir = dirOf(`@openai/codex-${base}`);
-  if (codexDir) {
-    try {
-      hasCodex = readdirSync(join(codexDir, 'vendor')).some((target) => {
-        const bin = join(codexDir, 'vendor', target, 'bin', 'codex');
-        return existsSync(bin) || existsSync(`${bin}.exe`);
-      });
-    } catch { /* no vendor dir — same answer as missing */ }
-  }
-  if (!hasCodex) missing.push('Codex');
-
-  const grokDir = dirOf('@xai-official/grok');
-  const grokName = process.platform === 'win32' ? 'grok-native.exe' : 'grok-native';
-  if (!grokDir || !existsSync(join(grokDir, 'bin', grokName))) missing.push('Grok');
-
-  return missing;
-}
+const missingAgentBinaries = () => checkUpdateBinaries(installRoot);
 
 function readInstalledVersion() {
   try {
@@ -291,6 +218,15 @@ function heapArgs(env = process.env) {
   return override > 0 ? [`--max-old-space-size=${Math.floor(override)}`] : [];
 }
 
+let replacementPid;
+async function stopReplacement() {
+  if (!replacementPid || !pidAlive(replacementPid)) return;
+  try { process.kill(replacementPid, 'SIGTERM'); } catch { /* already stopped */ }
+  const deadline = Date.now() + 5_000;
+  while (pidAlive(replacementPid) && Date.now() < deadline) await sleep(POLL_MS);
+  if (pidAlive(replacementPid)) throw new Error('The replacement is still running; could not roll back safely');
+}
+
 function startServer() {
   try {
     mkdirSync(join(cockpitHome, 'logs'), { recursive: true });
@@ -299,6 +235,8 @@ function startServer() {
       cwd: installRoot,
       env: {
         ...process.env,
+        COCKPIT_HOME: cockpitHome,
+        COCKPIT_UPDATE_PARENT: String(process.pid),
         // Inherited env carries the original PORT/token/host. Only the
         // supervision mode and the browser-opening behaviour change: the user
         // is already looking at the page that triggered this.
@@ -310,9 +248,11 @@ function startServer() {
       windowsHide: true,
       stdio: ['ignore', fd, fd],
     });
+    replacementPid = child.pid;
+    child.on('error', (error) => log(`Failed to start Cockpit: ${error.message}`));
     child.unref();
     log(`server respawned, pid ${child.pid}`);
-    return true;
+    return Boolean(replacementPid);
   } catch (e) {
     log(`failed to respawn server: ${e.message}`);
     return false;
@@ -344,15 +284,15 @@ const MANUAL_FIX = `npm uninstall -g ${PKG} && npm install -g ${PKG}`;
  * the only channel left to tell the user what to run.
  */
 async function repairAgentBinaries() {
-  let missing = missingAgentBinaries();
+  let missing = await missingAgentBinaries();
   if (!missing.length) return { ok: true };
 
   log(`native ${missing.join(' and ')} binary missing after install — repairing`);
-  writeState({ ...currentState, phase: 'repairing' });
+  writeState({ phase: 'repairing' });
 
   // Non-destructive first: --force re-reifies the tree without removing it.
   await runNpm(['install', '-g', `${PKG}@${target}`, '--include=optional', '--force']);
-  if (!missingAgentBinaries().length) {
+  if (!(await missingAgentBinaries()).length) {
     log('repaired with --force');
     return { ok: true };
   }
@@ -361,13 +301,10 @@ async function repairAgentBinaries() {
   await runNpm(['uninstall', '-g', PKG]);
   const reinstall = await runNpm(['install', '-g', `${PKG}@${target}`, '--include=optional']);
   if (!reinstall.ok) {
-    log(`reinstall after uninstall FAILED (${reinstall.reason}) — restoring ${fromVersion}`);
-    if (fromVersion !== 'unknown') {
-      await runNpm(['install', '-g', `${PKG}@${fromVersion}`, '--include=optional']);
-    }
+    log(`reinstall after uninstall FAILED (${reinstall.reason})`);
     return { ok: false, reason: `reinstall failed: ${reinstall.reason}` };
   }
-  missing = missingAgentBinaries();
+  missing = await missingAgentBinaries();
   if (!missing.length) {
     log('repaired with uninstall + reinstall');
     return { ok: true };
@@ -380,16 +317,27 @@ async function repairAgentBinaries() {
 
 async function main() {
   mkdirSync(join(cockpitHome, 'logs'), { recursive: true });
-  const mode = restartOnly ? 'restart' : 'update';
+  const lock = acquireLocalUpdate(installRoot, serverPid);
+  record = createUpdateRecord(cockpitHome, job, recordError, lock.ok);
+  if (!lock.ok) {
+    writeState({ phase: 'failed', error: lock.reason, finishedAt: Date.now() });
+    if (process.send) await new Promise((resolve) => process.send({ error: lock.reason }, resolve));
+    await finish(1);
+    return;
+  }
+  process.once('exit', lock.release);
   log(
     restartOnly
       ? `--- restart start (server pid ${serverPid}) ---`
       : `--- update start: ${fromVersion} -> ${target} (server pid ${serverPid}) ---`
   );
-  writeState({ mode, phase: 'waiting-for-exit', startedAt: Date.now() });
+  writeState({ phase: 'waiting-for-exit' });
   // Up before the wait loop: the old server is still holding the main port for
   // ~300ms, so the browser can hand over to this channel without a visible gap.
   startStatusServer();
+  if (process.send) await new Promise((resolve, reject) => {
+    process.send({ ready: true }, (error) => error ? reject(error) : resolve());
+  });
 
   // 1. Wait for the server to release the install directory.
   const deadline = Date.now() + EXIT_WAIT_MS;
@@ -420,74 +368,73 @@ async function main() {
   }
 
   const installStartedAt = Date.now();
-  writeState({ mode, phase: 'installing', startedAt: installStartedAt });
+  writeState({ phase: 'installing' });
   const install = await runNpm(['install', '-g', `${PKG}@${target}`, '--include=optional']);
-  // Measured on the success path only — a failed install stops early and would
-  // poison the baseline with a number the next run cannot be compared against.
   const installMs = install.ok ? Date.now() - installStartedAt : null;
+  if (!install.ok) return rollback(install.reason);
 
-  if (!install.ok) {
-    // 3a. Roll back to the version we came from. npm may have already removed
-    //     the old tree, so leaving it as-is can mean no cockpit at all.
-    log(`install failed (${install.reason}) — rolling back to ${fromVersion}`);
-    // Published before the rollback npm run, not after: rolling back is a
-    // second full install, so without this the UI would sit on "installing" for
-    // twice the expected time with no idea anything had gone wrong.
-    writeState({ mode, phase: 'rolling-back', startedAt: installStartedAt, error: install.reason });
-    const rollback =
-      fromVersion !== 'unknown'
-        ? await runNpm(['install', '-g', `${PKG}@${fromVersion}`, '--include=optional'])
-        : { ok: false, reason: 'unknown previous version' };
-    const restarted = startServer();
-    writeState({
-      mode,
-      phase: 'failed',
-      startedAt: installStartedAt,
-      error: install.reason,
-      rolledBack: rollback.ok,
-      restarted,
-      finishedAt: Date.now(),
-    });
-    log(`--- update failed; rollback ${rollback.ok ? 'ok' : 'FAILED'} ---`);
-    await finish(1);
-    return;
-  }
-
-  // 3b. Installed — but not necessarily complete. See repairAgentBinaries.
-  const repair = await repairAgentBinaries();
-
+  const repair = await repairAgentBinaries().catch((error) => ({ ok: false, reason: error.message }));
+  if (!repair.ok) return rollback(repair.reason, MANUAL_FIX);
   const installed = readInstalledVersion();
-  log(`installed version now: ${installed} (install took ${installMs}ms)`);
-  writeState({ mode, phase: 'restarting', startedAt: installStartedAt, installed, installMs });
-
-  const restarted = startServer();
-  const succeeded = restarted && repair.ok;
+  if (!installed) return rollback('The installed package version is unknown');
+  if (!offline) {
+    writeState({ phase: 'restarting', installed });
+    if (!startServer()) return rollback('The updated server could not start');
+    try {
+      await verifyServer(installed);
+    } catch (error) {
+      // The spawned process may already hold the package files.
+      await stopReplacement();
+      return rollback(error.message);
+    }
+  }
   writeState({
-    mode,
-    phase: succeeded ? 'done' : 'failed',
-    startedAt: installStartedAt,
-    installed,
-    installMs,
-    restarted,
-    claudeBinary: repair.ok,
-    // Same version means npm had nothing newer to give — not an error.
-    unchanged: installed === fromVersion,
-    ...(succeeded
-      ? {}
-      : {
-          error: repair.ok ? 'the server did not come back up' : repair.reason,
-          fixCommand: repair.ok ? undefined : MANUAL_FIX,
-        }),
-    finishedAt: Date.now(),
+    phase: 'done', installed, installMs, restarted: !offline,
+    unchanged: installed === fromVersion, finishedAt: Date.now(),
   });
-  log(`--- update ${succeeded ? 'complete' : 'FAILED'} ---`);
-  await finish(succeeded ? 0 : 1);
+  log(`--- update complete: ${installed} ---`);
+  await finish(0);
 }
+
+async function verifyServer(version) {
+  if (!version) throw new Error('The installed package version is unknown');
+  let buildId;
+  try { buildId = readFileSync(join(installRoot, '.next-prod', 'BUILD_ID'), 'utf8').trim(); } catch {}
+  const host = process.env.COCKPIT_HOST;
+  const address = !host || host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
+  const port = process.env.PORT || process.env.COCKPIT_PORT || 3457;
+  const authority = address.includes(':') ? `[${address}]` : address;
+  const token = process.env.COCKPIT_TOKEN;
+  await waitForUpdateHealth(async () => {
+    const response = await fetch(`http://${authority}:${port}/api/health`, {
+      signal: AbortSignal.timeout(2_000), redirect: 'error',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+    return response.ok ? response.json() : null;
+  }, { version, buildId, previousPid: serverPid, home: cockpitHome });
+}
+
+async function rollback(reason, fixCommand) {
+  log(`Update failed: ${reason}`);
+  writeState({ phase: 'rolling-back', error: reason });
+  const restored = fromVersion !== 'unknown'
+    && (await runNpm(['install', '-g', `${PKG}@${fromVersion}`, '--include=optional'])).ok;
+  const restarted = !offline && startServer();
+  const rolledBack = restored && (offline
+    ? readInstalledVersion() === fromVersion && (await missingAgentBinaries().catch(() => ['unknown'])).length === 0
+    : restarted && await verifyServer(fromVersion).then(() => true, () => false));
+  writeState({
+    phase: 'failed', error: reason, rolledBack, restarted, fixCommand,
+    installed: readInstalledVersion(), finishedAt: Date.now(),
+  });
+  await finish(1);
+}
+
 
 main().catch(async (e) => {
   log(`updater crashed: ${e && e.stack ? e.stack : e}`);
   // Never leave the user without a server because the updater itself broke.
-  const restarted = startServer();
+  const restarted = !offline && (pidAlive(replacementPid) || (!pidAlive(serverPid) && startServer()));
   writeState({ phase: 'failed', error: String(e), restarted, finishedAt: Date.now() });
   await finish(1);
 });

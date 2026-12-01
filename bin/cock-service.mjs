@@ -17,7 +17,7 @@ import { fileURLToPath } from 'url';
 import { SERVER_JSON_PATH, LOG_DIR, SERVER_LOG_PATH, COCKPIT_HOME_DIR } from './cockpitHome.mjs';
 import { rotateIfLarge } from './rotateLog.mjs';
 import { heapArgs } from './heapLimit.mjs';
-import { missingAgentBinaries } from '../scripts/agentBinaries.mjs';
+import { canonicalPath, managedInstallRoot, readUpdateState, requestManagedUpdate, stageLocalUpdater, updateJob, updatePaths, UPDATE_PROTOCOL, UPDATE_WAIT_MS } from './update-control.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(__dirname, '..');
@@ -53,7 +53,7 @@ function defaultPort() {
  * happens to hold the port — reads as "not running", matching the
  * single-instance guard in server.mjs.
  */
-async function probe(port, timeoutMs = 1000) {
+async function probe(port, timeoutMs = 1000, expectedHome = COCKPIT_HOME_DIR) {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/health`, {
       signal: AbortSignal.timeout(timeoutMs),
@@ -61,6 +61,7 @@ async function probe(port, timeoutMs = 1000) {
     if (!res.ok) return null;
     const body = await res.json();
     if (body?.app !== 'cockpit') return null;
+    if (expectedHome && body.home && canonicalPath(body.home) !== canonicalPath(expectedHome)) return null;
     return body;
   } catch {
     return null;
@@ -326,63 +327,26 @@ async function hasTokenGate(port) {
 // update
 // ─────────────────────────────────────────────────────────
 
-const PKG = '@surething/cockpit';
-/** Install + rollback + respawn; generous because npm is the slow part. */
 const UPDATE_TIMEOUT_MS = 5 * 60_000;
 
-function runNpm(args) {
-  const r = spawnSync('npm', args, {
-    stdio: 'inherit',
-    // On Windows npm is npm.cmd, a batch file. Node 18.20+/20.12+ refuses to
-    // spawn .cmd without a shell (CVE-2024-27980) — without this the call fails
-    // to launch rather than merely returning a non-zero status.
-    shell: process.platform === 'win32',
-  });
-  if (r.error) {
-    console.error(`\n✗ Could not run npm: ${r.error.message}`);
-    console.error('  Cockpit updates itself through the global npm install, so npm must be on PATH.');
+async function updateOffline() {
+  try {
+    const { version } = JSON.parse(readFileSync(join(PROJECT_ROOT, 'package.json'), 'utf8'));
+    const job = updateJob(version);
+    const updater = stageLocalUpdater(PROJECT_ROOT, COCKPIT_HOME_DIR);
+    const child = spawn(process.execPath, [
+      updater, '--offline', '--root', PROJECT_ROOT, '--home', COCKPIT_HOME_DIR,
+      '--from', version, '--update-id', job.updateId,
+    ], { stdio: 'ignore', cwd: COCKPIT_HOME_DIR, windowsHide: true });
+    await new Promise((resolve, reject) => {
+      child.once('spawn', resolve);
+      child.once('error', reject);
+    });
+    return waitForUpdateResult({ ...job, ...updatePaths(COCKPIT_HOME_DIR) }, COCKPIT_HOME_DIR);
+  } catch (error) {
+    console.error(`Could not start the Cockpit updater: ${error.message}`);
     return 1;
   }
-  // spawnSync reports a failure to *launch* through `error` with a null status;
-  // checking only `status` would turn that into a silent exit(1).
-  return r.status ?? 1;
-}
-
-/**
- * Install directly with npm. Only valid when no server is running: replacing
- * the install directory under a live process breaks it — on POSIX the moment
- * Next lazily imports a chunk npm has deleted, and on Windows immediately,
- * because node-pty's dlopen'd .node files are locked.
- */
-async function updateOffline() {
-  console.log(`Updating ${PKG}...`);
-  const installArgs = ['install', '-g', `${PKG}@latest`, '--include=optional'];
-  let status = runNpm(installArgs);
-
-  // An in-place `npm i -g` can drop an agent's platform-specific native binary
-  // (an optional dependency) when its version bumps — see
-  // scripts/agentBinaries.mjs. A clean uninstall + reinstall reliably refetches
-  // it, so chat is never left silently broken.
-  let missing = status === 0 ? missingAgentBinaries() : [];
-  if (missing.length) {
-    console.log(`Native ${missing.join(' and ')} binary missing after update — reinstalling to repair...`);
-    runNpm(['uninstall', '-g', PKG]);
-    status = runNpm(installArgs);
-  }
-
-  if (status === 0) {
-    let version = 'unknown';
-    try {
-      version = JSON.parse(readFileSync(resolve(PROJECT_ROOT, 'package.json'), 'utf8')).version;
-    } catch { /* report what we can */ }
-    console.log(`\nUpdated to v${version}`);
-    missing = missingAgentBinaries();
-    if (missing.length) {
-      console.error(`\nWarning: the native ${missing.join(' and ')} CLI binary is still missing; ${missing.length > 1 ? 'those engines' : 'that engine'} will not work.`);
-      console.error(`Fix manually: npm uninstall -g ${PKG} && npm install -g ${PKG}`);
-    }
-  }
-  return status;
 }
 
 /**
@@ -399,14 +363,36 @@ async function updateOffline() {
  * was needed.
  */
 export async function update() {
+  const managed = managedInstallRoot(PROJECT_ROOT);
+  if (managed) {
+    try {
+      const { status, body } = await requestManagedUpdate(managed);
+      if (status >= 400) {
+        console.error(`Update refused: ${body.error ?? `HTTP ${status}`}`);
+        return 1;
+      }
+      return waitForUpdateResult(body, dirname(body.statePath));
+    } catch {
+      console.error('The managed update service is unavailable. Check its systemd unit over SSH.');
+      return 1;
+    }
+  }
   const running = await findRunning();
-  if (!running) return updateOffline();
+  if (!running) {
+    const port = readRecord()?.port || defaultPort();
+    if (await probe(port, 1000, null)) {
+      console.error('A Cockpit instance is already listening on this port. Use its COCKPIT_HOME before updating.');
+      return 1;
+    }
+    return updateOffline();
+  }
 
   console.log(`Cockpit is running (pid ${running.pid}) — updating in place.`);
   let res;
   try {
     res = await fetch(`http://127.0.0.1:${running.port}/api/update`, {
       method: 'POST',
+      headers: { 'X-Cockpit-Update-Protocol': String(UPDATE_PROTOCOL) },
       signal: AbortSignal.timeout(5000),
     });
   } catch {
@@ -424,6 +410,9 @@ export async function update() {
     return 1;
   }
 
+  const job = await res.json().catch(() => ({}));
+  if (job.updateId) return waitForUpdateResult(job, COCKPIT_HOME_DIR);
+  // Compatibility with installed servers that predate tagged update results.
   console.log('Installing and restarting...');
   const replacement = await waitForReplacement(running.port, running.pid, UPDATE_TIMEOUT_MS);
   if (!replacement) {
@@ -434,6 +423,29 @@ export async function update() {
   }
   console.log(`\nUpdated to v${replacement.version ?? 'unknown'} (pid ${replacement.pid})`);
   return 0;
+}
+
+async function waitForUpdateResult(job, data) {
+  console.log('Update accepted. Preparing the release...');
+  const deadline = job.deadlineAt ?? Date.now() + UPDATE_WAIT_MS;
+  while (Date.now() < deadline) {
+    const state = readUpdateState(data, job.updateId);
+    if (state?.updateId === job.updateId && state.phase === 'done') {
+      console.log(state.unchanged ? `Cockpit ${state.installed} is already up to date.`
+        : `Updated to v${state.installed}`);
+      return 0;
+    }
+    if (state?.updateId === job.updateId && state.phase === 'failed') {
+      console.error(state.error ?? 'Update failed.');
+      if (state.rolledBack) console.error('The previous release is healthy.');
+      if (state.fixCommand) console.error(`Fix: ${state.fixCommand}`);
+      break;
+    }
+    await sleep(1000);
+  }
+  if (Date.now() >= deadline) console.error('Timed out waiting for the update result.');
+  if (job.logPath) console.error(`Log: ${job.logPath}`);
+  return 1;
 }
 
 /** Wait for a pid other than `oldPid` to be serving, i.e. the replacement is up. */

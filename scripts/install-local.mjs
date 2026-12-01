@@ -33,11 +33,8 @@ function run(cmd, args, { capture = false } = {}) {
   return capture ? result.stdout : '';
 }
 
-// Start from a cold build cache. Next's persistent webpack cache has been seen
-// to keep serving CSS compiled from an older globals.css after it changed —
-// the JS picked up new class names while their rules never reached the CSS.
-// CI never hits this (fresh checkout; prepublishOnly drops the cache too).
-rmSync(join(ROOT, '.next-prod', 'cache'), { recursive: true, force: true });
+// `npm run build` starts from a cold cache on its own (prebuild →
+// scripts/clear-build-cache.mjs), so a stale stylesheet cannot ship from here.
 run('npm', ['run', 'build']);
 run('npm', ['run', 'build:server']);
 run('npm', ['run', 'desktop:build']);

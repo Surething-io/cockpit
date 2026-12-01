@@ -123,7 +123,7 @@ Equivalent to `npm install -g @surething/cockpit@latest`. See [`cockpit update`]
 | `COCKPIT_SNAPSHOT_REPO_TTL_DAYS` | Days of inactivity before a project's whole snapshot repo is removed. Default `30`. |
 | `COCKPIT_SNAPSHOT_MAX_FILE_KB` | Per-file size cap for snapshot tracking, in KB. Default `2048` (2 MB). |
 | `COCKPIT_ALLOWED_HOSTS` | Comma-separated extra host names (no scheme, no port) that requests arriving over loopback may use in their `Host` header — e.g. the public hostname of a token-less tunnel. See *Host and Origin check* below. |
-| `COCKPIT_DELEGATE_MAX` | Max delegated sessions ([`/dl`](/en/docs/agent/skills/)) running at once. Default `4`; must be ≥ 1. Requests past the cap are rejected. |
+| `COCKPIT_DELEGATE_MAX` | Max delegated sessions ([`/dl`](/en/docs/agent/skills/)) running at once. Default `10`; must be ≥ 1. Requests past the cap are rejected. |
 
 #### Data directory & running a second instance
 

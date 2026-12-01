@@ -105,7 +105,7 @@ const sessionKeepDaysConfig = Config.integer("COCKPIT_SESSION_KEEP_DAYS").pipe(
 
 const delegateMaxConcurrentConfig = Config.integer("COCKPIT_DELEGATE_MAX").pipe(
   Config.validate({ message: "COCKPIT_DELEGATE_MAX must be >= 1", validation: (n) => n >= 1 }),
-  Config.withDefault(4)
+  Config.withDefault(10)
 )
 
 

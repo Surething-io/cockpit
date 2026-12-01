@@ -125,7 +125,7 @@ cockpit update
 | `COCKPIT_SNAPSHOT_REPO_TTL_DAYS` | 项目多少天不活跃后整个快照仓库被移除。默认 `30`。 |
 | `COCKPIT_SNAPSHOT_MAX_FILE_KB` | 快照跟踪的单文件大小上限(KB)。默认 `2048`(2 MB)。 |
 | `COCKPIT_ALLOWED_HOSTS` | 逗号分隔的额外 host 名(不带协议、不带端口),经 loopback 到达的请求可以在 `Host` 头里使用 —— 例如未开令牌的隧道的公网域名。见下文「Host 与 Origin 校验」。 |
-| `COCKPIT_DELEGATE_MAX` | 同时运行的委派会话([`/dl`](/zh/docs/agent/skills/))上限。默认 `4`,必须 ≥ 1。超出的请求直接拒绝。 |
+| `COCKPIT_DELEGATE_MAX` | 同时运行的委派会话([`/dl`](/zh/docs/agent/skills/))上限。默认 `10`,必须 ≥ 1。超出的请求直接拒绝。 |
 
 #### 数据目录与起第二个实例
 

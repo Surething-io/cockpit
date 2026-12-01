@@ -201,7 +201,7 @@ AI 会写一份自包含的任务说明(子会话看不到你们的对话),在�
 
 - **服务端不存任何委派记录。** 发起会话里的回执就是记录;状态从子会话所在引擎自己的会话记录里读出。
 - **引擎:** `claude`、`codex`、`deepseek`、`kimi`、`glm`、`ollama`。不指定时沿用发起方会话正在用的引擎(判定不出来才回落 `claude`);目标引擎需已配置;目录不存在之类的错误会立即返回。
-- **并发上限:** 默认最多同时运行 4 个委派会话(`COCKPIT_DELEGATE_MAX`,见 [CLI 参考](/zh/docs/reference/cli/#环境变量)),超出直接拒绝,不排队。
+- **并发上限:** 默认最多同时运行 10 个委派会话(`COCKPIT_DELEGATE_MAX`,见 [CLI 参考](/zh/docs/reference/cli/#环境变量)),超出直接拒绝,不排队。
 - **不是 subagent 的替代品。** 同一仓库里的并行工作,Claude 自带的 subagent 通常更合适。`/dl` 面向的是其他目录、其他引擎,以及你能打开、能接手的会话。
 
 接口:`POST /api/sessions/delegate`、`GET /api/sessions/status`。

@@ -34,11 +34,6 @@ EOF_JSON
   session's engine cannot be determined. `model` is optional and never inherited
 - For a one-liner you may send `"prompt": "..."` instead of `briefPath` (escape `"` and `\`)
 - Do not delete the brief file — the child reads it after you return
-- **When the task is running a skill** (`/cr`, `/qa`, …), that skill owns the brief: fill in
-  its dispatch template (cr §1.2) — it already holds the transport facts the child needs —
-  and stop. Don't append focus areas, your own rationale or earlier rounds' history: the
-  child sees nothing else, so it takes them as requirements. With `--wait`, relay the result the way that skill says (cr: findings
-  verbatim) before adding your own triage
 - A 400 names the problem (missing directory, unconfigured engine, too many delegated sessions running) — report it, do not retry blindly
 
 The receipt: `{ cwd, engine, model?, sessionId, link, title, createdAt, parent? }`.

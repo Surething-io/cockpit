@@ -60,6 +60,8 @@ export interface StreamEvent {
   // lets a task's state be attributed to the row that launched it. Optional on the wire —
   // absent ⇒ nothing to attribute (see applyTaskEvent).
   tool_use_id?: string;
+  /** task_started: task_id of the sub-agent that launched this task; absent ⇒ main thread. */
+  parent_task_id?: string;
   /** Housekeeping tasks the CLI does not surface as user work — excluded from activity UI. */
   ambient?: boolean;
   /** system/background_tasks_changed: every live task after the change (REPLACE semantics). */

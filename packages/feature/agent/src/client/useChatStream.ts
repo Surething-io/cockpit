@@ -25,6 +25,7 @@ import type {
   CodexReasoningEffort,
 } from './types';
 import type { TaskStore } from './taskStore';
+import { createTaskLineage } from './taskLineage';
 import { buildNoticeMessage } from './systemNotice';
 import { useLiveStream } from './useLiveStream';
 import i18n from '@cockpit/shared-i18n';
@@ -222,6 +223,7 @@ export function useChatStream(
   // roughly the number of tool calls; the last call's usage is what the next request resends.
   const lastCallUsageRef = useRef<RawUsage | null>(null);
   const bgSeqRef = useRef(0);
+  const lineageRef = useRef(createTaskLineage());
   // Mid-run sends: `launchTurnIdRef` is the runId this tab launched the run with, so its seeded
   // `_human` event is told apart from a message injected later. `splitPendingRef` is set by such
   // a message: the model's next message opens a fresh bubble below it rather than continuing the
@@ -417,6 +419,7 @@ export function useChatStream(
       // Both sinks, always: the message tree settles the row when the spawning call is on
       // screen, the store covers every depth including the ones that have no row here.
       taskStoreRef.current?.applyEvent(event as unknown as StreamEvent);
+      lineageRef.current.observe(event as unknown as StreamEvent);
       setMessages({ event: event as unknown as StreamEvent, engine, assistantId: messageId });
       if (event.subtype !== 'task_notification') return;
     }
@@ -424,8 +427,10 @@ export function useChatStream(
     // #bg: a background task reporting back while idle (after a result, before the next turn) →
     // render a muted system-event bar live, matching the disk-reload view. A notification during
     // an active turn is a foreground subagent (already shown as its tool call) → skip.
+    // A task whose launching sub-agent is still running reports to that sub-agent, not to the
+    // main thread → no row here (see taskLineage.ts).
     if (eventType === 'system' && event.subtype === 'task_notification') {
-      if (!turnActiveRef.current) {
+      if (!turnActiveRef.current && lineageRef.current.reportsToMain(event as unknown as StreamEvent)) {
         const status = event.status as 'completed' | 'failed' | 'stopped' | undefined;
         const summary = (event.summary as string) || '';
         const taskId = event.task_id as string | undefined;

@@ -8,6 +8,7 @@ import type { ChatMessage, ChatEngine, LiveOutputTokens, BackgroundTaskInfo } fr
 import { isSubagentFrame, isTaskEvent, settleRunningTasks, type StreamEvent } from './applyStreamEvent';
 import { buildNoticeMessage } from './systemNotice';
 import type { TaskStore } from './taskStore';
+import { createTaskLineage } from './taskLineage';
 import type { LiveHistoryRun, RunMessageUpdate, HistoryMessageUpdate } from './chatHistoryState';
 
 // #10 viewer hook: tail /ws/session-stream for `sessionId` and render live through the
@@ -71,6 +72,7 @@ export function useLiveStream(
   // BACKGROUND task's notification (arrives while idle, after a result) from a foreground
   // subagent's (arrives mid-turn, already shown as its tool call).
   const turnActive = useRef(false);
+  const lineage = useRef(createTaskLineage());
 
   // Set by a message sent into the run after it started (mid-turn, or while resident on
   // background tasks): the model's next message opens a fresh bubble below that user bubble.
@@ -196,6 +198,7 @@ export function useLiveStream(
     if (isTaskEvent(ev)) {
       // Both sinks — see the same call in useChatStream.
       opts?.taskStore?.applyEvent(ev);
+      lineage.current.observe(ev);
       setMessages({ event: ev, engine, assistantId: curAssistantId.current ?? '' });
       if (ev.subtype !== 'task_notification') return;
     }
@@ -203,8 +206,10 @@ export function useLiveStream(
     // turn) it's a real background completion → render a muted system-event bar live, matching the
     // disk-reload view. A notification that arrives mid-turn is a foreground subagent (already
     // shown as its tool call) → skip.
+    // A task whose launching sub-agent is still running reports to that sub-agent, not here
+    // (see taskLineage.ts).
     if (ev.type === 'system' && ev.subtype === 'task_notification') {
-      if (!turnActive.current) {
+      if (!turnActive.current && lineage.current.reportsToMain(ev)) {
         const id = `live-tasknotif-${ev.task_id || ++seq.current}`;
         const detail =
           `<task-notification>\n` +

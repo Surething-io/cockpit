@@ -21,5 +21,6 @@ export async function GET() {
     // Identifies the frontend build being served, so a long-lived browser tab
     // can tell it is holding chunks from a previous version after an upgrade.
     buildId: process.env.COCKPIT_BUILD_ID || null,
+    serverId: process.env.COCKPIT_SERVER_ID || null,
   });
 }

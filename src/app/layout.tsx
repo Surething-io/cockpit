@@ -92,10 +92,11 @@ export default async function RootLayout({
          * server restarts with a new BUILD_ID, but an already-open tab keeps
          * referencing the previous build's content-hashed chunks — which no
          * longer exist on disk — so the next route change or lazy import 404s.
-         * useServerBuildGuard compares this against /api/health on reconnect.
+         * useServerBuildGuard compares the build and server instance against
+         * /api/health on reconnect.
          *
          * COCKPIT_BUILD_ID is set by server.mjs at boot. Absent in dev (no
-         * prebuilt BUILD_ID), where the guard simply stays off.
+         * prebuilt BUILD_ID), where only the server instance can be compared.
          */}
         {/*
          * COCKPIT_FORCE_UPDATE_BADGE=1 makes the sidebar show the update pill
@@ -107,6 +108,7 @@ export default async function RootLayout({
         <BootstrapScripts
           bootScript={bootScript}
           buildId={process.env.COCKPIT_BUILD_ID ?? null}
+          serverId={process.env.COCKPIT_SERVER_ID ?? null}
           forceUpdate={process.env.COCKPIT_FORCE_UPDATE_BADGE === "1"}
         />
       </head>

@@ -229,6 +229,7 @@
     "updateRestartNote": "Cockpit will restart in the background.",
     "viewChangelog": "View changelog",
     "serverRestarted": "Cockpit was updated in the background.",
+    "serverReloadAfterRestart": "Cockpit restarted. Reload this page.",
     "reloadNow": "Reload",
     "upgradeCommandCopied": "Copied `cockpit update`",
     "projectNotes": "Project Notes",

@@ -11,56 +11,58 @@
  * WebSocket meanwhile reconnects perfectly happily, so nothing looks wrong
  * until it breaks.
  *
+ * A same-build restart also changes the server ID and gets a restart notice.
+ *
  * Trigger is the WS reconnect rather than a timer: a server restart always
  * drops the sockets, so that is both the earliest and the cheapest signal —
  * no polling on an app whose whole point is to sit open all day.
  */
 import { useEffect, useState } from 'react';
+import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { onWsReconnect } from '@cockpit/shared-ui';
+import { loadServerIdentity, type ServerIdentity } from './effect/workspaceClient';
 
 declare global {
   interface Window {
     __COCKPIT_BUILD_ID__?: string | null;
+    __COCKPIT_SERVER_ID__?: string | null;
   }
 }
 
-export function useServerBuildGuard(): { stale: boolean } {
-  const [stale, setStale] = useState(false);
+type ServerChange = 'updated' | 'restarted' | null;
 
+export function detectServerChange(page: ServerIdentity, server: ServerIdentity): ServerChange {
+  if (page.buildId && server.buildId && page.buildId !== server.buildId) return 'updated';
+  if (page.serverId && server.serverId && page.serverId !== server.serverId) return 'restarted';
+  return null;
+}
+
+export function useServerBuildGuard(enabled: boolean): ServerChange {
+  const [change, setChange] = useState<ServerChange>(null);
   useEffect(() => {
-    // Off in dev and on any build predating the stamp: with nothing to compare
-    // against, staying silent is the only safe behaviour.
-    const own = typeof window !== 'undefined' ? window.__COCKPIT_BUILD_ID__ : null;
-    if (!own) return;
+    if (!enabled || change) return;
+    const page = { buildId: window.__COCKPIT_BUILD_ID__, serverId: window.__COCKPIT_SERVER_ID__ };
+    if (!page.buildId && !page.serverId) return;
 
     let cancelled = false;
 
     const check = async () => {
-      // Once stale, always stale — the only remedy is a reload, and re-checking
-      // would just add noise.
-      if (cancelled || stale) return;
-      try {
-        const res = await fetch('/api/health', {
-          cache: 'no-store',
-          signal: AbortSignal.timeout(3000),
-        });
-        if (!res.ok) return;
-        const body = (await res.json()) as { buildId?: string | null };
-        // A server that reports no buildId is older than this field; treat that
-        // as "cannot tell" rather than "changed".
-        if (!body.buildId) return;
-        if (!cancelled && body.buildId !== own) setStale(true);
-      } catch {
-        // Offline, still restarting, or timed out — the next reconnect retries.
-      }
+      if (cancelled) return;
+      const exit = await BrowserRuntime.runPromiseExit(loadServerIdentity());
+      // Offline or still restarting — the next reconnect retries.
+      if (cancelled || exit._tag !== 'Success') return;
+      const next = detectServerChange(page, exit.value);
+      if (next) setChange(next);
     };
 
     const unsubscribe = onWsReconnect(check);
+    // The server may have already restarted before this tab's first socket opened.
+    void check();
     return () => {
       cancelled = true;
       unsubscribe();
     };
-  }, [stale]);
+  }, [enabled, change]);
 
-  return { stale };
+  return change;
 }

@@ -6,11 +6,12 @@ import { useServerInsertedHTML } from 'next/navigation';
 interface BootstrapScriptsProps {
   bootScript: string;
   buildId: string | null;
+  serverId: string | null;
   forceUpdate: boolean;
 }
 
 /** Emit parser-executed scripts once per document, outside the hydrated tree. */
-export function BootstrapScripts({ bootScript, buildId, forceUpdate }: BootstrapScriptsProps) {
+export function BootstrapScripts({ bootScript, buildId, serverId, forceUpdate }: BootstrapScriptsProps) {
   const inserted = useRef(false);
   useServerInsertedHTML(() => {
     if (inserted.current) return null;
@@ -19,6 +20,7 @@ export function BootstrapScripts({ bootScript, buildId, forceUpdate }: Bootstrap
       <script id="cockpit-boot" dangerouslySetInnerHTML={{ __html: bootScript }} />
       <script id="cockpit-build" dangerouslySetInnerHTML={{ __html:
         `window.__COCKPIT_BUILD_ID__=${JSON.stringify(buildId).replace(/</g, '\\u003c')};` +
+        `window.__COCKPIT_SERVER_ID__=${JSON.stringify(serverId).replace(/</g, '\\u003c')};` +
         `window.__COCKPIT_FORCE_UPDATE__=${JSON.stringify(forceUpdate)};`,
       }} />
     </>;

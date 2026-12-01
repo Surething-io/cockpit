@@ -90,8 +90,16 @@ export const renderQrSvg = (text: string): Effect.Effect<string, AppError> =>
   })
 
 // ─────────────────────────────────────────────────────────
-// /api/version & /api/extension/version
+// /api/health, /api/version & /api/extension/version
 // ─────────────────────────────────────────────────────────
+
+export interface ServerIdentity {
+  buildId?: string | null
+  serverId?: string | null
+}
+
+export const loadServerIdentity = (): Effect.Effect<ServerIdentity, AppError> =>
+  httpJson("/api/health", { cache: "no-store", signal: AbortSignal.timeout(3000) })
 
 export const loadCockpitVersion = (): Effect.Effect<
   {

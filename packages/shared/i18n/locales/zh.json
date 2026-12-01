@@ -229,6 +229,7 @@
     "updateRestartNote": "Cockpit 将在后台重启。",
     "viewChangelog": "查看变更日志",
     "serverRestarted": "Cockpit 已在后台更新。",
+    "serverReloadAfterRestart": "Cockpit 已重启，请重新加载页面。",
     "reloadNow": "刷新",
     "upgradeCommandCopied": "已复制 `cockpit update`",
     "projectNotes": "项目笔记",

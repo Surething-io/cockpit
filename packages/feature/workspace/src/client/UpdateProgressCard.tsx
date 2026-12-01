@@ -18,9 +18,8 @@
  * This is also the single place in the app that offers a reload. It absorbs
  * useServerBuildGuard — an update this tab never started (`cockpit update` from
  * a terminal, another tab, a manual reinstall + restart) leaves no progress
- * state to show, only a stale build id. That case used to be a separate bottom
- * banner, which produced two cards and two Reload buttons side by side the
- * moment a self-update finished.
+ * state to show, only a changed build or server ID. Showing that in a separate
+ * banner used to produce two Reload buttons when a self-update finished.
  */
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -61,7 +60,6 @@ export function UpdateProgressCard() {
   );
   const [now, setNow] = useState(() => Date.now());
   const restored = useRef(false);
-  const { stale } = useServerBuildGuard();
   const [staleDismissed, setStaleDismissed] = useState(false);
 
   /**
@@ -83,6 +81,7 @@ export function UpdateProgressCard() {
    * hydration mismatch.
    */
   const [isTopWindow, setIsTopWindow] = useState(false);
+  const serverChange = useServerBuildGuard(isTopWindow);
   useEffect(() => {
     setIsTopWindow(window.self === window.top);
   }, []);
@@ -112,20 +111,21 @@ export function UpdateProgressCard() {
   }, [progress.fixCommand, t]);
 
   // Our own flow wins: while it is running it already reports the restart, and
-  // the build guard would otherwise fire mid-update and say the same thing
+  // the server guard would otherwise fire mid-update and say the same thing
   // twice.
-  const stalePrompt = !progress.visible && stale && !staleDismissed;
+  const stalePrompt = !progress.visible && serverChange !== null && !staleDismissed;
   if (!isTopWindow || (!progress.visible && !stalePrompt)) return null;
 
   const elapsedSec = progress.startedAt ? Math.max(0, Math.round((now - progress.startedAt) / 1000)) : 0;
   const baselineSec = progress.baselineMs ? Math.round(progress.baselineMs / 1000) : null;
   const succeeded = stalePrompt || progress.stage === 'done';
   const terminal = stalePrompt || !IN_FLIGHT.has(progress.stage);
-  // Nothing was installed, so this tab's chunks are still the ones the server
-  // is serving. Offering a reload here would be a button that does nothing.
-  const showReload = succeeded && !progress.upToDate;
+  const showReload = stalePrompt || (progress.stage === 'done' && !progress.upToDate);
 
-  const title = stalePrompt ? t('workspace.serverRestarted') : (() => {
+  const title = (() => {
+    if (stalePrompt) {
+      return t(serverChange === 'restarted' ? 'workspace.serverReloadAfterRestart' : 'workspace.serverRestarted');
+    }
     switch (progress.stage) {
       case 'preparing':
         return t('workspace.updateCardPreparing');
@@ -261,12 +261,11 @@ export function UpdateProgressCard() {
         {terminal && (
           <button
             type="button"
-            // Silences the build guard too, always. Both are statements about
-            // the same underlying fact ("the server is on a new build"), so
-            // without this, dismissing a finished update immediately re-opens
-            // the card with the stale-build wording instead.
             onClick={() => {
-              setStaleDismissed(true);
+              // A completed install may be reported before the socket reconnects.
+              if (serverChange || (progress.stage === 'done' && !progress.upToDate)) {
+                setStaleDismissed(true);
+              }
               if (!stalePrompt) dismissUpdateProgress();
             }}
             aria-label={t('common.close')}

@@ -19,6 +19,8 @@ const port = parseInt(process.env.PORT || (dev ? '3456' : '3457'), 10);
 
 process.title = dev ? 'cockpit-dev' : 'cockpit';
 process.env.COCKPIT_PORT = String(port);
+// A public identifier that changes even when restarting the same build.
+process.env.COCKPIT_SERVER_ID = randomBytes(16).toString('hex');
 // Per-boot secret the OpenCockpit Bridge native host must present on
 // /ws/browser-ext (read by src/lib/wsServer.ts). Published to the host via
 // ~/.cockpit/bridge/instances/<port>.json once we are listening.

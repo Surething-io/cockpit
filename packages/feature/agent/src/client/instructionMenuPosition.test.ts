@@ -7,7 +7,7 @@
  * width is a supported layout, and there the preferred side never fits.
  */
 import { describe, it, expect } from "vitest"
-import { computeFlyoutPosition, computeDropdownPosition, FLYOUT_WIDTH } from "./instructionMenuPosition"
+import { computeFlyoutPosition, computeDropdownPosition, FLYOUT_WIDTH, FLYOUT_MAX_WIDTH } from "./instructionMenuPosition"
 
 /** A group row inside a 320px popover pinned to the left of the panel. */
 const rowAt = (left: number, top: number, width = 320) => ({
@@ -20,16 +20,23 @@ const desktop = { width: 1440, height: 900 }
 const phone = { width: 390, height: 844 }
 
 describe("computeFlyoutPosition — horizontal", () => {
-  it("opens to the right at full width when there is room", () => {
+  it("opens to the right at max width when there is room", () => {
     const pos = computeFlyoutPosition(rowAt(12, 400), 5, desktop)
-    expect(pos.width).toBe(FLYOUT_WIDTH)
+    expect(pos.width).toBe(FLYOUT_MAX_WIDTH)
     expect(pos.left).toBeGreaterThanOrEqual(12 + 320)
   })
 
-  it("flips left at full width when the right cannot fit", () => {
+  it("grows only as far as the right side allows", () => {
+    // 1440 - (700 + 320) - 4 - 8 = 408px on the right: fits 288, not 420.
+    const pos = computeFlyoutPosition(rowAt(700, 400), 5, desktop)
+    expect(pos.width).toBe(408)
+    expect(pos.left + pos.width).toBeLessThanOrEqual(desktop.width - 8)
+  })
+
+  it("flips left when the right cannot fit, still growing into spare room", () => {
     // Row pushed right so only ~100px remain on the right, but plenty on the left.
     const pos = computeFlyoutPosition(rowAt(1000, 400), 5, desktop)
-    expect(pos.width).toBe(FLYOUT_WIDTH)
+    expect(pos.width).toBe(FLYOUT_MAX_WIDTH)
     expect(pos.left + pos.width).toBeLessThanOrEqual(1000)
   })
 

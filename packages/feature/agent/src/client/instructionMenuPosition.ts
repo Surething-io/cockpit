@@ -23,8 +23,14 @@
  * two would silently disagree by the panel's translateX.
  */
 
-/** Matches Tailwind `w-72`. */
+/** Matches Tailwind `w-72`. The width a side must offer before the panel opens there. */
 export const FLYOUT_WIDTH = 288;
+/**
+ * Upper bound when the chosen side has spare room. Instructions are whole
+ * prompts, and at 288px a two-line clamp still cuts most of them off; widening
+ * into empty space is free since only the left edge depends on the width.
+ */
+export const FLYOUT_MAX_WIDTH = 420;
 const FLYOUT_GAP = 4;
 const VIEWPORT_MARGIN = 8;
 /** Below this a submenu is unreadable, so it overlaps its parent instead. */
@@ -56,7 +62,7 @@ export interface FlyoutViewport {
  * Position the flyout from its group row's viewport rect.
  *
  * Horizontally: prefer the right, flip to the left when the right cannot fit a
- * full-width panel, and when NEITHER side fits (phone-width panels have no
+ * full-width panel (either way growing up to FLYOUT_MAX_WIDTH into spare room), and when NEITHER side fits (phone-width panels have no
  * 288px to spare either way) narrow onto the roomier side rather than flipping
  * to a spot that is still off-screen.
  *
@@ -77,9 +83,11 @@ export const computeFlyoutPosition = (
   let width = FLYOUT_WIDTH;
   let left: number;
   if (roomRight >= FLYOUT_WIDTH) {
+    width = Math.min(FLYOUT_MAX_WIDTH, roomRight);
     left = anchor.right + FLYOUT_GAP;
   } else if (roomLeft >= FLYOUT_WIDTH) {
-    left = anchor.left - FLYOUT_GAP - FLYOUT_WIDTH;
+    width = Math.min(FLYOUT_MAX_WIDTH, roomLeft);
+    left = anchor.left - FLYOUT_GAP - width;
   } else if (roomRight >= roomLeft) {
     width = Math.max(MIN_FLYOUT_WIDTH, roomRight);
     left = anchor.right + FLYOUT_GAP;

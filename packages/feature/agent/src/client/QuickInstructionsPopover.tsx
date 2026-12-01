@@ -377,10 +377,13 @@ const InstructionRow = memo(function InstructionRow({
         <button
           type="button"
           onClick={() => onSelect(item.text)}
-          className="flex-1 min-w-0 flex items-center gap-2 px-2 py-1.5 text-left text-sm rounded hover:bg-hover transition-colors"
+          className="flex-1 min-w-0 flex items-start gap-2 px-2 py-1.5 text-left text-sm rounded hover:bg-hover transition-colors"
         >
-          <Send className="w-3 h-3 flex-shrink-0 text-muted-foreground" />
-          <span className="truncate">{item.text}</span>
+          {/* mt-1 centres the icon on the first text line now that rows can wrap. */}
+          <Send className="w-3 h-3 mt-1 flex-shrink-0 text-muted-foreground" />
+          {/* Two lines, not one: instructions are whole prompts, and a single
+              truncated line showed little more than their opening words. */}
+          <span className="min-w-0 line-clamp-2 break-words">{item.text}</span>
         </button>
       </Tooltip>
       {/* Icon-only: `title` stays as the sole accessible name, per the tooltip

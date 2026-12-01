@@ -31,6 +31,7 @@ const COOKIE_MAX_AGE = 60 * 60 * 24 * 365; // 1 year
 const MAX_TOKEN_FAILURES = 5;
 const BLOCK_DURATION_SECONDS = 10 * 60;
 const MAX_TRACKED_ADDRESSES = 16_384;
+const AUDIT_SUCCESS_INTERVAL_MS = 15 * 60 * 1_000;
 
 export function tokenEnabled(): boolean {
   return Boolean(process.env.COCKPIT_TOKEN);
@@ -124,6 +125,12 @@ export type AccessDecision =
   | { action: 'blocked'; retryAfterSeconds: number }
   | { action: 'deny' };
 
+export interface AuthAuditEvent {
+  time: string;
+  ip: string | null;
+  result: 'login_succeeded' | 'authenticated' | 'credential_rejected' | 'ip_blocked';
+}
+
 function parseTrustedProxies(config: string): BlockList {
   const proxies = new BlockList();
   for (const entry of config.split(',').map((value) => value.trim()).filter(Boolean)) {
@@ -167,9 +174,13 @@ function clientAddress(input: AccessInput, proxies: BlockList): string | undefin
   return undefined;
 }
 
-export function createAccessGate(trustedProxyConfig = ''): (input: AccessInput) => AccessDecision {
+export function createAccessGate(
+  trustedProxyConfig = '',
+  audit?: (event: AuthAuditEvent) => void,
+): (input: AccessInput) => AccessDecision {
   const proxies = parseTrustedProxies(trustedProxyConfig);
   const attempts = new Map<string, { failures: number; blockedUntil?: number }>();
+  const recentSuccesses = new Map<string | null, number>();
 
   return (input) => {
     const want = configuredToken();
@@ -178,6 +189,7 @@ export function createAccessGate(trustedProxyConfig = ''): (input: AccessInput) 
     }
 
     const address = clientAddress(input, proxies);
+    const ip = address ?? null;
     let attempt = address ? attempts.get(address) : undefined;
     const now = Date.now();
     if (address && attempt?.blockedUntil !== undefined) {
@@ -195,7 +207,17 @@ export function createAccessGate(trustedProxyConfig = ''): (input: AccessInput) 
     const query = tokenFromQuery(input.url);
     if (headerMatches || (query && safeEqual(query, want))) {
       if (address) attempts.delete(address);
-      if (headerMatches || input.isWs) return { action: 'pass' };
+      const issuesCookie = !headerMatches && !input.isWs;
+      if (audit && (issuesCookie || now - (recentSuccesses.get(ip) ?? -Infinity) >= AUDIT_SUCCESS_INTERVAL_MS)) {
+        audit({ time: new Date(now).toISOString(), ip, result: issuesCookie ? 'login_succeeded' : 'authenticated' });
+        recentSuccesses.delete(ip);
+        if (recentSuccesses.size >= MAX_TRACKED_ADDRESSES) {
+          const oldest = recentSuccesses.keys().next().value;
+          if (oldest !== undefined) recentSuccesses.delete(oldest);
+        }
+        recentSuccesses.set(ip, now);
+      }
+      if (!issuesCookie) return { action: 'pass' };
       return {
         action: 'redirect',
         location: stripTokenParam(input.url),
@@ -204,7 +226,8 @@ export function createAccessGate(trustedProxyConfig = ''): (input: AccessInput) 
     }
 
     // An anonymous visit is normal on the first load. It does not change a streak.
-    if (address && (cookie !== undefined || bearer !== undefined || query !== undefined)) {
+    const suppliedToken = cookie !== undefined || bearer !== undefined || query !== undefined;
+    if (address && suppliedToken) {
       const failures = (attempt?.failures ?? 0) + 1;
       const blockedUntil = failures >= MAX_TOKEN_FAILURES ? now + BLOCK_DURATION_SECONDS * 1_000 : undefined;
       attempts.delete(address);
@@ -214,9 +237,11 @@ export function createAccessGate(trustedProxyConfig = ''): (input: AccessInput) 
       }
       attempts.set(address, { failures, blockedUntil });
       if (blockedUntil !== undefined) {
+        audit?.({ time: new Date(now).toISOString(), ip, result: 'ip_blocked' });
         return { action: 'blocked', retryAfterSeconds: BLOCK_DURATION_SECONDS };
       }
     }
+    if (suppliedToken) audit?.({ time: new Date(now).toISOString(), ip, result: 'credential_rejected' });
 
     return { action: 'deny' };
   };

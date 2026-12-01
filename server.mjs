@@ -303,7 +303,12 @@ app.prepare().then(async () => {
   rotateIfLarge(join(cockpitHome, 'logs', 'cockpit.log'));
   const upgradeHandler = app.getUpgradeHandler();
   const auth = await import(dev ? './src/lib/auth.ts' : './dist/auth.mjs');
-  const checkAccess = auth.createAccessGate(process.env.COCKPIT_TRUSTED_PROXIES);
+  let audit;
+  if (auth.tokenEnabled()) {
+    const { createAuthAudit } = await import(dev ? './src/lib/authAudit.ts' : './dist/authAudit.mjs');
+    audit = createAuthAudit(join(cockpitHome, 'logs', 'auth-audit.log'));
+  }
+  const checkAccess = auth.createAccessGate(process.env.COCKPIT_TRUSTED_PROXIES, audit);
   // v2 P8: HTTP intercepts (handleTerminalApi / handleBrowserApi) moved to src/lib/httpApi.ts
   const { handleUpgrade, broadcastToGlobalState } = await import(dev ? './src/lib/wsServer.ts' : './dist/wsServer.mjs');
   const httpApi = await import(dev ? './src/lib/httpApi.ts' : './dist/httpApi.mjs');

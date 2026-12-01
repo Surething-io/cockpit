@@ -1,6 +1,7 @@
-// Size-based log rotation, performed at startup only.
+// Size-based log rotation. server.log and cockpit.log rotate at startup.
+// auth-audit.log rotates in its single writer before appending a batch.
 //
-// Startup rather than on every write, because:
+// The startup-only logs rotate there because:
 //   - it costs nothing at runtime (one stat per boot);
 //   - `cockpit start` hands the server an already-open fd for its stdout, and
 //     rotating a file out from under a held fd is a no-op on POSIX (the writer
@@ -13,8 +14,7 @@
 // place (see the git.status note in feature/explorer/.../effect/git.ts).
 //
 // One generation is kept (`<name>.1`), so the on-disk ceiling per log is
-// 2x maxBytes. Cockpit rotates two logs (cockpit.log, server.log), i.e. at most
-// four files.
+// 2x maxBytes, subject to when each caller checks the size.
 //
 // Cross-platform notes — rename/unlink are where the platforms differ:
 //
@@ -29,9 +29,10 @@
 //               instance is already running;
 //             - cockpit.log is written with per-line appendFile (no retained
 //               fd) and is rotated right after the single-instance check.
+//             - auth-audit.log is rotated and appended by the same worker.
 //
 // A failure here is never fatal: an external holder (a tail -f, an editor with
-// the file open) just means the rotation is skipped and retried next boot.
+// the file open) just means rotation is skipped until the caller retries.
 import { statSync, renameSync, unlinkSync, existsSync } from 'fs';
 
 export const DEFAULT_MAX_LOG_BYTES = 10 * 1024 * 1024; // 10 MB

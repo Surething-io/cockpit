@@ -158,6 +158,13 @@ With a token set:
 
 Cockpit uses the TCP peer's address for direct connections. For a proxy on loopback or in `COCKPIT_TRUSTED_PROXIES`, it reads `X-Forwarded-For` from right to left until it reaches the first address outside the configured list. Limit the list to proxies you control or trust. Each trusted proxy must overwrite the header with a verified client address or append the address of the peer that connected to it. If the chain yields no usable client address, token authentication still applies and Cockpit records no IP failure.
 
+With token authentication enabled, `~/.cockpit/logs/auth-audit.log` (or the
+equivalent under `COCKPIT_HOME`) records a UTC timestamp, the verified client
+IP (or `null`), and the result. Cookie issuance is `login_succeeded`, a valid
+credential on another request is `authenticated` (at most once per IP every
+15 minutes), a rejected credential is `credential_rejected`, and the start
+of a block is `ip_blocked`. The file rotates at 10 MiB with one archive.
+
 Pair it with `COCKPIT_HOST=0.0.0.0` when sharing over the network:
 
 ```bash

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAccessGate, type AccessInput } from './auth';
+import { createAccessGate, type AccessInput, type AuthAuditEvent } from './auth';
 
 const token = 'test-token';
 const valid = { authHeader: `Bearer ${token}` };
@@ -137,5 +137,59 @@ describe('createAccessGate', () => {
     const check = createAccessGate();
     expect(check(remote({ cookieHeader: 'cockpit_token=%' })).action).toBe('deny');
     expect(check(remote({ cookieHeader: 'other=%', ...valid })).action).toBe('pass');
+  });
+
+  it('audits rejected tokens and the start of one lockout across HTTP and WebSocket', () => {
+    vi.setSystemTime(new Date('2026-11-30T12:00:00Z'));
+    const audit = vi.fn<(event: AuthAuditEvent) => void>();
+    const check = createAccessGate('', audit);
+    check(remote());
+    check(remote({ remoteAddr: '127.0.0.1', ...invalid }));
+    vi.stubEnv('COCKPIT_TOKEN', '');
+    check(remote(invalid));
+    vi.stubEnv('COCKPIT_TOKEN', token);
+    expect(audit).not.toHaveBeenCalled();
+
+    for (let i = 0; i < 4; i++) check(via('127.0.0.1', '198.51.100.17, ::ffff:192.0.2.10', invalid));
+    check(remote({ url: '/?token=wrong&path=private', isWs: true }));
+    check(remote(valid));
+    check(remote(invalid));
+
+    expect(audit.mock.calls.flat()).toEqual(
+      ['credential_rejected', 'credential_rejected', 'credential_rejected', 'credential_rejected', 'ip_blocked']
+        .map((result) => ({ time: '2026-11-30T12:00:00.000Z', ip: '192.0.2.10', result })),
+    );
+  });
+
+  it('records cookie issuance and groups other successful requests for 15 minutes per verified IP', () => {
+    const audit = vi.fn<(event: AuthAuditEvent) => void>();
+    const check = createAccessGate('', audit);
+    const login = remote({ url: `/?token=${token}&path=private` });
+    const cookie = remote({ cookieHeader: `cockpit_token=${token}` });
+    check(login);
+    check(cookie);
+    check(remote({ ...valid, isWs: true }));
+    check({ ...cookie, remoteAddr: '192.0.2.11' });
+    vi.advanceTimersByTime(15 * 60 * 1_000);
+    check(cookie);
+    check(login);
+
+    expect(audit.mock.calls.map(([{ ip, result }]) => [ip, result])).toEqual([
+      ['192.0.2.10', 'login_succeeded'],
+      ['192.0.2.11', 'authenticated'],
+      ['192.0.2.10', 'authenticated'],
+      ['192.0.2.10', 'login_succeeded'],
+    ]);
+  });
+
+  it('audits credentials with a null IP when a proxy provides no verified visitor address', () => {
+    const audit = vi.fn<(event: AuthAuditEvent) => void>();
+    const check = createAccessGate('10.0.0.0/24', audit);
+    check(via('10.0.0.5', '198.51.100.3, invalid, 10.0.0.4', invalid));
+    check(via('10.0.0.5', '10.0.0.4', valid));
+    expect(audit.mock.calls.map(([{ ip, result }]) => [ip, result])).toEqual([
+      [null, 'credential_rejected'],
+      [null, 'authenticated'],
+    ]);
   });
 });

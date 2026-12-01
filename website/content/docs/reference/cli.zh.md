@@ -160,6 +160,12 @@ cockpit --token 你的密钥        # 或:COCKPIT_TOKEN=你的密钥 cockpit
 
 直连时，Cockpit 使用 TCP 对端地址。经回环地址或 `COCKPIT_TRUSTED_PROXIES` 中的代理接入时，Cockpit 从右向左读取 `X-Forwarded-For`，取第一个不在可信列表中的地址。列表只填写你管理或信任的代理。每层可信代理都必须用已验证的客户端地址覆盖该请求头，或在末尾追加它看到的连接来源。代理链无法提供有效的客户端地址时，Cockpit 仍验证令牌，此次失败不计入 IP 封禁。
 
+开启令牌认证后，`~/.cockpit/logs/auth-audit.log`（或 `COCKPIT_HOME` 下的对应路径）
+会记录 UTC 时间、已验证的来源 IP（无法确定时为 `null`）和结果。
+签发 Cookie 记为 `login_succeeded`，其他请求验证成功记为 `authenticated`
+（同一 IP 每 15 分钟最多一次），凭据无效记为 `credential_rejected`，
+触发封禁记为 `ip_blocked`。日志达到 10 MiB 时轮转，保留一份归档。
+
 在网络上共享时与 `COCKPIT_HOST=0.0.0.0` 搭配:
 
 ```bash

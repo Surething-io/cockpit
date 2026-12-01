@@ -235,6 +235,12 @@ Each trusted proxy should set `X-Forwarded-For` to the address it has verified
 or append its connecting peer's address. Cockpit walks the chain from right
 to left and uses the first address outside the trusted proxy list.
 
+Cockpit records token authentication in `~/.cockpit/logs/auth-audit.log`
+(or under `COCKPIT_HOME`). Each line contains a UTC timestamp, the verified
+client IP (or `null`), and the result. Cookie issuance, rejected credentials,
+and the start of an IP block are recorded. Other successful requests are
+grouped by IP over 15 minutes. The log rotates at 10 MiB with one archive.
+
 `restart` asks the running server to replace itself, so the port and token it
 was started with are preserved — you do not need to repeat them.
 

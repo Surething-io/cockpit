@@ -65,7 +65,12 @@ describe('symbols API', () => {
     expect(response.headers.get('X-Code-Index-Incomplete')).toBe('0');
     expect(body.symbols).toContainEqual(expect.objectContaining({ filePath: 'src/core.ts', qualifiedName: 'Box>run', kind: 'method', params: ['x'] }));
     expect(body.symbols.every((s: { kind: string }) => ['function', 'method'].includes(s.kind))).toBe(true);
-    expect(body.symbols.some((s: { name: string }) => s.name === 'testBody')).toBe(true);
+    // Tests are left out by default and counted; excludeTests=false brings them back.
+    expect(body.symbols.some((s: { name: string }) => s.name === 'testBody')).toBe(false);
+    expect(body.filtered.tests).toBeGreaterThan(0);
+    const withTests = await (await request({ excludeTests: 'false' })).json();
+    expect(withTests.symbols.some((s: { name: string }) => s.name === 'testBody')).toBe(true);
+    expect(withTests.filtered).toEqual({ tests: 0 });
     expect(JSON.stringify(body)).not.toContain('export function');
   });
 
@@ -114,12 +119,12 @@ describe('symbols API', () => {
       ],
     });
     expect(await (await request({ format: 'summary', path: 'missing' })).json()).toMatchObject({ total: 0, files: 0, byKind: {}, byDirectory: [] });
-    await write('huge.ts', ' '.repeat(INDEX_SOURCE_LIMIT_BYTES + 1));
+    await write('huge.ts', '\n'.repeat(INDEX_SOURCE_LIMIT_BYTES + 1));
     expect(await (await request({ ...filters, format: 'summary' }, excludes)).json()).toMatchObject({ incomplete: true, excludedFiles: [expect.objectContaining({ filePath: 'huge.ts' })] });
   });
 
   it('reports source-index incompleteness even when filtering out the oversized file', async () => {
-    await write('huge.ts', ' '.repeat(INDEX_SOURCE_LIMIT_BYTES + 1));
+    await write('huge.ts', '\n'.repeat(INDEX_SOURCE_LIMIT_BYTES + 1));
     const response = await request({ path: 'src' });
     expect(response.headers.get('X-Code-Index-Incomplete')).toBe('1');
     expect(await response.json()).toMatchObject({ incomplete: true, excludedFiles: [{
@@ -129,8 +134,10 @@ describe('symbols API', () => {
 
   it('admits exactly 2 MiB and reports UTF-8 byte exclusions, then clears resolved exclusions', async () => {
     const header = 'export function boundary() {}\n';
-    const exact = header + ' '.repeat(INDEX_SOURCE_LIMIT_BYTES - Buffer.byteLength(header));
-    const unicode = '//' + '汉'.repeat(Math.ceil(INDEX_SOURCE_LIMIT_BYTES / 3));
+    // Newline padding keeps the fixture hand-written-shaped so only size decides.
+    const exact = header + '\n'.repeat(INDEX_SOURCE_LIMIT_BYTES - Buffer.byteLength(header));
+    // Many short comment lines: oversized by bytes, hand-written in shape, so only size decides.
+    const unicode = Array.from({ length: Math.ceil(INDEX_SOURCE_LIMIT_BYTES / 123) }, () => '// ' + '汉'.repeat(40)).join('\n');
     expect(unicode.length).toBeLessThan(INDEX_SOURCE_LIMIT_BYTES);
     await write('boundary.ts', exact);
     await write('above.ts', exact + ' ');
@@ -211,7 +218,7 @@ describe('symbols CLI over the real API', () => {
     expect(plain.stdout).toContain('\tmethod\tBox>run\n');
     expect(plain.stdout).not.toContain('.test.ts');
     expect((await run(['symbols', '--kind', 'class', '--json'])).stdout).toContain('"Box"');
-    await write('huge.ts', ' '.repeat(INDEX_SOURCE_LIMIT_BYTES + 1));
+    await write('huge.ts', '\n'.repeat(INDEX_SOURCE_LIMIT_BYTES + 1));
     const incomplete = await run([...args, '--json']);
     expect(JSON.parse(incomplete.stdout).incomplete).toBe(true);
     expect(incomplete.stderr).toContain('# incomplete:');

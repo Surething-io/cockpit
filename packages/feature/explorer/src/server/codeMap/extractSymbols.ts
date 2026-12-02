@@ -17,7 +17,7 @@
 import type { Node } from 'web-tree-sitter';
 import type { ExtractedSymbol, SymbolKind } from './types';
 import type { GrammarId } from './languageMap';
-import { extractImportBindings } from './extractCalls';
+import { extractImportBindings, patternBindingNames } from './extractCalls';
 
 // ============================================================================
 // Hash — cyrb53, a fast non-crypto hash. Used to detect "modified" symbols by
@@ -271,6 +271,14 @@ function extractFromLexical(
   _isExported: boolean,
 ): ExtractedSymbol[] {
   const out: ExtractedSymbol[] = [];
+  // `const a = f(), b = g()` declares two symbols: each takes its own
+  // declarator's range, or every call in the statement would be attributed to
+  // the first. A single declarator keeps the whole statement (keyword, export,
+  // glued doc comment) as before. Known limit: ranges and call attribution are
+  // by line, so declarators sharing ONE line still share their calls (all go to
+  // the first); position-aware attribution would be an index-wide change.
+  const declarators = decl.namedChildren.filter((c): c is Node => c?.type === 'variable_declarator');
+  const rangeOf = (declarator: Node) => (declarators.length > 1 ? declarator : decl);
   for (let i = 0; i < decl.namedChildCount; i++) {
     const declarator = decl.namedChild(i);
     if (!declarator || declarator.type !== 'variable_declarator') continue;
@@ -285,16 +293,18 @@ function extractFromLexical(
     // Take params from the actual callback, including wrapped initializers.
     // Each declarator has its own callback and parameter list.
     const params = functionValue ? extractParams(functionValue) : undefined;
-    out.push(
-      makeSymbol(
-        decl,
-        name,
-        isFn ? 'function' : 'const',
-        parentQname,
-        [],
-        params,
-      ),
+    const symbol = makeSymbol(
+      rangeOf(declarator),
+      name,
+      isFn ? 'function' : 'const',
+      parentQname,
+      [],
+      params,
     );
+    if (nameNode.type === 'object_pattern' || nameNode.type === 'array_pattern') {
+      symbol.boundNames = patternBindingNames(nameNode);
+    }
+    out.push(symbol);
 
     // Tier 2: object-literal property-method flattening.
     //

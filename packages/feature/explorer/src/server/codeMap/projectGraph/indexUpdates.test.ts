@@ -369,11 +369,42 @@ describe('project index updates', () => {
   });
 
   it('marks oversized coverage incomplete and reuses an unchanged incomplete revision', async () => {
-    await write('huge.ts', ' '.repeat(INDEX_SOURCE_LIMIT_BYTES + 1));
+    await write('huge.ts', '\n'.repeat(INDEX_SOURCE_LIMIT_BYTES + 1));
     const first = await getCodeIndex(cwd);
     expect(first.truncated).toBe(true);
     expect(first.files.has('huge.ts')).toBe(false);
     expect(await getCodeIndex(cwd)).toBe(first);
+  });
+
+  it('treats an oversized bundle as minified, not as a coverage gap, whatever its name', async () => {
+    // One line well past the size limit, no `.min` in the name.
+    const bundle = Array.from({ length: 80_000 }, (_, i) => `function f${i}(a){return a}`).join(';');
+    expect(Buffer.byteLength(bundle)).toBeGreaterThan(INDEX_SOURCE_LIMIT_BYTES);
+    await write('app.bundle.js', bundle);
+    const index = await getCodeIndex(cwd);
+    expect(index.truncated).toBe(false);
+    expect(index.excludedFiles).toEqual([{ filePath: 'app.bundle.js', reason: 'minified', sizeBytes: Buffer.byteLength(bundle) }]);
+  });
+
+  it('excludes minified bundles without marking coverage incomplete', async () => {
+    // One physical line holding many functions, as a vendored bundle ships.
+    const bundle = Array.from({ length: 300 }, (_, i) => `function f${i}(a){return a&&a.x?a.y:f${i}(a)}`).join(';');
+    await write('bundle.js', bundle);
+    await write('vendor.min.js', 'function tiny(){}\n');
+    // Named bundles are policy even past the size limit.
+    await write('big.min.js', ' '.repeat(INDEX_SOURCE_LIMIT_BYTES + 1));
+    // Long but hand-written: many ordinary lines must stay indexed.
+    await write('long.ts', Array.from({ length: 400 }, (_, i) => `export const v${i} = ${i};`).join('\n'));
+    const index = await getCodeIndex(cwd);
+    expect(index.truncated).toBe(false);
+    expect(index.files.has('bundle.js')).toBe(false);
+    expect(index.files.has('vendor.min.js')).toBe(false);
+    expect(index.files.has('long.ts')).toBe(true);
+    expect(index.excludedFiles).toEqual([
+      { filePath: 'big.min.js', reason: 'minified', sizeBytes: INDEX_SOURCE_LIMIT_BYTES + 1 },
+      { filePath: 'bundle.js', reason: 'minified', sizeBytes: Buffer.byteLength(bundle) },
+      { filePath: 'vendor.min.js', reason: 'minified', sizeBytes: 18 },
+    ]);
   });
 
   it('refreshes a focal file without mutating or rebuilding the project snapshot', async () => {
@@ -443,7 +474,7 @@ describe('project index updates', () => {
   });
 
   it('reports incomplete coverage through the real query route', async () => {
-    await write('huge.ts', ' '.repeat(INDEX_SOURCE_LIMIT_BYTES + 1));
+    await write('huge.ts', '\n'.repeat(INDEX_SOURCE_LIMIT_BYTES + 1));
     const response = await callersGET(new Request(`http://localhost/api/projectGraph/callers?cwd=${encodeURIComponent(cwd)}&qname=leaf`));
     expect(response.status).toBe(200);
     expect(response.headers.get('X-Code-Index-Incomplete')).toBe('1');

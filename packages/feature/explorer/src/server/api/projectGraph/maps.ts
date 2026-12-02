@@ -1,5 +1,6 @@
 /**
  * GET /api/projectGraph/maps?cwd=<abs>&path=<dir>[&layers=<json>][&format=markdown]
+ *   [&excludeTests=true][&test=<glob>…][&notTest=<glob>…][&explainTests=false]
  *
  * Three architecture maps of one directory (imports between layers with cycles,
  * entry point → writes, state ← writers), in any language the index parses.
@@ -15,8 +16,10 @@ import { handler } from '@cockpit/effect-runtime/server';
 import { validateCwd } from '../../files/shared';
 import { getCodeIndex } from '../../codeMap/projectGraph/codeIndex';
 import { indexQueryError } from '../../codeMap/projectGraph/indexFiles';
-import { edgesFromIndex, parseEdgesOptions } from '../../codeMap/projectGraph/edges';
+import { callTargets, edgesFromIndex, parseEdgesOptions } from '../../codeMap/projectGraph/edges';
 import { buildArchitectureMaps, renderArchitectureMaps, type LayersSpec } from '../../codeMap/analytics/index';
+import { nextRouteEntries } from '../../codeMap/analytics/nextRoutes';
+import { createTestScope, filteredTestsNote } from '../../codeMap/projectGraph/testScope';
 import { indexResponse, withIndexHeaders } from './indexResponse';
 
 export const runtime = 'nodejs';
@@ -48,19 +51,29 @@ export const GET = handler(req => Effect.gen(function* () {
     try: () => getCodeIndex(cwd.abs),
     catch: cause => indexQueryError(cause, 'Maps export failed'),
   });
-  const { files } = edgesFromIndex(index, options);
+  const { files, filtered } = edgesFromIndex(index, options);
   // Pattern matching needs the source; read every scope file once, up front. An
-  // unreadable file just contributes no entry points or writes.
+  // unreadable file just contributes no entry points or writes. Next.js route
+  // entries come from the index alone, so no file outside the scope is read.
   const sources = new Map(yield* Effect.all(
-    files.map(f => Effect.tryPromise(() => readFile(path.join(cwd.abs, f.path), 'utf8')).pipe(
+    files.map(f => f.path).map(p => Effect.tryPromise(() => readFile(path.join(cwd.abs, p), 'utf8')).pipe(
       Effect.orElseSucceed(() => null),
-      Effect.map(text => [f.path, text] as const),
+      Effect.map(text => [p, text] as const),
     )),
     { concurrency: 16 },
   ));
-  const maps = buildArchitectureMaps({ directory: options.directory, files, layers, readSource: p => sources.get(p) ?? null });
-  if (!markdown) return indexResponse(index, maps);
-  return withIndexHeaders(index, new Response(renderArchitectureMaps(maps), {
+  // The request's test policy decides what the maps see (contract C3): route
+  // files and handler definitions here, every traversal node in the maps.
+  // Files outside `path` are left out without counting, as edges does.
+  const policy = createTestScope(options.tests);
+  const excluded = (filePath: string) => options.tests.excludeTests && policy.isTest(filePath);
+  const maps = buildArchitectureMaps({
+    directory: options.directory, files, layers, readSource: p => sources.get(p) ?? null,
+    routes: nextRouteEntries(index, excluded), outsideCalls: fn => callTargets(index, fn), excluded,
+  });
+  if (!markdown) return indexResponse(index, { ...maps, filtered });
+  const notes = [filteredTestsNote(filtered), ...(filtered.testFiles ?? []).map(t => `- ${t.filePath} ← ${t.rule}`)];
+  return withIndexHeaders(index, new Response(renderArchitectureMaps(maps, notes.filter((n): n is string => n !== null)), {
     status: 200,
     headers: { 'Content-Type': 'text/markdown; charset=utf-8' },
   }));

@@ -103,8 +103,13 @@ which one it used):
 
 Three maps: **1** imports between layers — edges back up the order, pure layers importing others or
 writing, **import cycles**, fan-in / fan-out, who outside the scope imports which files; **2** what
-each entry point (decorated handler, router registration, event `case` dispatch, program `main`)
-ends up writing, grouped by the writing function, plus read-only verbs that write; **3** each state
+each entry point (decorated handler, router registration, Next.js `route.ts` method export —
+URL from the route directory, resolved by the index through `export … from` / `export *` chains
+and `= makeRoute(…)` values; a route outside `path` counts when the whole call graph takes it into
+`path`; not seen: Pages Router `pages/api`, CommonJS routes, wildcard exports that resolve to two
+definitions, several handlers declared on ONE line (`export const GET = a(), POST = b()`: calls are
+attributed by line, so all of them go to the first) —
+event `case` dispatch, program `main`) ends up writing, grouped by the writing function, plus read-only verbs that write; **3** each state
 ← its writer functions (`file:line`) and how many entry points reach them.
 
 Blind to: calls cg cannot resolve by name — methods on instances whose class is not known

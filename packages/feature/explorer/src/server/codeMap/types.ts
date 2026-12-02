@@ -92,6 +92,10 @@ export interface ExtractedSymbol {
    *  Empty array means "0 params" — chip header still renders `()`,
    *  which distinguishes "no params" from "unknown / unsupported". */
   params?: string[];
+  /** Names a destructuring declaration binds (`export const { GET, PUT } =
+   *  make()`): `name` is then the pattern text, and these are the names other
+   *  files import, so name lookups register the symbol under each of them. */
+  boundNames?: string[];
 }
 
 /* Note: the legacy `SymbolChange` / `FileSymbolDiff` / `SymbolChangeKind`

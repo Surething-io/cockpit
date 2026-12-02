@@ -160,3 +160,46 @@ describe('expanded.ts consumer regression', () => {
     expect((await exported.json()).symbols.filter((s: { filePath: string }) => s.filePath === 'expanded.ts').map((s: { name: string }) => s.name)).toEqual(['GET', 'POST']);
   });
 });
+
+describe('destructuring exports', () => {
+  it('exports every bound name and finds the declaration under each of them', async () => {
+    await write('routes.ts', [
+      "import { makeRoutes } from './factory';",
+      'export const { GET, PUT: put, PATCH = fallback, ...rest } = makeRoutes(key);',
+      'export const [first, , second] = pair();',
+      'const { hidden } = makeRoutes(key);',
+    ].join('\n'));
+    await write('factory.ts', 'export function makeRoutes(k: string) { return { GET: () => k }; }\n');
+    const file = (await getCodeIndex(cwd)).files.get('routes.ts')!;
+    // Property keys and defaults bind nothing; unexported destructuring exports nothing.
+    expect([...file.reexportsByLocalName.keys()].sort()).toEqual(['GET', 'first', 'put', 'PATCH', 'rest', 'second'].sort());
+    const declaration = file.symbolsByName.get('GET')![0];
+    expect(declaration).toMatchObject({ kind: 'const', name: '{ GET, PUT: put, PATCH = fallback, ...rest }' });
+    for (const name of ['put', 'PATCH', 'rest']) expect(file.symbolsByName.get(name)).toEqual([declaration]);
+    expect(file.symbolsByName.get('PUT')).toBeUndefined();
+    expect(file.symbolsByName.get('second')![0].name).toBe('[first, , second]');
+    // The factory call inside the declaration is resolved like any other call.
+    expect(file.outgoingCalls.map(c => [c.from, `${c.to.filePath}:${c.to.qualifiedName}`]))
+      .toContainEqual([declaration.qualifiedName, 'factory.ts:makeRoutes']);
+  });
+});
+
+describe('declarations with several declarators', () => {
+  it('give each declarator its own range, so calls are attributed to the right one', async () => {
+    await write('factory.ts', 'export function makeGet() { return 1; }\nexport function makePost() { return 2; }\n');
+    await write('routes.ts', [
+      "import { makeGet, makePost } from './factory';",
+      'export const GET = makeGet(),',
+      '  POST = makePost();',
+      'export const single = makeGet();',
+    ].join('\n'));
+    const file = (await getCodeIndex(cwd)).files.get('routes.ts')!;
+    const sym = (n: string) => file.flatSymbols.find(s => s.name === n)!;
+    expect([sym('GET').startLine, sym('GET').endLine, sym('POST').startLine, sym('POST').endLine]).toEqual([2, 2, 3, 3]);
+    // A single-declarator statement keeps the statement's range.
+    expect([sym('single').startLine, sym('single').endLine]).toEqual([4, 4]);
+    expect(file.outgoingCalls.map(c => [c.from, c.to.qualifiedName]).sort()).toEqual([
+      ['GET', 'makeGet'], ['POST', 'makePost'], ['single', 'makeGet'],
+    ]);
+  });
+});

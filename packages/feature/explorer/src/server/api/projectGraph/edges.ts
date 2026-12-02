@@ -1,9 +1,11 @@
 /**
- * GET /api/projectGraph/edges?cwd=<abs>&path=<dir>[&excludeTests=false]
+ * GET /api/projectGraph/edges?cwd=<abs>&path=<dir>
+ *   [&excludeTests=true][&test=<glob>…][&notTest=<glob>…][&explainTests=false]
  *
  * Import and cross-file call edges for every file under `path`, plus the files
  * outside it that import each one. Language-neutral (whatever the index
- * parses); consumed by the rf skill's architecture maps.
+ * parses); consumed by the rf skill's architecture maps. Test files follow the
+ * shared policy in codeMap/projectGraph/testScope.ts; `filtered` counts them.
  */
 import { Effect } from 'effect';
 import { ValidationError } from '@cockpit/effect-core';

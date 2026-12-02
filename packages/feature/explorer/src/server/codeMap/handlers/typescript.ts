@@ -147,6 +147,17 @@ function findExportedSymbol(
   return found;
 }
 
+/** The definition `name` refers to when imported from `file`: follows explicit
+ *  forwards, renames and `export *` chains with the same rules as call resolution.
+ *  'ambiguous' when two wildcard sources export different definitions. */
+export function resolveExport(
+  file: IndexedFile,
+  name: string,
+  allFiles: ReadonlyMap<string, IndexedFile>,
+): IndexedSymbol | 'ambiguous' | null {
+  return findExportedSymbol(file, name, 0, new Set<string>(), allFiles);
+}
+
 /** Resolve namespace members and methods on exported objects/classes through
  * the same export lookup as bare calls, including wildcard barrel chains. */
 function findReceiverMethod(

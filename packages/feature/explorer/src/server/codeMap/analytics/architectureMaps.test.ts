@@ -87,6 +87,45 @@ describe('architecture maps', () => {
     expect(m.entries.map((e) => e.id).sort()).toEqual(['GET /api/quotes', 'program pkg/api.py']);
   });
 
+  describe('route entries and whole-index reachability (contract C4)', () => {
+    const files: EdgesFile[] = [
+      file('pkg/orders.ts', {
+        functions: [fn('GET', 1, 1), fn('save', 2, 2)],
+        calls: [{ from: 'GET', toFile: 'pkg/orders.ts', to: 'save', lines: [1] }],
+      }),
+    ];
+    const SRC: Record<string, string> = { 'pkg/orders.ts': 'export function GET() { return save(); }\nexport function save() { return db.insert(orders).values({}); }\n' };
+    // The call graph outside the scope, as the whole index would give it.
+    const OUTSIDE: Record<string, string[]> = {
+      'src/app/api/new/route.ts#{\n  GET,\n}': ['lib/facade.ts#run'],
+      'lib/facade.ts#run': ['pkg/orders.ts#save'],
+      'lib/x.ts#GET': ['lib/x.ts#y'],
+    };
+    const build = (routes: Parameters<typeof buildArchitectureMaps>[0]['routes']) =>
+      buildArchitectureMaps({ directory: 'pkg', files, routes, outsideCalls: (k) => OUTSIDE[k] ?? [], readSource: (p) => SRC[p] ?? null });
+
+    it('joins an entry defined in the scope to the call graph', () => {
+      const m = build([{ method: 'GET', url: '/api/orders', fn: 'pkg/orders.ts#GET' }]);
+      expect(m.entries.map((e) => [e.id, e.fn, e.writes.map((w) => w.via)])).toEqual([
+        ['GET /api/orders', 'pkg/orders.ts#GET', [['pkg/orders.ts#GET', 'pkg/orders.ts#save']]],
+      ]);
+    });
+
+    it('follows an entry outside the scope through outside layers into it', () => {
+      const fnKey = 'src/app/api/new/route.ts#{\n  GET,\n}';
+      const m = build([{ method: 'GET', url: '/api/new', fn: fnKey }]);
+      expect(m.entries).toEqual([{ id: 'GET /api/new', fn: fnKey, writes: [
+        { sink: 'pkg/orders.ts#save', writes: ['table orders'], via: [fnKey, 'lib/facade.ts#run', 'pkg/orders.ts#save'] },
+      ] }]);
+      // A destructuring declaration's multi-line name renders on one line.
+      expect(renderArchitectureMaps(m)).toContain('- GET /api/new → { GET, } → run → save  [table orders]');
+    });
+
+    it('leaves out entries that never reach the scope', () => {
+      expect(build([{ method: 'GET', url: '/elsewhere', fn: 'lib/x.ts#GET' }]).entries).toEqual([]);
+    });
+  });
+
   it('guesses layers below the scope, not from a repo prefix such as apps/api/', () => {
     const m = buildArchitectureMaps({
       directory: 'apps/api/src/billing',

@@ -12,11 +12,44 @@ const exec = promisify(execFile);
 export const INDEX_FILE_LIMIT = 100_000;
 export const INDEX_SOURCE_LIMIT_BYTES = 2 * 1024 * 1024;
 
-export interface ExcludedIndexFile {
-  filePath: string;
-  reason: 'source-too-large';
-  sizeBytes: number;
-  limitBytes: number;
+export type ExcludedIndexFile =
+  | { filePath: string; reason: 'source-too-large'; sizeBytes: number; limitBytes: number }
+  | { filePath: string; reason: 'minified'; sizeBytes: number };
+
+/** Hand-written sources average well under 120 characters per line; minified
+ *  bundles run from several hundred to millions. */
+const MINIFIED_MEAN_LINE_CHARS = 250;
+const MINIFIED_MIN_BYTES = 4 * 1024;
+const MINIFIED_NAME = /\.min\.[cm]?[jt]sx?$/i;
+
+/**
+ * Minified / bundled sources (vendored `*.min.js`, committed dist bundles).
+ * Parsing them yields noise rather than code structure: thousands of
+ * functions share one physical line, so line-based attribution (complexity,
+ * write patterns, call lines) piles everything onto whichever symbol is
+ * smallest on that line. Excluded deliberately, so not incomplete coverage.
+ */
+export function isMinifiedSource(filePath: string, source: string): boolean {
+  if (MINIFIED_NAME.test(filePath)) return true;
+  if (source.length < MINIFIED_MIN_BYTES) return false;
+  let lines = 1;
+  for (let i = source.indexOf('\n'); i !== -1; i = source.indexOf('\n', i + 1)) lines++;
+  return source.length / lines > MINIFIED_MEAN_LINE_CHARS;
+}
+
+/**
+ * Why the index deliberately skips this admitted source, or null to parse it.
+ * Order is the rule: a minified bundle is excluded by policy whatever its size
+ * (never "incomplete" coverage); only a hand-written source over the limit is a
+ * coverage gap. The content check reads the whole source, which is already in
+ * memory for every admitted file.
+ */
+export function indexExclusion(filePath: string, input: SourceContent): ExcludedIndexFile | null {
+  if (isMinifiedSource(filePath, input.source)) return { filePath, reason: 'minified', sizeBytes: input.sizeBytes };
+  if (input.sizeBytes > INDEX_SOURCE_LIMIT_BYTES) {
+    return { filePath, reason: 'source-too-large', sizeBytes: input.sizeBytes, limitBytes: INDEX_SOURCE_LIMIT_BYTES };
+  }
+  return null;
 }
 
 /** Keep tagged failures intact across the existing Promise-based index API. */

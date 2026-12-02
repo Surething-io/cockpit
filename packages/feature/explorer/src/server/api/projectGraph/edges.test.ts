@@ -55,6 +55,22 @@ describe('edges API', () => {
     expect(service.functions.map((f: { qualifiedName: string }) => f.qualifiedName)).toEqual(['charge']);
   });
 
+  it('counts left-out tests, keeps them with excludeTests=0 / notTest, and never counts outside importers', async () => {
+    await write('src/other/use.test.ts', 'import { save } from "../billing/repo";\nsave();\n');
+    const { body } = await edges({ path: 'src/billing', explainTests: '1' });
+    // The outside test importer is dropped from importedFromOutside but is not in scope, so not counted.
+    expect(body.filtered).toEqual({ tests: 1, testFiles: [{ filePath: 'src/billing/service.test.ts', rule: 'name *.test|spec|e2e.*' }] });
+    expect(body.files.find((f: { path: string }) => f.path === 'src/billing/repo.ts').importedFromOutside).toEqual(['src/other/use.ts']);
+    // `0` means false, as everywhere else (it used to mean "exclude").
+    const kept = await edges({ path: 'src/billing', excludeTests: '0' });
+    expect(kept.body.files.map((f: { path: string }) => f.path)).toContain('src/billing/service.test.ts');
+    expect(kept.body.filtered).toEqual({ tests: 0 });
+    const reclassified = await edges({ path: 'src/billing', notTest: '**/service.test.ts' });
+    expect(reclassified.body.filtered).toEqual({ tests: 0 });
+    expect((await edges({ path: 'src', excludeTests: 'maybe' })).status).toBe(400);
+    expect((await edges({ path: 'src', excludeTests: '' })).status).toBe(400);
+  });
+
   it('rejects a path outside cwd', async () => {
     const { status } = await edges({ path: '../outside' });
     expect(status).toBe(400);

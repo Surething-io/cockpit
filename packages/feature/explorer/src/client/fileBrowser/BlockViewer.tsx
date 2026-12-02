@@ -989,7 +989,8 @@ function SearchPalette({ cwd, onSelect, onClose }: SearchPaletteProps) {
     }
     setLoading(true);
     const handle = setTimeout(async () => {
-      const params = new URLSearchParams({ cwd, q, limit: '12' });
+      // The palette is for people navigating the repo: tests are destinations too.
+      const params = new URLSearchParams({ cwd, q, limit: '12', excludeTests: 'false' });
       const exit = await BrowserRuntime.runPromiseExit(fetchProjectGraphSearch<SearchResponse>(params));
       if (exit._tag === 'Success') {
         setHits(exit.value);

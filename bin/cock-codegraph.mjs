@@ -164,9 +164,51 @@ function positional(args) {
     const flagsWithValue = new Set([
       '--file', '--depth', '--top', '--limit', '--commits',
       '--query', '--cursor', '--open', '--filter', '--include', '--path',
+      '--test', '--not-test',
     ]);
     if (prev && flagsWithValue.has(prev)) return false;
     return true;
+  });
+}
+
+// Test files: one policy on the server (testScope.ts). Tests are left out by
+// default; --include-tests keeps them, --test / --not-test reclassify paths,
+// --explain-tests lists what was left out. --exclude-tests is the default and
+// stays accepted for older scripts.
+// A function, not a const: dispatch runs above this point in module order (TDZ).
+function testValueFlag(flag) {
+  return flag === '--test' ? 'test' : flag === '--not-test' ? 'notTest' : undefined;
+}
+
+/** Read test flags from args into params; returns true when `flag` was one (value consumed via `next`). */
+function readTestFlag(params, flag, next) {
+  if (flag === '--include-tests') { params.excludeTests = 'false'; return true; }
+  if (flag === '--exclude-tests') return true;
+  if (flag === '--explain-tests') { params.explainTests = 'true'; return true; }
+  const key = testValueFlag(flag);
+  if (!key) return false;
+  const value = next();
+  if (!value || value.startsWith('--')) throw new Error(`${flag} requires a glob`);
+  (params[key] ??= []).push(value);
+  return true;
+}
+
+function testParamsFrom(args) {
+  const params = {};
+  for (let i = 0; i < args.length; i++) readTestFlag(params, args[i], () => args[++i]);
+  return params;
+}
+
+/** Progressive disclosure on stderr: a count, then the paths when asked for.
+ *  Awaited, because callers may exit() right after and a piped stderr under
+ *  back-pressure would otherwise lose the tail of a long --explain-tests list. */
+function reportFilteredTests(data) {
+  const f = data?.filtered;
+  if (!f?.tests) return Promise.resolve();
+  const lines = [`# tests left out: ${f.tests} (--include-tests keeps them, --explain-tests lists them, --not-test GLOB reclassifies)`,
+    ...(f.testFiles ?? []).map((t) => `# test\t${t.filePath}\t${t.rule}`)];
+  return new Promise((resolve, reject) => {
+    stderr.write(lines.join('\n') + '\n', (error) => (error ? reject(error) : resolve()));
   });
 }
 
@@ -207,10 +249,11 @@ async function cmdSearch() {
   const path = getFlag(subArgs, '--path');
   if (subArgs.includes('--path') && !path) throw new Error('--path requires a value');
   if (path) params.path = path;
-  if (subArgs.includes('--exclude-tests')) params.excludeTests = 'true';
+  Object.assign(params, testParamsFrom(subArgs));
   if (includeLiterals) params.includeLiterals = 'true';
   const resp = await get('/api/projectGraph/search', params);
   const data = await resp.json();
+  await reportFilteredTests(data);
   if (wantJson) { await emitJson(data); exit(0); }
 
   const files = data.files || [];
@@ -239,7 +282,7 @@ async function cmdSymbols() {
   for (let i = 0; i < subArgs.length; i++) {
     const flag = subArgs[i];
     if (flag === '--json') continue;
-    if (flag === '--exclude-tests') { params.excludeTests = 'true'; continue; }
+    if (readTestFlag(params, flag, () => subArgs[++i])) continue;
     if (flag === '--include-synthetic') { params.includeSynthetic = 'true'; continue; }
     if (flag === '--summary') { params.format = 'summary'; continue; }
     if (!['--path', '--kind', '--exclude'].includes(flag)) {
@@ -254,6 +297,7 @@ async function cmdSymbols() {
   const resp = await get('/api/projectGraph/symbols', params);
   const data = await resp.json();
   if (data.incomplete) stderr.write('# incomplete: source index coverage is incomplete\n');
+  await reportFilteredTests(data);
   if (wantJson) { await emitJson(data); exit(0); }
   if (params.format === 'summary') {
     stdout.write(`total\t${data.total}\tfiles\t${data.files}\n`);
@@ -454,6 +498,7 @@ async function cmdAffected() {
   const files = [];
   let depth = 10;
   let filter;
+  const testGlobs = {};
   for (let i = 0; i < subArgs.length; i++) {
     const a = subArgs[i];
     if (a === '--stdin') useStdin = true;
@@ -468,6 +513,7 @@ async function cmdAffected() {
     else if (a === '--json') { /* already handled */ }
     else if (a === '--depth') { depth = parseInt(subArgs[++i], 10) || depth; }
     else if (a === '--filter') { filter = subArgs[++i]; }
+    else if (testValueFlag(a)) readTestFlag(testGlobs, a, () => subArgs[++i]);
     else if (a.startsWith('-')) {
       stderr.write(`codegraph affected: unknown flag "${a}"\n`);
       exit(2);
@@ -492,6 +538,7 @@ async function cmdAffected() {
     filter,
     includeAll,
     format: wantJson ? 'json' : 'plain',
+    ...testGlobs,
   };
   const resp = await post('/api/projectGraph/affected', payload);
 
@@ -541,7 +588,7 @@ function printTopHelp() {
 Lookups (mirror existing /api/projectGraph/* endpoints — coordinates only):
   search   <query>                       Find symbols by name (file + qname hits)
   symbols  [--path DIR] [--kind KINDS]   Export all matching function/method symbols
-           [--exclude-tests] [--exclude GLOB] (repeatable)
+           [--exclude GLOB] (repeatable)
   callers  <qname> [--file PATH]         Direct callers of a symbol
   callees  <qname> [--file PATH]         What a symbol calls
   impact   <qname> [--depth N=2]         Transitive callers BFS (bounded traversal)
@@ -555,6 +602,14 @@ Derived queries (base index + on-demand git):
            [--depth N=10] [--filter G]
            [--as-cmd RUNNER]              Test files transitively affected (CI / xargs)
            [--include-all]
+
+Test files (search, symbols; --test/--not-test also on affected):
+  Left out by default, by naming convention (*.test.*, __tests__/, tests/, test_*.py,
+  *_test.go; a Next.js route under app/**/test/ is not a test).
+  --include-tests    Keep them
+  --test GLOB        Also a test (repeatable)
+  --not-test GLOB    Never a test; wins over --test (repeatable)
+  --explain-tests    List each left-out file and the rule that matched (stderr)
 
 Common flags (all subcommands):
   --json             Emit raw JSON response (full schema; see per-cmd --help)
@@ -575,6 +630,7 @@ Diagnostics on stderr (don't break shell pipelines):
   # ambiguousIn: <files…>     No relations computed; pass --file (exit 2, also with --json)
   # degraded: <reason>        coedit-unavailable / truncated
   # incomplete: <reason>      Full export has incomplete source-index coverage
+  # tests left out: N         Test files dropped by the default; see "Test files"
 
 Exit codes:
   0  output produced
@@ -588,7 +644,7 @@ Prerequisites:
 
 Examples:
   cockpit codegraph search getCodeIndex
-  cockpit codegraph symbols --path src --exclude-tests --json
+  cockpit codegraph symbols --path src --json
   cockpit codegraph related getCodeIndex --top 5
   git diff --name-only | cockpit codegraph affected --stdin                       # → newline test paths
   git diff --name-only | cockpit codegraph affected --stdin --as-cmd jest         # → jest "a" "b" …
@@ -617,7 +673,8 @@ Examples:
 // doesn't hit a const TDZ.
 function getSubHelp() { return {
   search: `Usage: cockpit codegraph search <query> [--limit N=50] [--path DIR]
-                              [--exclude-tests] [--include-literals] [--json]
+                              [--include-tests] [--test GLOB] [--not-test GLOB]
+                              [--explain-tests] [--include-literals] [--json]
 
 Purpose:  Find symbols by name and files by path, with case +
           word-separator folding (so 'build_code_index' ↔ 'buildCodeIndex'
@@ -632,14 +689,18 @@ Flags:
                        results lean. Surfaces names that never appear
                        as identifiers, only as strings.
   --path DIR           Project-relative directory, including descendants
-  --exclude-tests      Exclude test files from files, symbols, and literals
-  --json               Emit raw JSON {files: [...], symbols: [...]}
+  --include-tests      Keep test files (left out by default; see top-level help)
+  --test GLOB          Also treat matching paths as tests (repeatable)
+  --not-test GLOB      Never treat matching paths as tests (repeatable)
+  --explain-tests      List left-out test files that would have matched (stderr)
+  --json               Emit raw JSON {files: [...], symbols: [...], filtered: {tests}}
 
 Ranking: raw exact name, normalized exact, normalized prefix, then substring.
 All eligible candidates are scanned; only the best limit per category is retained.
 Point coordinates (<file>:<line>) are the declaration line. Ranges
 (<startLine>-<endLine>) also cover the doc comment glued above a declaration.
-Ties are stable by file path, qualified name, then line. Tests are included by default.
+Ties are stable by file path, qualified name, then line. Tests are left out by default;
+stderr says how many test files would have matched.
 
 Output (plain, TAB-separated):
   sym <TAB> <file>:<line> <TAB> <kind> <TAB> <qname>
@@ -653,12 +714,14 @@ Exit: 0=hits, 1=no hits, 2=usage, 3=server unreachable
 Examples:
   cockpit codegraph search getCodeIndex
   cockpit codegraph search build_code_index             # snake-case query, still finds buildCodeIndex
-  cockpit codegraph search useChatStore --path packages/feature --exclude-tests --limit 5
+  cockpit codegraph search useChatStore --path packages/feature --limit 5
+  cockpit codegraph search runTask --include-tests            # tests are destinations too
   cockpit codegraph search 'agent.fork' --include-literals    # find a name hiding in a literal
   cockpit codegraph search authenticate --json | jq '.symbols[].target'`,
 
   symbols: `Usage: cockpit codegraph symbols [--path DIR] [--kind KINDS]
-                               [--exclude-tests] [--exclude GLOB] [--summary] [--include-synthetic] [--json]
+                               [--include-tests] [--test GLOB] [--not-test GLOB] [--explain-tests]
+                               [--exclude GLOB] [--summary] [--include-synthetic] [--json]
 
 Purpose: Export every matching symbol from one verified project-index revision.
          Defaults to functions and methods, including indexed nested symbols.
@@ -668,8 +731,11 @@ Flags:
   --path DIR       Project-relative directory, including descendants (default: project)
   --kind KINDS     Comma-separated function,method,class,interface,type,enum,const,unknown;
                    or all (real symbols). Default: function,method. Repeatable.
-  --exclude-tests  Exclude test/spec/e2e filenames, test/tests/__tests__ directories,
-                   Python test_*.py/pyi and Go *_test.go (heuristic)
+  --include-tests  Keep test files. Left out by default: test/spec/e2e filenames,
+                   test/tests/__tests__ directories, Python test_*.py/pyi, Go *_test.go
+  --test GLOB      Also treat matching paths as tests (repeatable)
+  --not-test GLOB  Never treat matching paths as tests; wins over --test (repeatable)
+  --explain-tests  List each left-out test file and the matched rule (stderr; JSON filtered.testFiles)
   --exclude GLOB   Project-relative POSIX glob, e.g. '**/generated/**'; repeatable.
                    Quote patterns to prevent shell expansion. Dot paths need explicit dots.
   --summary        Counts by kind and immediate child directory; no symbol list
@@ -679,15 +745,18 @@ Flags:
 Output (plain, TAB-separated):
   <file>:<startLine>-<endLine> <TAB> <kind> <TAB> <qualifiedName>
 
-Source limit: 2 MiB per file, measured in actual bytes. JSON excludedFiles[] lists
-              {filePath, reason: "source-too-large", sizeBytes, limitBytes} for the revision.
+Source limit: 2 MiB per file, measured in actual bytes. Minified bundles are skipped too.
+              JSON excludedFiles[] lists {filePath, reason: "source-too-large", sizeBytes, limitBytes}
+              and {filePath, reason: "minified", sizeBytes} for the revision.
 Stderr: # incomplete when the source index is capped; JSON also carries incomplete.
+        # tests left out: N when tests were dropped; JSON carries filtered.tests.
 Exit: 0=output (including empty JSON), 1=empty plain output, 2=usage/server error, 3=unreachable
 
 Examples:
-  cockpit codegraph symbols --path packages/feature --kind all --exclude-tests --summary
+  cockpit codegraph symbols --path packages/feature --kind all --summary
   cockpit codegraph symbols --json > symbols.json
-  cockpit codegraph symbols --path src --exclude-tests --exclude '**/generated/**' --json
+  cockpit codegraph symbols --path src --exclude '**/generated/**' --json
+  cockpit codegraph symbols --path src --not-test 'src/app/**' --explain-tests
   cockpit codegraph symbols --kind all --exclude '**/*.test.{ts,tsx}'`,
 
   callers: `Usage: cockpit codegraph callers <qname> [--file PATH] [--json]
@@ -825,7 +894,8 @@ Examples:
 
   affected: `Usage: cockpit codegraph affected <files…|--stdin>
                               [--depth N=10] [--filter GLOB]
-                              [--as-cmd RUNNER] [--include-all] [--json]
+                              [--as-cmd RUNNER] [--include-all]
+                              [--test GLOB] [--not-test GLOB] [--json]
 
 Purpose:  Test files transitively affected by changing the input files.
           File-level reverse-import closure. Recall-oriented (catch every
@@ -833,7 +903,8 @@ Purpose:  Test files transitively affected by changing the input files.
           CI selective-test pipelines.
 
 Detects test files by convention: *.test.* / *.spec.* / test_*.py /
-*_test.go / tests/*.rs / __tests__/* / *.e2e.*
+*_test.go / tests/*.rs / __tests__/* / *.e2e.* (a Next.js route under
+app/**/test/ is not a test). --test / --not-test override the convention.
 
 Flags:
   --stdin          Read file list from stdin (one path per line; pairs
@@ -849,6 +920,8 @@ Flags:
                    the matching language (e.g. --filter "**/*.test.ts")
                    if you mix JS+Python+Go test files in one repo.
   --include-all    Also report non-test affected files (JSON only)
+  --test GLOB      Also treat matching paths as tests, e.g. "e2e/**" (repeatable)
+  --not-test GLOB  Never treat matching paths as tests (repeatable)
   --json           Raw JSON {testFiles, byInput, unresolved, stats, degraded}
 
 Output (default plain):

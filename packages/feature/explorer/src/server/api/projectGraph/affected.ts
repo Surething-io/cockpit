@@ -10,9 +10,10 @@ import { indexQueryError } from "@cockpit/feature-explorer/server/codeMap/projec
  * Two transport forms:
  *
  *   - GET: query params `files=a.ts,b.ts&depth=10&filter=...&includeAll=...&format=...`
+ *          plus repeatable `test=<glob>` / `notTest=<glob>` (testScope.ts)
  *          Use for ad-hoc / small input sets. URL length limits apply.
  *
- *   - POST: JSON body `{ cwd, files: [...], depth, filter, includeAll, format }`
+ *   - POST: JSON body `{ cwd, files: [...], depth, filter, includeAll, format, test?: [...], notTest?: [...] }`
  *          Use for pipeline / large input sets (CI, `git diff | ...`).
  *
  * Two output forms (both transports):
@@ -29,6 +30,13 @@ import type { AffectedResponse } from "@cockpit/feature-explorer/server/codeMap/
 import { validateCwd } from "@cockpit/feature-explorer/server/files/shared"
 import { handler } from "@cockpit/effect-runtime/server"
 import { ValidationError } from "@cockpit/effect-core"
+import {
+  parseBoolParam,
+  parseBoolValue,
+  parseTestClassifier,
+  parseTestClassifierBody,
+  type TestClassifier,
+} from "@cockpit/feature-explorer/server/codeMap/projectGraph/testScope"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -40,6 +48,7 @@ interface ParsedInput {
   filter: string | undefined
   includeAll: boolean
   format: 'json' | 'plain'
+  tests: TestClassifier
 }
 
 function clampDepth(v: unknown): number {
@@ -84,6 +93,7 @@ async function runQuery(input: ParsedInput): Promise<Response> {
     depth: input.depth,
     filter: input.filter,
     includeAll: input.includeAll,
+    tests: input.tests,
   })
   if (input.format === 'plain') return withIndexHeaders(index, renderPlain(result))
   return indexResponse(index, result)
@@ -96,8 +106,11 @@ export const GET = handler((req) =>
     const files = parseFilesParam(sp.get("files"))
     const depth = clampDepth(sp.get("depth"))
     const filter = sp.get("filter") || undefined
-    const includeAll = sp.get("includeAll") === 'true'
     const format = parseFormat(sp.get("format"))
+    const { includeAll, tests } = yield* Effect.try({
+      try: () => ({ includeAll: parseBoolParam(sp, "includeAll", false), tests: parseTestClassifier(sp) }),
+      catch: (cause) => indexQueryError(cause, "Invalid affected parameters"),
+    })
 
     const cwdCheck = yield* Effect.promise(() => validateCwd(cwdParam))
     if (!cwdCheck.ok) {
@@ -120,6 +133,7 @@ export const GET = handler((req) =>
           filter,
           includeAll,
           format,
+          tests,
         }),
       catch: (cause) =>
         indexQueryError(cause, "Affected lookup failed"),
@@ -144,8 +158,11 @@ export const POST = handler((req) =>
       .filter(Boolean)
     const depth = clampDepth(body.depth)
     const filter = typeof body.filter === 'string' ? body.filter : undefined
-    const includeAll = body.includeAll === true
     const format = parseFormat(body.format)
+    const { includeAll, tests } = yield* Effect.try({
+      try: () => ({ includeAll: parseBoolValue(body.includeAll, "includeAll", false), tests: parseTestClassifierBody(body) }),
+      catch: (cause) => indexQueryError(cause, "Invalid affected parameters"),
+    })
 
     const cwdCheck = yield* Effect.promise(() => validateCwd(cwdParam))
     if (!cwdCheck.ok) {
@@ -168,6 +185,7 @@ export const POST = handler((req) =>
           filter,
           includeAll,
           format,
+          tests,
         }),
       catch: (cause) =>
         indexQueryError(cause, "Affected lookup failed"),

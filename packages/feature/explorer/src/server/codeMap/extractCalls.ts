@@ -453,6 +453,31 @@ function extractPythonFromBindings(n: Node, out: ImportBinding[]): void {
  * names prevents wildcard traversal from exposing private top-level helpers.
  * The same rows retain aliases, explicit overrides and wildcard sources.
  */
+/** Names a destructuring pattern binds: `{ a, b: c, d = 1, ...e }` → a, c, d, e;
+ *  `[x, , y]` → x, y. Property keys and default values bind nothing. */
+export function patternBindingNames(node: Node): string[] {
+  switch (node.type) {
+    case 'identifier':
+    case 'shorthand_property_identifier_pattern':
+      return [node.text];
+    case 'pair_pattern': {
+      const value = node.childForFieldName('value');
+      return value ? patternBindingNames(value) : [];
+    }
+    case 'object_assignment_pattern':
+    case 'assignment_pattern': {
+      const left = node.childForFieldName('left');
+      return left ? patternBindingNames(left) : [];
+    }
+    case 'object_pattern':
+    case 'array_pattern':
+    case 'rest_pattern':
+      return node.namedChildren.flatMap(c => (c ? patternBindingNames(c) : []));
+    default:
+      return [];
+  }
+}
+
 export function extractReexports(root: Node): ImportBinding[] {
   const out: ImportBinding[] = [];
   for (let i = 0; i < root.namedChildCount; i++) {
@@ -486,8 +511,9 @@ export function extractReexports(root: Node): ImportBinding[] {
         const isDefault = n.children.some(c => c.type === 'default');
         if (declaration?.type === 'lexical_declaration' || declaration?.type === 'variable_declaration') {
           for (const declarator of declaration.namedChildren) {
-            const name = declarator.childForFieldName('name');
-            if (name?.type === 'identifier') add(name.text);
+            const name = declarator?.childForFieldName('name');
+            // `export const { GET, PUT } = make()` exports each bound name.
+            if (name) for (const bound of patternBindingNames(name)) add(bound);
           }
         } else {
           const name = declaration?.childForFieldName('name') ?? n.childForFieldName('value');

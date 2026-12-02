@@ -36,7 +36,7 @@ import { getHeapStatistics } from 'node:v8';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { Effect, Schedule } from 'effect';
 import { AppError } from '@cockpit/effect-core';
-import { scanIndexFiles, readIndexSource, readGitIndexState, requireGitProject, diffIndexFiles, INDEX_SOURCE_LIMIT_BYTES, type ExcludedIndexFile, type IndexScan, type SourceContent } from './indexFiles';
+import { scanIndexFiles, readIndexSource, readGitIndexState, requireGitProject, diffIndexFiles, indexExclusion, type ExcludedIndexFile, type IndexScan, type SourceContent } from './indexFiles';
 import { getServerParser, grammarForExtension, type ServerGrammarId } from './serverTreeSitter';
 import type { Node } from 'web-tree-sitter';
 import { SUPPORTED_GRAMMARS } from '../languageMap';
@@ -72,7 +72,7 @@ import { isFunctionLike } from '../types';
 import { getHandler, tryGetHandler } from '../handlers';
 import { dedupeQualifiedNames } from '../extractSymbols';
 import { IndexSharing, type SharedParse } from './indexSharing';
-import { isTestFile } from './testFiles';
+import type { TestScope } from './testScope';
 import { SearchTopK } from './searchRanking';
 import { computeComplexity } from '../complexity';
 
@@ -128,6 +128,22 @@ export interface IndexedSymbol extends SymbolAddr {
   /** Cyclomatic complexity (functions / methods, grammars with a decision
    *  table — see codeMap/complexity.ts). */
   complexity?: number;
+  /** See `ExtractedSymbol.boundNames`. */
+  boundNames?: string[];
+}
+
+/** Every name a symbol answers to in `symbolsByName`: its own, plus the names a
+ *  destructuring declaration binds. */
+function lookupNames(s: IndexedSymbol): string[] {
+  return s.boundNames ? [s.name, ...s.boundNames] : [s.name];
+}
+
+function addByName(map: Map<string, IndexedSymbol[]>, s: IndexedSymbol): void {
+  for (const name of lookupNames(s)) {
+    const list = map.get(name);
+    if (list) list.push(s);
+    else map.set(name, [s]);
+  }
 }
 
 export interface IndexedFile {
@@ -307,6 +323,7 @@ function flattenSymbols(filePath: string, syms: ExtractedSymbol[]): IndexedSymbo
         endLine: s.endLine,
         declLine: s.declLine,
         params: s.params,
+        ...(s.boundNames ? { boundNames: s.boundNames } : {}),
       });
       walk(s.children);
     }
@@ -398,7 +415,7 @@ export interface ParsedSource {
 /**
  * Parse one source file and extract its symbols the way the index does, then
  * hand the live tree to `analyse`; the tree is freed when it returns. Null for
- * files the index skips (no grammar, over the size limit). Analyses that need
+ * files the index skips (no grammar, over the size limit, minified). Analyses that need
  * the syntax tree itself (clones) go through here so their qualified names and
  * line ranges always match the index's.
  */
@@ -406,7 +423,7 @@ export async function withParsedSource<T>(relPath: string, input: SourceContent,
   const grammar = grammarForExtension(relPath);
   if (!grammar) return null;
   const { source } = input;
-  if (input.sizeBytes > INDEX_SOURCE_LIMIT_BYTES) return null;
+  if (indexExclusion(relPath, input)) return null;
   const parser = await getServerParser(grammar);
   const tree = parser.parse(source);
   if (!tree) throw new AppError({ message: `Unable to parse ${relPath}` });
@@ -590,9 +607,7 @@ async function buildIndexSnapshot(cwd: string, scan: IndexScan, previous?: CodeI
     const symbolsByQname = reused?.symbolsByQname ?? new Map<string, IndexedSymbol>();
     for (const s of reused ? [] : f.flatSymbols) {
       symbolsByQname.set(s.qualifiedName, s);
-      const list = symbolsByName.get(s.name);
-      if (list) list.push(s);
-      else symbolsByName.set(s.name, [s]);
+      addByName(symbolsByName, s);
     }
     const bindingsByLocalName = reused?.bindingsByLocalName ?? new Map<string, ImportBinding>();
     const reexportsByLocalName = reused?.reexportsByLocalName ?? new Map<string, ImportBinding>();
@@ -795,22 +810,20 @@ async function buildIndexSnapshot(cwd: string, scan: IndexScan, previous?: CodeI
     }
   }
 
+  const excludedFiles = files.flatMap(filePath => indexExclusion(filePath, scan.sources.get(filePath)!) ?? []);
   const index: CodeIndex = {
     cwd, files: indexedFiles, truncated,
     fileCountCap: truncated ? MAX_FILES : undefined,
-    excludedFiles: files.flatMap(filePath => {
-      const source = scan.sources.get(filePath)!;
-      return source.sizeBytes > INDEX_SOURCE_LIMIT_BYTES
-        ? [{ filePath, reason: 'source-too-large' as const, sizeBytes: source.sizeBytes, limitBytes: INDEX_SOURCE_LIMIT_BYTES }]
-        : [];
-    }),
+    excludedFiles,
     tsconfigs, workspaces, projectContexts, fileSet,
     generatedAt: Date.now(), buildMs: Date.now() - startedAt,
     revision: (previous?.revision ?? 0) + 1,
     update: { mode: !previous ? 'initial' : rebuild ? 'rebuild' : 'incremental', changedFiles: delta.count, parsedFiles: reparsed },
   };
   // Too-large supported sources are deliberate exclusions, never silent success.
-  index.truncated ||= parsed.length < files.length;
+  // Minified bundles are excluded by policy: listed, but not a coverage gap.
+  const minified = excludedFiles.filter(e => e.reason === 'minified').length;
+  index.truncated ||= parsed.length + minified < files.length;
   baselines.set(index, { hashes: scan.hashes, configHash: scan.configHash, scanTruncated: scan.truncated, git: scan.git, facts });
   return index;
 }
@@ -1226,9 +1239,7 @@ async function buildIndexedFileEntry(
   const symbolsByQname = new Map<string, IndexedSymbol>();
   for (const s of parsed.flatSymbols) {
     symbolsByQname.set(s.qualifiedName, s);
-    const list = symbolsByName.get(s.name);
-    if (list) list.push(s);
-    else symbolsByName.set(s.name, [s]);
+    addByName(symbolsByName, s);
   }
   const bindingsByLocalName = new Map<string, ImportBinding>();
   const reexportsByLocalName = new Map<string, ImportBinding>();
@@ -1720,7 +1731,8 @@ function normalizeForSearch(s: string): string {
 export interface SearchIndexOptions {
   /** Normalized project-relative directory, including descendants. */
   directory?: string;
-  excludeTests?: boolean;
+  /** Drops test files; only files that would have produced a hit are counted. */
+  tests?: TestScope;
   /** When true, also walk `IndexedFile.literals` and surface matches in
    *  `SearchResponse.literals`. Off by default to keep responses small
    *  for the common case (Cmd+K palette, which only cares about
@@ -1783,24 +1795,28 @@ export function searchIndex(
 
   for (const f of index.files.values()) {
     if (opts.directory && !f.path.startsWith(`${opts.directory}/`)) continue;
-    if (opts.excludeTests && isTestFile(f.path)) continue;
+    const hits: Array<() => void> = [];
     const pathRank = searchRank(f.path, qRaw, q);
     if (pathRank >= 0) {
       const nameRank = searchRank(basename(f.path), qRaw, q);
-      fileMatches.add({ rank: nameRank >= 0 ? Math.min(nameRank, pathRank) : pathRank,
-        filePath: f.path, qname: '', line: 0, value: f });
+      hits.push(() => fileMatches.add({ rank: nameRank >= 0 ? Math.min(nameRank, pathRank) : pathRank,
+        filePath: f.path, qname: '', line: 0, value: f }));
     }
     for (const s of f.flatSymbols) {
       // Synthetic blocks exist only to cover source lines in the chip view.
       if (s.kind === 'unknown') continue;
       const rank = searchRank(s.name, qRaw, q);
-      if (rank >= 0) symbolMatches.add({ rank, filePath: f.path, qname: s.qualifiedName, line: s.declLine, value: s });
+      if (rank >= 0) hits.push(() => symbolMatches.add({ rank, filePath: f.path, qname: s.qualifiedName, line: s.declLine, value: s }));
     }
-    if (!opts.includeLiterals) continue;
-    for (const lit of f.literals) {
-      const rank = searchRank(lit.value, qRaw, q);
-      if (rank >= 0) literalMatches.add({ rank, filePath: f.path, qname: lit.value, line: lit.line, value: lit });
+    if (opts.includeLiterals) {
+      for (const lit of f.literals) {
+        const rank = searchRank(lit.value, qRaw, q);
+        if (rank >= 0) hits.push(() => literalMatches.add({ rank, filePath: f.path, qname: lit.value, line: lit.line, value: lit }));
+      }
     }
+    // Ask only for files with a hit, so `filtered` counts tests that would have matched.
+    if (!hits.length || opts.tests?.skip(f.path)) continue;
+    for (const add of hits) add();
   }
   const files: SearchHit[] = fileMatches.sorted().map(({ value: f }) => ({
     type: 'file', label: basename(f.path), hint: f.path, target: { filePath: f.path },

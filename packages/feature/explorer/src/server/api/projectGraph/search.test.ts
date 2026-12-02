@@ -16,6 +16,7 @@ let server: Server;
 let port: number;
 const invalidFilters: Record<string, string>[] = [
   { path: '../outside' }, { path: '/tmp' }, { path: 'C:\\outside' }, { excludeTests: 'maybe' },
+  { includeLiterals: 'yes' }, { explainTests: 'maybe' }, { notTest: '../x' }, { test: '!src/**' },
 ];
 
 async function write(file: string, source: string) {
@@ -65,7 +66,7 @@ describe('search across the complete index', () => {
   });
 
   it('ranks exact, normalized exact, prefix, then substring with stable ties', async () => {
-    const body = await (await request({ limit: '8' })).json();
+    const body = await (await request({ limit: '8', excludeTests: 'false' })).json();
     expect(body.symbols.map((s: { target: { name: string } }) => s.target.name)).toEqual([
       'runConductor', 'runConductor', 'runConductor', 'runConductor',
       'run_conductor', 'runConductorExtra', 'runConductorTest', 'runConductorTestHelper',
@@ -77,31 +78,51 @@ describe('search across the complete index', () => {
     expect((await (await request({ q: 'run-conductor', limit: '5' })).json()).symbols).toHaveLength(5);
   });
 
-  it('keeps tests by default, applies directory boundaries and test filters to every category', async () => {
-    const all = await (await request({ limit: '500' })).json();
+  it('drops tests by default, applies directory boundaries and test filters to every category', async () => {
+    const all = await (await request({ limit: '500', excludeTests: 'false' })).json();
     expect(all.symbols.some((s: { target: { filePath: string } }) => s.target.filePath.endsWith('.test.ts'))).toBe(true);
-    const body = await (await request({ path: './src/', excludeTests: 'true', includeLiterals: 'true' })).json();
+    expect(all.filtered).toEqual({ tests: 0 });
+    const body = await (await request({ path: './src/', includeLiterals: 'true' })).json();
     for (const entry of [...body.files, ...body.symbols]) {
       expect(entry.target.filePath.startsWith('src/')).toBe(true);
       expect(entry.target.filePath).not.toMatch(/__tests__|\/tests\//);
     }
     expect(body.symbols).toHaveLength(3);
     expect(body.literals).toEqual([expect.objectContaining({ value: 'runConductor', filePath: 'src/runConductor.ts' })]);
-    expect(await (await request({ path: 'missing', includeLiterals: 'true' })).json()).toEqual({ files: [], symbols: [], literals: [] });
+    // Only test files that would have matched are counted.
+    expect(body.filtered).toEqual({ tests: 2 });
+    expect(await (await request({ path: 'missing', includeLiterals: 'true' })).json())
+      .toEqual({ files: [], symbols: [], literals: [], filtered: { tests: 0 } });
     expect((await (await request({ excludeTests: 'true', limit: '500' })).json()).symbols)
       .toHaveLength(6);
+  });
+
+  it('lets callers reclassify tests and explain what was left out', async () => {
+    const explained = await (await request({ path: 'src', explainTests: 'true' })).json();
+    expect(explained.filtered).toEqual({ tests: 2, testFiles: [
+      { filePath: 'src/__tests__/other.ts', rule: 'directory __tests__/' },
+      { filePath: 'src/tests/helper.ts', rule: 'directory tests/' },
+    ] });
+    const kept = await (await request({ path: 'src', notTest: 'src/tests/**' })).json();
+    expect(kept.symbols.map((s: { target: { name: string } }) => s.target.name)).toContain('runConductorTestHelper');
+    expect(kept.filtered).toEqual({ tests: 1 });
+    const forced = await (await request({ path: 'src', test: 'src/nested/**', explainTests: 'true' })).json();
+    expect(forced.filtered.testFiles).toContainEqual({ filePath: 'src/nested/other.ts', rule: 'test src/nested/**' });
+    // notTest wins when both match.
+    const both = await (await request({ path: 'src', test: 'src/nested/**', notTest: 'src/nested/**' })).json();
+    expect(both.filtered).toEqual({ tests: 2 });
   });
 
   it('ranks all literal candidates and preserves per-category defaults and caps', async () => {
     const body = await (await request({ includeLiterals: 'true', limit: '1' })).json();
     expect(body.literals).toEqual([expect.objectContaining({ value: 'runConductor', filePath: 'src/runConductor.ts' })]);
     expect(body.files).toHaveLength(1);
-    expect((await (await request()).json()).symbols).toHaveLength(50);
-    const capped = await (await request({ limit: '999', includeLiterals: 'true' })).json();
+    expect((await (await request({ excludeTests: 'false' })).json()).symbols).toHaveLength(50);
+    const capped = await (await request({ limit: '999', includeLiterals: 'true', excludeTests: 'false' })).json();
     expect(capped.symbols).toHaveLength(500);
     expect(capped.literals).toHaveLength(500);
-    expect(await (await request({ q: '__--', includeLiterals: 'true' })).json()).toEqual({ files: [], symbols: [], literals: [] });
-    expect(await (await request({ q: '' })).json()).toEqual({ files: [], symbols: [] });
+    expect(await (await request({ q: '__--', includeLiterals: 'true' })).json()).toEqual({ files: [], symbols: [], literals: [], filtered: { tests: 0 } });
+    expect(await (await request({ q: '' })).json()).toEqual({ files: [], symbols: [], filtered: { tests: 0 } });
   });
 
   it.each(invalidFilters)('rejects invalid filters: %j', async filters => {
@@ -123,7 +144,20 @@ describe('search across the complete index', () => {
     await expect(run(['runConductor', '--path'])).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining('requires a value') });
   });
 
-  it('reports the declaration line separately from a doc-comment-widened range', async () => {
+  it('CLI: reports left-out tests on stderr and takes the test flags', async () => {
+    const dropped = await run(['runConductor', '--path', 'src']);
+    expect(dropped.stderr).toContain('# tests left out: 2 (--include-tests keeps them');
+    const explained = await run(['runConductor', '--path', 'src', '--explain-tests']);
+    expect(explained.stderr).toContain('# test\tsrc/tests/helper.ts\tdirectory tests/\n');
+    const kept = await run(['runConductor', '--path', 'src', '--include-tests']);
+    expect(kept.stdout).toContain('runConductorTestHelper');
+    expect(kept.stderr).not.toContain('tests left out');
+    const reclassified = await run(['runConductor', '--not-test', 'src/tests/**', '--path', 'src']);
+    expect(reclassified.stdout).toContain('runConductorTestHelper');
+    expect(reclassified.stderr).toContain('# tests left out: 1');
+  });
+
+    it('reports the declaration line separately from a doc-comment-widened range', async () => {
     const body = await (await request({ q: 'documentedFn' })).json();
     expect(body.symbols[0].target).toMatchObject({ startLine: 1, endLine: 4, declLine: 4 });
     expect((await run(['documentedFn'])).stdout).toBe('sym \tdocs/documented.ts:4\tfunction\tdocumentedFn\n');

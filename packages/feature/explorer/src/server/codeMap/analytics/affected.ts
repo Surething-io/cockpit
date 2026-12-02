@@ -29,6 +29,7 @@
  */
 import type { CodeIndex } from '../projectGraph/codeIndex';
 import { isTestFile } from '../projectGraph/testFiles';
+import { testRule, type TestClassifier } from '../projectGraph/testScope';
 export { isTestFile };
 
 // ============================================================================
@@ -44,6 +45,8 @@ export interface AffectedInput {
   filter?: string;
   /** Include all non-test affected files in the response as well. */
   includeAll?: boolean;
+  /** `test` / `notTest` globs over the naming conventions (testScope.ts). */
+  tests?: TestClassifier;
 }
 
 export interface AffectedTestEntry {
@@ -118,6 +121,7 @@ export function findAffected(
 ): AffectedResponse {
   const t0 = Date.now();
   const maxDepth = Math.min(Math.max(input.depth ?? 10, 1), 20);
+  const isTest = (p: string) => (input.tests ? testRule(p, input.tests) !== null : isTestFile(p));
   const filter = input.filter ? globToRegex(input.filter) : null;
 
   // Normalise + dedupe inputs.
@@ -159,7 +163,7 @@ export function findAffected(
           }
           next.push(importer);
 
-          if (isTestFile(importer)) {
+          if (isTest(importer)) {
             if (filter && !filter.test(importer)) {
               // Filter rejects → still mark visited (don't re-walk) but
               // don't add to test results. Note we DO still walk past

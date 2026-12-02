@@ -24,29 +24,30 @@ beforeAll(async () => {
 });
 afterAll(async () => { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); });
 
-async function run(args: string[]) {
+async function run(args: string[], slow: 'stdout' | 'stderr' = 'stdout') {
   const child = spawn(process.execPath, [cli, ...args], {
     env: { ...process.env, COCKPIT_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'],
   });
   const done = new Promise<number | null>((resolve, reject) => { child.on('error', reject); child.on('close', resolve); });
-  let stderr = '';
-  child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
-  // Pause after the first chunk so queued writes exceed the OS pipe capacity.
-  // Keep a consumer attached: Node drains small child output automatically on exit.
-  let stdout = '';
-  let first = true;
+  const out = { stdout: '', stderr: '' };
   let resuming: Promise<void> | undefined;
-  child.stdout.setEncoding('utf8').on('data', chunk => {
-    stdout += chunk;
-    if (first) {
-      first = false;
-      child.stdout.pause();
-      resuming = delay(50).then(() => { child.stdout.resume(); });
-    }
-  });
+  for (const name of ['stdout', 'stderr'] as const) {
+    const stream = child[name];
+    let first = true;
+    // Pause the slow stream after its first chunk so queued writes exceed the OS
+    // pipe capacity. Keep a consumer attached: Node drains small child output on exit.
+    stream.setEncoding('utf8').on('data', chunk => {
+      out[name] += chunk;
+      if (name === slow && first) {
+        first = false;
+        stream.pause();
+        resuming = delay(50).then(() => { stream.resume(); });
+      }
+    });
+  }
   const code = await done;
   await resuming;
-  return { code, stdout, stderr };
+  return { code, ...out };
 }
 
 const cases = [
@@ -61,6 +62,18 @@ const cases = [
 ];
 
 describe('CLI output through slow OS pipes', () => {
+  it('flushes the whole --explain-tests list on stderr before an empty search exits', async () => {
+    const testFiles = paths.map(filePath => ({ filePath, rule: 'name *.test|spec|e2e.*' }));
+    data = { files: [], symbols: [], filtered: { tests: testFiles.length, testFiles } };
+    const result = await run(['search', 'target', '--explain-tests'], 'stderr');
+    expect(result.code).toBe(1);
+    expect(result.stderr.length).toBeGreaterThan(64 * 1024);
+    const lines = result.stderr.trimEnd().split('\n');
+    expect(lines).toHaveLength(testFiles.length + 1);
+    expect(lines[0]).toMatch(/^# tests left out: 8000 /);
+    expect(lines.at(-1)).toBe(`# test\t${paths.at(-1)}\tname *.test|spec|e2e.*`);
+  });
+
   it.each(cases)('flushes all plain $sub output: $args', async (fixture) => {
     data = fixture.data;
     const result = await run([fixture.sub, ...fixture.args]);

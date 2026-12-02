@@ -4,8 +4,9 @@
  *
  *   1. imports between layers: back edges, impure layers, import cycles,
  *      fan-in / fan-out, who outside the directory imports which files;
- *   2. what each entry point (decorated handler, router registration, event
- *      `case` dispatch, program main) ends up writing, through the call graph;
+ *   2. what each entry point (decorated handler, router registration, Next.js
+ *      App Router `route.ts` method export, event `case` dispatch, program
+ *      main) ends up writing, through the call graph;
  *   3. each written state and its writer functions.
  *
  * Leads, not evidence: calls are resolved by name, entry points and writes come
@@ -13,6 +14,7 @@
  * and a source reader.
  */
 import type { EdgesFile } from '../projectGraph/edges';
+import type { RouteEntry } from './nextRoutes';
 
 export interface LayersSpec {
   /** Outermost layer first. */
@@ -28,6 +30,16 @@ export interface MapsInput {
   files: EdgesFile[];
   readSource: (path: string) => string | null;
   layers?: LayersSpec;
+  /** Next.js route entries of the whole project (nextRoutes.ts); those that
+   *  reach a function in the scope become entry points. */
+  routes?: RouteEntry[];
+  /** Call targets of a function outside the scope, from the whole index, so
+   *  reachability does not stop at the scope boundary. Writes still come only
+   *  from scope files. */
+  outsideCalls?: (fn: string) => readonly string[];
+  /** Files the request's test policy leaves out: no function in them is ever a
+   *  node of a traversal, inside the scope or outside it (contract C3). */
+  excluded?: (filePath: string) => boolean;
 }
 
 export interface EntryReach {
@@ -195,17 +207,31 @@ export function buildArchitectureMaps(input: MapsInput): ArchitectureMaps {
     }
   }
 
+  // Reachability runs over the whole index: scope functions use this map's
+  // edges, functions outside it the index's (`outsideCalls`). An entry belongs to
+  // the map when it reaches a function in the scope (contract C4); a Next.js
+  // route entry (nextRoutes.ts) is kept on exactly that condition, however many
+  // layers outside the scope lie between it and the scope.
+  const fileOf = (k: string) => k.slice(0, k.indexOf('#'));
+  const inScope = (k: string) => byPath.has(fileOf(k));
+  // The one place the test policy meets the call graph: a node in a left-out
+  // file is never visited, whichever side of the scope it is on.
+  const walkable = (k: string) => !input.excluded?.(fileOf(k));
+  const next = (k: string): Iterable<string> => (inScope(k) ? calls.get(k) ?? [] : input.outsideCalls?.(k) ?? []);
   const reach = (start: string, max = 14) => {
-    const seen = new Map<string, string[]>([[start, [start]]]);
-    const queue = [start];
+    const seen = new Map<string, string[]>(walkable(start) ? [[start, [start]]] : []);
+    const queue = walkable(start) ? [start] : [];
     while (queue.length) {
       const cur = queue.shift()!;
       const path = seen.get(cur)!;
       if (path.length > max) continue;
-      for (const nx of calls.get(cur) ?? []) if (!seen.has(nx)) { seen.set(nx, [...path, nx]); queue.push(nx); }
+      for (const nx of next(cur)) if (!seen.has(nx) && walkable(nx)) { seen.set(nx, [...path, nx]); queue.push(nx); }
     }
     return seen;
   };
+  for (const r of input.routes ?? []) {
+    if ([...reach(r.fn).keys()].some(inScope)) entries.push({ id: `${r.method} ${r.url}`, fn: r.fn });
+  }
   const entryReach: EntryReach[] = entries.map((e) => {
     const writes: EntryReach['writes'] = [];
     for (const [k, via] of reach(e.fn)) { const w = sinks.get(k); if (w) writes.push({ sink: k, writes: w, via }); }
@@ -313,13 +339,16 @@ function findCycles(files: EdgesFile[], byPath: Map<string, EdgesFile>): string[
 }
 
 /** Markdown for a reviewer: the three maps, the open question, and what they cannot see. */
-export function renderArchitectureMaps(m: ArchitectureMaps): string {
+/** `notes` are scope caveats from the caller (e.g. test files left out), printed under the header. */
+export function renderArchitectureMaps(m: ArchitectureMaps, notes: readonly string[] = []): string {
   const out: string[] = [];
   const p = (s = '') => out.push(s);
-  const fnName = (k: string) => k.split('#')[1];
+  // Display only: a destructuring declaration's name is its multi-line pattern text.
+  const fnName = (k: string) => k.slice(k.indexOf('#') + 1).replace(/\s+/g, ' ');
   p(`# Architecture maps — ${m.directory}`);
   p(`${Object.keys(m.layerOf).length} indexed files (${m.languages.join(', ')}). Layers: ${m.layersSource === 'declared' ? 'from the declared layering passed in' : 'GUESSED from directory names — pass the repo’s declared layering as `layers`'}.`);
   p('Leads, not evidence.');
+  for (const note of notes) p(note);
   p();
   p('## Map 1 — imports between layers');
   p();
@@ -355,7 +384,7 @@ export function renderArchitectureMaps(m: ArchitectureMaps): string {
   p();
   p('## Map 2 — what each entry point ends up writing');
   p();
-  p(`${m.entries.length} entry points found (decorated handlers, router registrations, event \`case\` dispatch, program main).`);
+  p(`${m.entries.length} entry points found (decorated handlers, router registrations, Next.js route exports, event \`case\` dispatch, program main).`);
   p();
   const bySink = new Map<string, { writes: string[]; entries: Set<string> }>();
   for (const e of m.entries) for (const h of e.writes) {

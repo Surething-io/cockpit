@@ -49,6 +49,7 @@ describe('clones API', () => {
       ],
     });
     expect(json.groups[0].members[0].fingerprints).toBeUndefined();
+    expect(json.filtered).toEqual({ tests: 1 });
   });
 
   it('folds every copy into one group when tests are included; limit counts groups', async () => {

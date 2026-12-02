@@ -11,10 +11,13 @@ import { indexQueryError } from "@cockpit/feature-explorer/server/codeMap/projec
  *                      same indexed names
  *   limit            — per-category cap (1–500, default 50)
  *   path             — project-relative directory, including descendants
- *   excludeTests     — true/1 excludes test files from every category
+ *   excludeTests     — default true: drops test files from every category;
+ *                      `filtered.tests` counts the test files that would have
+ *                      matched. test / notTest / explainTests: see
+ *                      codeMap/projectGraph/testScope.ts
  *   Ranking          — raw exact, normalized exact, prefix, then substring;
  *                      all eligible candidates are scanned before selection
- *   includeLiterals  — when "true"/"1", also search identifier-shaped
+ *   includeLiterals  — when true/1, also search identifier-shaped
  *                      string literals harvested from source. Surfaces
  *                      tool names / event names / config keys / route
  *                      paths that live only as string literals (e.g.
@@ -31,15 +34,10 @@ import { validateCwd } from "@cockpit/feature-explorer/server/files/shared"
 import { handler, ok } from "@cockpit/effect-runtime/server"
 import { ValidationError } from "@cockpit/effect-core"
 import { relativeQueryPath } from "../../codeMap/projectGraph/queryFilters"
+import { createTestScope, parseBoolParam, parseTestScope } from "../../codeMap/projectGraph/testScope"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
-
-function parseBool(v: string | null): boolean {
-  if (!v) return false
-  const s = v.toLowerCase()
-  return s === "true" || s === "1" || s === "yes"
-}
 
 export const GET = handler((req) =>
   Effect.gen(function* () {
@@ -50,15 +48,10 @@ export const GET = handler((req) =>
       Math.max(parseInt(sp.get("limit") ?? "50", 10) || 50, 1),
       500
     )
-    const includeLiterals = parseBool(sp.get("includeLiterals"))
     const filters = yield* Effect.try({
       try: () => {
         const directory = relativeQueryPath(sp.get("path") ?? ".", "path")
-        const excludeTests = sp.get("excludeTests") ?? "false"
-        if (!["true", "false", "1", "0"].includes(excludeTests)) {
-          throw new ValidationError({ field: "excludeTests", reason: "Expected true, false, 1 or 0" })
-        }
-        return { directory, excludeTests: excludeTests === "true" || excludeTests === "1" }
+        return { directory, tests: parseTestScope(sp), includeLiterals: parseBoolParam(sp, "includeLiterals", false) }
       },
       catch: cause => indexQueryError(cause, "Invalid search filters"),
     })
@@ -69,17 +62,20 @@ export const GET = handler((req) =>
       )
     }
     const cwd = cwdCheck.abs
+    const { includeLiterals } = filters
     if (q.trim().length < 1) {
       return ok(
         includeLiterals
-          ? { files: [], symbols: [], literals: [] }
-          : { files: [], symbols: [] }
+          ? { files: [], symbols: [], literals: [], filtered: { tests: 0 } }
+          : { files: [], symbols: [], filtered: { tests: 0 } }
       )
     }
     const result = yield* Effect.tryPromise({
       try: async () => {
         const index = await getCodeIndex(cwd)
-        return indexResponse(index, searchIndex(index, q, limit, { includeLiterals, ...filters }))
+        const tests = createTestScope(filters.tests)
+        const hits = searchIndex(index, q, limit, { includeLiterals, directory: filters.directory, tests })
+        return indexResponse(index, { ...hits, filtered: tests.filtered() })
       },
       catch: (cause) =>
         indexQueryError(cause, "Search failed"),

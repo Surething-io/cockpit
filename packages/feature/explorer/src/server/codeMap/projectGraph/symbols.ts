@@ -2,7 +2,7 @@ import path from 'node:path';
 import { ValidationError } from '@cockpit/effect-core';
 import type { SymbolKind } from '../types';
 import type { CodeIndex, IndexedSymbol } from './codeIndex';
-import { isTestFile } from './testFiles';
+import { createTestScope, parseBoolParam, parseTestScope, type FilteredTests, type TestScopeOptions } from './testScope';
 import type { ExcludedIndexFile } from './indexFiles';
 import { relativeQueryPath } from './queryFilters';
 
@@ -11,7 +11,7 @@ const KINDS: readonly SymbolKind[] = ['function', 'method', 'class', 'interface'
 export interface SymbolsOptions {
   directory: string;
   kinds: ReadonlySet<SymbolKind>;
-  excludeTests: boolean;
+  tests: TestScopeOptions;
   excludes: readonly string[];
   includeSynthetic: boolean;
   format: 'full' | 'summary';
@@ -26,6 +26,8 @@ export interface SymbolsResponse {
   symbols: IndexedSymbol[];
   /** Oversized source exclusions across this revision, before export filters. */
   excludedFiles: ExcludedIndexFile[];
+  /** Files under `path` left out as tests (see testScope.ts). */
+  filtered: FilteredTests;
 }
 
 export interface SymbolCounts {
@@ -48,14 +50,8 @@ export function parseSymbolsOptions(params: URLSearchParams): SymbolsOptions {
   if (kinds.some(kind => !KINDS.includes(kind as SymbolKind))) {
     throw new ValidationError({ field: 'kind', reason: `Expected all or a comma-separated list of: ${KINDS.join(', ')}` });
   }
-  const excludeTests = params.get('excludeTests') ?? 'false';
-  if (!['true', 'false', '1', '0'].includes(excludeTests)) {
-    throw new ValidationError({ field: 'excludeTests', reason: 'Expected true, false, 1 or 0' });
-  }
-  const includeSynthetic = params.get('includeSynthetic') ?? 'false';
-  if (!['true', 'false', '1', '0'].includes(includeSynthetic)) {
-    throw new ValidationError({ field: 'includeSynthetic', reason: 'Expected true, false, 1 or 0' });
-  }
+  const tests = parseTestScope(params);
+  const includeSynthetic = parseBoolParam(params, 'includeSynthetic', false);
   const format = params.get('format') ?? 'full';
   if (format !== 'full' && format !== 'summary') {
     throw new ValidationError({ field: 'format', reason: 'Expected full or summary' });
@@ -66,8 +62,7 @@ export function parseSymbolsOptions(params: URLSearchParams): SymbolsOptions {
     }
     return relativeQueryPath(value, 'exclude');
   });
-  return { directory, kinds: new Set(kinds as SymbolKind[]), excludeTests: excludeTests === 'true' || excludeTests === '1', excludes,
-    includeSynthetic: includeSynthetic === 'true' || includeSynthetic === '1', format };
+  return { directory, kinds: new Set(kinds as SymbolKind[]), tests, excludes, includeSynthetic, format };
 }
 
 /** Project one complete revision directly; never re-read files or retain an export cache. */
@@ -75,9 +70,10 @@ export function symbolsFromIndex(index: CodeIndex, options: SymbolsOptions): Sym
   const symbols: IndexedSymbol[] = [];
   const counts: SymbolCounts = { total: 0, files: 0, byKind: {} };
   const groups = new Map<string, SymbolCounts & { path: string }>();
+  const tests = createTestScope(options.tests);
   for (const filePath of [...index.files.keys()].sort()) {
     if (options.directory && !filePath.startsWith(`${options.directory}/`)) continue;
-    if (options.excludeTests && isTestFile(filePath)) continue;
+    if (tests.skip(filePath)) continue;
     if (options.excludes.some(pattern => path.posix.matchesGlob(filePath, pattern))) continue;
     let group: (SymbolCounts & { path: string }) | undefined;
     for (const symbol of index.files.get(filePath)!.flatSymbols) {
@@ -110,6 +106,7 @@ export function symbolsFromIndex(index: CodeIndex, options: SymbolsOptions): Sym
   const metadata = {
     revision: index.revision ?? 0, incomplete: index.truncated,
     excludedFiles: (index.excludedFiles ?? []).map(file => ({ ...file })),
+    filtered: tests.filtered(),
   };
   if (options.format === 'summary') return { ...metadata, ...counts,
     byDirectory: [...groups.values()].sort((a, b) => b.total - a.total || a.path.localeCompare(b.path)) };

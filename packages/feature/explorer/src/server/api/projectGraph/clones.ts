@@ -1,6 +1,6 @@
 /**
  * GET /api/projectGraph/clones?cwd=<abs>&path=<dir>[&threshold=0.82][&minLines=4]
- *   [&minNodes=20][&limit=100][&excludeTests=false]
+ *   [&minNodes=20][&limit=100][&excludeTests=true][&test=<glob>…][&notTest=<glob>…][&explainTests=false]
  *
  * Groups of functions / methods under `path` whose syntax trees have nearly the
  * same shape once local names and literals are dropped (Jaccard similarity of
@@ -15,7 +15,7 @@ import { validateCwd } from '../../files/shared';
 import { getCodeIndex, withParsedSource } from '../../codeMap/projectGraph/codeIndex';
 import { indexQueryError, readIndexSource } from '../../codeMap/projectGraph/indexFiles';
 import { relativeQueryPath } from '../../codeMap/projectGraph/queryFilters';
-import { isTestFile } from '../../codeMap/projectGraph/testFiles';
+import { createTestScope, parseTestScope } from '../../codeMap/projectGraph/testScope';
 import { computeFingerprints, findClonePairs, groupClonePairs, type CloneUnit } from '../../codeMap/analytics/index';
 import { indexResponse } from './indexResponse';
 
@@ -35,7 +35,7 @@ function numberParam(params: URLSearchParams, field: string, fallback: number, m
 function parseClonesOptions(params: URLSearchParams) {
   return {
     directory: relativeQueryPath(params.get('path') ?? '.', 'path'),
-    excludeTests: params.get('excludeTests') !== 'false',
+    tests: parseTestScope(params),
     threshold: numberParam(params, 'threshold', 0.82, 0.5, 1, false),
     minLines: numberParam(params, 'minLines', 4, 1, 10_000, true),
     minNodes: numberParam(params, 'minNodes', 20, 1, 100_000, true),
@@ -57,9 +57,8 @@ export const GET = handler(req => Effect.gen(function* () {
   });
   const { directory } = options;
   const inScope = (p: string) => !directory || p === directory || p.startsWith(`${directory}/`);
-  const paths = [...index.files.keys()]
-    .filter(p => inScope(p) && !(options.excludeTests && isTestFile(p)))
-    .sort();
+  const tests = createTestScope(options.tests);
+  const paths = [...index.files.keys()].filter(p => inScope(p) && !tests.skip(p)).sort();
   // A file that cannot be read or parsed now just contributes no functions.
   const perFile = yield* Effect.all(
     paths.map(p => Effect.tryPromise(async () => {
@@ -79,5 +78,6 @@ export const GET = handler(req => Effect.gen(function* () {
     total: groups.length,
     truncated: groups.length > options.limit,
     groups: groups.slice(0, options.limit),
+    filtered: tests.filtered(),
   });
 }));

@@ -10,12 +10,15 @@ CodeGraph = pre-built symbol + call-graph index + git co-edit view. Nine endpoin
 | Question | Endpoint |
 |---|---|
 | Where is X defined / which files share the name? | search?q=X |
-| Export every function/method, optionally within a directory? | symbols?path=src&excludeTests=true |
+| Export every function/method, optionally within a directory? | symbols?path=src |
 | Who calls X? | callers?qname=X |
 | What does X call? | callees?qname=X |
 | Changing X affects which symbols? | impact?qname=X&depth=2 |
 | What symbols does file F contain? | file?path=F |
 | Which files are commonly edited alongside F? (conventional coupling / parallel registries) | coedit?filePath=F |
+
+Test files are left out of search / symbols results by default, and every such response says how many in
+`filtered.tests` — see **Test files** below before trusting an absence.
 
 All responses are coordinates / file paths — never source bodies. (One exception: `search&includeLiterals=true` echoes each matched literal's own text in `value`.) More precise than grep's textual match, cheaper in tokens than Reading whole files.
 
@@ -28,8 +31,8 @@ All responses are coordinates / file paths — never source bodies. (One excepti
 # limit defaults to 50 per category and is capped at 500; use symbols for a full export.
 # All eligible candidates are scanned. Ranking: raw exact name > normalized exact
 # > normalized prefix > normalized substring; ties use path, qualifiedName, then line.
-# path limits the directory (including descendants); excludeTests=true filters every category.
-# Tests are included by default. Small limits still find exact definitions after many fuzzy matches.
+# path limits the directory (including descendants). Test files are left out of every category
+# (excludeTests=false keeps them; see "Test files"). Small limits still find exact definitions after many fuzzy matches.
 # Pass includeLiterals=true to also search identifier-shaped string literals (tool names, event names,
 # config keys, route paths — the "looks like a name but isn't an identifier" strings). The response
 # then carries an extra literals[] array with value / filePath / line / enclosingSymbol per hit.
@@ -37,7 +40,7 @@ curl -fsS "{{BASE_URL}}/api/projectGraph/search?cwd=$PWD&q=<NAME>"
 curl -fsS "{{BASE_URL}}/api/projectGraph/search?cwd=$PWD&q=<NAME>&includeLiterals=true"
 curl -fsSG "{{BASE_URL}}/api/projectGraph/search" --data-urlencode "cwd=$PWD" \
   --data-urlencode 'q=<NAME>' --data-urlencode 'path=apps/api/src/features' \
-  --data-urlencode 'excludeTests=true' --data-urlencode 'limit=5'
+  --data-urlencode 'limit=5'
 
 # Full export: defaults to function + method, including indexed nested symbols.
 # path is a project-relative directory including descendants. Omit it for the whole project.
@@ -46,12 +49,12 @@ curl -fsSG "{{BASE_URL}}/api/projectGraph/search" --data-urlencode "cwd=$PWD" \
 # Repeat exclude for POSIX globs rooted at cwd. Quote globs; dot paths require explicit dots.
 # Start broad exploration with a summary; no result-count cap or export cache.
 curl -fsSG "{{BASE_URL}}/api/projectGraph/symbols" --data-urlencode "cwd=$PWD" \
-  --data-urlencode 'path=packages/feature' --data-urlencode 'excludeTests=true' \
+  --data-urlencode 'path=packages/feature' \
   --data-urlencode 'kind=all' --data-urlencode 'format=summary'
 
 # Save full exports to disk, then print only a bounded selection of candidates.
 curl -fsSG "{{BASE_URL}}/api/projectGraph/symbols" --data-urlencode "cwd=$PWD" \
-  --data-urlencode 'path=src' --data-urlencode 'excludeTests=true' \
+  --data-urlencode 'path=src' \
   --data-urlencode 'exclude=**/generated/**' --data-urlencode 'exclude=**/*.spec.ts' \
   -o /tmp/cg-symbols.json
 
@@ -96,8 +99,10 @@ search    { files[], symbols[], literals?[] }      # literals only with includeL
             symbols[]  = { type:'symbol',  label, hint?, target: NODE }
             literals[] = { type:'literal', value, filePath, line, enclosingSymbol? }
             # narrow on the outer `type`
-symbols   { revision, incomplete, total, symbols[]: NODE, excludedFiles[] }
+            # filtered = { tests, testFiles? } — tests that WOULD have matched
+symbols   { revision, incomplete, total, symbols[]: NODE, excludedFiles[], filtered }
             # excludedFiles[] = { filePath, reason:"source-too-large", sizeBytes, limitBytes }
+            #                 | { filePath, reason:"minified", sizeBytes }
             # exclusions cover the entire revision, before export filters
             # flat output; default kind=function,method; kind=all includes all real kinds
             # unknown display blocks require includeSynthetic=true
@@ -130,8 +135,33 @@ project-index query verifies Git membership and source content hashes, then
 reuses unchanged parse facts and atomically publishes consistent relations.
 Watcher events only record changes; they never trigger parsing by themselves.
 Tracked `node_modules` files are excluded too. Tests remain indexed.
-`symbols` and `search` with `excludeTests=true` filter test/spec/e2e names, test/tests/__tests__
-directories, Python test_*.py/pyi and Go *_test.go; this recognition is heuristic.
+
+## Test files
+
+One policy for every endpoint that filters (search, symbols, and the analysis endpoints
+edges / maps / clones) and for `affected`, which uses it to pick tests:
+
+- **Convention** (heuristic): `*.test.*` / `*.spec.*` / `*.e2e.*` names, `test/` `tests/`
+  `__tests__/` directories, Python `test_*.py`, Go `*_test.go`. A Next.js route / page under
+  `app/**/test/` is a URL, not a test.
+- **Default `excludeTests=true`**: filtering endpoints leave tests out and return
+  `filtered: { tests: N }` (markdown outputs print one line). N counts files under `path`; for
+  search, only tests that would have matched.
+- **Look before trusting an absence**: `explainTests=true` adds
+  `filtered.testFiles: [{ filePath, rule }]`, the rule being what matched
+  (`directory tests/`, `name *.test|spec|e2e.*`, `test <glob>` …).
+- **Correct it** per query with repeatable POSIX globs rooted at cwd: `notTest=<glob>` (never a
+  test; wins) and `test=<glob>` (also a test, e.g. `e2e/**`). `affected` takes the same two, as
+  query params or JSON arrays in the POST body. `excludeTests=false` keeps every test.
+- `excludeTests`, `explainTests`, `includeLiterals`, `includeSynthetic` and `affected`'s
+  `includeAll` accept `true` / `false` / `1` / `0` (in a POST body also as JSON booleans or
+  numbers). Only an absent parameter or field takes the default; anything else, an empty value
+  or JSON `null` included, is a 400.
+- A left-out file is listed nowhere in a response — not as a result, not as the other end of an
+  import or call (`edges` `imports` / `calls[].toFile`), not in counts derived from them — and
+  `maps` never walks through one (route files, handler definitions, any function on a call chain,
+  inside `path` or out). Files outside `path` are left out uncounted. Not query output, so still
+  listed: `excludedFiles` (files the index itself skipped).
 
 Worktrees sharing a canonical Git common directory reuse identical per-path
 parse facts and lookup maps. Relations are resolved independently, then equal
@@ -149,8 +179,10 @@ stay local. Opening the function call graph queries the project index on demand
 and waits for its relations (`file-functions&relations=1`). Source/file caps are reported as incomplete
 coverage (`X-Code-Index-Incomplete: 1` on project queries). Sources exceeding
 2 MiB (2,097,152 actual input bytes) are excluded; exactly 2 MiB is admitted.
-The symbols response lists oversized paths, reasons and byte sizes in
-`excludedFiles`, even when outside the export directory. Responses also
+Minified bundles (`*.min.js` and the like, or 4 KiB+ sources averaging over
+250 characters per line) are excluded too, but as policy, not as incomplete
+coverage. The symbols response lists every excluded path, its reason and byte
+size in `excludedFiles`, even when outside the export directory. Responses also
 include `X-Code-Index-Revision`. Fingerprints do not make heuristic call
 resolution exact.
 

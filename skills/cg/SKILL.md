@@ -229,6 +229,17 @@ to each history row. Reuse it rather than calling `/coedit` again.
   lack incoming edges. Empty callers or impact is not evidence of safety.
   Cross-check source/text search; `affected` offers a broader file-import view
   within the imports the index can resolve.
+- TS/JS call edges are exact only when the source proves them: a plain or
+  imported call no local binding shadows, `this.m()` where `this` belongs to a
+  top-level class or object that has its own `m`, `imp.m()` on an unshadowed
+  import. Every other call is matched to same-named methods in its file and is a
+  guess, labelled `byName`: `this.x.m()`, `make().m()`, `super.m()`, `this.m()`
+  whose class has no own `m` (it may be inherited — so a same-named method of an
+  unrelated class can appear), and calls under `with` / `eval`. The label shows
+  as `edges` `calls[].byName: true` and in `maps` as `byNameHops` (JSON) / `~>`
+  in a path. Read a byName hop before relying on it. `callers`, `callees`,
+  `impact` and `related` do not carry the label yet, so a TS/JS method edge there
+  may be such a guess.
 - `related.degradedReason` is `coedit-unavailable` when Git lookup fails, or
   `truncated` when the source index is capped. Empty successful Git history is
   a valid result. `degraded: false` does not establish complete call resolution.

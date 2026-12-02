@@ -47,7 +47,8 @@ export interface EntryReach {
   id: string;
   fn: string;
   /** `byNameHops`: indexes i where via[i] → via[i+1] was matched by name only
-   *  (receiver type unknown) — the path is a lead there, not a fact. */
+   *  (receiver type unknown) — the path is a lead there, not a fact. Present
+   *  only when no exact path reaches the sink: a shorter guess never hides one. */
   writes: Array<{ sink: string; writes: string[]; via: string[]; byNameHops?: number[] }>;
 }
 
@@ -68,7 +69,9 @@ export interface ArchitectureMaps {
   complexity: Array<{ fn: string; declLine: number; complexity: number; lines: number }>;
   outsideImports: Array<{ from: string; to: string; layer: string }>;
   entries: EntryReach[];
-  states: Array<{ state: string; writers: Array<{ fn: string; declLine: number }>; entries: string[] }>;
+  /** `entriesByName`: the entries that reach this state only through a call
+   *  matched by name (a subset of `entries`; absent when none). */
+  states: Array<{ state: string; writers: Array<{ fn: string; declLine: number }>; entries: string[]; entriesByName?: string[] }>;
 }
 
 // ---------- pattern tables (one for every language) ----------
@@ -223,23 +226,32 @@ export function buildArchitectureMaps(input: MapsInput): ArchitectureMaps {
   // The one place the test policy meets the call graph: a node in a left-out
   // file is never visited, whichever side of the scope it is on.
   const walkable = (k: string) => !input.excluded?.(fileOf(k));
-  const next = (k: string): Iterable<string> => {
-    if (inScope(k)) return calls.get(k) ?? [];
+  /** Call targets of `k`, each with whether the index matched it by name only. */
+  const next = (k: string): Array<[string, boolean]> => {
+    if (inScope(k)) return [...(calls.get(k) ?? [])].map((to) => [to, guessed.has(`${k}\0${to}`)]);
     return (input.outsideCalls?.(k) ?? []).map((t) => {
       if (t.byName) guessed.add(`${k}\0${t.to}`);
-      return t.to;
+      return [t.to, !!t.byName];
     });
   };
   const byNameHops = (via: string[]) => via.slice(1).flatMap((to, i) => (guessed.has(`${via[i]}\0${to}`) ? [i] : []));
+  /** A path to every function reachable from `start`. Exact hops are walked
+   *  first, so a node gets a path with a by-name hop only when no exact path
+   *  (within `max`) reaches it: `byNameHops` on a reach means "by name only". */
   const reach = (start: string, max = 14) => {
     const seen = new Map<string, string[]>(walkable(start) ? [[start, [start]]] : []);
-    const queue = walkable(start) ? [start] : [];
-    while (queue.length) {
-      const cur = queue.shift()!;
-      const path = seen.get(cur)!;
-      if (path.length > max) continue;
-      for (const nx of next(cur)) if (!seen.has(nx) && walkable(nx)) { seen.set(nx, [...path, nx]); queue.push(nx); }
-    }
+    const walk = (queue: string[], viaGuesses: boolean) => {
+      while (queue.length) {
+        const cur = queue.shift()!;
+        const path = seen.get(cur)!;
+        if (path.length > max) continue;
+        for (const [nx, guess] of next(cur)) {
+          if ((viaGuesses || !guess) && !seen.has(nx) && walkable(nx)) { seen.set(nx, [...path, nx]); queue.push(nx); }
+        }
+      }
+    };
+    walk([...seen.keys()], false);
+    walk([...seen.keys()], true);
     return seen;
   };
   for (const r of input.routes ?? []) {
@@ -280,13 +292,18 @@ export function buildArchitectureMaps(input: MapsInput): ArchitectureMaps {
   for (const e of edges) if (byPath.has(e.to)) fanInMap.set(e.to, (fanInMap.get(e.to) ?? 0) + 1);
 
   // ---- map 3 ----
-  const byState = new Map<string, { fns: Set<string>; entries: Set<string> }>();
+  const byState = new Map<string, { fns: Set<string>; entries: Set<string>; exact: Set<string> }>();
   for (const [s, ws] of sinks) for (const w of ws) {
     let v = byState.get(w);
-    if (!v) { v = { fns: new Set(), entries: new Set() }; byState.set(w, v); }
+    if (!v) { v = { fns: new Set(), entries: new Set(), exact: new Set() }; byState.set(w, v); }
     v.fns.add(s);
   }
-  for (const e of entryReach) for (const h of e.writes) for (const w of h.writes) byState.get(w)?.entries.add(e.id);
+  // An entry reaches a state by name only when every sink through which it does is a guess.
+  for (const e of entryReach) for (const h of e.writes) for (const w of h.writes) {
+    const v = byState.get(w);
+    v?.entries.add(e.id);
+    if (!h.byNameHops) v?.exact.add(e.id);
+  }
 
   return {
     directory: dir || '.',
@@ -314,6 +331,7 @@ export function buildArchitectureMaps(input: MapsInput): ArchitectureMaps {
         state,
         writers: [...v.fns].sort().map((fn) => ({ fn, declLine: fns.get(fn)!.declLine })),
         entries: [...v.entries].sort(),
+        ...(v.entries.size > v.exact.size ? { entriesByName: [...v.entries].filter((e) => !v.exact.has(e)).sort() } : {}),
       }))
       .sort((a, b) => b.writers.length - a.writers.length || b.entries.length - a.entries.length),
   };
@@ -407,18 +425,23 @@ export function renderArchitectureMaps(m: ArchitectureMaps, notes: readonly stri
   p();
   p(`${m.entries.length} entry points found (decorated handlers, router registrations, Next.js route exports, event \`case\` dispatch, program main).`);
   p();
-  const bySink = new Map<string, { writes: string[]; entries: Set<string> }>();
+  // entry id → whether it reaches the sink only by name
+  const bySink = new Map<string, { writes: string[]; entries: Map<string, boolean> }>();
   for (const e of m.entries) for (const h of e.writes) {
     let v = bySink.get(h.sink);
-    if (!v) { v = { writes: h.writes, entries: new Set() }; bySink.set(h.sink, v); }
-    v.entries.add(e.id);
+    if (!v) { v = { writes: h.writes, entries: new Map() }; bySink.set(h.sink, v); }
+    v.entries.set(e.id, !!h.byNameHops);
   }
+  let shownGuess = false;
+  const byNameNote = (n: number) => (n ? ` (${n} by name only)` : '');
   p('Writes reached from more than one entry point:');
   p('```');
   for (const [s, v] of [...bySink].sort((a, b) => b[1].entries.size - a[1].entries.size)) {
     if (v.entries.size < 2) continue;
-    p(`${s}  [${v.writes.join(', ')}]  ← ${v.entries.size} entries`);
-    p('    ' + [...v.entries].sort().join(' · '));
+    const guesses = [...v.entries.values()].filter(Boolean).length;
+    if (guesses) shownGuess = true;
+    p(`${s}  [${v.writes.join(', ')}]  ← ${v.entries.size} entries${byNameNote(guesses)}`);
+    p('    ' + [...v.entries].sort((a, b) => a[0].localeCompare(b[0])).map(([id, g]) => (g ? `${id} ~` : id)).join(' · '));
   }
   p('```');
   const reads = m.entries.filter((e) => /^(GET|WEBSOCKET) /.test(e.id) && e.writes.length);
@@ -426,12 +449,15 @@ export function renderArchitectureMaps(m: ArchitectureMaps, notes: readonly stri
     p();
     p('Read-only verbs that reach a write:');
     for (const e of reads) {
-      const h = e.writes.reduce((a, b) => (a.via.length <= b.via.length ? a : b));
+      // An exact reach first, then the shortest path.
+      const h = e.writes.reduce((a, b) => (Number(!!a.byNameHops) - Number(!!b.byNameHops) || a.via.length - b.via.length) <= 0 ? a : b);
+      if (h.byNameHops) shownGuess = true;
       p(`- ${e.id} → ${chain(h)}  [${h.writes.join(', ')}]`);
     }
-    if (reads.some((e) => e.writes.some((h) => h.byNameHops))) {
-      p('(`~>` = a call matched by name only, its receiver\'s type unknown: check that hop before trusting the path.)');
-    }
+  }
+  if (shownGuess) {
+    p('(`~>` = a call matched by name only, its receiver\'s type unknown: check that hop before trusting the path.'
+      + ' `~` after an entry: it reaches that write only through such a call.)');
   }
   p();
   p(`Entry points reaching no write: ${m.entries.filter((e) => !e.writes.length).map((e) => e.id).join(' · ') || 'none'}`);
@@ -441,7 +467,7 @@ export function renderArchitectureMaps(m: ArchitectureMaps, notes: readonly stri
   p('```');
   for (const s of m.states) {
     if (s.writers.length < 2 && s.entries.length < 2) continue;
-    p(`${s.state}  ← ${s.writers.length} writer fns, ${s.entries.length} entry points`);
+    p(`${s.state}  ← ${s.writers.length} writer fns, ${s.entries.length} entry points${byNameNote(s.entriesByName?.length ?? 0)}`);
     for (const w of s.writers) p(`    ${w.fn.replace('#', ':')}:${w.declLine}`);
   }
   p('```');

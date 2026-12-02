@@ -237,7 +237,10 @@ to each history row. Reuse it rather than calling `/coedit` again.
   whose class has no own `m` (it may be inherited — so a same-named method of an
   unrelated class can appear), and calls under `with` / `eval`. The label shows
   as `edges` `calls[].byName: true` and in `maps` as `byNameHops` (JSON) / `~>`
-  in a path. Read a byName hop before relying on it. `callers`, `callees`,
+  in a path. `maps` walks exact calls first, so a path carries a byName hop only
+  when no exact path reaches that write; such a reach is also marked where it
+  is aggregated — `states[].entriesByName`, `~` after an entry and `(N by name
+  only)` in markdown. Read a byName hop before relying on it. `callers`, `callees`,
   `impact` and `related` do not carry the label yet, so a TS/JS method edge there
   may be such a guess.
 - `related.degradedReason` is `coedit-unavailable` when Git lookup fails, or

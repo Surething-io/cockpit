@@ -122,7 +122,9 @@ top-level class or object, `imp.m()` on an unshadowed import; a type-only import
 nothing is called through it); a call whose receiver type is unknown
 (locals, `this.x.m()`, `make().m()`, `super.m()`, code under `with` / `eval`) is matched to
 same-named methods in its file and marked: `~>` in a path, `byNameHops` in JSON — a lead to confirm
-by reading that hop, never a fact. Shadowing is decided by a documented binding model (scopes, every
+by reading that hop, never a fact. A write reached only through such a hop is marked wherever it is
+counted too: `~` after the entry, `(N by name only)`, `entriesByName` in JSON; an exact path, when
+one exists, is always the one shown. Shadowing is decided by a documented binding model (scopes, every
 grammar declaration form, `var` hoisting, `with` / direct `eval`); sloppy-JS Annex B block-function
 hoisting and unusual `eval` placements are outside it and may resolve inexactly.
 Branches are not followed either: a path through `if (launch)` is drawn whether or not it can run. (Python imports inside function bodies and

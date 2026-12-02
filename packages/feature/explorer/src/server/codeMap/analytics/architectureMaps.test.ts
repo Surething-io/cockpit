@@ -134,4 +134,56 @@ describe('architecture maps', () => {
     });
     expect(m.layerOf).toEqual({ 'apps/api/src/billing/services/a.ts': 'service', 'apps/api/src/billing/handlers/b.ts': 'entry' });
   });
+
+  /**
+   * A reach claim ("entry E reaches write W") is a guess only when no exact
+   * path exists — a shorter by-name path must not hide a longer exact one —
+   * and every output derived from reach carries that: the path in `entries`,
+   * `states[].entriesByName`, and in markdown the multi-entry list, the
+   * read-only verbs and map 3.
+   */
+  describe('a reach is by name only when no exact path exists, in every output', () => {
+    const SRC = 'export function w1() { return db.insert(t1).values({}); }\nexport function w2() { return db.insert(t2).values({}); }\n'
+      + 'export function mid() { return w1(); }\nexport function ea() {}\nexport function eb() {}\nexport function ec() {}\n';
+    const call = (from: string, to: string, byName?: true) => ({ from, toFile: 'a.ts', to, lines: [1], ...(byName ? { byName } : {}) });
+    const m = buildArchitectureMaps({
+      directory: '.',
+      readSource: () => SRC,
+      files: [file('a.ts', {
+        functions: [fn('w1', 1, 1), fn('w2', 2, 2), fn('mid', 3, 3), fn('ea', 4, 4), fn('eb', 5, 5), fn('ec', 6, 6)],
+        calls: [
+          call('ea', 'w1', true), call('ea', 'mid'), call('mid', 'w1'),   // GET /a: a short guess and a longer exact path
+          call('eb', 'w1', true),                                          // GET /b: by name only
+          call('ec', 'w2'), call('ec', 'w1', true),                        // POST /c: w2 exact, w1 by name only
+        ],
+      })],
+      routes: [
+        { method: 'GET', url: '/a', fn: 'a.ts#ea' },
+        { method: 'GET', url: '/b', fn: 'a.ts#eb' },
+        { method: 'POST', url: '/c', fn: 'a.ts#ec' },
+      ],
+    });
+
+    it('JSON: the exact path wins; only by-name reaches carry byNameHops and entriesByName', () => {
+      const writes = Object.fromEntries(m.entries.map((e) => [e.id, e.writes.filter((h) => h.sink !== e.fn)]));
+      expect(writes['GET /a']).toEqual([
+        { sink: 'a.ts#w1', writes: ['table t1'], via: ['a.ts#ea', 'a.ts#mid', 'a.ts#w1'] },
+      ]);
+      expect(writes['GET /b']).toEqual([{ sink: 'a.ts#w1', writes: ['table t1'], via: ['a.ts#eb', 'a.ts#w1'], byNameHops: [0] }]);
+      expect(writes['POST /c'].map((h) => [h.sink, h.byNameHops])).toEqual([['a.ts#w2', undefined], ['a.ts#w1', [0]]]);
+      expect(m.states.find((s) => s.state === 'table t1')).toMatchObject({
+        entries: ['GET /a', 'GET /b', 'POST /c'], entriesByName: ['GET /b', 'POST /c'],
+      });
+      expect(m.states.find((s) => s.state === 'table t2')).not.toHaveProperty('entriesByName');
+    });
+
+    it('markdown: the multi-entry list, the read-only verbs and map 3 say which reaches are by name', () => {
+      const md = renderArchitectureMaps(m);
+      expect(md).toContain('a.ts#w1  [table t1]  ← 3 entries (2 by name only)\n    GET /a · GET /b ~ · POST /c ~');
+      expect(md).toContain('- GET /a → ea → mid → w1  [table t1]');
+      expect(md).toContain('- GET /b → eb ~> w1  [table t1]');
+      expect(md).toContain('table t1  ← 1 writer fns, 3 entry points (2 by name only)');
+      expect(md).toContain('`~` after an entry: it reaches that write only through such a call');
+    });
+  });
 });

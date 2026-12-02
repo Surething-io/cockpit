@@ -50,6 +50,7 @@ const CONTRACTS: Record<string, Contract> = {
   maps: { load: () => import('./maps'), bools: ['excludeTests', 'explainTests'], files: b => Object.keys(b.layerOf as object) },
   clones: { load: () => import('./clones'), bools: ['excludeTests', 'explainTests'],
     files: b => (b.groups as Array<{ members: Array<{ filePath: string }> }>).flatMap(g => g.members.map(m => m.filePath)) },
+  crap: { load: () => import('./crap'), bools: ['excludeTests', 'explainTests'], files: symbolPaths('functions') },
   affected: { load: () => import('./affected'), base: { files: 'pkg/core.ts' }, bools: ['includeAll'], postBools: ['includeAll'] },
   callers: { load: () => import('./callers'), exempt: 'registered: relation endpoints do not apply the test policy yet' },
   callees: { load: () => import('./callees'), exempt: 'registered: relation endpoints do not apply the test policy yet' },
@@ -148,6 +149,7 @@ describe('C3 the test policy decides what a query sees', () => {
   const NOT_QUERY_OUTPUT: Array<[RegExp, string]> = [
     [/^\.filtered\.testFiles/, 'the report of what was left out'],
     [/^\.excludedFiles/, 'index coverage metadata: files the index itself skipped'],
+    [/^\.reports/, 'coverage report files, not project sources'],
   ];
   // "Never listed" taken literally: the marked file — imported and called by
   // production code here (core.ts → helper.ts) — appears in no string of the

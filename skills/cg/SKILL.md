@@ -139,7 +139,7 @@ Tracked `node_modules` files are excluded too. Tests remain indexed.
 ## Test files
 
 One policy for every endpoint that filters (search, symbols, and the analysis endpoints
-edges / maps / clones) and for `affected`, which uses it to pick tests:
+edges / maps / clones / crap) and for `affected`, which uses it to pick tests:
 
 - **Convention** (heuristic): `*.test.*` / `*.spec.*` / `*.e2e.*` names, `test/` `tests/`
   `__tests__/` directories, Python `test_*.py`, Go `*_test.go`. A Next.js route / page under
@@ -161,7 +161,7 @@ edges / maps / clones) and for `affected`, which uses it to pick tests:
   import or call (`edges` `imports` / `calls[].toFile`), not in counts derived from them — and
   `maps` never walks through one (route files, handler definitions, any function on a call chain,
   inside `path` or out). Files outside `path` are left out uncounted. Not query output, so still
-  listed: `excludedFiles` (files the index itself skipped).
+  listed: `excludedFiles` (files the index itself skipped) and `crap` `reports`.
 
 Worktrees sharing a canonical Git common directory reuse identical per-path
 parse facts and lookup maps. Relations are resolved independently, then equal

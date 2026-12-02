@@ -116,7 +116,16 @@ event `case` dispatch, program `main`) ends up writing, grouped by the writing f
 
 Blind to: calls cg cannot resolve by name — methods on instances whose class is not known
 (`self.repo.save()`), dynamic dispatch, callbacks passed as values — so in object-heavy code map 2
-comes back thin: say so, never read it as "no writes". (Python imports inside function bodies and
+comes back thin: say so, never read it as "no writes". In TS/JS a call edge is exact only when it
+is provable from the source (a plain or imported call no local binding shadows, `this.m()` on a
+top-level class or object, `imp.m()` on an unshadowed import; a type-only import binds no value, so
+nothing is called through it); a call whose receiver type is unknown
+(locals, `this.x.m()`, `make().m()`, `super.m()`, code under `with` / `eval`) is matched to
+same-named methods in its file and marked: `~>` in a path, `byNameHops` in JSON — a lead to confirm
+by reading that hop, never a fact. Shadowing is decided by a documented binding model (scopes, every
+grammar declaration form, `var` hoisting, `with` / direct `eval`); sloppy-JS Annex B block-function
+hoisting and unusual `eval` placements are outside it and may resolve inexactly.
+Branches are not followed either: a path through `if (launch)` is drawn whether or not it can run. (Python imports inside function bodies and
 calls through an imported submodule, `mod.f()`, are resolved.) Also blind to writes outside the
 pattern table and to entry points registered outside the scope. Map 3
 lists only states with two or more writers or entry points; file writes are grouped by kind, not

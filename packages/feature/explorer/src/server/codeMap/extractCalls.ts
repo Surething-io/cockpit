@@ -72,6 +72,33 @@ export interface RawCall {
    *  isn't a plain identifier (`getThing().foo()` etc — unresolvable
    *  without type info). */
   receiverName?: string;
+  /** The form of a member call whose receiver is NOT a plain identifier, so
+   *  that each form can be resolved by its own rule (see the TS handler):
+   *    - `this`       — `this.m()`: a method of the enclosing class / object
+   *    - `super`      — `super.m()`: a method of a base class the index does not know
+   *    - `expression` — `this.x.m()`, `make().m()`, `a[0].m()`: receiver type unknown
+   *  Undefined for a bare `m()` and for identifier-rooted chains (`receiverName`). */
+  receiverKind?: 'this' | 'super' | 'expression';
+  /** A bare call whose name some enclosing scope binds — a parameter, a local
+   *  const / let / var, an inner function or class, a catch or for-of binding.
+   *  It cannot be the file-level function or import of that name, and the
+   *  index has no symbol for the local binding, so it resolves to nothing. */
+  shadowed?: true;
+  /** For `this.m()`: the indexed object `this` is bound to — a top-level class
+   *  or object literal — by its symbol name, read from the syntax tree. Absent
+   *  when `this` belongs to anything the index has no symbol for (a plain
+   *  function, a nested object or class): then the call resolves to nothing. */
+  thisOwner?: string;
+  /** For an identifier-rooted chain (`receiverName`): its member depth —
+   *  `lib.f()` is 1, `lib.a.f()` is 2. Only depth 1 can be exact (W3). */
+  receiverDepth?: number;
+  /** The `receiverName` root is bound by an enclosing scope (a parameter, a
+   *  local …), so it is not the import of that name. */
+  receiverShadowed?: true;
+  /** The call sits in a dynamic scope — inside `with`, or in a function that
+   *  calls `eval` directly — where bindings cannot be read from the source:
+   *  whatever it resolves to is a guess. */
+  dynamicScope?: true;
 }
 
 // Re-exports are now modelled as ImportBindings with `isReexport: true`
@@ -118,6 +145,8 @@ export interface RawCall {
  */
 export function extractRawCalls(root: Node): RawCall[] {
   const out: RawCall[] = [];
+  const bindings = new Map<string, ReadonlySet<string>>(); // per extraction: each scope computed once
+  const evalScopes = new Map<string, boolean>(); // per extraction: does a function call eval directly
   function visit(node: Node) {
     // JS/TS: `foo()` / `obj.bar()` — node type is `call_expression`.
     // Python: same concept, different node type (`call`). Both expose
@@ -128,10 +157,19 @@ export function extractRawCalls(root: Node): RawCall[] {
       const name = calleeLeafName(fn);
       if (name) {
         const receiverName = receiverRootName(fn);
+        const receiverKind = receiverName ? undefined : receiverKindOf(fn);
+        const bare = fn?.type === 'identifier';
+        const thisOwner = receiverKind === 'this' ? thisOwnerOf(node) : undefined;
+        const receiverDepth = receiverName ? memberDepth(fn) : undefined;
         out.push({
           calleeName: name,
           line: node.startPosition.row + 1,
-          ...(receiverName ? { receiverName } : {}),
+          ...(receiverName ? { receiverName, receiverDepth } : {}),
+          ...(receiverKind ? { receiverKind } : {}),
+          ...(bare && boundInEnclosingScope(node, name, bindings) ? { shadowed: true as const } : {}),
+          ...(receiverName && boundInEnclosingScope(node, receiverName, bindings) ? { receiverShadowed: true as const } : {}),
+          ...(thisOwner ? { thisOwner } : {}),
+          ...(inDynamicScope(node, evalScopes) ? { dynamicScope: true as const } : {}),
         });
       }
     } else if (
@@ -139,8 +177,23 @@ export function extractRawCalls(root: Node): RawCall[] {
       node.type === 'jsx_self_closing_element'
     ) {
       const nameNode = node.childForFieldName('name');
-      const name = jsxComponentName(nameNode);
-      if (name) out.push({ calleeName: name, line: node.startPosition.row + 1 });
+      const member = jsxMember(nameNode);
+      const name = member ? member.leaf : jsxComponentName(nameNode);
+      if (name) {
+        // `<Foo.Bar/>` is `Foo.Bar()`: an identifier-rooted member call, resolved
+        // by the same rules as one (W3 for an import root, a guess otherwise).
+        out.push({
+          calleeName: name,
+          line: node.startPosition.row + 1,
+          ...(member
+            ? {
+              receiverName: member.root, receiverDepth: member.depth,
+              ...(boundInEnclosingScope(node, member.root, bindings) ? { receiverShadowed: true as const } : {}),
+            }
+            : boundInEnclosingScope(node, name, bindings) ? { shadowed: true as const } : {}),
+          ...(inDynamicScope(node, evalScopes) ? { dynamicScope: true as const } : {}),
+        });
+      }
     }
     for (let i = 0; i < node.childCount; i++) {
       const c = node.child(i);
@@ -195,6 +248,343 @@ function receiverRootName(node: Node | null): string | undefined {
   return undefined;
 }
 
+// ---------------------------------------------------------------------------
+// JS/TS scope: is a bare name bound by an enclosing scope (not the module's)?
+// Node types are tree-sitter-javascript / -typescript; other grammars' nodes
+// never match, so their calls are never marked shadowed.
+// ---------------------------------------------------------------------------
+
+// The ECMAScript scopes that can bind a bare name between a call and the
+// module, each with the bindings it introduces (callResolution.test.ts holds
+// the same table as a contract):
+//
+//   function            parameters (all forms) and a function expression's own
+//                       name — for code in its parameter list; code in its body
+//                       also sees the body's hoisted `var`s (a separate scope:
+//                       a default value cannot see a body `var`)
+//   class static block  its hoisted `var`s
+//   block / function    `let` / `const` / `var` / function / class declared
+//     body                directly in it
+//   switch              declarations of every case, one scope for all cases
+//   for head            `let` / `const` / `var` in `for (…;;)`, and a declared
+//                       `for (… in / of …)` binding
+//   catch               its parameter
+//   class               a class's own name, inside the class
+//
+// `var` also hoists out of nested blocks and for heads to the nearest function
+// or static block.
+const FUNCTION_NODES = new Set([
+  'function_declaration', 'function_expression', 'function', 'arrow_function', 'method_definition',
+  'generator_function_declaration', 'generator_function',
+]);
+const VAR_SCOPE_NODES = new Set([...FUNCTION_NODES, 'class_static_block']);
+/**
+ * Every declaration node of the JS/TS grammars, classified: does it introduce a
+ * runtime binding (which shadows an outer name) or only a type? A test reads
+ * all declaration node types from the grammars and fails on any not listed
+ * here, so a grammar update cannot silently add an unhandled binding form.
+ */
+export const DECLARATION_BINDINGS: Readonly<Record<string, 'binds' | 'type-only'>> = {
+  lexical_declaration: 'binds', variable_declaration: 'binds', using_declaration: 'binds',
+  function_declaration: 'binds', generator_function_declaration: 'binds', function_signature: 'binds',
+  class_declaration: 'binds', abstract_class_declaration: 'binds', enum_declaration: 'binds',
+  internal_module: 'binds', module: 'binds', import_alias: 'binds', ambient_declaration: 'binds',
+  interface_declaration: 'type-only', type_alias_declaration: 'type-only',
+};
+
+/** Names a declaration (see DECLARATION_BINDINGS) binds at runtime. */
+function declarationNames(decl: Node): string[] {
+  if (DECLARATION_BINDINGS[decl.type] !== 'binds') return [];
+  switch (decl.type) {
+    case 'lexical_declaration': case 'variable_declaration': case 'using_declaration':
+      return declaratorNames(decl);
+    case 'import_alias': { const alias = decl.namedChild(0); return alias?.type === 'identifier' ? [alias.text] : []; }
+    case 'ambient_declaration': { const inner = decl.namedChild(0); return inner ? declarationNames(inner) : []; } // `declare …`
+    default: {
+      const name = decl.childForFieldName('name');
+      return name && (name.type === 'identifier' || name.type === 'type_identifier') ? [name.text] : [];
+    }
+  }
+}
+const sameNode = (a: Node | null | undefined, b: Node) =>
+  !!a && a.startIndex === b.startIndex && a.endIndex === b.endIndex && a.type === b.type;
+
+/** Names a parameter list binds: plain, destructured, defaulted and rest parameters. */
+function parameterNames(params: Node | null): string[] {
+  if (!params) return [];
+  if (params.type === 'identifier') return [params.text]; // `x => …`
+  return params.namedChildren.flatMap(p => {
+    if (!p) return [];
+    const pattern = p.type === 'required_parameter' || p.type === 'optional_parameter' ? p.childForFieldName('pattern') : p;
+    return pattern ? patternBindingNames(pattern) : [];
+  });
+}
+
+/** Names `let` / `const` / `var` declarators bind. */
+function declaratorNames(decl: Node): string[] {
+  return decl.namedChildren.flatMap(d => {
+    const name = d?.type === 'variable_declarator' ? d.childForFieldName('name') : null;
+    return name ? patternBindingNames(name) : [];
+  });
+}
+
+/** A declared `for (const|let|var x in / of …)` binding; none for `for (x of …)`. */
+function forInDeclared(stmt: Node): { kind: string; names: string[] } | null {
+  const kind = stmt.childForFieldName('kind')?.text;
+  const left = stmt.childForFieldName('left');
+  return kind && left ? { kind, names: patternBindingNames(left) } : null;
+}
+
+/** `var`s anywhere in a var scope's body, not inside nested var scopes (hoisting). */
+function hoistedVarNames(body: Node | null): string[] {
+  if (!body) return [];
+  const out: string[] = [];
+  const visit = (n: Node) => {
+    if (n.type === 'variable_declaration') out.push(...declaratorNames(n));
+    if (n.type === 'for_in_statement') {
+      const d = forInDeclared(n);
+      if (d?.kind === 'var') out.push(...d.names);
+    }
+    for (const c of n.namedChildren) if (c && !VAR_SCOPE_NODES.has(c.type)) visit(c);
+  };
+  visit(body);
+  return out;
+}
+
+/** The declaration a statement holds, through its wrappers: `export …`
+ *  (inside a namespace) and the expression statement `namespace n {}` parses
+ *  as. `declare …` is itself a declaration (ambient_declaration). */
+function unwrapDeclaration(statement: Node): Node {
+  let cur = statement;
+  for (;;) {
+    if (cur.type === 'export_statement') {
+      const inner = cur.childForFieldName('declaration')
+        ?? cur.namedChildren.find(c => !!c && (c.type in DECLARATION_BINDINGS || c.type === 'expression_statement')) ?? null;
+      if (!inner) return cur;
+      cur = inner;
+    } else if (cur.type === 'expression_statement' && cur.namedChild(0)?.type === 'internal_module') {
+      cur = cur.namedChild(0)!;
+    } else {
+      return cur;
+    }
+  }
+}
+
+/** Declarations directly in a statement list, through their wrappers. */
+function declaredIn(statements: Node): string[] {
+  return statements.namedChildren.flatMap(c => (c ? declarationNames(unwrapDeclaration(c)) : []));
+}
+
+/** Which part of a function / member its `from` child is: only the parameters
+ *  and the body are inside it — a computed name is evaluated outside. */
+function memberPosition(fn: Node, from: Node): 'params' | 'body' | 'outside' {
+  if (sameNode(fn.childForFieldName('body'), from)) return 'body';
+  const params = fn.childForFieldName('parameters') ?? fn.childForFieldName('parameter');
+  return sameNode(params, from) ? 'params' : 'outside';
+}
+
+/** Which part of `scope` the walk came up from. The bindings visible there
+ *  depend only on (scope, part), so this is also the cache key's last field:
+ *  every distinction scopeBindings draws must be a distinct part here. */
+function scopePart(scope: Node, from: Node): 'body' | 'params' | 'heritage' | 'other' {
+  if (sameNode(scope.childForFieldName('body'), from)) return 'body';
+  if (sameNode(scope.childForFieldName('parameters') ?? scope.childForFieldName('parameter'), from)) return 'params';
+  if (from.type === 'class_heritage') return 'heritage';
+  return 'other';
+}
+
+type ScopePart = ReturnType<typeof scopePart>;
+
+/** Names `scope` binds for code in its `part` (see the table above). It sees
+ *  only the part, never the node the walk came from, so caching by
+ *  (scope, part) is exact by construction. */
+function scopeBindings(scope: Node, part: ScopePart): string[] {
+  if (FUNCTION_NODES.has(scope.type)) {
+    // Only code in the parameters or the body is inside the function; a
+    // computed method name `[m()]() {}` is evaluated outside it.
+    const position = part === 'body' || part === 'params' ? part : 'outside';
+    if (position === 'outside') return [];
+    const own = scope.type === 'function_expression' || scope.type === 'function' || scope.type === 'generator_function'
+      ? scope.childForFieldName('name') : null;
+    return [
+      ...parameterNames(scope.childForFieldName('parameters') ?? scope.childForFieldName('parameter')),
+      ...(own ? [own.text] : []),
+      ...(position === 'body' ? hoistedVarNames(scope.childForFieldName('body')) : []),
+    ];
+  }
+  switch (scope.type) {
+    case 'class_static_block':
+      return hoistedVarNames(scope.childForFieldName('body') ?? scope);
+    case 'statement_block':
+      return declaredIn(scope);
+    case 'switch_body':
+      return scope.namedChildren.flatMap(c => (c && (c.type === 'switch_case' || c.type === 'switch_default') ? declaredIn(c) : []));
+    case 'for_statement': {
+      const init = scope.childForFieldName('initializer');
+      return init && (init.type === 'lexical_declaration' || init.type === 'variable_declaration') ? declaratorNames(init) : [];
+    }
+    case 'for_in_statement':
+      return forInDeclared(scope)?.names ?? [];
+    case 'catch_clause': {
+      const param = scope.childForFieldName('parameter');
+      return param ? patternBindingNames(param) : [];
+    }
+    case 'class':
+    case 'class_declaration':
+    case 'abstract_class_declaration': {
+      // A class's own name is bound for its body and its `extends` clause.
+      const name = scope.childForFieldName('name');
+      const inside = part === 'body' || part === 'heritage';
+      return name && inside ? [name.text] : [];
+    }
+    default:
+      return [];
+  }
+}
+
+/** True when a scope between `node` and the module binds `name`. Bindings are
+ *  memoised per scope in `cache` (one extraction): they depend only on the
+ *  scope, and for a function or class on whether the call is in its body — so
+ *  each scope is scanned once, not once per call inside it. */
+function boundInEnclosingScope(node: Node, name: string, cache: Map<string, ReadonlySet<string>>): boolean {
+  for (let from: Node = node, cur = node.parent; cur && cur.type !== 'program'; from = cur, cur = cur.parent) {
+    const scope = cur;
+    // scopeBindings is a function of (scope, part) only, so that pair is the key.
+    const part = scopePart(scope, from);
+    const key = `${scope.startIndex}:${scope.endIndex}:${scope.type}:${part}`;
+    let set = cache.get(key);
+    if (!set) {
+      set = new Set(scopeBindings(scope, part));
+      cache.set(key, set);
+    }
+    if (set.has(name)) return true;
+  }
+  return false;
+}
+
+/** Member levels of a callee: `a.f` is 1, `a.b.f` is 2. */
+function memberDepth(node: Node | null): number {
+  let depth = 0;
+  for (let cur = node; cur && (cur.type === 'member_expression' || cur.type === 'attribute'); cur = cur.childForFieldName('object')) depth++;
+  return depth;
+}
+
+/** `eval` as a direct-eval callee: the identifier itself or only parenthesised
+ *  (`(eval)(…)`); `(0, eval)(…)` and `window.eval(…)` are indirect. */
+function isDirectEvalCallee(callee: Node | null): boolean {
+  let cur = callee;
+  while (cur?.type === 'parenthesized_expression' && cur.namedChildCount === 1) cur = cur.namedChild(0);
+  return cur?.type === 'identifier' && cur.text === 'eval';
+}
+
+/** A direct `eval(…)` call in a var scope — its parameters or its body, not
+ *  in nested functions (a default parameter's eval sees the parameter scope). */
+function callsEvalDirectly(scope: Node): boolean {
+  const visit = (n: Node): boolean => {
+    if (n.type === 'call_expression' && isDirectEvalCallee(n.childForFieldName('function'))) return true;
+    return n.namedChildren.some(c => {
+      if (!c || c.type === 'class_static_block') return false; // its own var scope
+      // A nested function's parameters and body are its own scope; what it
+      // evaluates outside them (a computed name) runs here — memberPosition, as
+      // for bindings and `this`.
+      if (FUNCTION_NODES.has(c.type)) return c.namedChildren.some(p => !!p && memberPosition(c, p) === 'outside' && visit(p));
+      return visit(c);
+    });
+  };
+  // The scope's own parameters and body (and, for a member, nothing outside them).
+  return scope.namedChildren.some(c => !!c && (!FUNCTION_NODES.has(scope.type) || memberPosition(scope, c) !== 'outside') && visit(c));
+}
+
+/** Inside `with`, or inside a function that calls eval directly: bindings there
+ *  cannot be read from the source (memoised per function in `cache`). */
+function inDynamicScope(node: Node, cache: Map<string, boolean>): boolean {
+  for (let cur = node.parent; cur && cur.type !== 'program'; cur = cur.parent) {
+    if (cur.type === 'with_statement') return true;
+    if (!VAR_SCOPE_NODES.has(cur.type)) continue;
+    const key = `${cur.startIndex}:${cur.endIndex}:${cur.type}`;
+    let hit = cache.get(key);
+    if (hit === undefined) { hit = callsEvalDirectly(cur); cache.set(key, hit); }
+    if (hit) return true;
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// JS/TS `this`: the object a `this.m()` call's `this` is bound to.
+// ---------------------------------------------------------------------------
+
+const CLASS_NODES = new Set(['class_declaration', 'class', 'abstract_class_declaration']);
+const OWN_THIS_FUNCTIONS = new Set([
+  'function_declaration', 'function_expression', 'function', 'generator_function_declaration', 'generator_function',
+]);
+
+/** A declaration at module level (directly, or under `export`). */
+function isTopLevel(node: Node): boolean {
+  const parent = node.parent;
+  return parent?.type === 'program' || (parent?.type === 'export_statement' && parent.parent?.type === 'program');
+}
+
+/** Symbol name of a class the index has (a top-level declaration), else undefined. */
+function indexedClassName(cls: Node): string | undefined {
+  return cls.type !== 'class' && isTopLevel(cls) ? cls.childForFieldName('name')?.text : undefined;
+}
+
+/** Symbol name of an object literal the index has (`const o = { … }` at module level), else undefined. */
+function indexedObjectName(obj: Node): string | undefined {
+  const declarator = obj.parent;
+  if (declarator?.type !== 'variable_declarator') return undefined;
+  const decl = declarator.parent;
+  const name = declarator.childForFieldName('name');
+  return decl && name?.type === 'identifier' && isTopLevel(decl) ? name.text : undefined;
+}
+
+/** The class a class body or member belongs to, if the index has it. */
+function classOwner(classBody: Node | null): string | undefined {
+  const cls = classBody?.type === 'class_body' ? classBody.parent : null;
+  return cls && CLASS_NODES.has(cls.type) ? indexedClassName(cls) : undefined;
+}
+
+/** Arrows pass `this` through; inside a member's parameters or body, a class
+ *  member binds its class and an object method its object; a field value and
+ *  a static block bind the class; a plain function binds its own `this`
+ *  (unknown here). A computed name, a decorator and `extends` are evaluated
+ *  outside the member, with the outer `this` — the walk goes on past them. */
+function thisOwnerOf(node: Node): string | undefined {
+  for (let from: Node = node, cur = node.parent; cur && cur.type !== 'program'; from = cur, cur = cur.parent) {
+    if (cur.type === 'arrow_function') continue;
+    if (OWN_THIS_FUNCTIONS.has(cur.type)) {
+      if (memberPosition(cur, from) === 'outside') continue;
+      // `{ a: function () { this.m() } }`: a function-valued property is a method of its object.
+      const pair = cur.parent;
+      if (pair?.type === 'pair' && sameNode(pair.childForFieldName('value'), cur) && pair.parent?.type === 'object') {
+        return indexedObjectName(pair.parent);
+      }
+      return undefined;
+    }
+    if (cur.type === 'method_definition') {
+      if (memberPosition(cur, from) === 'outside') continue; // computed name
+      const container = cur.parent;
+      return container?.type === 'object' ? indexedObjectName(container) : classOwner(container);
+    }
+    if (cur.type === 'public_field_definition' || cur.type === 'field_definition') {
+      if (sameNode(cur.childForFieldName('value'), from)) return classOwner(cur.parent);
+      continue; // computed field name
+    }
+    if (cur.type === 'class_static_block') return classOwner(cur.parent);
+    // class_body reached from a decorator, class_heritage: outside any member.
+  }
+  return undefined;
+}
+
+/** See `RawCall.receiverKind`; undefined when the callee is not a member call. */
+function receiverKindOf(node: Node | null): RawCall['receiverKind'] {
+  if (!node || (node.type !== 'member_expression' && node.type !== 'attribute')) return undefined;
+  const object = node.childForFieldName('object');
+  if (object?.type === 'this') return 'this';
+  if (object?.type === 'super') return 'super';
+  return 'expression';
+}
+
 function calleeLeafName(node: Node | null): string | null {
   if (!node) return null;
   if (node.type === 'identifier' || node.type === 'shorthand_property_identifier') {
@@ -211,9 +601,10 @@ function calleeLeafName(node: Node | null): string | null {
     const prop = node.childForFieldName('attribute');
     return prop?.text ?? null;
   }
-  // call_expression(call_expression(...)) — chained / curried calls. Fall
-  // through to the inner expression's name if recursive but shallow.
-  if (node.type === 'call_expression' || node.type === 'call') {
+  // JS/TS `f()()` / `this.m()()`: the outer call calls a returned value, not
+  // `f` / `m` — the inner call is its own call_expression and is visited on
+  // its own. Python's `call` keeps the shallow fall-through.
+  if (node.type === 'call') {
     return calleeLeafName(node.childForFieldName('function'));
   }
   return null;
@@ -231,6 +622,19 @@ function calleeLeafName(node: Node | null): string | null {
  * `<div />`        → null    (lowercase = HTML)
  * `<svg:rect />`   → null    (XML namespace, never a user component)
  */
+/** `<A.B.C/>`: root identifier `A`, leaf `C`, member depth 2; null for a plain name. */
+function jsxMember(node: Node | null): { root: string; leaf: string; depth: number } | null {
+  if (node?.type !== 'member_expression' && node?.type !== 'jsx_member_expression') return null;
+  const leaf = node.childForFieldName('property') ?? node.namedChild(node.namedChildCount - 1);
+  let depth = 0;
+  let cur: Node | null = node;
+  while (cur && (cur.type === 'member_expression' || cur.type === 'jsx_member_expression')) {
+    depth++;
+    cur = cur.childForFieldName('object') ?? cur.namedChild(0);
+  }
+  return leaf && cur?.type === 'identifier' ? { root: cur.text, leaf: leaf.text, depth } : null;
+}
+
 function jsxComponentName(node: Node | null): string | null {
   if (!node) return null;
   if (node.type === 'identifier') {
@@ -319,8 +723,18 @@ export function extractPythonImportBindingsDeep(root: Node): ImportBinding[] {
   return out;
 }
 
-/** JS/TS `import ... from '<spec>'` (and side-effect imports). */
+/** A `type` keyword directly on this node: `import type …` / `export type …`
+ *  on a statement, `{ type m }` on a specifier. Such a name is erased at
+ *  compile time and binds no value. */
+function isTypeOnly(node: Node): boolean {
+  return node.children.some(c => c?.type === 'type');
+}
+
+/** JS/TS `import ... from '<spec>'` (and side-effect imports). Only runtime
+ *  bindings are recorded: a type-only import binds no value, so a call can
+ *  never go through it (W3 / W4 rest on this). */
 function extractJsTsBindings(n: Node, src: Node, out: ImportBinding[]): void {
+  if (isTypeOnly(n)) return;
   const specifier = stripQuotes(src.text);
   let clause: Node | null = null;
   for (let j = 0; j < n.namedChildCount; j++) {
@@ -330,7 +744,7 @@ function extractJsTsBindings(n: Node, src: Node, out: ImportBinding[]): void {
       break;
     }
   }
-  if (!clause) return;
+  if (!clause || isTypeOnly(clause)) return;
   for (let j = 0; j < clause.namedChildCount; j++) {
     const c = clause.namedChild(j);
     if (!c) continue;
@@ -342,7 +756,7 @@ function extractJsTsBindings(n: Node, src: Node, out: ImportBinding[]): void {
     } else if (c.type === 'named_imports') {
       for (let k = 0; k < c.namedChildCount; k++) {
         const spec = c.namedChild(k);
-        if (!spec || spec.type !== 'import_specifier') continue;
+        if (!spec || spec.type !== 'import_specifier' || isTypeOnly(spec)) continue;
         const nameNode = spec.childForFieldName('name');
         const aliasNode = spec.childForFieldName('alias');
         if (nameNode) {
@@ -483,7 +897,7 @@ export function extractReexports(root: Node): ImportBinding[] {
   for (let i = 0; i < root.namedChildCount; i++) {
     const n = root.namedChild(i);
     if (!n || n.type !== 'export_statement') continue;
-    if (n.children.some(c => c.type === 'type')) continue;
+    if (isTypeOnly(n)) continue;
     const src = n.childForFieldName('source');
     const specifier = src ? stripQuotes(src.text) : '';
     const add = (localName: string, importedName = localName) => {
@@ -525,7 +939,7 @@ export function extractReexports(root: Node): ImportBinding[] {
     for (let k = 0; k < clause.namedChildCount; k++) {
       const spec = clause.namedChild(k);
       if (!spec || spec.type !== 'export_specifier') continue;
-      if (spec.children.some(c => c.type === 'type')) continue;
+      if (isTypeOnly(spec)) continue;
       const nameNode = spec.childForFieldName('name');
       const aliasNode = spec.childForFieldName('alias');
       if (!nameNode) continue;

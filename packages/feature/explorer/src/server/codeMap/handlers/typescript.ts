@@ -348,115 +348,14 @@ function makeTsFamilyHandler(
       return null;
     },
 
-    resolveCall(
-      call: RawCall,
-      from: IndexedSymbol,
-      fromFile: IndexedFile,
-      allFiles: ReadonlyMap<string, IndexedFile>,
-      _ctx: ProjectContext,
-    ): CallResolution[] {
-      // Receiver-based path: `obj.method()` where `obj` is an import.
-      // Tier 1 + Tier 2 of the legacy resolver — emits ONE outcome:
-      //   - target found       → ['symbol']
-      //   - receiver resolves but method missing → ['method-unresolved']
-      //   - receiver isn't a project import (local var / external)
-      //                        → []  (drop; we don't double-count)
-      if (call.receiverName) {
-        // bindingsByLocalName already excludes reexports (they don't
-        // introduce a local name; lookup goes to the separate
-        // reexportsByLocalName map for chain-follower use only).
-        const recvBinding = fromFile.bindingsByLocalName.get(call.receiverName);
-        // Local var / global / unknown — silently drop (no static info).
-        if (!recvBinding) return [];
-        const recvFilePath = fromFile.resolvedImports.get(recvBinding.specifier);
-        // External package — already surfaced via the bare-name path's
-        // EXT pin emission upstream; don't double-count here.
-        if (!recvFilePath) return [];
-        const recvTarget = allFiles.get(recvFilePath);
-        if (!recvTarget) return [];
-        const sym = findReceiverMethod(
-          recvTarget,
-          recvBinding.importedName,
-          call.calleeName,
-          0,
-          new Set<string>(),
-          allFiles,
-        );
-        if (sym) {
-          return [
-            {
-              kind: 'symbol',
-              addr: { filePath: sym.filePath, qualifiedName: sym.qualifiedName },
-            },
-          ];
-        }
-        // Receiver is a real project import but the method itself
-        // didn't resolve — visibility-only METHOD pin.
-        return [
-          {
-            kind: 'method-unresolved',
-            receiverName: call.receiverName,
-            methodName: call.calleeName,
-          },
-        ];
-      }
-
-      // Bare name path: `foo()`. Local match shadows imports — TS scoping.
-      // Multiple local matches are real (same name as both a bare
-      // function and a class member). Emit one CallResolution per
-      // match so codeIndex sees each as a separate intra edge.
-      const localMatches = fromFile.symbolsByName.get(call.calleeName);
-      if (localMatches && localMatches.length > 0) {
-        const out: CallResolution[] = [];
-        for (const callee of localMatches) {
-          if (callee.qualifiedName === from.qualifiedName) continue; // self
-          if (!isFunctionLikeKind(callee.kind)) continue;
-          out.push({
-            kind: 'symbol',
-            addr: {
-              filePath: callee.filePath,
-              qualifiedName: callee.qualifiedName,
-            },
-          });
-        }
-        return out;
-      }
-
-      // Import-resolved cross-file path. bindingsByLocalName
-      // already filters out reexports (they don't introduce a
-      // local name).
-      const binding = fromFile.bindingsByLocalName.get(call.calleeName);
-      if (!binding) return [];
-      const targetFile = fromFile.resolvedImports.get(binding.specifier);
-      if (!targetFile) {
-        // Spec didn't resolve — external package call.
-        return [
-          {
-            kind: 'external',
-            name: binding.importedName,
-            packageSpec: binding.specifier,
-          },
-        ];
-      }
-      const target = allFiles.get(targetFile);
-      if (!target) return [];
-      // findExportedSymbol: barrel-aware lookup. If `target` has a
-      // direct symbol with the imported name, use it; else walk
-      // `target.reexports` chain to the real definition.
-      const sym = findExportedSymbol(
-        target,
-        binding.importedName,
-        0,
-        new Set<string>(),
-        allFiles,
-      );
-      if (!sym || sym === 'ambiguous' || !isFunctionLikeKind(sym.kind)) return [];
-      return [
-        {
-          kind: 'symbol',
-          addr: { filePath: sym.filePath, qualifiedName: sym.qualifiedName },
-        },
-      ];
+    resolveCall(call, from, fromFile, allFiles, ctx): CallResolution[] {
+      // No self-loops (every handler's convention): the rule for the call form
+      // picks the target first, then a call that lands on its own caller is
+      // dropped. Filtering the caller out before picking would let a recursive
+      // `this.m()` fall back to guesses at other classes' `m`.
+      return resolveCallForm(call, from, fromFile, allFiles, ctx).filter(r => !(
+        r.kind === 'symbol' && r.addr.filePath === from.filePath && r.addr.qualifiedName === from.qualifiedName
+      ));
     },
 
     moduleForFile(filePath: string, _ctx: ProjectContext): string {
@@ -466,6 +365,145 @@ function makeTsFamilyHandler(
 }
 
 // === Three registrations (handler logic shared, extensions differ) ===
+
+/** The rule for each call form (see resolveCall), before self-calls are dropped. */
+function resolveCallForm(
+  call: RawCall,
+  from: IndexedSymbol,
+  fromFile: IndexedFile,
+  allFiles: ReadonlyMap<string, IndexedFile>,
+  _ctx: ProjectContext,
+): CallResolution[] {
+  // W1's precondition: bindings must be readable from the source. Inside
+  // `with` or a function calling eval they are not — whatever the call
+  // resolves to is a guess.
+  if (call.dynamicScope) {
+    const { dynamicScope: _dynamic, ...readable } = call;
+    return resolveCallForm(readable, from, fromFile, allFiles, _ctx)
+      .map(r => (r.kind === 'symbol' ? { ...r, byName: true as const } : r));
+  }
+  // Receiver-based path: `obj.method()` where `obj` is an import.
+  // Tier 1 + Tier 2 of the legacy resolver — emits ONE outcome:
+  //   - target found       → ['symbol']
+  //   - receiver resolves but method missing → ['method-unresolved']
+  //   - receiver isn't a project import (local var / external)
+  //                        → []  (drop; we don't double-count)
+  // W3: an import receiver is exact only unshadowed and one level deep; a
+  // deeper chain or a local of that name is a receiver of unknown type (CR3).
+  const local = (fromFile.symbolsByName.get(call.calleeName) ?? [])
+    .filter(s => isFunctionLikeKind(s.kind));
+  const toSymbol = (s: IndexedSymbol, byName = false): CallResolution => ({
+    kind: 'symbol',
+    addr: { filePath: s.filePath, qualifiedName: s.qualifiedName },
+    ...(byName ? { byName: true as const } : {}),
+  });
+  const methodsNamed = () => local.filter(s => s.kind === 'method');
+  if (call.receiverName) {
+    // An identifier-rooted receiver: what its root is bound to decides the rule.
+    //   global (declared nowhere here: `JSON`, `console`) → its methods are not this file's: no edge;
+    //   an unshadowed import, one level deep (`imp.m()`) → W3, exact;
+    //   a local, a module-level value, a deeper chain → type unknown: CR3 guesses.
+    const recvBinding = call.receiverShadowed ? undefined : fromFile.bindingsByLocalName.get(call.receiverName);
+    const moduleLevel = (fromFile.symbolsByName.get(call.receiverName) ?? []).some(s => !s.qualifiedName.includes('>'));
+    if (!call.receiverShadowed && !recvBinding && !moduleLevel) return [];
+    if (!recvBinding || (call.receiverDepth ?? 1) !== 1) return methodsNamed().map(s => toSymbol(s, true));
+    const recvFilePath = fromFile.resolvedImports.get(recvBinding.specifier);
+    // External package — already surfaced via the bare-name path's
+    // EXT pin emission upstream; don't double-count here.
+    if (!recvFilePath) return [];
+    const recvTarget = allFiles.get(recvFilePath);
+    if (!recvTarget) return [];
+    const sym = findReceiverMethod(
+      recvTarget,
+      recvBinding.importedName,
+      call.calleeName,
+      0,
+      new Set<string>(),
+      allFiles,
+    );
+    if (sym) {
+      return [
+        {
+          kind: 'symbol',
+          addr: { filePath: sym.filePath, qualifiedName: sym.qualifiedName },
+        },
+      ];
+    }
+    // Receiver is a real project import but the method itself
+    // didn't resolve — visibility-only METHOD pin.
+    return [
+      {
+        kind: 'method-unresolved',
+        receiverName: call.receiverName,
+        methodName: call.calleeName,
+      },
+    ];
+  }
+
+  // Local calls: one rule per call form (see RawCall.receiverKind).
+  //   CR1 bare `m()`      — functions in scope only; JS has no implicit
+  //                          `this`, so never a method. No local function →
+  //                          fall through to the import path below.
+  //   CR2 `this.m()`      — the enclosing class / object's own `m`, exact.
+  //   CR3 `super.m()`, `this.x.m()`, `make().m()` — the receiver's type is
+  //                          unknown: every method named `m` here, byName.
+  if (call.receiverKind === 'this') {
+    // W2: `this` bound (per the syntax tree) to an indexed owner that has m → exact.
+    // Otherwise the owner is unknown here: same-named methods, as guesses.
+    const own = call.thisOwner
+      ? local.find(s => s.qualifiedName === `${call.thisOwner}>${call.calleeName}` && s.kind === 'method')
+      : undefined;
+    return own ? [toSymbol(own)] : methodsNamed().map(s => toSymbol(s, true));
+  }
+  if (call.receiverKind) {
+    // CR3: super.m(), this.x.m(), make().m().
+    const enclosing = from.qualifiedName.split('>')[0];
+    return methodsNamed()
+      .filter(s => !(call.receiverKind === 'super' && s.qualifiedName.startsWith(`${enclosing}>`)))
+      .map(s => toSymbol(s, true));
+  }
+  // CR1: a local binding (parameter, local variable, inner function …)
+  // shadows both the file-level function and the import of that name.
+  if (call.shadowed) return [];
+  const functions = local.filter(s => s.kind !== 'method');
+  if (functions.length > 0) return functions.map(s => toSymbol(s));
+
+  // Import-resolved cross-file path. bindingsByLocalName
+  // already filters out reexports (they don't introduce a
+  // local name).
+  const binding = fromFile.bindingsByLocalName.get(call.calleeName);
+  if (!binding) return [];
+  const targetFile = fromFile.resolvedImports.get(binding.specifier);
+  if (!targetFile) {
+    // Spec didn't resolve — external package call.
+    return [
+      {
+        kind: 'external',
+        name: binding.importedName,
+        packageSpec: binding.specifier,
+      },
+    ];
+  }
+  const target = allFiles.get(targetFile);
+  if (!target) return [];
+  // findExportedSymbol: barrel-aware lookup. If `target` has a
+  // direct symbol with the imported name, use it; else walk
+  // `target.reexports` chain to the real definition.
+  const sym = findExportedSymbol(
+    target,
+    binding.importedName,
+    0,
+    new Set<string>(),
+    allFiles,
+  );
+  if (!sym || sym === 'ambiguous' || !isFunctionLikeKind(sym.kind)) return [];
+  return [
+    {
+      kind: 'symbol',
+      addr: { filePath: sym.filePath, qualifiedName: sym.qualifiedName },
+    },
+  ];
+}
 
 export const typescriptHandler = makeTsFamilyHandler('typescript', ['.ts']);
 export const tsxHandler = makeTsFamilyHandler('tsx', ['.tsx', '.jsx']);

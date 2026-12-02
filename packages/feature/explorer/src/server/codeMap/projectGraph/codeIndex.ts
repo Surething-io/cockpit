@@ -135,6 +135,41 @@ export interface IndexedSymbol extends SymbolAddr {
   boundNames?: string[];
 }
 
+type IntraEdge = IndexedFile['intraCalls'][number];
+type OutEdge = IndexedFile['outgoingCalls'][number];
+
+/** Record one resolved call on `file`, merging repeated calls of the same pair.
+ *  The one place edges are made (full build and single-file refresh alike), so
+ *  the label rule holds everywhere: an edge is byName only while every call
+ *  behind it was matched by name — one exact call makes it exact. */
+function addSymbolEdge(
+  file: IndexedFile,
+  from: string,
+  r: { addr: SymbolAddr; byName?: true },
+  line: number,
+  intraByKey: Map<string, IntraEdge>,
+  outByKey: Map<string, OutEdge>,
+): void {
+  const intra = r.addr.filePath === file.path;
+  const key = intra ? `${from}\u0000${r.addr.qualifiedName}` : `${from}\u0000${r.addr.filePath}\u0000${r.addr.qualifiedName}`;
+  const existing = intra ? intraByKey.get(key) : outByKey.get(key);
+  if (existing) {
+    existing.lines.push(line);
+    if (!r.byName) delete existing.byName;
+    return;
+  }
+  const label = r.byName ? { byName: true as const } : {};
+  if (intra) {
+    const edge: IntraEdge = { from, to: r.addr.qualifiedName, lines: [line], ...label };
+    intraByKey.set(key, edge);
+    file.intraCalls.push(edge);
+  } else {
+    const edge: OutEdge = { from, to: { filePath: r.addr.filePath, qualifiedName: r.addr.qualifiedName }, lines: [line], ...label };
+    outByKey.set(key, edge);
+    file.outgoingCalls.push(edge);
+  }
+}
+
 /** Every name a symbol answers to in `symbolsByName`: its own, plus the names a
  *  destructuring declaration binds. */
 function lookupNames(s: IndexedSymbol): string[] {
@@ -178,13 +213,13 @@ export interface IndexedFile {
   /** Calls within the file — both endpoints are local qualified names.
    *  `lines` collects every call-site line for the (from, to) pair so the
    *  client can position pins next to the actual call lines. Sorted asc. */
-  intraCalls: Array<{ from: string; to: string; lines: number[] }>;
+  intraCalls: Array<{ from: string; to: string; lines: number[]; byName?: true }>;
   /** Calls leaving this file. `to` is a remote symbol address. `lines`
    *  are call-site lines in THIS file (the caller side). */
-  outgoingCalls: Array<{ from: string; to: SymbolAddr; lines: number[] }>;
+  outgoingCalls: Array<{ from: string; to: SymbolAddr; lines: number[]; byName?: true }>;
   /** Calls entering this file. Filled in pass 2 by inverting outgoing.
    *  `lines` are call-site lines in the caller's file (NOT this file). */
-  incomingCalls: Array<{ from: SymbolAddr; to: string; lines: number[] }>;
+  incomingCalls: Array<{ from: SymbolAddr; to: string; lines: number[]; byName?: true }>;
   /** Calls into modules that didn't resolve to any project file —
    *  npm packages, unresolved aliases, etc. Tracked here (rather than
    *  dropped on the floor) so chip view can surface them as "EXT"
@@ -676,14 +711,8 @@ async function buildIndexSnapshot(cwd: string, scan: IndexScan, previous?: CodeI
     const handler = getHandler(f.language as Parameters<typeof getHandler>[0]);
     const ctx = projectContexts.get(f.language);
 
-    const intraByKey = new Map<
-      string,
-      { from: string; to: string; lines: number[] }
-    >();
-    const outByKey = new Map<
-      string,
-      { from: string; to: SymbolAddr; lines: number[] }
-    >();
+    const intraByKey = new Map<string, IntraEdge>();
+    const outByKey = new Map<string, OutEdge>();
     const extByKey = new Map<
       string,
       { from: string; packageSpec: string; importedName: string; lines: number[] }
@@ -710,40 +739,7 @@ async function buildIndexSnapshot(cwd: string, scan: IndexScan, previous?: CodeI
       const resolutions = handler.resolveCall(call, from, file, indexedFiles, ctx);
       for (const r of resolutions) {
         if (r.kind === 'symbol') {
-          if (r.addr.filePath === file.path) {
-            // Intra — local match within this file.
-            const key = `${from.qualifiedName}${r.addr.qualifiedName}`;
-            const existing = intraByKey.get(key);
-            if (existing) {
-              existing.lines.push(call.line);
-            } else {
-              const edge = {
-                from: from.qualifiedName,
-                to: r.addr.qualifiedName,
-                lines: [call.line],
-              };
-              intraByKey.set(key, edge);
-              file.intraCalls.push(edge);
-            }
-          } else {
-            // Cross-file outgoing.
-            const key = `${from.qualifiedName}${r.addr.filePath}${r.addr.qualifiedName}`;
-            const existing = outByKey.get(key);
-            if (existing) {
-              existing.lines.push(call.line);
-            } else {
-              const edge = {
-                from: from.qualifiedName,
-                to: {
-                  filePath: r.addr.filePath,
-                  qualifiedName: r.addr.qualifiedName,
-                },
-                lines: [call.line],
-              };
-              outByKey.set(key, edge);
-              file.outgoingCalls.push(edge);
-            }
-          }
+          addSymbolEdge(file, from.qualifiedName, r, call.line, intraByKey, outByKey);
         } else if (r.kind === 'external') {
           const key = `${from.qualifiedName}${r.packageSpec}${r.name}`;
           const existing = extByKey.get(key);
@@ -812,6 +808,7 @@ async function buildIndexSnapshot(cwd: string, scan: IndexScan, previous?: CodeI
         from: { filePath: file.path, qualifiedName: out.from },
         to: out.to.qualifiedName,
         lines: out.lines,
+        ...(out.byName ? { byName: true as const } : {}),
       });
     }
   }
@@ -1276,14 +1273,8 @@ async function buildIndexedFileEntry(
     reexportsByLocalName,
   };
 
-  const intraByKey = new Map<
-    string,
-    { from: string; to: string; lines: number[] }
-  >();
-  const outByKey = new Map<
-    string,
-    { from: string; to: SymbolAddr; lines: number[] }
-  >();
+  const intraByKey = new Map<string, IntraEdge>();
+  const outByKey = new Map<string, OutEdge>();
   const extByKey = new Map<
     string,
     { from: string; packageSpec: string; importedName: string; lines: number[] }
@@ -1308,38 +1299,7 @@ async function buildIndexedFileEntry(
     const resolutions = handler.resolveCall(call, from, newEntry, index.files, ctx);
     for (const r of resolutions) {
       if (r.kind === 'symbol') {
-        if (r.addr.filePath === newEntry.path) {
-          const key = `${from.qualifiedName}${r.addr.qualifiedName}`;
-          const existing = intraByKey.get(key);
-          if (existing) {
-            existing.lines.push(call.line);
-          } else {
-            const edge = {
-              from: from.qualifiedName,
-              to: r.addr.qualifiedName,
-              lines: [call.line],
-            };
-            intraByKey.set(key, edge);
-            newEntry.intraCalls.push(edge);
-          }
-        } else {
-          const key = `${from.qualifiedName}${r.addr.filePath}${r.addr.qualifiedName}`;
-          const existing = outByKey.get(key);
-          if (existing) {
-            existing.lines.push(call.line);
-          } else {
-            const edge = {
-              from: from.qualifiedName,
-              to: {
-                filePath: r.addr.filePath,
-                qualifiedName: r.addr.qualifiedName,
-              },
-              lines: [call.line],
-            };
-            outByKey.set(key, edge);
-            newEntry.outgoingCalls.push(edge);
-          }
-        }
+        addSymbolEdge(newEntry, from.qualifiedName, r, call.line, intraByKey, outByKey);
       } else if (r.kind === 'external') {
         const key = `${from.qualifiedName}${r.packageSpec}${r.name}`;
         const existing = extByKey.get(key);

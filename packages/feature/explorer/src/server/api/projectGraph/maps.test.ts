@@ -84,6 +84,23 @@ describe('maps API', () => {
     ]);
   });
 
+  it('marks a hop matched by name only, in JSON and in markdown (real index)', async () => {
+    await write('pkg/serve.ts', [
+      'declare function make(): Store;',
+      'export class Store { write(s: string) { return db.insert(rows).values({ s }); } }',
+      // make().write: the receiver's type is unknown to the index — matched by name.
+      'export function serve() { return make().write("x"); }',
+    ].join('\n'));
+    await write('src/app/api/h/route.ts', "import { serve } from '../../../../pkg/serve';\nexport async function GET() { return serve(); }\n");
+    const body = await (await get({ path: 'pkg' })).json();
+    const entry = body.entries.find((e: { id: string }) => e.id === 'GET /api/h');
+    expect(entry.writes).toEqual([{ sink: 'pkg/serve.ts#Store>write', writes: ['table rows'],
+      via: ['src/app/api/h/route.ts#GET', 'pkg/serve.ts#serve', 'pkg/serve.ts#Store>write'], byNameHops: [1] }]);
+    const md = await (await get({ path: 'pkg', format: 'markdown' })).text();
+    expect(md).toContain('- GET /api/h → GET → serve ~> Store>write  [table rows]');
+    expect(md).toContain('`~>` = a call matched by name only');
+  });
+
   it('rejects malformed layers', async () => {
     expect((await get({ path: 'src', layers: '{"order":"x"}' })).status).toBe(400);
     expect((await get({ path: 'src', layers: 'not json' })).status).toBe(400);

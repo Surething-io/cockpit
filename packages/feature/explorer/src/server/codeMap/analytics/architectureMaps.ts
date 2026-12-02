@@ -15,6 +15,7 @@
  */
 import type { EdgesFile } from '../projectGraph/edges';
 import type { RouteEntry } from './nextRoutes';
+import type { CallTarget } from '../projectGraph/edges';
 
 export interface LayersSpec {
   /** Outermost layer first. */
@@ -36,7 +37,7 @@ export interface MapsInput {
   /** Call targets of a function outside the scope, from the whole index, so
    *  reachability does not stop at the scope boundary. Writes still come only
    *  from scope files. */
-  outsideCalls?: (fn: string) => readonly string[];
+  outsideCalls?: (fn: string) => readonly CallTarget[];
   /** Files the request's test policy leaves out: no function in them is ever a
    *  node of a traversal, inside the scope or outside it (contract C3). */
   excluded?: (filePath: string) => boolean;
@@ -45,7 +46,9 @@ export interface MapsInput {
 export interface EntryReach {
   id: string;
   fn: string;
-  writes: Array<{ sink: string; writes: string[]; via: string[] }>;
+  /** `byNameHops`: indexes i where via[i] → via[i+1] was matched by name only
+   *  (receiver type unknown) — the path is a lead there, not a fact. */
+  writes: Array<{ sink: string; writes: string[]; via: string[]; byNameHops?: number[] }>;
 }
 
 export interface ArchitectureMaps {
@@ -147,11 +150,14 @@ export function buildArchitectureMaps(input: MapsInput): ArchitectureMaps {
   const fns = new Map<string, EdgesFile['functions'][number] & { file: string }>();
   for (const f of files) for (const fn of f.functions) fns.set(key(f.path, fn.qualifiedName), { file: f.path, ...fn });
   const calls = new Map<string, Set<string>>();
+  /** `from\0to` hops the index matched by name only. */
+  const guessed = new Set<string>();
   for (const f of files) for (const c of f.calls) {
     const k = key(f.path, c.from);
     let s = calls.get(k);
     if (!s) { s = new Set(); calls.set(k, s); }
     s.add(key(c.toFile, c.to));
+    if (c.byName) guessed.add(`${k}\0${key(c.toFile, c.to)}`);
   }
   const sinks = new Map<string, string[]>();
   for (const [k, fn] of fns) {
@@ -217,7 +223,14 @@ export function buildArchitectureMaps(input: MapsInput): ArchitectureMaps {
   // The one place the test policy meets the call graph: a node in a left-out
   // file is never visited, whichever side of the scope it is on.
   const walkable = (k: string) => !input.excluded?.(fileOf(k));
-  const next = (k: string): Iterable<string> => (inScope(k) ? calls.get(k) ?? [] : input.outsideCalls?.(k) ?? []);
+  const next = (k: string): Iterable<string> => {
+    if (inScope(k)) return calls.get(k) ?? [];
+    return (input.outsideCalls?.(k) ?? []).map((t) => {
+      if (t.byName) guessed.add(`${k}\0${t.to}`);
+      return t.to;
+    });
+  };
+  const byNameHops = (via: string[]) => via.slice(1).flatMap((to, i) => (guessed.has(`${via[i]}\0${to}`) ? [i] : []));
   const reach = (start: string, max = 14) => {
     const seen = new Map<string, string[]>(walkable(start) ? [[start, [start]]] : []);
     const queue = walkable(start) ? [start] : [];
@@ -234,7 +247,12 @@ export function buildArchitectureMaps(input: MapsInput): ArchitectureMaps {
   }
   const entryReach: EntryReach[] = entries.map((e) => {
     const writes: EntryReach['writes'] = [];
-    for (const [k, via] of reach(e.fn)) { const w = sinks.get(k); if (w) writes.push({ sink: k, writes: w, via }); }
+    for (const [k, via] of reach(e.fn)) {
+      const w = sinks.get(k);
+      if (!w) continue;
+      const hops = byNameHops(via);
+      writes.push({ sink: k, writes: w, via, ...(hops.length ? { byNameHops: hops } : {}) });
+    }
     return { ...e, writes };
   });
 
@@ -345,6 +363,9 @@ export function renderArchitectureMaps(m: ArchitectureMaps, notes: readonly stri
   const p = (s = '') => out.push(s);
   // Display only: a destructuring declaration's name is its multi-line pattern text.
   const fnName = (k: string) => k.slice(k.indexOf('#') + 1).replace(/\s+/g, ' ');
+  // A hop matched by name only reads `~>`: the path is a lead there, not a fact.
+  const chain = (h: EntryReach['writes'][number]) => h.via.map(fnName)
+    .reduce((acc, name, i) => (i === 0 ? name : `${acc} ${h.byNameHops?.includes(i - 1) ? '~>' : '→'} ${name}`), '');
   p(`# Architecture maps — ${m.directory}`);
   p(`${Object.keys(m.layerOf).length} indexed files (${m.languages.join(', ')}). Layers: ${m.layersSource === 'declared' ? 'from the declared layering passed in' : 'GUESSED from directory names — pass the repo’s declared layering as `layers`'}.`);
   p('Leads, not evidence.');
@@ -406,7 +427,10 @@ export function renderArchitectureMaps(m: ArchitectureMaps, notes: readonly stri
     p('Read-only verbs that reach a write:');
     for (const e of reads) {
       const h = e.writes.reduce((a, b) => (a.via.length <= b.via.length ? a : b));
-      p(`- ${e.id} → ${h.via.map(fnName).join(' → ')}  [${h.writes.join(', ')}]`);
+      p(`- ${e.id} → ${chain(h)}  [${h.writes.join(', ')}]`);
+    }
+    if (reads.some((e) => e.writes.some((h) => h.byNameHops))) {
+      p('(`~>` = a call matched by name only, its receiver\'s type unknown: check that hop before trusting the path.)');
     }
   }
   p();

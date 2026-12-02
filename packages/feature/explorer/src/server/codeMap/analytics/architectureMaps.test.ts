@@ -102,7 +102,7 @@ describe('architecture maps', () => {
       'lib/x.ts#GET': ['lib/x.ts#y'],
     };
     const build = (routes: Parameters<typeof buildArchitectureMaps>[0]['routes']) =>
-      buildArchitectureMaps({ directory: 'pkg', files, routes, outsideCalls: (k) => OUTSIDE[k] ?? [], readSource: (p) => SRC[p] ?? null });
+      buildArchitectureMaps({ directory: 'pkg', files, routes, outsideCalls: (k) => (OUTSIDE[k] ?? []).map((to) => ({ to })), readSource: (p) => SRC[p] ?? null });
 
     it('joins an entry defined in the scope to the call graph', () => {
       const m = build([{ method: 'GET', url: '/api/orders', fn: 'pkg/orders.ts#GET' }]);

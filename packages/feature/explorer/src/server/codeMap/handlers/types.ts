@@ -121,7 +121,9 @@ export interface ImportExtraction {
  *                          dynamically dispatched)
  *    `null` (returned from resolveCall) → no pin (dead reference)  */
 export type CallResolution =
-  | { kind: 'symbol'; addr: SymbolAddr }
+  /** `byName`: matched by name only, the receiver's type being unknown — a
+   *  lead, not a fact (see the TS handler's call-form rules). */
+  | { kind: 'symbol'; addr: SymbolAddr; byName?: true }
   | { kind: 'external'; name: string; packageSpec: string }
   | { kind: 'method-unresolved'; receiverName: string; methodName: string };
 

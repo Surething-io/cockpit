@@ -22,8 +22,9 @@ export interface EdgesFile {
   /** Project files importing this one from outside the directory. */
   importedFromOutside: string[];
   functions: Array<{ qualifiedName: string; kind: string; declLine: number; startLine: number; endLine: number; complexity?: number }>;
-  /** Calls made by this file's functions: cross-file and within the file (toFile = path). */
-  calls: Array<{ from: string; toFile: string; to: string; lines: number[] }>;
+  /** Calls made by this file's functions: cross-file and within the file (toFile = path).
+   *  `byName`: matched by name only, the receiver's type unknown — a lead, not a fact. */
+  calls: Array<{ from: string; toFile: string; to: string; lines: number[]; byName?: true }>;
 }
 
 export interface EdgesResponse {
@@ -71,22 +72,26 @@ function edgesFile(index: CodeIndex, filePath: string, visible: (p: string) => b
       .filter(s => s.kind === 'function' || s.kind === 'method' || s.kind === 'class')
       .map(s => ({ qualifiedName: s.qualifiedName, kind: s.kind, declLine: s.declLine, startLine: s.startLine, endLine: s.endLine, ...(s.complexity !== undefined ? { complexity: s.complexity } : {}) })),
     calls: [
-      ...f.intraCalls.map(c => ({ from: c.from, toFile: filePath, to: c.to, lines: c.lines })),
+      ...f.intraCalls.map(c => ({ from: c.from, toFile: filePath, to: c.to, lines: c.lines, ...byName(c) })),
       ...f.outgoingCalls.filter(c => visible(c.to.filePath))
-        .map(c => ({ from: c.from, toFile: c.to.filePath, to: c.to.qualifiedName, lines: c.lines })),
+        .map(c => ({ from: c.from, toFile: c.to.filePath, to: c.to.qualifiedName, lines: c.lines, ...byName(c) })),
     ],
   };
 }
 
+const byName = (c: { byName?: true }) => (c.byName ? { byName: true as const } : {});
+
+export interface CallTarget { to: string; byName?: true }
+
 /** Call targets (`file#qualifiedName`) of one function anywhere in the project,
  *  cross-file and within its file — the whole-index view of `EdgesFile.calls`. */
-export function callTargets(index: CodeIndex, fnKey: string): string[] {
+export function callTargets(index: CodeIndex, fnKey: string): CallTarget[] {
   const hash = fnKey.indexOf('#');
   const file = index.files.get(fnKey.slice(0, hash));
   if (!file) return [];
   const from = fnKey.slice(hash + 1);
-  return [...new Set([
-    ...file.outgoingCalls.filter(c => c.from === from).map(c => `${c.to.filePath}#${c.to.qualifiedName}`),
-    ...file.intraCalls.filter(c => c.from === from).map(c => `${file.path}#${c.to}`),
-  ])];
+  return [
+    ...file.outgoingCalls.filter(c => c.from === from).map(c => ({ to: `${c.to.filePath}#${c.to.qualifiedName}`, ...byName(c) })),
+    ...file.intraCalls.filter(c => c.from === from).map(c => ({ to: `${file.path}#${c.to}`, ...byName(c) })),
+  ];
 }

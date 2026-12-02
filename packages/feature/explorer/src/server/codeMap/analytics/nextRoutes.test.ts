@@ -31,7 +31,7 @@ async function entries() {
     ids: all.map((e) => `${e.method} ${e.url} → ${e.fn}`),
     callsOf: (method: string, url: string) => {
       const e = all.find((x) => x.method === method && x.url === url);
-      return e ? callTargets(index, e.fn) : [];
+      return e ? callTargets(index, e.fn).map((c) => c.to) : [];
     },
   };
 }

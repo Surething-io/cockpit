@@ -59,7 +59,7 @@ The question: **is each decision where it is cheapest to verify and owned by the
 | Lens | Look for | Best source |
 |---|---|---|
 | Decision in ④ | business rules (pricing, routing, state transitions, permissions) inside async / concurrent steps (await, callbacks, threads and condition variables, goroutines, futures) + branches in an entry point; blocking calls inside async handlers | cg `maps` "most complex functions" (or `edges` `complexity`) to find them, then read; count suspension points by hand |
-| Backflow / wrong layer | an inner layer importing an outer one (by the repo's declared layering); I/O in code meant to be pure; business branches in persistence | cg `maps` map 1; cg `callers` across directories |
+| Backflow / wrong layer | an inner layer importing an outer one (by the repo's declared layering); I/O in code meant to be pure; business branches in persistence | cg `maps` Dependencies; cg `callers` across directories |
 | Misplaced by fan-in | a generic helper living in a feature-specific file, imported from many places | cg `callers` count and the callers' directories vs the file's role |
 | Shadow state | a local copy written from a snapshot while the source changes; an outcome inferred instead of read back; a decision from a lagging copy | trace who writes the copy and where the authoritative read is |
 | Patch accretion | one function growing a special case per incident | `git log --format=%s -L :<fn>:<file>`; repeated "live re-read" / "repair" branches |
@@ -71,6 +71,6 @@ The question: **does a change here force changes elsewhere, or break someone who
 | Lens | Look for | Best source |
 |---|---|---|
 | Hidden coupling | files that change together with no import between them | cg `coedit`; git co-change |
-| Internals imports / cycles | another module's internals imported; dependency cycles | cg `maps` map 1 (cycles, outside importers); cg `affected` |
+| Internals imports / cycles | another module's internals imported; dependency cycles | cg `maps` Dependencies (cycles, outside importers) and Public API (`private` names imported from outside); cg `affected` |
 | Contract change | public API / cross-process type / event payload / persisted value changed in place; a new value — or an old value with a new meaning — that a consumer deployed apart treats as success | each consumer as deployed (HEAD) **and** as changed: does its default branch fail open on a value it doesn't know? |
 | Written-rule drift | code contradicting the repo's own rules (layering, constants, file size, test naming) | the rule files; grep the rule's subject |

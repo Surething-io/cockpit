@@ -47,7 +47,7 @@ const CONTRACTS: Record<string, Contract> = {
   symbols: { load: () => import('./symbols'), bools: ['excludeTests', 'explainTests', 'includeSynthetic'], files: symbolPaths('symbols') },
   edges: { load: () => import('./edges'), bools: ['excludeTests', 'explainTests'],
     files: b => (b.files as Array<{ path: string }>).map(f => f.path) },
-  maps: { load: () => import('./maps'), bools: ['excludeTests', 'explainTests'], files: b => Object.keys(b.layerOf as object) },
+  maps: { load: () => import('./maps'), bools: ['excludeTests', 'explainTests', 'reach'], files: b => Object.keys(b.layerOf as object) },
   clones: { load: () => import('./clones'), bools: ['excludeTests', 'explainTests'],
     files: b => (b.groups as Array<{ members: Array<{ filePath: string }> }>).flatMap(g => g.members.map(m => m.filePath)) },
   crap: { load: () => import('./crap'), bools: ['excludeTests', 'explainTests'], files: symbolPaths('functions') },
@@ -183,7 +183,7 @@ describe('C3 the test policy decides what a query sees', () => {
 
   it('maps: a left-out function is never a traversal node, at any position of a chain', async () => {
     const writes = async (params: Record<string, string>) => {
-      const { body } = await call('maps', { path: 'pkg', ...params });
+      const { body } = await call('maps', { path: 'pkg', reach: 'true', ...params });
       return Object.fromEntries(body.entries.map((e: { id: string; writes: Array<{ sink: string }> }) => [e.id, e.writes.map(w => w.sink)]));
     };
     // Control: with tests kept, both chains reach the write.
@@ -195,7 +195,7 @@ describe('C3 the test policy decides what a query sees', () => {
     const dropped = await writes({ test: 'lib/via.ts' });
     expect(dropped['GET /api/inner']).toEqual([]);
     expect(dropped['GET /api/outer']).toBeUndefined();
-    const { body } = await call('maps', { path: 'pkg', test: 'lib/via.ts' });
+    const { body } = await call('maps', { path: 'pkg', test: 'lib/via.ts', reach: 'true' });
     expect(body.states.flatMap((s: { entries: string[] }) => s.entries)).not.toContain('GET /api/inner');
   });
 
@@ -208,7 +208,7 @@ describe('C3 the test policy decides what a query sees', () => {
 
 describe('C4 maps membership follows reachability in the whole index', () => {
   it('an outside entry belongs to the scope it reaches, however many outside layers it crosses', async () => {
-    const { body } = await call('maps', { path: 'pkg' });
+    const { body } = await call('maps', { path: 'pkg', reach: 'true' });
     const entries = Object.fromEntries(body.entries.map((e: { id: string; writes: Array<{ via: string[]; writes: string[] }> }) => [e.id, e.writes]));
     expect(entries['GET /api/one']).toEqual([{ sink: 'pkg/store.ts#save', writes: ['table orders'],
       via: ['src/app/api/one/route.ts#GET', 'lib/facade.ts#run', 'pkg/store.ts#save'] }]);

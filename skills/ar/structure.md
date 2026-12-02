@@ -20,9 +20,9 @@ Three decidable violations:
 
 | Question | cg (reviewer.md "Sources") | git / grep fallback |
 |---|---|---|
-| Where ④ lives | `maps` map 1 most complex functions, `edges` `complexity` — then count suspension points by reading. Complexity is the current tree only; growth is judged against `git show <base>:<file>` | `rg -n 'await\|then\(\|setTimeout'` in scope |
-| Backflow | `maps` map 1: pure layers importing others or writing | `rg '^\+.*(await\|import.*(repository\|client\|db))'` in `<core glob>`; `rg '^\+\s*(if\|switch\|case)\b'` in `<persistence glob>` |
-| Decision spread over ④ | `maps` map 3: a state with several writers reached from several entry points; map 2: which entries reach which writes | trace writers by reading |
+| Where ④ lives | `maps` Hotspots most complex functions, `edges` `complexity` — then count suspension points by reading. Complexity is the current tree only; growth is judged against `git show <base>:<file>` | `rg -n 'await\|then\(\|setTimeout'` in scope |
+| Backflow | `maps` Dependencies: pure layers importing others or writing | `rg '^\+.*(await\|import.*(repository\|client\|db))'` in `<core glob>`; `rg '^\+\s*(if\|switch\|case)\b'` in `<persistence glob>` |
+| Decision spread over ④ | `maps` Hotspots: a state with several writers; Entry points: handlers and their direct calls | trace writers to entries with `callers` and by reading |
 | Patch accretion | — | `git log --format=%s -L :<fn>:<file>`: one special case per incident |
 
 Other signs of a decision spread across ④: the same decision re-derived in several async steps;

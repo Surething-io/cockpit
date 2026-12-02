@@ -107,9 +107,10 @@ PROMPT: Read <SKILL.md>, axes.md, sources.md, and lenses.md section <angle>. Sco
         (axes.md "Scope") — needed only if you can name the part of the intent that fails
         or the guarantee the change itself declares that breaks without it.
         [C, D with maps:] Read <maps> first and compare it with the repo's declared
-        architecture; every edge against a written rule, every write reached from several
-        entry points and every state with several writers is a lead — verify on the code, and
-        answer the maps' open question. They miss things; do not limit yourself to them.
+        architecture; every dependency against a written rule, every state with several
+        writers and every private name imported from outside is a lead — trace from its
+        file:line with cg callers / callees and grep, verify on the code, and answer the
+        maps' open question. They miss things; do not limit yourself to them.
 ```
 
 Reviewers are clean: they see the scope and the skill files, never each other's reports or

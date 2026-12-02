@@ -14,7 +14,7 @@ the most dangerous**: changing A breaks B and nobody can see the line.
 |---|---|---|
 | Hidden coupling | `coedit` on each scope file (the brief's Mode line, "co-change"): a high-`probability` partner outside the scope and absent from its `affected` / `edges` imports | `git log --since="6 months ago" --format=@%H --name-only -- <file>`, count partners |
 | Blast radius | `affected` on the scope files: how many modules transitively import them; did the scope make a file more central? | `rg` the import paths |
-| Leaks and cycles | `maps` map 1: back edges vs the declared order, outside importers reaching internals, cycles touching the scope | `git diff <base>... \| rg '^\+.*(import\|from\|require)'` |
+| Leaks and cycles | `maps` Dependencies: back edges vs the declared order, outside importers reaching internals, cycles touching the scope; Public API: `private` names imported from outside | `git diff <base>... \| rg '^\+.*(import\|from\|require)'` |
 | Module span (change) | — | `git diff --name-only <base>... \| rg -o '<MODROOT>/([^/]+)' -r '$1' \| sort -u`; ≥ 3 → lead |
 | Concept scatter | `search … includeLiterals=true` on the concern's names and keys; `clones` across modules | `git grep -liE '<concern words>'`, count modules |
 

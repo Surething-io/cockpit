@@ -39,7 +39,7 @@ describe('maps API', () => {
     const res = await get({ path: 'src', layers, format: 'markdown' });
     expect(res.headers.get('content-type')).toContain('text/markdown');
     const md = await res.text();
-    expect(md).toContain('from the declared layering');
+    expect(md).toContain('Imports between the declared layers:');
     expect(md).toContain('- inner → outer: src/b.ts → src/a.ts');
   });
 
@@ -58,7 +58,7 @@ describe('maps API', () => {
     // Outside `pkg`: one forwards everything, one forwards POST only.
     await write('src/app/api/orders/route.ts', "export * from '../../../../pkg/orders';\n");
     await write('src/app/api/orders/new/route.ts', "export { POST } from '../../../../../pkg/orders';\n");
-    const body = await (await get({ path: 'pkg' })).json();
+    const body = await (await get({ path: 'pkg', reach: 'true' })).json();
     const entries = body.entries.map((e: { id: string; fn: string; writes: Array<{ writes: string[] }> }) =>
       [e.id, e.fn, e.writes.flatMap(w => w.writes)]).sort();
     expect(entries).toEqual([
@@ -74,7 +74,7 @@ describe('maps API', () => {
     await write('pkg/factory.ts', 'export function makeRoute(k: string) { return () => db.insert(keys).values({ k }); }\n');
     await write('src/app/api/mixed/route.ts', "import { helper } from '../../../../pkg/b';\nhelper();\nexport { GET } from '../../../../pkg/a';\n");
     await write('src/app/api/direct/route.ts', "import { makeRoute } from '../../../../pkg/factory';\nexport const POST = makeRoute('k');\n");
-    const body = await (await get({ path: 'pkg' })).json();
+    const body = await (await get({ path: 'pkg', reach: 'true' })).json();
     const entries = body.entries.map((e: { id: string; fn: string; writes: Array<{ writes: string[] }> }) =>
       [e.id, e.fn, e.writes.flatMap(w => w.writes)]).sort();
     expect(entries).toEqual([
@@ -92,13 +92,67 @@ describe('maps API', () => {
       'export function serve() { return make().write("x"); }',
     ].join('\n'));
     await write('src/app/api/h/route.ts', "import { serve } from '../../../../pkg/serve';\nexport async function GET() { return serve(); }\n");
-    const body = await (await get({ path: 'pkg' })).json();
+    const body = await (await get({ path: 'pkg', reach: 'true' })).json();
     const entry = body.entries.find((e: { id: string }) => e.id === 'GET /api/h');
     expect(entry.writes).toEqual([{ sink: 'pkg/serve.ts#Store>write', writes: ['table rows'],
       via: ['src/app/api/h/route.ts#GET', 'pkg/serve.ts#serve', 'pkg/serve.ts#Store>write'], byNameHops: [1] }]);
-    const md = await (await get({ path: 'pkg', format: 'markdown' })).text();
+    const md = await (await get({ path: 'pkg', format: 'markdown', reach: 'true' })).text();
     expect(md).toContain('- GET /api/h → GET → serve ~> Store>write  [table rows]');
     expect(md).toContain('`~>` = a call matched by name only');
+  });
+
+  /**
+   * Public API = the names other modules import from a module (measured from
+   * import statements, not declared): each with its definition site and its
+   * distinct importing files. Same-module and test-file importers never count.
+   */
+  it('lists per module the names imported from outside, with definitions and importer counts (real index)', async () => {
+    await write('a/impl.ts', 'export function f() { return 1; }\nexport function g() { return 2; }\nexport interface T { x: number }\n');
+    await write('a/index.ts', "export { f } from './impl';\n");
+    await write('a/user.ts', "import { f } from './impl';\nexport const own = f();\n");
+    await write('b/one.ts', "import { f, type T } from '../a/impl';\nimport * as A from '../a/impl';\nexport const x: T = { x: f() + A.g() };\n");
+    await write('c/two.ts', "import { f } from '../a';\nimport { f as f2 } from '../a/impl';\nexport const y = f() + f2();\n");
+    await write('b/one.test.ts', "import { g } from '../a/impl';\ng();\n");
+    await write('pkg/__init__.py', '');
+    await write('pkg/svc.py', 'def run():\n    return 1\n\ndef _secret():\n    return 2\n');
+    await write('app/main.py', 'from pkg.svc import run, _secret\nfrom pkg import svc\nrun(); _secret(); svc.run()\n');
+    const body = await (await get({ path: '.' })).json();
+    const api = Object.fromEntries(body.publicApi.map((m: { module: string; total: number; symbols: unknown[] }) => [m.module, [m.total, m.symbols]]));
+    expect(api.a).toEqual([3, [
+      { name: 'f', file: 'a/impl.ts', fn: 'a/impl.ts#f', declLine: 1, kind: 'function', importers: 2 },
+      { name: '*', file: 'a/impl.ts', kind: 'module', importers: 1 },
+      { name: 'f', file: 'a/index.ts', fn: 'a/impl.ts#f', declLine: 1, kind: 'function', importers: 1 },
+    ]]);
+    expect(api.pkg).toEqual([3, [
+      { name: '*', file: 'pkg/svc.py', kind: 'module', importers: 1 },
+      { name: '_secret', file: 'pkg/svc.py', fn: 'pkg/svc.py#_secret', declLine: 4, kind: 'function', importers: 1, private: true },
+      { name: 'run', file: 'pkg/svc.py', fn: 'pkg/svc.py#run', declLine: 1, kind: 'function', importers: 1 },
+    ]]);
+    // Nothing outside imports from b, c or app.
+    expect(Object.keys(api).sort()).toEqual(['a', 'pkg']);
+    const md = await (await get({ path: '.', format: 'markdown' })).text();
+    expect(md).toContain('## Public API');
+    expect(md).toContain('a — 3 names imported from outside\n- f  function  a/impl.ts:1  ← 2');
+    expect(md).toContain('- _secret  function  pkg/svc.py:4  ← 1  private');
+  });
+
+  it('a folder with a package manifest is a module of its own (real files)', async () => {
+    for (const pkg of ['packages/ui', 'packages/core', 'packages/py']) {
+      await write(`${pkg}/${pkg.endsWith('py') ? 'pyproject.toml' : 'package.json'}`, pkg.endsWith('py') ? '[project]\n' : '{}\n');
+    }
+    await write('packages/ui/src/button.ts', "import { core } from '../../core/index';\nexport const button = () => core();\n");
+    await write('packages/core/index.ts', 'export function core() { return 1; }\n');
+    await write('packages/py/mod.py', 'def f():\n    return 1\n');
+    await write('packages/loose.ts', 'export const loose = 1;\n');
+    // Keep `packages` under the 40% split bar: only the manifests can make its packages modules.
+    for (const n of ['c', 'd', 'e', 'f', 'g', 'h']) await write(`src/${n}.ts`, `export const ${n} = 1;\n`);
+    const body = await (await get({ path: '.' })).json();
+    const mods = Object.fromEntries(body.modules.map((m: { module: string; files: number }) => [m.module, m.files]));
+    expect(mods['packages/ui']).toBe(1);
+    expect(mods['packages/core']).toBe(1);
+    expect(mods['packages/py']).toBe(1);
+    expect(mods.packages).toBe(1);
+    expect(body.layerMatrix['packages/ui']).toEqual({ 'packages/core': 1 });
   });
 
   it('rejects malformed layers', async () => {

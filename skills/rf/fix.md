@@ -156,8 +156,8 @@ Accept only if both hold over the whole run:
   never-simplify list removed; the reviewer found no unapproved change; no new cycle, no
   added ④ complexity, no new import of another module's internals — checked mechanically:
   save cg `maps` (JSON) for the touched directories before the first edit and again at the
-  end, and compare `cycles`, `backEdges`, `outsideImports` and each touched function's
-  `complexity`. A rise is reported with the function, even when every test passes. With a
+  end, with the same `layers` both times (without it `backEdges` is always empty), and compare
+  `cycles`, `backEdges`, `outsideImports` and each touched function's `complexity`. A rise is reported with the function, even when every test passes. With a
   baseline coverage report, rerun the same tests the same way into `<scratch>/after` and
   compare each touched function's `crap` (a split function: the worst of its parts): a
   rise means the change made code harder to verify — not accepted, add the tests or undo.

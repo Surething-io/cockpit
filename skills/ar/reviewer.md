@@ -94,16 +94,19 @@ curl -fsS "$B/callers?cwd=$PWD&qname=<QNAME>&filePath=<FILE>" # 1 hop; `impact` 
 
 `layers.json` is the declared layer stack, outermost first, globs per layer, pure layers named:
 `{"order":["entry","service","persistence"],"layers":{"entry":["src/routes/**"]},"pure":["util"]}`.
-Without it `maps` guesses from web-service directory names; with no declared layering every
-back edge is a lead, not a finding. `maps` prints **1** imports between layers (back edges,
-cycles as file sets, fan-in / fan-out, outside importers, most complex functions), **2** entry
-point → writes, **3** state ← its writers and how many entry points reach them.
+Without it `maps` draws imports between modules (folders) with no order — no back edges, every
+dependency a lead, not a finding. `maps` prints, outside in: **Modules**; **Entry points** with
+their handler and direct calls; **Dependencies** (layer or module imports, back edges, cycles as
+file sets, fan-in / fan-out, outside importers); **Public API** (names other modules import,
+`private` ones flagged); **Hotspots** (most complex functions, state ← its writers). Every item
+carries `file:line` — trace further with `callers` / `callees` and grep.
 
 - **cg sees the checked-out tree.** Change checked out → cg is the *after*; the *before* is
   `git show <base>:<file>`. Not checked out → cg is the base: say so, use git and grep. Never
   check out, stash or create a worktree to fix this.
-- `target: null` + `ambiguousIn` → retry with `filePath`; `truncated: true` → partial. Map 2 is
-  thin in object-heavy code: say so, never read it as "no writes". `coedit` history may name
+- `target: null` + `ambiguousIn` → retry with `filePath`; `truncated: true` → partial. `maps`
+  follows calls one hop only; `reach=true` paths are thin in object-heavy code: never read a
+  missing path as "no writes". `coedit` history may name
   pre-rename paths.
 - Index unavailable → git and grep; coverage says `cg unavailable`. Name the source of every
   piece of evidence; cross-check an empty result with another source.

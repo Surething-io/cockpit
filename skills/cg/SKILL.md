@@ -236,11 +236,11 @@ to each history row. Reuse it rather than calling `/coedit` again.
   guess, labelled `byName`: `this.x.m()`, `make().m()`, `super.m()`, `this.m()`
   whose class has no own `m` (it may be inherited — so a same-named method of an
   unrelated class can appear), and calls under `with` / `eval`. The label shows
-  as `edges` `calls[].byName: true` and in `maps` as `byNameHops` (JSON) / `~>`
-  in a path. `maps` walks exact calls first, so a path carries a byName hop only
-  when no exact path reaches that write; such a reach is also marked where it
-  is aggregated — `states[].entriesByName`, `~` after an entry and `(N by name
-  only)` in markdown. Read a byName hop before relying on it. `callers`, `callees`,
+  as `edges` `calls[].byName: true`. `maps` lists an entry's direct calls from
+  exact edges only; its opt-in `reach=true` paths mark byName hops as
+  `byNameHops` (JSON) / `~>`, walk exact calls first (a byName hop only when no
+  exact path reaches that write), and mark such reaches where they are counted —
+  `states[].entriesByName`, `~` after an entry, `(N by name only)`. Read a byName hop before relying on it. `callers`, `callees`,
   `impact` and `related` do not carry the label yet, so a TS/JS method edge there
   may be such a guess.
 - `related.degradedReason` is `coedit-unavailable` when Git lookup fails, or

@@ -127,6 +127,22 @@ export function findAffected(
   // Normalise + dedupe inputs.
   const normalised = Array.from(new Set(input.files.map((f) => f.trim()).filter(Boolean)));
 
+  // A Go package is its directory: every file in it sees the others without an
+  // import, so its tests (`*_test.go`, same package) never show up in importedBy.
+  // Upstream of a Go file = its importers + the other Go files of its directory.
+  const goPackages = new Map<string, string[]>();
+  for (const f of index.files.keys()) {
+    if (!f.endsWith('.go')) continue;
+    const dir = f.slice(0, f.lastIndexOf('/') + 1);
+    const list = goPackages.get(dir);
+    if (list) list.push(f); else goPackages.set(dir, [f]);
+  }
+  const upstream = (f: string, importedBy: Iterable<string>): Iterable<string> => {
+    if (!f.endsWith('.go')) return importedBy;
+    const siblings = goPackages.get(f.slice(0, f.lastIndexOf('/') + 1)) ?? [];
+    return new Set([...importedBy, ...siblings.filter(s => s !== f)]);
+  };
+
   const testUnion = new Set<string>();
   const allAffected = input.includeAll ? new Set<string>() : null;
   const byInput: AffectedByInput[] = [];
@@ -153,7 +169,7 @@ export function findAffected(
         if (truncated) break;
         const node = index.files.get(f);
         if (!node) continue;
-        for (const importer of node.importedBy) {
+        for (const importer of upstream(f, node.importedBy)) {
           if (visited.has(importer)) continue;
           visited.add(importer);
           globalVisited.add(importer);

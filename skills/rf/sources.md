@@ -31,6 +31,8 @@ curl -fsSG "$B/maps"  --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>' 
   --data-urlencode 'format=markdown'                             # architecture maps — see "Maps"
 curl -fsSG "$B/clones" --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>'  # same-shape
                                                                  # functions, grouped — see "Clones"
+curl -fsSG "$B/crap"   --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>'  # complexity,
+                                                                 # coverage, CRAP — see "Measures"
 ```
 
 - `target: null` + `ambiguousIn` (often a same-named mock in a test) → retry with `filePath`.
@@ -148,3 +150,21 @@ lists the most complex functions; cg `edges` carries `complexity` on every funct
 Python / Go / Rust. Callbacks that are not symbols count toward their enclosing function. Other
 languages: the repo's own tool if installed (`lizard`, PMD …), else count branch keywords as a
 labelled `~estimate`.
+
+**CRAP** = CC² × (1 − coverage)³ + CC — complex *and* untested, the code most likely to break
+unnoticed (≤ 5 low, 5–30 worth a look, 30+ dangerous). cg `crap` joins the complexity above with
+a coverage report that **already exists** — it never runs tests, and neither does a diagnosis:
+it looks in the usual places (`coverage/lcov.info`, `lcov.info`, `cover.out`, …) or takes
+`coverage=<file>` (repeatable; LCOV or Go coverprofile). No report → complexity only, and the
+report says how to get one; `staleFiles` lists sources edited after the report (their lines may
+have moved — say so). Coverage means *called by a test*: a function the report records
+as never called is 0 (`basis: calls`); the declaration and decorator lines of a multi-line
+function run when the module loads and never count. A one-line function's only line is its
+definition, so without a call record (Go, or coverage.py, which infers calls from lines) it can
+read as covered. Go reports count statements per block, so a Go function reads as `go tool cover -func` does
+(`basis: statements`). LCOV carries lines, not columns: two functions on one line can swap
+call records. `coverage: null` means the report says nothing about the function, often a
+file no test loaded. Report paths: `external` counts dependency sources (node_modules,
+site-packages, the cargo registry, the Go module cache), `ambiguous` lists paths that fit
+several project files — rerun the report from the project root. Coverage counts what ran, not what was asserted. Fix mode makes
+its own reports (`fix.md` §2).

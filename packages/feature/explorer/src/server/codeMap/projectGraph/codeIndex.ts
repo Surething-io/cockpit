@@ -75,6 +75,7 @@ import { IndexSharing, type SharedParse } from './indexSharing';
 import type { TestScope } from './testScope';
 import { SearchTopK } from './searchRanking';
 import { computeComplexity } from '../complexity';
+import { computeBodyStarts } from '../bodyStart';
 
 // ============================================================================
 // Index types
@@ -128,6 +129,8 @@ export interface IndexedSymbol extends SymbolAddr {
   /** Cyclomatic complexity (functions / methods, grammars with a decision
    *  table — see codeMap/complexity.ts). */
   complexity?: number;
+  /** Line the body's content starts on (functions / methods; codeMap/bodyStart.ts). */
+  bodyLine?: number;
   /** See `ExtractedSymbol.boundNames`. */
   boundNames?: string[];
 }
@@ -408,7 +411,7 @@ export interface ParsedSource {
   root: Node;
   handler: ReturnType<typeof getHandler>;
   symbolsTree: ExtractedSymbol[];
-  /** Flattened symbols with `complexity` filled in. */
+  /** Flattened symbols with `complexity` and `bodyLine` filled in. */
   flatSymbols: IndexedSymbol[];
 }
 
@@ -436,9 +439,12 @@ export async function withParsedSource<T>(relPath: string, input: SourceContent,
     dedupeQualifiedNames(symbolsTree);
     const flatSymbols = flattenSymbols(relPath, symbolsTree);
     const complexity = computeComplexity(tree.rootNode, grammar, flatSymbols);
+    const bodyStarts = computeBodyStarts(tree.rootNode, flatSymbols);
     for (const s of flatSymbols) {
       const c = complexity.get(s.qualifiedName);
       if (c !== undefined) s.complexity = c;
+      const b = bodyStarts.get(s.qualifiedName);
+      if (b !== undefined) s.bodyLine = b;
     }
     return analyse({ grammar, root: tree.rootNode, handler, symbolsTree, flatSymbols });
   } finally {

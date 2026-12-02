@@ -126,5 +126,11 @@ file and line. Then one line: tool calls and subagents.
   can find and which items it never does.
 - Change the skill only when an observation recurs (two runs, or two cases); one run's oddity is
   noise, and a rule written for one example overfits.
+- A "Skill friction" list is signal, not a backlog. Change the skill only where following it
+  **fails** (a step that cannot run as written) or where it **does not do what it claims** (a
+  check that misses what it exists to catch). A runner that was unsure but chose right shows
+  the principles carry it — keep the note in the case file, and act when the same spot makes a
+  run choose wrong. A fact about one tool or language goes to `sources.md`, or into cg when
+  the tool is cg; not into the steps of `fix.md`.
 - A case goes stale when its target moves. Retire it in its file (keep the log) and add a new
   case rather than editing an old key.

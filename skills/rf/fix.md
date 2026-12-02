@@ -15,8 +15,6 @@ S="{{BASE_URL}}/api/snapshots"
 mark() { curl -fsS -X POST "$S/mark" -H 'content-type: application/json' \
   --data "{\"cwd\":\"$PWD\",\"label\":\"$1\"}" | jq -r .hash; }
 M0=$(mark "rf fix start")       # right before the first edit; their work is inside M0
-curl -fsSG "{{BASE_URL}}/api/projectGraph/maps" --data-urlencode "cwd=$PWD" \
-  --data-urlencode 'path=<DIR>' > <scratch>/maps-before.json    # measures to compare at the end
 B1=$(mark "batch 1 start")      # one per batch
 # lines: what changed between two marks, prod and test apart (raw counts, label them so)
 curl -fsS "$S/range-diff?cwd=$PWD&base=$M0&head=$(mark now)" \
@@ -47,12 +45,46 @@ A finding that does not survive the re-check is reported as withdrawn, not fixed
 ## 2. Baseline
 
 Run the repo's own typecheck, lint and the tests covering the sites (cg `affected` over the
-site files, plus a text search for the names) once, before editing.
+site files, plus a text search for the names) once, before editing — with coverage on, the
+report written to scratch, so the run that sets the baseline also measures it (create
+`<scratch>/before` and `<scratch>/after` first; not every runner does):
+
+| Runner | Add | Needs, already installed |
+|---|---|---|
+| vitest | `--coverage --coverage.reporter=lcov --coverage.reportsDirectory=<scratch>/before` | a coverage provider |
+| jest | `--coverage --coverageReporters=lcov --coverageDirectory=<scratch>/before` | — |
+| other node | `c8 --reporter=lcovonly --report-dir=<scratch>/before <command>` | c8 |
+| node:test | `--experimental-test-coverage --test-reporter=lcov --test-reporter-destination=<scratch>/before/lcov.info` | — |
+| pytest / unittest | `COVERAGE_FILE=<scratch>/before/.coverage coverage run -m <command>`, then `COVERAGE_FILE=… coverage lcov -o <scratch>/before/lcov.info` | coverage.py |
+| go test | `-coverprofile=<scratch>/before/cover.out` | — |
+| cargo | `cargo llvm-cov --lcov --output-path <scratch>/before/lcov.info` | cargo-llvm-cov |
+
+Never install a provider and never edit the repo's config for it; missing → run the tests
+plainly and say "no CRAP: <what is missing>". `<report>` below is the file that runner wrote —
+`lcov.info` for every row but Go's `cover.out` — and §5 reruns the same row into `after/`, so
+both measurements read `<scratch>/before/<report>` and `<scratch>/after/<report>`. Every tool run (tests, coverage, typecheck) must
+leave the site as it found it: take `git status --porcelain --ignored --untracked-files=all` before and
+after (leftovers usually land in ignored paths); a new file may be the tool's leftover (or the engineer's work meanwhile) — list it in
+the plan as "appeared during <command>", never delete it, and give that tool a scratch path
+next time. Then read per-function
+coverage and CRAP:
+
+```bash
+curl -fsSG "{{BASE_URL}}/api/projectGraph/crap" --data-urlencode "cwd=$PWD" \
+  --data-urlencode 'path=<DIR>' --data-urlencode 'coverage=<scratch>/before/<report>' \
+  --data-urlencode 'limit=5000' \
+  > <scratch>/crap-before.json        # every function, worst first; truncated:true → narrow <DIR>
+curl -fsSG "{{BASE_URL}}/api/projectGraph/maps" --data-urlencode "cwd=$PWD" \
+  --data-urlencode 'path=<DIR>' > <scratch>/maps-before.json    # measures to compare at the end
+```
+
 - Red → stop and report; never fix it inside the refactor.
 - Replacing case-by-case branches with an invariant (`converge`) → the first batch adds an
   invariant test that **fails on the current code**.
-- A site no test covers → say what stands in (a characterization test first, the typecheck,
-  a manual check). Never call it verified.
+- A site no test covers (coverage `0` or `null` in the report, or no test reaches it) → say
+  what stands in (a characterization test first, the typecheck, a manual check). Never call it
+  verified. High CRAP on a site (complex and barely covered) → the characterization test comes
+  in the first batch.
 
 ## 3. Plan — then wait
 
@@ -111,7 +143,9 @@ keeps outgrowing the plan → stop and show it.
 
 One clean read-only subagent gets the approved plan and the diff, not your reasoning: any
 observable change beyond the approved ones? is the old shape still reachable anywhere
-(re-find every site)? where is the new code hard to follow? Relay its answer verbatim.
+(re-find every site)? if a touched function returned a constant or empty value instead,
+would the new tests still pass (coverage shows a test ran the code, not that it checked it)?
+where is the new code hard to follow? Relay its answer verbatim.
 
 Accept only if both hold over the whole run:
 - **Less code** — prod and test lines counted **apart**, from `M0` to a final mark (raw
@@ -123,14 +157,17 @@ Accept only if both hold over the whole run:
   added ④ complexity, no new import of another module's internals — checked mechanically:
   save cg `maps` (JSON) for the touched directories before the first edit and again at the
   end, and compare `cycles`, `backEdges`, `outsideImports` and each touched function's
-  `complexity`. A rise is reported with the function, even when every test passes.
+  `complexity`. A rise is reported with the function, even when every test passes. With a
+  baseline coverage report, rerun the same tests the same way into `<scratch>/after` and
+  compare each touched function's `crap` (a split function: the worst of its parts): a
+  rise means the change made code harder to verify — not accepted, add the tests or undo.
 
 Quality ✗ → not accepted, whatever it saved: fix or undo. Lines rising with quality held is
 acceptable only when the report says what the lines buy.
 
 ````
 ## rf fix: #<n>, #<m>
-Prod −a/+b · tests −c/+d · quality: tests ✓ invariants ✓ guards ✓ reviewer ✓ measures ✓
+Prod −a/+b · tests −c/+d · quality: tests ✓ invariants ✓ guards ✓ reviewer ✓ measures ✓ CRAP ✓|n/a
 <per finding: what changed · sites done/left/excluded · the count that matters, e.g. 3 ways → 1>
 Verified: <command → result> · Reviewer: <verbatim> · Left behind: <trigger> · Bugs seen: <…>
 ````

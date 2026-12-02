@@ -11,3 +11,5 @@ export type {
 } from './affected';
 export { buildArchitectureMaps, renderArchitectureMaps, globToRegExp } from './architectureMaps';
 export type { ArchitectureMaps, LayersSpec, MapsInput, EntryReach } from './architectureMaps';
+export { computeFingerprints, findClonePairs, groupClonePairs } from './clones';
+export type { CloneUnit, ClonePair, CloneGroup, CloneSide, CloneTarget, FingerprintOptions } from './clones';

@@ -29,6 +29,8 @@ curl -fsSG "$B/edges" --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>' 
                                                                  # outside importers, complexity per fn
 curl -fsSG "$B/maps"  --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>' \
   --data-urlencode 'format=markdown'                             # architecture maps — see "Maps"
+curl -fsSG "$B/clones" --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>'  # same-shape
+                                                                 # functions, grouped — see "Clones"
 ```
 
 - `target: null` + `ambiguousIn` (often a same-named mock in a test) → retry with `filePath`.
@@ -117,6 +119,20 @@ files that reach each other, not a path — look for the edges. Type-only import
 from what the repo does declare, and treat every "back edge" as a lead for the reviewer to confirm. And *which
 writers write a stale copy* — that open question is the reviewer's. Index unavailable or no indexed
 files in scope → "maps skipped".
+
+## Clones — functions with the same shape
+
+cg `clones` groups functions whose syntax trees match once local names, field names and literals
+are dropped; called names and operators stay (Jaccard of structural fingerprints, default
+`threshold=0.82`, `minLines=4`, `minNodes=20`; tests excluded unless `excludeTests=false`;
+`limit` counts groups). Each group lists its members with `filePath:declLine` and `nodes` (size),
+strongest and biggest first. TS / JS / Python / Go / Rust.
+
+A group is a lead for lens A, never a finding by itself: read the members and say whether they
+are one piece of knowledge (same rules, same reasons to change → `merge`) or two that share a
+shape (a template — registration setters, context hooks, one route per provider — say so and
+drop it). It cannot see one piece of knowledge written in two shapes; that still needs grep and
+reading. A big group of near-copies across sibling directories is also a lead for `move`.
 
 ## Measures
 

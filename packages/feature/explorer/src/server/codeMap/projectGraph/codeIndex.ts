@@ -37,7 +37,8 @@ import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { Effect, Schedule } from 'effect';
 import { AppError } from '@cockpit/effect-core';
 import { scanIndexFiles, readIndexSource, readGitIndexState, requireGitProject, diffIndexFiles, INDEX_SOURCE_LIMIT_BYTES, type ExcludedIndexFile, type IndexScan, type SourceContent } from './indexFiles';
-import { getServerParser, grammarForExtension } from './serverTreeSitter';
+import { getServerParser, grammarForExtension, type ServerGrammarId } from './serverTreeSitter';
+import type { Node } from 'web-tree-sitter';
 import { SUPPORTED_GRAMMARS } from '../languageMap';
 import {
   loadTsconfigs,
@@ -385,7 +386,23 @@ function extractStringLiterals(
   return out;
 }
 
-async function parseOneFile(relPath: string, input: SourceContent): Promise<ParsedFile | null> {
+export interface ParsedSource {
+  grammar: ServerGrammarId;
+  root: Node;
+  handler: ReturnType<typeof getHandler>;
+  symbolsTree: ExtractedSymbol[];
+  /** Flattened symbols with `complexity` filled in. */
+  flatSymbols: IndexedSymbol[];
+}
+
+/**
+ * Parse one source file and extract its symbols the way the index does, then
+ * hand the live tree to `analyse`; the tree is freed when it returns. Null for
+ * files the index skips (no grammar, over the size limit). Analyses that need
+ * the syntax tree itself (clones) go through here so their qualified names and
+ * line ranges always match the index's.
+ */
+export async function withParsedSource<T>(relPath: string, input: SourceContent, analyse: (parsed: ParsedSource) => T): Promise<T | null> {
   const grammar = grammarForExtension(relPath);
   if (!grammar) return null;
   const { source } = input;
@@ -394,12 +411,6 @@ async function parseOneFile(relPath: string, input: SourceContent): Promise<Pars
   const tree = parser.parse(source);
   if (!tree) throw new AppError({ message: `Unable to parse ${relPath}` });
   try {
-    // Per-language extraction goes through the handler. The handler
-    // emits a single combined `bindings` array (regular imports +
-    // re-exports, the latter marked `isReexport: true`). codeIndex
-    // stores that array directly on IndexedFile.importBindings; the
-    // handler's resolveCall implementation reads back via
-    // `b.isReexport` filtering when it needs to walk barrel chains.
     const handler = getHandler(grammar);
     const symbolsTree = handler.extractSymbols(tree.rootNode, source);
     // Every language funnels through here, so the qname-uniqueness invariant
@@ -412,13 +423,26 @@ async function parseOneFile(relPath: string, input: SourceContent): Promise<Pars
       const c = complexity.get(s.qualifiedName);
       if (c !== undefined) s.complexity = c;
     }
-    const { specs: importSpecifiers, bindings: importBindings } =
-      handler.extractImports(tree.rootNode);
-    const rawCalls = handler.extractCallSites(tree.rootNode, flatSymbols);
+    return analyse({ grammar, root: tree.rootNode, handler, symbolsTree, flatSymbols });
+  } finally {
+    tree.delete();
+  }
+}
+
+function parseOneFile(relPath: string, input: SourceContent): Promise<ParsedFile | null> {
+  return withParsedSource(relPath, input, ({ grammar, root, handler, symbolsTree, flatSymbols }) => {
+    // Per-language extraction goes through the handler. The handler
+    // emits a single combined `bindings` array (regular imports +
+    // re-exports, the latter marked `isReexport: true`). codeIndex
+    // stores that array directly on IndexedFile.importBindings; the
+    // handler's resolveCall implementation reads back via
+    // `b.isReexport` filtering when it needs to walk barrel chains.
+    const { specs: importSpecifiers, bindings: importBindings } = handler.extractImports(root);
+    const rawCalls = handler.extractCallSites(root, flatSymbols);
     // Literal harvest runs on the same source we just parsed — language-
     // agnostic regex, no extra IO. Skipped on minified bundles by the
     // 2 MiB size cap above; sub-ms per typical source file.
-    const literals = extractStringLiterals(source, flatSymbols);
+    const literals = extractStringLiterals(input.source, flatSymbols);
     return {
       path: relPath,
       language: grammar,
@@ -429,9 +453,7 @@ async function parseOneFile(relPath: string, input: SourceContent): Promise<Pars
       rawCalls,
       literals,
     };
-  } finally {
-    tree.delete();
-  }
+  });
 }
 
 /** Find the SMALLEST symbol whose range contains `line`. Innermost wins

@@ -14,7 +14,7 @@ which you believe and why; the engineer decides.
 
 | Lens | Look for | Best source |
 |---|---|---|
-| Same helper | two functions doing one job under different names | skeleton: same parameter and return types; grep the data names they touch |
+| Same helper | two functions doing one job under different names | cg `clones` (same shape, any names); skeleton: same parameter and return types; grep the data names they touch |
 | Same constant / rule | identical literal sets, lists, thresholds, header names, status sets | skeleton (declaration lines carry the literals); grep the literal values |
 | Same intent, different implementation | one question answered several ways — e.g. three ways to pick "the current" item of a collection, two ways to fetch the authoritative record — often in one file | read function bodies of siblings in the same file or service; cg `search` on the job's words |
 | Same decision per channel | a business rule re-implemented per provider / entry point (webhook vs request handler, provider A vs provider B) | grep the side effects they share (state resets, upserts, emitted events); cg `coedit` between them |

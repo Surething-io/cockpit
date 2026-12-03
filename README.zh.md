@@ -112,7 +112,7 @@ Cockpit 就是那个仪表盘。它**不替代** Claude Code，而是站在官�
 - Git **blame**、Diff 视图、分支切换、**Worktree** 管理
 - **LSP 集成** —— 跳转定义、查找引用、悬浮类型信息
 - **代码地图（Code Map）** —— 每个函数渲染为 chip，左右两侧分别列出 caller / callee，点击 pin 即可顺着调用图走。多语言支持：TS/JS、Python、Go、Rust。无需 LSP、无需项目预热，离线可用。
-- **CodeGraph（项目图谱）** —— 给 Agent 的**代码图谱（code graph）**：同一份 tree-sitter 索引开放为 10 个 HTTP 接口 —— 基础 6 个（`search` / `callers` / `callees` / `impact` / `file` / `coedit`）+ 分析 4 个（`context` / `related` / `risk` / `affected`，由 PageRank · PPR · TF-IDF · Louvain 驱动，零训练），Agent 直接按坐标精确查询，无须 grep 字面。在 chat 输入 `/cg` 触发。只返坐标不返源码——比 grep 精确、比 Read 省 token，还能抓住 regex 看不见的「约定耦合」。
+- **CodeGraph（项目图谱）** —— 给 Agent 的**代码图谱（code graph）**：同一份 tree-sitter 索引开放为一组 HTTP 接口 —— 查询类（`search` / `symbols` / `callers` / `callees` / `impact` / `file` / `coedit` / `related` / `affected`，也是 `cockpit codegraph` 的子命令）+ 目录分析类（`edges` / `maps` / `clones` / `crap`），Agent 直接按坐标精确查询，无须 grep 字面。在 chat 输入 `/cg` 触发。只返坐标不返源码——比 grep 精确、比 Read 省 token，还能抓住 regex 看不见的「约定耦合」。
 - 模糊搜索 (Cmd+F)、JSON 查看器、Markdown 预览
 
 ### Console —— 终端与智能气泡

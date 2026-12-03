@@ -38,7 +38,7 @@ Commands:
   status                         Show whether cockpit is running, and where
   browser <id> <action>          Control browser bubbles
   terminal <id> <action>         Control terminal bubbles
-  codegraph <subcmd> [...]       Query the project code graph (search/risk/affected/...)
+  codegraph <subcmd> [...]       Query the project code graph (search/callers/affected/...)
   connection list [--cwd …]      List all bubbles (term + browser) with user-set titles
   update                         Update to latest version
   app install|update|uninstall   Manage the desktop app (macOS / Windows)

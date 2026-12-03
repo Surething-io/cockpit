@@ -5,7 +5,7 @@ description: "Trace code and assess change impact via the pre-built symbol, call
 
 Enter project graph exploration mode (CodeGraph).
 
-CodeGraph = pre-built symbol + call-graph index + git co-edit view. Nine endpoints, each answers one class of question:
+CodeGraph = pre-built symbol + call-graph index + git co-edit view. One endpoint per class of question:
 
 | Question | Endpoint |
 |---|---|
@@ -16,13 +16,19 @@ CodeGraph = pre-built symbol + call-graph index + git co-edit view. Nine endpoin
 | Changing X affects which symbols? | impact?qname=X&depth=2 |
 | What symbols does file F contain? | file?path=F |
 | Which files are commonly edited alongside F? (conventional coupling / parallel registries) | coedit?filePath=F |
+| What is near X — callers, callees and frequent co-edits, ranked? | related?qname=X |
+| Which tests reach these files through imports? | affected?files=a,b |
+| Imports, cross-file calls and per-function complexity under a directory? | edges?path=D |
+| A directory's architecture, outside in — modules, entries, dependencies, public API, hotspots? | maps?path=D |
+| Functions under a directory with nearly the same syntax shape? | clones?path=D |
+| Complex and untested functions (complexity × coverage from an existing report)? | crap?path=D |
 
 Test files are left out of search / symbols results by default, and every such response says how many in
 `filtered.tests` — see **Test files** below before trusting an absence.
 
 All responses are coordinates / file paths — never source bodies. (One exception: `search&includeLiterals=true` echoes each matched literal's own text in `value`.) More precise than grep's textual match, cheaper in tokens than Reading whole files.
 
-## The 7 graph endpoints ({{BASE_URL}})
+## Graph endpoints ({{BASE_URL}})
 
 ```bash
 # search: find symbols by name → hits carry the same node shape as every other
@@ -135,6 +141,25 @@ project-index query verifies Git membership and source content hashes, then
 reuses unchanged parse facts and atomically publishes consistent relations.
 Watcher events only record changes; they never trigger parsing by themselves.
 Tracked `node_modules` files are excluded too. Tests remain indexed.
+
+## Analysis endpoints — one directory at a time
+
+```bash
+B="{{BASE_URL}}/api/projectGraph"
+# imports, cross-file calls (calls[].byName marks guesses), outside importers, complexity per function
+curl -fsSG "$B/edges"  --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>'
+# architecture, outside in; layers = the repo's declared layering (JSON), reach=true adds
+# multi-hop entry → write paths (a lead: the call graph is incomplete)
+curl -fsSG "$B/maps"   --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>' \
+  [--data-urlencode 'layers=<json>'] --data-urlencode 'format=markdown'
+# same-shape function groups (threshold=0.82, minLines=4, minNodes=20, limit=100) — leads, not merges
+curl -fsSG "$B/clones" --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>'
+# CRAP = CC² × (1 − coverage)³ + CC from reports that already exist (coverage=<file>, repeatable);
+# never runs tests — no report → complexity only
+curl -fsSG "$B/crap"   --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>'
+```
+
+These four are HTTP only: `cockpit codegraph` has no subcommand for them.
 
 ## Test files
 

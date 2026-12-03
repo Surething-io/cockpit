@@ -15,6 +15,9 @@
  *
  * T0 keeps the table complete: every endpoint directory must be listed, with
  * its contracts or the recorded reason it is exempt.
+ * T1 keeps what users read in step with it: every agent-facing endpoint is a
+ * row of the /cg skill's question table and either a `cockpit codegraph`
+ * subcommand or on the CLI's HTTP_ONLY list — so neither can silently drift.
  */
 import { execFileSync } from 'node:child_process';
 import { promises as fs, readdirSync } from 'node:fs';
@@ -36,6 +39,8 @@ interface Contract {
   files?: (body: Record<string, unknown>) => string[];
   /** Why the endpoint is outside these contracts (kept explicit, not silent). */
   exempt?: string;
+  /** Serves the UI only: not in the /cg skill or the CLI (T1). */
+  uiOnly?: true;
 }
 
 const symbolPaths = (key: string) => (b: Record<string, unknown>) =>
@@ -58,7 +63,7 @@ const CONTRACTS: Record<string, Contract> = {
   related: { load: () => import('./related'), exempt: 'registered: relation endpoints do not apply the test policy yet' },
   file: { load: () => import('./file'), exempt: 'one named file; no file set, no boolean input' },
   coedit: { load: () => import('./coedit'), exempt: 'one named file from git history; no boolean input' },
-  'file-functions': { load: () => import('./file-functions'), exempt: 'Code Map UI only, not an agent-facing endpoint' },
+  'file-functions': { load: () => import('./file-functions'), exempt: 'Code Map UI only, not an agent-facing endpoint', uiOnly: true },
 };
 
 let cwd: string;
@@ -105,6 +110,23 @@ describe('T0 contract table', () => {
       .filter(d => d.isDirectory()).map(d => d.name).sort();
     expect(Object.keys(CONTRACTS).sort()).toEqual(routes);
     for (const [name, c] of Object.entries(CONTRACTS)) expect(Boolean(c.exempt) !== Boolean(c.bools || c.files), name).toBe(true);
+  });
+});
+
+describe('T1 what users read lists every agent-facing endpoint', () => {
+  const agentFacing = Object.entries(CONTRACTS).filter(([, c]) => !c.uiOnly).map(([name]) => name);
+  it('the /cg skill has a question-table row for each', async () => {
+    const skill = await fs.readFile(path.resolve('skills/cg/SKILL.md'), 'utf8');
+    const rows = new Set([...skill.matchAll(/^\|[^\n]*\|\s*([a-z-]+)\?[^|\n]*\|\s*$/gm)].map(m => m[1]));
+    for (const name of agentFacing) expect(rows.has(name), name).toBe(true);
+  });
+  it('the CLI either has a subcommand for each or lists it as HTTP only', async () => {
+    const cli = await fs.readFile(path.resolve('bin/cock-codegraph.mjs'), 'utf8');
+    const list = (id: string) => [...(cli.match(new RegExp(`const ${id} = \\[([^\\]]*)\\]`))?.[1] ?? '').matchAll(/'([a-z-]+)'/g)].map(m => m[1]);
+    const subcmds = list('SUBCMDS');
+    const httpOnly = list('HTTP_ONLY');
+    expect(subcmds.length).toBeGreaterThan(0);
+    for (const name of agentFacing) expect(subcmds.includes(name) !== httpOnly.includes(name), name).toBe(true);
   });
 });
 

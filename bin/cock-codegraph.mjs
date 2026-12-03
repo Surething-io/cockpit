@@ -7,8 +7,11 @@
  *   cockpit codegraph <sub> --help            Per-subcommand help
  *   cockpit codegraph <sub> ... [--json]      All subcommands accept --json
  *
- * Subcommands map 1:1 to HTTP endpoints; the CLI is a thin shim that
- * shares the running server's live CodeIndex (no per-invocation parse).
+ * Each subcommand is one HTTP endpoint; the CLI is a thin shim that shares
+ * the running server's live CodeIndex (no per-invocation parse). The
+ * directory analyses in HTTP_ONLY have no subcommand — reach them over HTTP
+ * (the /cg skill shows how). contracts.test.ts holds every agent-facing
+ * endpoint to one of the two lists.
  *
  * Exit codes:
  *   0  output produced
@@ -29,6 +32,7 @@ const SUBCMDS = [
   'search', 'symbols', 'callers', 'callees', 'impact', 'file', 'coedit',
   'related', 'affected',
 ];
+const HTTP_ONLY = ['edges', 'maps', 'clones', 'crap'];
 
 const sub = argv[2];
 
@@ -36,6 +40,11 @@ if (!sub || sub === '-h' || sub === '--help') {
   printTopHelp();
   await writeOutput();
   exit(0);
+}
+
+if (HTTP_ONLY.includes(sub)) {
+  stderr.write(`cockpit codegraph: "${sub}" is HTTP only — GET /api/projectGraph/${sub} (see /cg)\n`);
+  exit(2);
 }
 
 if (!SUBCMDS.includes(sub)) {
@@ -434,7 +443,7 @@ async function cmdCoedit() {
   if (history.length > 0) {
     stdout.write(`# history (cooccurrence/total)\n`);
     for (const h of history) {
-      stdout.write(`${h.cooccurrence}/${data.totalCommits}\t${h.file}\n`);
+      stdout.write(`${h.cooccurrence}/${data.totalCommits}\t${h.filePath}\n`);
     }
   }
   if (uncommitted.length > 0) {
@@ -585,7 +594,7 @@ async function cmdAffected() {
 function printTopHelp() {
   stdout.write(`Usage: cockpit codegraph <subcommand> [options]
 
-Lookups (mirror existing /api/projectGraph/* endpoints — coordinates only):
+Lookups (one /api/projectGraph/* endpoint each — coordinates only):
   search   <query>                       Find symbols by name (file + qname hits)
   symbols  [--path DIR] [--kind KINDS]   Export all matching function/method symbols
            [--exclude GLOB] (repeatable)
@@ -602,6 +611,8 @@ Derived queries (base index + on-demand git):
            [--depth N=10] [--filter G]
            [--as-cmd RUNNER]              Test files transitively affected (CI / xargs)
            [--include-all]
+
+Directory analyses (HTTP only, no subcommand): ${HTTP_ONLY.join(', ')} — see /cg.
 
 Test files (search, symbols; --test/--not-test also on affected):
   Left out by default, by naming convention (*.test.*, __tests__/, tests/, test_*.py,

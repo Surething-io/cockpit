@@ -3,10 +3,15 @@ import { createServer, type Server } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { CoEditResponse } from '../../codeMap/projectGraph/coedit';
+import type { CodeGraphCalleesResponse, CodeGraphCallersResponse, CodeGraphImpactResponse } from '../../codeMap/projectGraph/codeIndex';
+import type { FileDetailResponse, FunctionNode } from '../../codeMap/projectGraph/types';
+import type { AffectedResponse } from '../../codeMap/analytics/affected';
+import type { RelatedResponse } from '../../codeMap/analytics/relatedBuilder';
 
 const cli = path.resolve('bin/cock-codegraph.mjs');
 const paths = Array.from({ length: 8000 }, (_, i) => `test/long_${'x'.repeat(100)}_${i}.test.ts`);
-const symbols = paths.map((filePath, i) => ({ filePath, startLine: i + 1, endLine: i + 2, qualifiedName: `target${i}`, kind: 'function' }));
+const symbols: FunctionNode[] = paths.map((filePath, i) => ({ filePath, startLine: i + 1, endLine: i + 2, declLine: i + 1, qualifiedName: `target${i}`, name: `target${i}`, kind: 'function' }));
 let server: Server;
 let port: number;
 let data: unknown;
@@ -50,14 +55,19 @@ async function run(args: string[], slow: 'stdout' | 'stderr' = 'stdout') {
   return { code, ...out };
 }
 
+/** Fixtures are typed against the server's response interfaces (excess keys rejected), so a
+ *  renamed field fails `tsc` here instead of reaching users as `undefined` in CLI output. */
+type Fixture<T> = Partial<T>;   // top-level fields optional; array items must be complete
+
 const cases = [
-  { sub: 'callers', args: ['target'], data: { callers: symbols.map(caller => ({ caller, callLines: [1, 2] })) }, text: symbols.map(s => `${s.filePath}:${s.startLine}\t${s.qualifiedName}\t[1,2]\n`).join('') },
-  { sub: 'callees', args: ['target'], data: { callees: symbols.map(callee => ({ callee, callLines: [1, 2] })) }, text: symbols.map(s => `${s.filePath}:${s.startLine}\t${s.qualifiedName}\t[1,2]\n`).join('') },
-  { sub: 'impact', args: ['target'], data: { nodes: symbols.map(symbol => ({ depth: 1, symbol })) }, text: symbols.map(s => `d=1\t${s.filePath}:${s.startLine}\t${s.qualifiedName}\n`).join('') },
-  { sub: 'file', args: ['core.ts'], data: { symbols: symbols.map(s => ({ ...s, qualifiedName: s.filePath })) }, text: symbols.map(s => `${s.kind}\t${s.startLine}-${s.endLine}\t${s.filePath}\n`).join('') },
-  { sub: 'coedit', args: ['core.ts'], data: { totalCommits: 0, history: [], uncommitted: paths }, text: '# uncommitted (working tree)\n' + paths.map(p => `-\t${p}\n`).join('') },
-  { sub: 'related', args: ['target'], data: { results: symbols.map(s => ({ ...s, score: 0.4, relations: [{ type: 'caller' }] })) }, text: symbols.map(s => `0.40\t${s.filePath}:${s.startLine}\t${s.qualifiedName}\t<caller>\n`).join('') },
-  { sub: 'affected', args: ['core.ts'], data: { testFiles: paths }, text: paths.join('\n') + '\n' },
+  { sub: 'callers', args: ['target'], data: { callers: symbols.map(caller => ({ caller, callLines: [1, 2] })) } satisfies Fixture<CodeGraphCallersResponse>, text: symbols.map(s => `${s.filePath}:${s.startLine}\t${s.qualifiedName}\t[1,2]\n`).join('') },
+  { sub: 'callees', args: ['target'], data: { callees: symbols.map(callee => ({ callee, callLines: [1, 2] })) } satisfies Fixture<CodeGraphCalleesResponse>, text: symbols.map(s => `${s.filePath}:${s.startLine}\t${s.qualifiedName}\t[1,2]\n`).join('') },
+  { sub: 'impact', args: ['target'], data: { nodes: symbols.map(symbol => ({ depth: 1, symbol })) } satisfies Fixture<CodeGraphImpactResponse>, text: symbols.map(s => `d=1\t${s.filePath}:${s.startLine}\t${s.qualifiedName}\n`).join('') },
+  { sub: 'file', args: ['core.ts'], data: { symbols: symbols.map(s => ({ ...s, qualifiedName: s.filePath, contentHash: '', children: [] })) } satisfies Fixture<FileDetailResponse>, text: symbols.map(s => `${s.kind}\t${s.startLine}-${s.endLine}\t${s.filePath}\n`).join('') },
+  { sub: 'coedit', args: ['core.ts'], data: { totalCommits: 0, history: [], uncommitted: paths } satisfies Fixture<CoEditResponse>, text: '# uncommitted (working tree)\n' + paths.map(p => `-\t${p}\n`).join('') },
+  { sub: 'related', args: ['target'], data: { results: symbols.map(s => ({ ...s, score: 0.4, relations: [{ type: 'caller' as const, callLines: [1] }] })) } satisfies Fixture<RelatedResponse>, text: symbols.map(s => `0.40\t${s.filePath}:${s.startLine}\t${s.qualifiedName}\t<caller>\n`).join('') },
+  { sub: 'coedit', args: ['core.ts'], data: { totalCommits: 10, history: paths.map(filePath => ({ filePath, cooccurrence: 3, lastCoEdit: '', probability: 0.3 })), uncommitted: [] } satisfies Fixture<CoEditResponse>, text: '# history (cooccurrence/total)\n' + paths.map(p => `3/10\t${p}\n`).join('') },
+  { sub: 'affected', args: ['core.ts'], data: { testFiles: paths } satisfies Fixture<AffectedResponse>, text: paths.join('\n') + '\n' },
   { sub: 'affected', args: ['core.ts', '--as-cmd', 'vitest run'], data: { testFiles: paths }, text: `vitest run ${paths.map(p => JSON.stringify(p)).join(' ')}\n` },
 ];
 

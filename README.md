@@ -112,7 +112,7 @@ An honest snapshot as of July 2026 — each tool wins somewhere. Spotted an erro
 - Git **blame**, diff view, branch switching, **worktree** management
 - **LSP integration** — go to definition, find references, hover info
 - **Code Map** — every function as a chip with caller / callee pins; click to walk the call graph. Multi-language: TS/JS, Python, Go, Rust. No LSP, no project setup, works offline.
-- **CodeGraph** — nine HTTP endpoints over the shared tree-sitter index: `search`, `symbols`, `callers`, `callees`, `impact`, `file`, `coedit`, `related`, and `affected`. Export project/directory symbols with type, test-file and glob filters; explore call relationships, inspect change impact, and find co-edited files with `/cg` or `cockpit codegraph`. Returns coordinates instead of source bodies; uses the base index and on-demand Git queries, with no secondary analysis cache.
+- **CodeGraph** — HTTP endpoints over the shared tree-sitter index: lookups (`search`, `symbols`, `callers`, `callees`, `impact`, `file`, `coedit`, `related`, `affected`) and directory analyses (`edges`, `maps`, `clones`, `crap`). Export project/directory symbols with type, test-file and glob filters; explore call relationships, inspect change impact, find co-edited files, and map a directory's architecture with `/cg`; the lookups are also `cockpit codegraph` subcommands. Returns coordinates instead of source bodies; uses the base index and on-demand Git queries, with no secondary analysis cache.
 - Fuzzy file search (Cmd+F), JSON viewer, Markdown preview
 
 ### Console — Terminal & smart Bubbles

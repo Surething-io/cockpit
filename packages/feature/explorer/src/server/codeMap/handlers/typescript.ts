@@ -45,10 +45,7 @@ import {
 } from '../extractCalls';
 import { extractImportsFromTree } from '../projectGraph/extractImports';
 import type { ExtractedSymbol } from '../types';
-import type {
-  IndexedFile,
-  IndexedSymbol,
-} from '../projectGraph/codeIndex';
+import type { IndexedFile, IndexedSymbol } from '../projectGraph/indexModel';
 import {
   fileInScope,
   findFileForBase,

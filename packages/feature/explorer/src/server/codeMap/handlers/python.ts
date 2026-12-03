@@ -24,10 +24,7 @@ import {
 } from '../extractCalls';
 import { extractImportsFromTree, pythonSubmoduleSpec } from '../projectGraph/extractImports';
 import type { ExtractedSymbol } from '../types';
-import type {
-  IndexedFile,
-  IndexedSymbol,
-} from '../projectGraph/codeIndex';
+import type { IndexedFile, IndexedSymbol } from '../projectGraph/indexModel';
 
 /** Python doesn't have JS/TS-style barrel reexports, so the receiver
  *  resolution flow is shorter than typescript.ts's. Otherwise the

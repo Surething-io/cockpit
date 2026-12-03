@@ -7,10 +7,8 @@ import { indexQueryError } from "@cockpit/feature-explorer/server/codeMap/projec
  * intra-file and cross-file outgoing). Coordinates only.
  */
 import { Effect } from "effect"
-import {
-  calleesFromIndex,
-  getCodeIndex,
-} from "@cockpit/feature-explorer/server/codeMap/projectGraph/codeIndex"
+import { calleesFromIndex } from "@cockpit/feature-explorer/server/codeMap/projectGraph/queries"
+import { getCodeIndex } from "@cockpit/feature-explorer/server/codeMap/projectGraph/codeIndex"
 import { validateCwd } from "@cockpit/feature-explorer/server/files/shared"
 import { handler } from "@cockpit/effect-runtime/server"
 import { ValidationError } from "@cockpit/effect-core"

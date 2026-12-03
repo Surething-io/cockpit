@@ -16,10 +16,8 @@ import { indexQueryError } from "@cockpit/feature-explorer/server/codeMap/projec
  *               no relations, and all candidate paths in `ambiguousIn`.
  */
 import { Effect } from "effect"
-import {
-  callersFromIndex,
-  getCodeIndex,
-} from "@cockpit/feature-explorer/server/codeMap/projectGraph/codeIndex"
+import { callersFromIndex } from "@cockpit/feature-explorer/server/codeMap/projectGraph/queries"
+import { getCodeIndex } from "@cockpit/feature-explorer/server/codeMap/projectGraph/codeIndex"
 import { validateCwd } from "@cockpit/feature-explorer/server/files/shared"
 import { handler } from "@cockpit/effect-runtime/server"
 import { ValidationError } from "@cockpit/effect-core"

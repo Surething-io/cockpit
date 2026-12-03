@@ -3,11 +3,8 @@ import { promises as fs } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import {
-  getCodeIndex, peekCodeIndex, invalidateIndex, markIndexDirty,
-  registerWatcherSubscriber, fileFunctionsForBrowse, callersFromIndex,
-  ensureCodeIndex, evictIdleCodeIndexes, INDEX_IDLE_MS,
-} from './codeIndex';
+import { callersFromIndex } from './queries';
+import { getCodeIndex, peekCodeIndex, invalidateIndex, markIndexDirty, registerWatcherSubscriber, fileFunctionsForBrowse, ensureCodeIndex, evictIdleCodeIndexes, INDEX_IDLE_MS } from './codeIndex';
 import { diffIndexFiles, INDEX_SOURCE_LIMIT_BYTES } from './indexFiles';
 import { GET as callersGET } from '../../api/projectGraph/callers';
 import { GET as functionsGET } from '../../api/projectGraph/file-functions';

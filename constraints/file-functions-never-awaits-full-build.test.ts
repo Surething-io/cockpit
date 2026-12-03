@@ -31,12 +31,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { GET } from '../packages/feature/explorer/src/server/api/projectGraph/file-functions';
-import {
-  codeIndexBuilding,
-  getCodeIndex,
-  invalidateIndex,
-  peekCodeIndex,
-} from '../packages/feature/explorer/src/server/codeMap/projectGraph/codeIndex';
+import { codeIndexBuilding, getCodeIndex, invalidateIndex, peekCodeIndex } from '../packages/feature/explorer/src/server/codeMap/projectGraph/codeIndex';
 
 const work = mkdtempSync(join(tmpdir(), 'cockpit-file-functions-'));
 afterAll(() => {

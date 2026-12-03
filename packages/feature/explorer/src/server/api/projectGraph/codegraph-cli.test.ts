@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { CoEditResponse } from '../../codeMap/projectGraph/coedit';
-import type { CodeGraphCalleesResponse, CodeGraphCallersResponse, CodeGraphImpactResponse } from '../../codeMap/projectGraph/codeIndex';
+import type { CodeGraphCalleesResponse, CodeGraphCallersResponse, CodeGraphImpactResponse } from '../../codeMap/projectGraph/queries';
 import type { FileDetailResponse, FunctionNode } from '../../codeMap/projectGraph/types';
 import type { AffectedResponse } from '../../codeMap/analytics/affected';
 import type { RelatedResponse } from '../../codeMap/analytics/relatedBuilder';

@@ -1,4 +1,4 @@
-import type { CodeIndex } from '../../codeMap/projectGraph/codeIndex';
+import type { CodeIndex } from '../../codeMap/projectGraph/indexModel';
 
 /** Add completeness metadata without changing existing JSON/plain payloads. */
 export function withIndexHeaders(index: CodeIndex, response: Response): Response {

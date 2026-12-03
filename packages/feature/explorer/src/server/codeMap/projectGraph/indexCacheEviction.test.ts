@@ -20,16 +20,8 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import {
-  MAX_CACHED_BYTES,
-  INDEX_IDLE_MS,
-  codeMapBudgetForHeap,
-  evictIdleCodeIndexes,
-  countIndexSymbols,
-  peekCodeIndex,
-  __indexCacheTesting as T,
-} from './codeIndex';
-import type { CodeIndex } from './codeIndex';
+import { MAX_CACHED_BYTES, INDEX_IDLE_MS, codeMapBudgetForHeap, evictIdleCodeIndexes, countIndexSymbols, peekCodeIndex, __indexCacheTesting as T } from './codeIndex';
+import type { CodeIndex } from './indexModel';
 
 /** Only `cwd`, `files` and each file's `flatSymbols.length` are read here. */
 function fakeIndex(cwd: string, symbols: number): CodeIndex {

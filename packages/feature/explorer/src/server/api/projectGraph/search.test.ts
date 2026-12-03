@@ -6,7 +6,8 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GET } from './search';
-import { getCodeIndex, invalidateIndex, searchIndex } from '../../codeMap/projectGraph/codeIndex';
+import { searchIndex } from '../../codeMap/projectGraph/queries';
+import { getCodeIndex, invalidateIndex } from '../../codeMap/projectGraph/codeIndex';
 import { SearchTopK } from '../../codeMap/projectGraph/searchRanking';
 
 const exec = promisify(execFile);

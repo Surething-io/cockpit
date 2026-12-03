@@ -7,7 +7,7 @@
  * listed, and a name imported from outside that its language marks private
  * (`_name`) is flagged — a lead for a leaked internal.
  */
-import type { CodeIndex, IndexedFile, IndexedSymbol } from '../projectGraph/codeIndex';
+import type { CodeIndex, IndexedFile, IndexedSymbol } from '../projectGraph/indexModel';
 import { resolveExport } from '../handlers/typescript';
 import { pythonSubmoduleSpec } from '../projectGraph/extractImports';
 

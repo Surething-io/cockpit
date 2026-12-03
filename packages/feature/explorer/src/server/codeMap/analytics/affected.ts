@@ -26,7 +26,7 @@
  * cases. File-level mirrors what tools like Jest --findRelatedTests,
  * Nx affected, and Turbo prune do, and matches CI's actual semantics.
  */
-import type { CodeIndex } from '../projectGraph/codeIndex';
+import type { CodeIndex } from '../projectGraph/indexModel';
 import { isTestFile } from '../projectGraph/testFiles';
 import { testRule, type TestClassifier } from '../projectGraph/testScope';
 export { isTestFile };

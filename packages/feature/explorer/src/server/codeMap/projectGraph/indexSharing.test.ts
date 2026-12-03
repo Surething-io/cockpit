@@ -3,10 +3,8 @@ import { promises as fs } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import {
-  getCodeIndex, invalidateIndex, peekCodeIndex, callersFromIndex,
-  MAX_CACHED_BYTES, __indexCacheTesting as cache,
-} from './codeIndex';
+import { callersFromIndex } from './queries';
+import { getCodeIndex, invalidateIndex, peekCodeIndex, MAX_CACHED_BYTES, __indexCacheTesting as cache } from './codeIndex';
 import { readGitIndexState } from './indexFiles';
 import { getHandler } from '../handlers';
 

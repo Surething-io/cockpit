@@ -35,7 +35,7 @@ import type {
   ProjectContext,
 } from './types';
 import type { ExtractedSymbol } from '../types';
-import type { IndexedSymbol } from '../projectGraph/codeIndex';
+import type { IndexedSymbol } from '../projectGraph/indexModel';
 import type { RawCall } from '../extractCalls';
 import { extractSymbolsFromTree } from '../extractSymbols';
 

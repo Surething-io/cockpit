@@ -13,10 +13,8 @@ import { indexQueryError } from "@cockpit/feature-explorer/server/codeMap/projec
  *   depth                — 1..5, defaults to 2
  */
 import { Effect } from "effect"
-import {
-  getCodeIndex,
-  impactFromIndex,
-} from "@cockpit/feature-explorer/server/codeMap/projectGraph/codeIndex"
+import { impactFromIndex } from "@cockpit/feature-explorer/server/codeMap/projectGraph/queries"
+import { getCodeIndex } from "@cockpit/feature-explorer/server/codeMap/projectGraph/codeIndex"
 import { validateCwd } from "@cockpit/feature-explorer/server/files/shared"
 import { handler } from "@cockpit/effect-runtime/server"
 import { ValidationError } from "@cockpit/effect-core"

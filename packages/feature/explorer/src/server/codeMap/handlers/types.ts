@@ -51,7 +51,7 @@ import type { Node } from 'web-tree-sitter';
 import type { GrammarId } from '../languageMap';
 import type { ExtractedSymbol } from '../types';
 import type { ImportBinding, RawCall } from '../extractCalls';
-import type { IndexedFile, IndexedSymbol, SymbolAddr } from '../projectGraph/codeIndex';
+import type { IndexedFile, IndexedSymbol, SymbolAddr } from '../projectGraph/indexModel';
 
 // ============================================================================
 // Project context

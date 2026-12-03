@@ -6,7 +6,7 @@
  */
 import { relativeQueryPath } from './queryFilters';
 import { createTestScope, parseTestScope, type FilteredTests, type TestScopeOptions } from './testScope';
-import type { CodeIndex } from './codeIndex';
+import type { CodeIndex } from './indexModel';
 
 export interface EdgesOptions {
   /** Project-relative directory; '' = whole project. */

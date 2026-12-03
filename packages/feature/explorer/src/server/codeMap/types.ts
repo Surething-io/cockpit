@@ -27,8 +27,8 @@ export type SymbolKind =
  * canvas needs but the call graph doesn't).
  *
  * Single source of truth — read by:
- *   - `isFunctionLike` in `projectGraph/codeIndex.ts` (cross-file
- *     edge resolution: skip non-function-like targets)
+ *   - `isFunctionLike` in `projectGraph/queries.ts` (cross-file
+ *     edge projection: skip non-function-like targets)
  *   - `FileTOCSection` (TOC filter so the file index lists only
  *     traceable units, matching what the call-graph itself thinks)
  *

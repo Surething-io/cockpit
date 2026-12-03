@@ -50,10 +50,7 @@ import {
 } from '../extractSymbols';
 import type { ExtractedSymbol } from '../types';
 import type { ImportBinding, RawCall } from '../extractCalls';
-import type {
-  IndexedFile,
-  IndexedSymbol,
-} from '../projectGraph/codeIndex';
+import type { IndexedFile, IndexedSymbol } from '../projectGraph/indexModel';
 
 // ============================================================================
 // Symbol-construction helpers (Go-flavoured analogues of the JS/TS ones in

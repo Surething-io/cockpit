@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { AppError } from '@cockpit/effect-core';
 import { inSlice } from '../eventLoopBudget';
-import type { CodeIndex, IndexedFile, ParsedFile } from './codeIndex';
+import type { CodeIndex, IndexedFile, ParsedFile } from './indexModel';
 
 const RELATIONS = ['resolvedImports', 'importedFiles', 'importedBy', 'intraCalls', 'outgoingCalls', 'incomingCalls', 'externalCalls', 'methodCalls'] as const;
 type Lookups = Pick<IndexedFile, 'symbolsByName' | 'symbolsByQname' | 'bindingsByLocalName' | 'reexportsByLocalName'>;

@@ -101,8 +101,8 @@ export function FileTOCSection({
 }: FileTOCSectionProps) {
   const { t } = useTranslation();
   // Filter to call-graph nodes only — same `FUNCTION_LIKE_KINDS` set
-  // (`function | class | method`) used by `codeIndex.ts` for cross-
-  // file edge resolution. This excludes:
+  // (`function | class | method`) used by `projectGraph/queries.ts` for
+  // cross-file edge projection. This excludes:
   //
   //   - Synthetic chunks (`__imports__`, `__code_*__`, `__file__`,
   //     `__heading_*__`, `__preamble__`) — kind: 'unknown', no

@@ -14,7 +14,7 @@
  * declaration, and the call graph reaches whatever handler body it builds —
  * no guessing which call is "the factory".
  */
-import type { CodeIndex, IndexedSymbol } from '../projectGraph/codeIndex';
+import type { CodeIndex, IndexedSymbol } from '../projectGraph/indexModel';
 import { resolveExport } from '../handlers/typescript';
 
 export const HTTP_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const;

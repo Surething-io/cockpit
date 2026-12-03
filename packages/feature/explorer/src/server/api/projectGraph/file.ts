@@ -4,10 +4,8 @@ import { indexQueryError } from "@cockpit/feature-explorer/server/codeMap/projec
  * /api/projectGraph/file — P8+ migration
  */
 import { Effect } from "effect"
-import {
-  fileDetailFromIndex,
-  getCodeIndex,
-} from "@cockpit/feature-explorer/server/codeMap/projectGraph/codeIndex"
+import { fileDetailFromIndex } from "@cockpit/feature-explorer/server/codeMap/projectGraph/queries"
+import { getCodeIndex } from "@cockpit/feature-explorer/server/codeMap/projectGraph/codeIndex"
 import { validateCwd } from "@cockpit/feature-explorer/server/files/shared"
 import { handler } from "@cockpit/effect-runtime/server"
 import {

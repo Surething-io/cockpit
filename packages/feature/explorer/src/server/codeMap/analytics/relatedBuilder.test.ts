@@ -4,7 +4,8 @@ import { Effect } from 'effect';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { getCodeIndex, invalidateIndex, type CodeIndex } from '../projectGraph/codeIndex';
+import type { CodeIndex } from '../projectGraph/indexModel';
+import { getCodeIndex, invalidateIndex } from '../projectGraph/codeIndex';
 import { buildRelated } from './relatedBuilder';
 import { coEditAuto } from '../projectGraph/coedit';
 

@@ -1,12 +1,9 @@
 /** Direct code relationships, derived on demand from the base index. */
 import { Effect } from 'effect';
 import { AppError } from '@cockpit/effect-core';
-import {
-  callersFromIndex,
-  calleesFromIndex,
-  findTargetFiles,
-  type CodeIndex,
-} from '../projectGraph/codeIndex';
+import type { CodeIndex } from '../projectGraph/indexModel';
+import { callersFromIndex, calleesFromIndex } from '../projectGraph/queries';
+import { findTargetFiles } from '../projectGraph/queries';
 import { coEditAuto, type CoEditHistoryEntry } from '../projectGraph/coedit';
 import type { FunctionNode } from '../projectGraph/types';
 

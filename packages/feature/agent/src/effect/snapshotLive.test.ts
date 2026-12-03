@@ -90,10 +90,16 @@ describe('SnapshotServiceLive', () => {
     expect(paths).toEqual(['src/a.ts', 'src/b.ts']); // ignored junk.js absent
     const a = diff.files.find((f) => f.path === 'src/a.ts')!;
     expect(a.status).toBe('modified');
-    expect(a.oldContent).toContain('a = 1');
-    expect(a.newContent).toContain('a = 2');
+    // A listing carries no text — it is fetched per file, on selection.
+    expect(a).toMatchObject({ contentDeferred: true, oldContent: null, newContent: null, additions: 1, deletions: 1 });
     const b = diff.files.find((f) => f.path === 'src/b.ts')!;
     expect(b.status).toBe('added');
+
+    const one = await svc((s) => s.diff(work, commits[0].hash, 'src/a.ts'));
+    expect(one.files).toHaveLength(1);
+    expect(one.files[0].oldContent).toContain('a = 1');
+    expect(one.files[0].newContent).toContain('a = 2');
+    expect(one.files[0].contentDeferred).toBeUndefined();
   });
 
   it('can scope tool-id lookups to one session', async () => {
@@ -186,10 +192,12 @@ describe('SnapshotServiceLive', () => {
     const diff = await svc((s) => s.diff(work, commits[0].hash));
     expect(diff.files).toHaveLength(1);
     expect(diff.files[0].status).toBe('deleted');
-    expect(diff.files[0].oldContent).toContain('b = 1');
+    const one = await svc((s) => s.diff(work, commits[0].hash, diff.files[0].path));
+    expect(one.files[0].oldContent).toContain('b = 1');
+    expect(one.files[0].newContent).toBeNull();
   });
 
-  it('loads large text only by its exact path in both snapshot diff modes', async () => {
+  it('defers every text file in a listing and loads it by exact path in both diff modes', async () => {
     const fixture = await mkdtemp(join(tmpdir(), 'cockpit-snap-large-diff-'));
     const path = 'generated[1].js';
     const largeLine = '漢'.repeat(540_000);
@@ -213,7 +221,11 @@ describe('SnapshotServiceLive', () => {
         additions: 1,
         deletions: 1,
       });
-      expect(listed.files.find((file) => file.path === 'generated1.js')?.newContent).toBe('// other changed file\n');
+      // Small files are deferred too: listings never read contents.
+      expect(listed.files.find((file) => file.path === 'generated1.js')).toMatchObject({
+        contentDeferred: true,
+        newContent: null,
+      });
 
       const results = await runtime.runPromise(
         Effect.all(
@@ -268,7 +280,11 @@ describe('SnapshotServiceLive', () => {
 
     const svg = diff.files.find((f) => f.path === 'icon.svg')!;
     expect(svg.isImage).toBeUndefined();
-    expect(svg.newContent).toContain('<svg');
+    // Text, so deferred like any other text file rather than treated as binary.
+    expect(svg.binary).toBe(false);
+    expect(svg.contentDeferred).toBe(true);
+    const svgOne = await svc((s) => s.diff(work, commits[0].hash, 'icon.svg'));
+    expect(svgOne.files[0].newContent).toContain('<svg');
 
     const before = await svc((s) => s.blob(work, png.oldRev!, 'og.png'));
     const after = await svc((s) => s.blob(work, png.newRev!, 'og.png'));

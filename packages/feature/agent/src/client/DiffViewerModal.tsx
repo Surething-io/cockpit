@@ -33,6 +33,8 @@ import {
   loadSnapshotDiff,
   loadSnapshotDiffsForToolIds,
   loadSnapshotRangeDiff,
+  loadSnapshotsByToolIds,
+  type SnapshotCommitDto,
   type SnapshotDiffDto,
   type SnapshotFileDiffDto,
   type SnapshotRangeDiffDto,
@@ -77,6 +79,9 @@ interface CallFile {
   external?: boolean;
 }
 
+/** Per-side size past which a diff renders without syntax highlighting. */
+const HIGHLIGHT_MAX_CHARS = 500 * 1024;
+
 /** One tool call = one snapshot commit (or one legacy pseudo-call). */
 interface CallEntry {
   key: string;
@@ -106,6 +111,10 @@ interface CallEntry {
    *  check reads it to spot rebase / pull / checkout calls. */
   command?: string;
 }
+
+/** What the aggregate range needs from a call — no file diffs, so it can be
+ *  built from the commit list before the per-call diffs arrive. */
+type RangeCall = Pick<CallEntry, 'key' | 'hash' | 'parent' | 'declared' | 'command'>;
 
 interface DiffViewerModalProps {
   toolCalls: ToolCallInfo[];
@@ -355,6 +364,28 @@ function formatCallTime(epochSeconds: number): string {
 // DiffViewerModal
 // ============================================
 
+/**
+ * The last successful value of a query, held while it refetches.
+ *
+ * `useEffectQuery` drops back to `loading` on every dependency change. While
+ * the AI keeps editing, each new tool call moves the head commit, so the
+ * commit list, the aggregate and the selected file's text all refetch — and
+ * rendering `loading` for those few dozen milliseconds unmounts the tree and
+ * the diff, losing the open file's scroll position. Holding the previous value
+ * keeps everything mounted until the fresh one replaces it in place.
+ *
+ * `scope` bounds what may stand in: a held value is only reused while the
+ * scope is unchanged (e.g. same file in the same mode), never across one.
+ */
+function useHeldValue<A>(fresh: A | undefined, isFresh: boolean, scope: string): A | undefined {
+  const held = useRef<{ scope: string; value: A } | null>(null);
+  if (isFresh) {
+    held.current = { scope, value: fresh as A };
+    return fresh;
+  }
+  return held.current?.scope === scope ? held.current.value : undefined;
+}
+
 // The header carries two identical pairs — [view toggle icon][remembered
 // default chip] for full width and for 汇总 — so each half of a pair is drawn
 // by one function. Icon toggles stay quiet when pressed (the chips are the
@@ -405,6 +436,17 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
     cwd && toolIds.length > 0
       ? loadSnapshotDiffsForToolIds(cwd, toolIds, sessionId)
       : Effect.succeed([] as SnapshotDiffDto[]),
+    [cwd, sessionId, toolIdsKey, retryTick],
+  );
+  // The bare commit list, fetched alongside. It is all the aggregate needs
+  // (hashes, parents, declared files) and lands in one `git log`, so 汇总
+  // starts without waiting for every per-call diff above. Asking twice for
+  // the list costs one cheap local request; threading the per-call diffs off
+  // this result instead would serialise the two again.
+  const commitsQ = useEffectQuery(
+    cwd && toolIds.length > 0
+      ? loadSnapshotsByToolIds(cwd, toolIds, sessionId)
+      : Effect.succeed([] as SnapshotCommitDto[]),
     [cwd, sessionId, toolIdsKey, retryTick],
   );
   const snapshotBackedIds = useMemo(
@@ -458,7 +500,24 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
 
   // Snapshot-backed calls, oldest first — the only ones a range can span
   // (legacy pseudo-calls are rebuilt from tool parameters and have no commit).
-  const hashedCalls = useMemo(() => calls.filter((c) => c.hash), [calls]);
+  // From the commit list when it has landed (it usually beats the per-call
+  // diffs by far), else from the calls. Keys match `calls` either way (tool id).
+  const commits = useHeldValue(
+    commitsQ.status === 'success' ? commitsQ.data : undefined,
+    commitsQ.status === 'success',
+    'commits',
+  );
+  const hashedCalls = useMemo<RangeCall[]>(() => {
+    if (!commits) return calls.filter((c) => c.hash) as RangeCall[];
+    const toolCallById = new Map(toolCalls.map((tc) => [tc.id, tc]));
+    return commits.map((c) => ({
+      key: c.toolId ?? c.hash,
+      hash: c.hash,
+      parent: c.parent,
+      declared: c.toolFiles,
+      command: c.toolId ? toolCallCommand(toolCallById.get(c.toolId)) : undefined,
+    }));
+  }, [commits, calls, toolCalls]);
   // Where the baseline last moved, computed regardless of whether the skip is
   // currently applied — the meta bar needs the numbers either way to offer
   // the undo. See baselineCut for which calls count and why.
@@ -492,7 +551,7 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
   }, [spannedCalls, cut]);
   // Shown from two calls up (aggregating a single call would just restate it),
   // disabled when those calls carry no snapshots to diff between.
-  const canShowAggregate = Boolean(cwd) && calls.length >= 2;
+  const canShowAggregate = Boolean(cwd) && Math.max(calls.length, hashedCalls.length) >= 2;
   const aggregateDisabled = range === null;
   // A shrinking call list (message re-render / refetch) can invalidate the
   // range while the aggregate view is open — fall back rather than strand it.
@@ -532,17 +591,28 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
     if (spannedCalls.some((c) => !c.declared || c.declared.length === 0)) return null;
     return new Set(spannedCalls.flatMap((c) => c.declared as string[]));
   }, [spannedCalls]);
+  // Held across refetches: a new call moves `range.head` while the user reads.
+  const rangeData = useHeldValue(
+    rangeQ.status === 'success' ? rangeQ.data ?? undefined : undefined,
+    rangeQ.status === 'success' && rangeQ.data !== null,
+    String(aggregate),
+  );
   const aggregateFiles = useMemo<CallFile[]>(() => {
-    if (rangeQ.status !== 'success' || !rangeQ.data) return [];
-    return rangeQ.data.files.map((f) => toCallFile(f, declaredUnion));
-  }, [rangeQ, declaredUnion]);
-  const aggregateTruncated = rangeQ.status === 'success' && rangeQ.data?.truncated === true;
-  const aggregateLoading = aggregate && rangeQ.status === 'loading';
+    if (!aggregate || !rangeData) return [];
+    return rangeData.files.map((f) => toCallFile(f, declaredUnion));
+  }, [aggregate, rangeData, declaredUnion]);
+  const aggregateTruncated = aggregate && rangeData?.truncated === true;
+  const aggregateLoading = aggregate && rangeQ.status === 'loading' && !rangeData;
   const aggregateFailed = aggregate && rangeQ.status === 'error';
 
   const [selectedCallKey, setSelectedCallKey] = useState<string | null>(null);
   const [selectedFilePath, setSelectedFilePath] = useState<string | null>(null);
-  const [expandedPaths, setExpandedPaths] = useState<Set<string>>(new Set());
+  // The tree is fully expanded by default, so what is stored is the
+  // EXCEPTION: directories the user collapsed. Storing the expanded set
+  // instead meant expanding at selection time, and any directory that
+  // appeared afterwards (a refetch while the AI keeps editing, the aggregate
+  // landing late) came in collapsed.
+  const [collapsedPaths, setCollapsedPaths] = useState<Set<string>>(new Set());
   // Collapsible left side (commit list + file tree) — defaults open on
   // desktop, collapsed on narrow screens.
   const [showLeft, setShowLeft] = useState(
@@ -584,6 +654,10 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
     () => buildGitFileTree(activeFiles),
     [activeFiles],
   );
+  const expandedPaths = useMemo(
+    () => new Set(collectGitTreeDirPaths(tree).filter((p) => !collapsedPaths.has(p))),
+    [tree, collapsedPaths],
+  );
   const selectedEntry = useMemo(
     () => activeFiles.find((f) => f.path === selectedFilePath) ?? null,
     [activeFiles, selectedFilePath],
@@ -609,9 +683,16 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
   );
   // The query hook keeps its previous result until the new effect starts.
   // A file can have the same path in two calls, so match the revisions too.
-  const deferredFile = fileQ.status === 'success' && fileQ.data?.key === fileQueryKey
-    ? fileQ.data?.file
-    : undefined;
+  const fileFresh = fileQ.status === 'success' && fileQ.data?.key === fileQueryKey;
+  // While the aggregate's head moves under an open file, keep showing its
+  // previous text until the new one lands (same file, same mode only). Per
+  // call the scope carries the commit: another call's version of the same
+  // path must never stand in.
+  const deferredFile = useHeldValue(
+    fileFresh ? fileQ.data?.file : undefined,
+    fileFresh,
+    aggregate ? `aggregate|${deferredPath ?? ''}` : `call|${deferredHead ?? ''}|${deferredPath ?? ''}`,
+  );
   const selectedFile = useMemo(
     () => deferredFile && selectedEntry
       ? { ...toCallFile(deferredFile, null), external: selectedEntry.external }
@@ -619,11 +700,17 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
     [deferredFile, selectedEntry],
   );
   const activeStats = useMemo(() => fileLineStats(activeFiles), [activeFiles]);
+  // Syntax highlighting is skipped only for genuinely large files. Every
+  // listed file is now fetched on selection, so "was deferred" no longer
+  // says anything about size.
+  const highlightSelected = !selectedFile
+    || (selectedFile.old_string.length <= HIGHLIGHT_MAX_CHARS && selectedFile.new_string.length <= HIGHLIGHT_MAX_CHARS);
 
   const selectCall = useCallback((call: CallEntry) => {
     setSelectedCallKey(call.key);
     setSelectedFilePath(call.files[0]?.path ?? null);
-    setExpandedPaths(new Set(collectGitTreeDirPaths(buildGitFileTree(call.files))));
+    // A different call starts fully expanded again.
+    setCollapsedPaths(new Set());
   }, []);
 
   // Initial selection ONLY: pick the first call once the (async) list first
@@ -659,13 +746,11 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
     setSelectedFilePath(activeFiles[0].path);
   }, [activeFiles, selectedFilePath]);
 
-  // Entering 汇总 expands the whole tree (same as the Explorer compare mode):
-  // the range spans more directories than any single call, so a collapsed
-  // tree would hide most of what the user switched over to see.
+  // Switching between per-call and 汇总 swaps the whole file set; start it
+  // fully expanded (same as the Explorer compare mode).
   useEffect(() => {
-    if (!aggregate || aggregateFiles.length === 0) return;
-    setExpandedPaths(new Set(collectGitTreeDirPaths(buildGitFileTree(aggregateFiles))));
-  }, [aggregate, aggregateFiles]);
+    setCollapsedPaths(new Set());
+  }, [aggregate]);
 
   // ESC closes the innermost layer first: preview overlay → whole modal.
   useEffect(() => {
@@ -887,9 +972,11 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
 
           {/* Right: meta bar + file tree + diff */}
           <div className="flex-1 flex flex-col overflow-hidden">
-            {loading ? (
+            {/* The aggregate renders off its own query, so it never waits on
+                (or is hidden by) the per-call diffs still loading. */}
+            {!aggregate && loading ? (
               centered(t('diffViewer.loadingSnapshots'))
-            ) : calls.length === 0 ? (
+            ) : !aggregate && calls.length === 0 ? (
               centered(t('diffViewer.noChanges'))
             ) : aggregate || displayCall ? (
               <>
@@ -993,7 +1080,7 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
                         selectedPath={selectedFilePath}
                         expandedPaths={expandedPaths}
                         onToggle={(path) =>
-                          setExpandedPaths((prev) => {
+                          setCollapsedPaths((prev) => {
                             const next = new Set(prev);
                             if (next.has(path)) next.delete(path);
                             else next.add(path);
@@ -1063,7 +1150,7 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
                           oldContent={selectedFile.old_string}
                           newContent={selectedFile.new_string}
                           filePath={selectedFile.path}
-                          highlight={!deferredPath}
+                          highlight={highlightSelected}
                           cwd={cwd}
                           // Same selection toolbar (comment / send-to-AI /
                           // search) as split — commentsEnabled still gates on a
@@ -1091,7 +1178,7 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
                           oldContent={selectedFile.old_string}
                           newContent={selectedFile.new_string}
                           filePath={selectedFile.path}
-                          highlight={!deferredPath}
+                          highlight={highlightSelected}
                           isNew={selectedFile.status === 'added'}
                           isDeleted={selectedFile.status === 'deleted'}
                           cwd={cwd}

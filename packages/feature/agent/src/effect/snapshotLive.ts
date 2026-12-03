@@ -94,8 +94,7 @@ const MAX_TOTAL_BYTES = 1024 * 1024 * 1024 // 1 GB
  */
 const GUARD_BACKOFF_MS = 6 * 3600 * 1000
 
-/** Per-side byte caps for the initial list and an individually selected file. */
-const INLINE_DIFF_BYTES = 500 * 1024
+/** Per-side byte cap for an individually selected file (listings read no text). */
 const SELECTED_DIFF_BYTES = 2 * 1024 * 1024
 
 /** Max files materialized in one diff response. */
@@ -885,8 +884,15 @@ const blobImpl = (
 /**
  * File-level diff between two resolved revisions, shared by `diff` (one
  * commit vs its parent) and `rangeDiff` (a whole turn's net change). Both
- * need the identical name-status + numstat + content-materialization pass;
- * only how they pick `base`/`head` differs.
+ * need the identical name-status + numstat pass; only how they pick
+ * `base`/`head` differs.
+ *
+ * Contents are read ONLY for a single `file`. A listing returns paths, status
+ * and line counts, with every text file marked `contentDeferred` — the same
+ * list-then-select shape as the Explorer's git views. Reading both sides of
+ * every file here cost two `git show` spawns per file, serially (~17ms each),
+ * which put a 30-file turn at a second or more before anything rendered,
+ * while the viewer only ever displays the one file that is selected.
  */
 const collectRangeFiles = (
   repoDir: string,
@@ -900,14 +906,14 @@ const collectRangeFiles = (
       return yield* Effect.fail(new ValidationError({ field: "file", reason: "invalid path" }))
     }
     const paths = file === undefined ? [] : ["--", `:(top,literal)${file}`]
-    const maxBytes = file === undefined ? INLINE_DIFF_BYTES : SELECTED_DIFF_BYTES
-    // name-status + numstat in one pass each; numstat flags binaries ("-").
-    const nameStatus = yield* runGitOk(repoDir, cwd, [
-      "diff-tree", "-r", "-z", "--no-renames", "--name-status", base, head, ...paths,
-    ])
-    const numstat = yield* runGitOk(repoDir, cwd, [
-      "diff-tree", "-r", "-z", "--no-renames", "--numstat", base, head, ...paths,
-    ])
+    // name-status + numstat, concurrently; numstat flags binaries ("-").
+    const [nameStatus, numstat] = yield* Effect.all(
+      [
+        runGitOk(repoDir, cwd, ["diff-tree", "-r", "-z", "--no-renames", "--name-status", base, head, ...paths]),
+        runGitOk(repoDir, cwd, ["diff-tree", "-r", "-z", "--no-renames", "--numstat", base, head, ...paths]),
+      ],
+      { concurrency: 2 }
+    )
     const binarySet = new Set<string>()
     const lineStats = new Map<string, { additions: number; deletions: number }>()
     {
@@ -930,12 +936,11 @@ const collectRangeFiles = (
       const binary = binarySet.has(path)
       let oldContent: string | null = null
       let newContent: string | null = null
-      let oversized = false
-      if (!binary) {
-        const before = status === "added" ? null : yield* showFile(repoDir, cwd, base, path, maxBytes)
-        const after = status === "deleted" || before?.oversized ? null : yield* showFile(repoDir, cwd, head, path, maxBytes)
-        oversized = Boolean(before?.oversized || after?.oversized)
-        if (!oversized) {
+      if (!binary && file !== undefined) {
+        const before = status === "added" ? null : yield* showFile(repoDir, cwd, base, path, SELECTED_DIFF_BYTES)
+        const after = status === "deleted" || before?.oversized ? null : yield* showFile(repoDir, cwd, head, path, SELECTED_DIFF_BYTES)
+        // Past the cap both sides stay null and the client says "not viewable".
+        if (!before?.oversized && !after?.oversized) {
           oldContent = before?.content ?? null
           newContent = after?.content ?? null
         }
@@ -955,7 +960,7 @@ const collectRangeFiles = (
         deletions: stats?.deletions ?? 0,
         oldContent,
         newContent,
-        ...(oversized && file === undefined ? { contentDeferred: true } : {}),
+        ...(!binary && file === undefined ? { contentDeferred: true } : {}),
         ...(isImage
           ? {
               isImage: true,

@@ -21,18 +21,30 @@ function referenceProjection(messages: ChatMessage[], coordinateEpoch = '') {
     }
     proofs.push(hash.copy().digest('hex'));
   }
-  return { referenced, proofs };
+  return { referenced, proofs, turns: splitTurns(referenced) };
+}
+
+/** Everything a window read needs that depends only on the parsed session, not the page. */
+export type HistoryProjection = ReturnType<typeof referenceProjection>;
+
+export function historyProjection(messages: ChatMessage[], coordinateEpoch?: string): HistoryProjection {
+  return referenceProjection(messages, coordinateEpoch);
 }
 
 export function historyReferences(messages: ChatMessage[], coordinateEpoch?: string): ChatMessage[] {
   return referenceProjection(messages, coordinateEpoch).referenced;
 }
 
-export function historyWindow(messages: ChatMessage[], page: TurnPage & {
+export type HistoryPage = TurnPage & {
   expectedBeforeProof?: string; expectedStartProof?: string; target?: HistoryReference; coordinateEpoch?: string;
-}) {
-  const { referenced, proofs } = referenceProjection(messages, page.coordinateEpoch);
-  const turns = splitTurns(referenced);
+};
+
+export function historyWindow(messages: ChatMessage[], page: HistoryPage) {
+  return historyWindowOf(referenceProjection(messages, page.coordinateEpoch), page);
+}
+
+/** Cut one page out of a projection. Pure: never mutates the (possibly shared) projection. */
+export function historyWindowOf({ referenced, proofs, turns }: HistoryProjection, page: HistoryPage) {
   let requested = page;
   let targetStatus: 'found' | 'missing' | 'stale' | undefined;
   let resolvedMessageId: string | undefined;

@@ -408,7 +408,11 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
             const prev = live.find((t) => t.sessionId === sessionId);
             const knownTitle = cachedTitles.get(sessionId) || prev?.title;
             return {
-              id: `tab-${Date.now()}-${index}`,
+              // Keep the id of a tab already showing this session (the URL-seeded
+              // placeholder): ChatPanel is keyed by tab id, so a fresh id would
+              // unmount that Chat mid-load and mount a second one, which reads the
+              // whole transcript again while the first read is still on the server.
+              id: prev?.id ?? `tab-${Date.now()}-${index}`,
               cwd: initialCwd,
               sessionId,
               title: knownTitle || placeholderTitle(sessionId),

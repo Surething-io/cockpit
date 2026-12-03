@@ -18,8 +18,6 @@ import { Effect } from 'effect';
 import { historyReferences } from '../../historyWindow';
 import { isPiSessionPath } from '@cockpit/shared-utils';
 import { readPiSession, piSelection } from '../../../effect/piSessionLive';
-import * as readline from 'readline';
-import { Readable } from 'stream';
 import type { TranscriptSource } from '../../transcriptSource';
 export type { TranscriptSource } from '../../transcriptSource';
 import { injectionKind, isHumanTurnStart, queuedPromptAsUserEntry } from '../../../shared/transcriptTurns';
@@ -164,9 +162,55 @@ export interface ChatMessage {
  * only the in-flight turn and the conversation has to be reassembled from the stash
  * before anyone reads it (see effect/logicalTranscript.ts).
  */
-function openTranscriptLines(source: TranscriptSource): readline.Interface {
-  const input = typeof source === 'string' ? fs.createReadStream(source) : Readable.from([source.text]);
-  return readline.createInterface({ input, crlfDelay: Infinity });
+const NEWLINE = 0x0a;
+const CARRIAGE_RETURN = 0x0d;
+/** Long enough to hold every IGNORED_RECORD_PREFIXES entry plus the byte after it. */
+const HEAD_BYTES = 32;
+
+/**
+ * The transcript's lines, split on `\n` only (a trailing `\r` is dropped).
+ *
+ * Not readline: it also breaks lines at U+2028 / U+2029, which JSON.stringify
+ * emits unescaped inside strings, so such a record arrived as two unparseable
+ * halves and was silently lost. It also decoded every byte before anyone looked
+ * at a line, and its splitting regex was a tenth of a long session's parse.
+ *
+ * `skip` sees the first HEAD_BYTES of a line (ASCII-safe: it only matches
+ * ASCII prefixes) and lets a caller drop a line before it is decoded at all.
+ */
+async function* transcriptLines(source: TranscriptSource, skip?: (head: string) => boolean): AsyncGenerator<string> {
+  if (typeof source !== 'string') {
+    const { text } = source;
+    let start = 0;
+    while (start < text.length) {
+      let end = text.indexOf('\n', start);
+      if (end === -1) end = text.length;
+      const line = text.charCodeAt(end - 1) === CARRIAGE_RETURN ? text.slice(start, end - 1) : text.slice(start, end);
+      start = end + 1;
+      if (!skip?.(line.slice(0, HEAD_BYTES))) yield line;
+    }
+    return;
+  }
+  const emit = (buffer: Buffer, start: number, end: number): string | null => {
+    if (end > start && buffer[end - 1] === CARRIAGE_RETURN) end--;
+    if (skip?.(buffer.toString('latin1', start, Math.min(end, start + HEAD_BYTES)))) return null;
+    return buffer.toString('utf8', start, end);
+  };
+  let rest: Buffer | null = null;
+  for await (const chunk of fs.createReadStream(source, { highWaterMark: 1024 * 1024 })) {
+    const buffer: Buffer = rest ? Buffer.concat([rest, chunk as Buffer]) : chunk as Buffer;
+    let start = 0;
+    for (let end = buffer.indexOf(NEWLINE, start); end !== -1; end = buffer.indexOf(NEWLINE, start)) {
+      const line = emit(buffer, start, end);
+      start = end + 1;
+      if (line !== null) yield line;
+    }
+    rest = start < buffer.length ? buffer.subarray(start) : null;
+  }
+  if (rest) {
+    const line = emit(rest, 0, rest.length);
+    if (line !== null) yield line;
+  }
 }
 
 /**
@@ -183,6 +227,26 @@ export interface TurnPage {
   limit?: number;
   beforeTurnIndex?: number;
   fromTurnIndex?: number;
+}
+
+/**
+ * Record types Claude Code writes that no view here reads: raw API request
+ * payloads and cost bookkeeping. They are a third of a long session's bytes
+ * (25 MB of an 86 MB transcript), so they are dropped on a prefix test before
+ * paying for JSON.parse. These records are written with `type` as their first
+ * key; a line that merely mentions one of these names elsewhere is parsed as
+ * usual. Deliberately a deny list: other engines' records share this parser.
+ */
+const IGNORED_RECORD_PREFIXES = [
+  '{"type":"api-request"',
+  '{"type":"api-request-blob"',
+  '{"type":"api-request-shape"',
+  '{"type":"cost-state"',
+];
+
+export function isIgnoredRecordLine(line: string): boolean {
+  if (!line.startsWith('{"type":"')) return false;
+  return IGNORED_RECORD_PREFIXES.some((prefix) => line.startsWith(prefix) && (line[prefix.length] === ',' || line[prefix.length] === '}'));
 }
 
 export async function parseTranscriptFile(
@@ -212,9 +276,12 @@ export async function parseTranscriptFile(
     } : undefined;
     return { ...pageTurns(messages, page), title: generateTitle(native.name ?? '', '', prompts), bot: detectBotName(prompts[0]), usage, model: piSelection(native.entries).model };
   }
-  const rl = openTranscriptLines(filePath);
+  const rl = transcriptLines(filePath, isIgnoredRecordLine);
 
   const rawMessages: TranscriptMessage[] = [];
+  // The exact line each raw message came from, index-aligned: the source hash
+  // reads these instead of re-serializing every record (see convertToChatMessages).
+  const rawLines: string[] = [];
   let aiTitle = '';
   let summary = '';
   const userTextMessages: string[] = [];
@@ -238,6 +305,7 @@ export async function parseTranscriptFile(
           }
         }
         rawMessages.push(obj);
+        rawLines.push(line);
 
         // Collect the usage of the last assistant message
         if (obj.type === 'assistant' && obj.message?.usage) {
@@ -273,7 +341,7 @@ export async function parseTranscriptFile(
   }
 
   // Convert message format (full set)
-  const allMessages = convertToChatMessages(rawMessages);
+  const allMessages = convertToChatMessages(rawMessages, rawLines);
   const title = generateTitle(aiTitle, summary, userTextMessages);
   // Who opened the session — read off the FIRST human message, so it is the same
   // answer on every page of a paginated read (this parse always walks the whole file).
@@ -394,7 +462,15 @@ function buildSystemEvent(msg: TranscriptMessage, kind: 'task-notification' | 'm
   };
 }
 
-function convertToChatMessages(rawMessages: TranscriptMessage[]): ChatMessage[] {
+/**
+ * `sourceLines`, when given, holds the transcript line each raw message was
+ * parsed from (index-aligned). The source hash only has to identify the record
+ * sequence, and the line already does; re-serializing every record cost a
+ * third of a long session's parse. Callers without lines (Pi) hash the record.
+ * Prefix hashes are only compared within one server process (the coordinate
+ * epoch carries the pid), so the input change invalidates nothing persisted.
+ */
+function convertToChatMessages(rawMessages: TranscriptMessage[], sourceLines?: string[]): ChatMessage[] {
   const chatMessages: ChatMessage[] = [];
   let currentAssistantMessage: ChatMessage | null = null;
   // See history.ts / assistantText.ts: paragraph-break only across a tool_use.
@@ -453,7 +529,7 @@ function convertToChatMessages(rawMessages: TranscriptMessage[]): ChatMessage[] 
   const sourceHash = createHash('sha256');
   // Second pass: source positions keep legacy inputs without UUIDs distinct and stable.
   for (const [sourceIndex, msg] of rawMessages.entries()) {
-    sourceHash.update(JSON.stringify(msg)).update('\n');
+    sourceHash.update(sourceLines?.[sourceIndex] ?? JSON.stringify(msg)).update('\n');
     // Handle user text messages
     if (msg.type === 'user' && msg.message?.role === 'user' && msg.message?.content) {
       // Route harness-injected messages out of the user-bubble bucket.
@@ -630,7 +706,7 @@ interface CodexPayload extends CodexUserMessage {
 export async function parseCodexTranscriptFile(
   filePath: TranscriptSource
 ): Promise<{ messages: ChatMessage[]; title: string; bot?: string; usage?: TokenUsage }> {
-  const rl = openTranscriptLines(filePath);
+  const rl = transcriptLines(filePath);
   const sourceHash = createHash('sha256');
 
   const messages: ChatMessage[] = [];
@@ -713,7 +789,8 @@ export async function parseCodexTranscriptFile(
       entry = JSON.parse(line);
     } catch { continue; }
 
-    sourceHash.update(JSON.stringify(entry)).update('\n');
+    // The line identifies the record as well as a re-serialization would, for free.
+    sourceHash.update(line).update('\n');
     const { type, payload, timestamp } = entry;
     if (!payload) continue;
 

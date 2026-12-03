@@ -27,7 +27,8 @@ import {
   parseCodexTranscriptFile,
   parseTranscriptFile,
 } from './session/transcriptParsers';
-import { historyWindow } from '../../server/historyWindow';
+import { historyWindowOf } from '../../server/historyWindow';
+import { memoParsedHistory } from '../../server/parsedHistoryCache';
 import { historyReadMarker, isSessionBusy } from '../../server/sessionRunHub';
 import type { HistoryReference } from '../../shared/historyReference';
 import { readLogicalTranscript } from '../../effect/logicalTranscript';
@@ -431,15 +432,17 @@ export const POST = handler((req) =>
     const detail = yield* readLogicalTranscript(sessionPath, engine, (view) => Effect.gen(function* () {
       const fingerprint = `${view.fingerprint}:title-${metadata.titleRevision}`;
       if (ifFingerprint && ifFingerprint === fingerprint) return { notModified: true as const, fingerprint };
-      const source = yield* view.source;
+      const page = { limit, beforeTurnIndex, fromTurnIndex, expectedBeforeProof: body.expectedBeforeProof, expectedStartProof: body.expectedStartProof, target: body.target, coordinateEpoch: view.coordinateEpoch };
+      // Pi resolves its visible branch through the session manager, so its content
+      // is not pinned by file identity alone: never memoized.
+      const memoKey = isPiSessionPath(sessionPath) ? null : `${engine}\0${sessionPath}`;
       const parsed = yield* Effect.tryPromise({
         try: async () => {
-          if (engine === 'codex') {
-            const codex = await parseCodexTranscriptFile(source);
-            return { ...codex, ...historyWindow(codex.messages, { limit, beforeTurnIndex, fromTurnIndex, expectedBeforeProof: body.expectedBeforeProof, expectedStartProof: body.expectedStartProof, target: body.target, coordinateEpoch: view.coordinateEpoch }) };
-          }
-          const parsed = await parseTranscriptFile(source);
-          return { ...parsed, ...historyWindow(parsed.messages, { limit, beforeTurnIndex, fromTurnIndex, expectedBeforeProof: body.expectedBeforeProof, expectedStartProof: body.expectedStartProof, target: body.target, coordinateEpoch: view.coordinateEpoch }) };
+          const memo = await memoParsedHistory(memoKey, `${view.fingerprint}\0${view.coordinateEpoch}`, view.size, view.coordinateEpoch, async () => {
+            const source = await Effect.runPromise(view.source);
+            return engine === 'codex' ? parseCodexTranscriptFile(source) : parseTranscriptFile(source);
+          });
+          return { ...memo.parsed, ...historyWindowOf(memo.projection, page) };
         },
         catch: (cause) => new AppError({ message: 'parseTranscriptFile failed', cause }),
       });

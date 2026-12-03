@@ -17,6 +17,8 @@ export interface LogicalTranscriptReader {
   /** Stable across appends, invalidated by topology changes or managed rewrites. */
   readonly coordinateEpoch: string;
   readonly mtimeMs: number;
+  /** Bytes across the logical transcript's files (stash + current), as of this read. */
+  readonly size: number;
   readonly projection: Effect.Effect<LogicalTranscriptProjection, FSError>;
   readonly source: Effect.Effect<TranscriptSource, FSError>;
 }
@@ -96,6 +98,7 @@ export const readLogicalTranscript = <A, E, R>(
       coordinateEpoch: JSON.stringify([process.pid, before.generation, before.history?.ino, before.current?.ino]),
       fingerprint: `logical-v2:${engine}:${JSON.stringify([before.history, before.current])}`,
       mtimeMs: Math.max(before.history?.mtimeMs ?? 0, before.current?.mtimeMs ?? 0),
+      size: (before.history?.size ?? 0) + (before.current?.size ?? 0),
       projection, source,
     };
     return yield* read(reader);

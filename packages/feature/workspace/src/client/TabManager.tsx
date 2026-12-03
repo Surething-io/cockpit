@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef , useMemo} from 'react';
+import { useState, useEffect, useLayoutEffect, useCallback, useRef , useMemo} from 'react';
 import { useTranslation } from 'react-i18next';
 import { ProjectSessionsModal, ComposerSlotProvider, scheduleTarget } from '@cockpit/feature-agent';
 import { FileBrowserModal } from '@cockpit/feature-explorer';
@@ -33,6 +33,7 @@ import {
   saveProjectSettings,
   loadGitWorktrees,
 } from './effect/workspaceClient';
+import { loadDiffFullscreenDefault, saveDiffFullscreenDefault } from './effect/diffFullscreenPref';
 
 interface TabManagerProps {
   initialCwd?: string;
@@ -589,17 +590,28 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
   // been in, and Chat's `isActive` carries known scroll behaviour for hidden
   // tabs; covering the panes leaves them laid out exactly as they were.
   const [diffFullscreen, setDiffFullscreen] = useState(false);
-  // Full width is per-viewing, not a remembered preference: reopening a diff
-  // should land in the column it lives in, or the next FileDiff click would take
-  // over the panel on the strength of a choice made minutes ago.
+  // What a freshly opened diff starts as. The expand button is per-viewing — a
+  // one-off widen does NOT carry over to the next FileDiff click — while this
+  // is the explicit, remembered choice of where a diff opens. Two controls, so
+  // that a passing "let me see this one wider" never silently becomes the
+  // default.
   //
-  // Cleared on the EDGE rather than inside the close handler. Today there is
-  // exactly one path that empties `fileDiffRequest`, so a paired statement in
-  // that handler would also be correct — but it would be encoding "there is
-  // currently one close path", not "any close clears this". The pane maximise
-  // below already had to learn that difference the expensive way.
-  useEffect(() => {
-    if (!diffOpen) setDiffFullscreen(false);
+  // Read lazily: the viewer (the only thing that renders it) is closed on first
+  // render, so a server/client difference here cannot reach the markup.
+  const [diffFullscreenDefault, setDiffFullscreenDefault] = useState(() =>
+    BrowserRuntime.runSync(loadDiffFullscreenDefault().pipe(Effect.catchAll(() => Effect.succeed(false)))),
+  );
+  const diffFullscreenDefaultRef = useRef(diffFullscreenDefault);
+  diffFullscreenDefaultRef.current = diffFullscreenDefault;
+  //
+  // Reset on the open/close EDGE rather than inside the open and close
+  // handlers: that would encode "there is currently one path each way", not
+  // "any open starts from the default, any close clears this". The pane
+  // maximise below already had to learn that difference the expensive way.
+  // Layout effect so an open-as-fullscreen diff never paints one frame in the
+  // column first.
+  useLayoutEffect(() => {
+    setDiffFullscreen(diffOpen ? diffFullscreenDefaultRef.current : false);
   }, [diffOpen]);
 
   // Whether a pane is blown up to cover the row. WHICH pane is not stored —
@@ -629,6 +641,14 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
     focusPane(pane);
   }, [focusPane]);
   const handleToggleDiffFullscreen = useCallback(() => setDiffFullscreen((f) => !f), []);
+  // Flipping the default also applies it to the diff on screen: the switch
+  // reads as "full or half", so its effect should be visible when pressed.
+  const handleToggleDiffFullscreenDefault = useCallback(() => {
+    const next = !diffFullscreenDefaultRef.current;
+    setDiffFullscreenDefault(next);
+    setDiffFullscreen(next);
+    BrowserRuntime.runSync(saveDiffFullscreenDefault(next).pipe(Effect.catchAll(() => Effect.void)));
+  }, []);
 
   // Closing is just this: `diffFullscreen` follows on the effect above.
   const handleCloseFileDiff = useCallback(() => setFileDiffRequest(null), []);
@@ -957,6 +977,8 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
                           onContentSearch={handleContentSearch}
                           fullscreen={diffFullscreen}
                           onToggleFullscreen={handleToggleDiffFullscreen}
+                          fullscreenByDefault={diffFullscreenDefault}
+                          onToggleFullscreenByDefault={handleToggleDiffFullscreenDefault}
                         />
                       </div>
                     )}

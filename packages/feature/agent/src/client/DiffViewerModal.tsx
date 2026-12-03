@@ -126,6 +126,13 @@ interface DiffViewerModalProps {
    */
   fullscreen?: boolean;
   onToggleFullscreen?: () => void;
+  /**
+   * The remembered choice of whether a diff OPENS full or in its column —
+   * distinct from `fullscreen`, which is just this viewing. Host capability for
+   * the same reason as above; the switch appears only with the callback.
+   */
+  fullscreenByDefault?: boolean;
+  onToggleFullscreenByDefault?: () => void;
 }
 
 // ============================================
@@ -327,7 +334,7 @@ function formatCallTime(epochSeconds: number): string {
 // DiffViewerModal
 // ============================================
 
-export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSearch, fullscreen, onToggleFullscreen }: DiffViewerModalProps) {
+export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSearch, fullscreen, onToggleFullscreen, fullscreenByDefault, onToggleFullscreenByDefault }: DiffViewerModalProps) {
   const { t } = useTranslation();
 
   // Portal target for DiffView's floating selection toolbar (comment /
@@ -687,6 +694,23 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
                 {fullscreen
                   ? <Minimize className="w-4 h-4" />
                   : <Maximize className="w-4 h-4" />}
+              </button>
+            )}
+            {/* Where a diff opens: full width or the column. Sits right next
+                to the expand button it sets the starting state of. Same chip
+                shape as 汇总 — a remembered two-state switch, not an action. */}
+            {onToggleFullscreenByDefault && (
+              <button
+                onClick={onToggleFullscreenByDefault}
+                aria-pressed={fullscreenByDefault === true}
+                title={fullscreenByDefault ? t('diffViewer.openFullOn') : t('diffViewer.openFullOff')}
+                className={`ml-0.5 px-2 py-0.5 text-xs rounded border transition-colors ${
+                  fullscreenByDefault
+                    ? 'bg-brand text-white border-brand'
+                    : 'border-border text-muted-foreground hover:text-foreground hover:bg-hover'
+                }`}
+              >
+                {t('diffViewer.openFull')}
               </button>
             )}
             {/* 汇总: the whole turn's net diff. A two-state toggle (same shape

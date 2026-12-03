@@ -80,7 +80,9 @@ it('refuses to update a local installation while another instance uses it', asyn
   }
 });
 
-it('accepts a managed CLI request while Cockpit is stopped and records an up-to-date job', async () => {
+// Managed installs run only under systemd: the control channel is a unix
+// socket file, which Windows' net.listen() cannot bind (it wants a named pipe).
+it.skipIf(process.platform === 'win32')('accepts a managed CLI request while Cockpit is stopped and records an up-to-date job', async () => {
   const root = await mkdtemp(join(tmpdir(), 'cockpit-up-'));
   const data = join(root, 'data');
   const release = join(root, 'releases', '1.1.9-original');

@@ -105,7 +105,9 @@ export const GET = handler(req => Effect.gen(function* () {
     external += matched.external;
     ambiguous.push(...matched.ambiguous);
     const rel = path.relative(cwd.abs, r.abs);
-    reports.push({ path: rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : r.abs, mtime: r.mtime, files: one.size });
+    // Project paths are '/'-separated on every platform, like every other path cg returns.
+    const inside = rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+    reports.push({ path: inside ? rel.split(path.sep).join('/') : r.abs, mtime: r.mtime, files: one.size });
   }
 
   const tests = createTestScope(options.tests);

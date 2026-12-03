@@ -17,7 +17,7 @@
  * is given.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'fs';
-import { join, relative } from 'path';
+import { join, relative, sep } from 'path';
 import { describe, expect, it } from 'vitest';
 import '../packages/feature/explorer/src/server/codeMap/handlers';
 import { registeredHandlers } from '../packages/feature/explorer/src/server/codeMap/handlers/registry';
@@ -51,7 +51,7 @@ describe('LanguageKnowledgeInHandlers', () => {
     const offenders: string[] = [];
     for (const dir of SCAN) {
       for (const abs of sourceFiles(join(ROOT, dir))) {
-        const rel = relative(ROOT, abs);
+        const rel = relative(ROOT, abs).split(sep).join('/'); // ALLOWED is '/'-separated
         if (ALLOWED.some(a => rel.startsWith(a))) continue;
         readFileSync(abs, 'utf8').split('\n').forEach((line, i) => {
           const t = line.trimStart();

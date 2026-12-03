@@ -15,7 +15,10 @@ import { getCodeIndex, invalidateIndex, withParsedSource } from './projectGraph/
 import { getServerParser } from './projectGraph/serverTreeSitter';
 import { computeFingerprints, findClonePairs, type CloneUnit } from './analytics/clones';
 
-/** Generous against GC; every case ran 200 ms+ without a tick before. */
+/**
+ * Generous against GC; every case ran 200 ms+ without a tick before. In
+ * reference-machine ms: read it through `stallLimit()`.
+ */
 const MAX_STALL_MS = 100;
 
 // Node >= 23.9; not yet in the installed @types/node.
@@ -36,6 +39,35 @@ async function longestStall<T>(work: () => Promise<T>): Promise<number> {
   } finally {
     clearInterval(timer);
   }
+}
+
+/**
+ * A stall is the longest synchronous unit, so in absolute ms the limit
+ * benchmarks the runner: CI VMs ran the same code ~2.5x slower than a dev
+ * laptop (118-157 ms vs 45-63 ms), Windows slower still. Time a fixed parse,
+ * the work that dominates these cases, against what it costs on the machine
+ * the limits were set on, and scale by that. Never below 1, so a fast machine
+ * is not held to a tighter bound than the one the limit was chosen for.
+ * REFERENCE_PARSE_MS: the calibration parse on the Apple Silicon laptop the
+ * limits were set on (59-61 ms).
+ */
+const REFERENCE_PARSE_MS = 60;
+let scale: number | undefined;
+async function stallLimit(): Promise<number> {
+  if (scale === undefined) {
+    const parser = await getServerParser('typescript');
+    const source = Array.from({ length: 400 }, (_, i) =>
+      `export function g${i}(xs: number[]): number {\n  return xs.filter(x => x > ${i}).map(x => x * 2).length;\n}\n`).join('');
+    let best = Infinity;
+    // ~60 ms per run, well above Windows' ~15.6 ms CPU-time tick.
+    for (let run = 0; run < 3; run++) {
+      const start = threadCpuMs();
+      for (let i = 0; i < 8; i++) parser.parse(source)?.delete();
+      best = Math.min(best, threadCpuMs() - start);
+    }
+    scale = Math.max(1, best / REFERENCE_PARSE_MS);
+  }
+  return MAX_STALL_MS * scale;
 }
 
 const spin = (ms: number) => { const end = threadCpuMs() + ms; while (threadCpuMs() < end) { /* CPU work */ } };
@@ -68,7 +100,10 @@ describe('main-thread budget', () => {
         await inSlice(() => spin(4));
       }
     })));
-    expect(stall).toBeLessThan(30);
+    // One slice plus one unit is ~12 ms of CPU, against 200 ms+ with the bug.
+    // Not CPU-scaled (spin burns CPU time, not work), but Windows reports
+    // thread CPU time in ~15.6 ms ticks, so a 12 ms stall can read as 31.
+    expect(stall).toBeLessThan(50);
   });
 
   it('a cold index build of a real project stays under the stall limit', async () => {
@@ -85,7 +120,7 @@ describe('main-thread budget', () => {
     }
     await getServerParser('typescript'); // one-off wasm load is not index work
     const stall = await longestStall(() => getCodeIndex(cwd!));
-    expect(stall).toBeLessThan(MAX_STALL_MS);
+    expect(stall).toBeLessThan(await stallLimit());
   }, 60_000);
 
   it('clone fingerprints of one function-dense file stay under the stall limit', async () => {
@@ -100,7 +135,7 @@ describe('main-thread budget', () => {
         computeFingerprints(root, 'dense.ts', flatSymbols)) ?? [];
     });
     expect(units).toHaveLength(1800);
-    expect(stall).toBeLessThan(MAX_STALL_MS);
+    expect(stall).toBeLessThan(await stallLimit());
   }, 60_000);
 
   it('clone pairing over thousands of functions stays under the stall limit', async () => {
@@ -116,6 +151,6 @@ describe('main-thread budget', () => {
       };
     });
     const stall = await longestStall(() => findClonePairs(units, 0.5));
-    expect(stall).toBeLessThan(MAX_STALL_MS);
+    expect(stall).toBeLessThan(await stallLimit());
   }, 60_000);
 });

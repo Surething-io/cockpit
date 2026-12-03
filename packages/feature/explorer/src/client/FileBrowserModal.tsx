@@ -68,11 +68,11 @@ import { useLSPDefinition, useLSPHover, useLSPReferences, useLSPWarmup } from '@
 import { useNavigationHistory } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
 import { useJsonSearch, JsonSearchBar } from '@cockpit/shared-ui';
-import { getLanguageForFile } from '@cockpit/feature-explorer/server/lsp/types';
+import { getLanguageForFile } from '../common/lspLanguage';
 import { HoverTooltip } from './HoverTooltip';
 import { ReferencesPanel } from './ReferencesPanel';
 import { SearchResultsPanel } from './SearchResultsPanel';
-import type { Location } from '@cockpit/feature-explorer/server/lsp/types';
+import type { Location } from '../contract/lsp';
 import { useSwipeContext } from '@cockpit/shared-ui';
 import { relativeToRoot } from '@cockpit/shared-utils/pathWithin';
 

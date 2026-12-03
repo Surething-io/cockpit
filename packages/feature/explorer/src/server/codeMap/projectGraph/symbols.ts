@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { ValidationError } from '@cockpit/effect-core';
-import type { SymbolKind } from '../types';
+import type { SymbolKind } from '../../../common/syntax/types';
 import type { CodeIndex, IndexedSymbol } from './indexModel';
 import { createTestScope, parseBoolParam, parseTestScope, type FilteredTests, type TestScopeOptions } from './testScope';
 import type { ExcludedIndexFile } from './indexFiles';

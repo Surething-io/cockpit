@@ -6,7 +6,7 @@ import { resolve } from "path"
 import { Effect } from "effect"
 import { handler, ok, parseJsonRaw } from "@cockpit/effect-runtime/server"
 import { AppError, ValidationError } from "@cockpit/effect-core"
-import { getLanguageForFile } from "@cockpit/feature-explorer/server/lsp/types"
+import { getLanguageForFile } from "../../../common/lspLanguage"
 import {
   getOrCreateServer,
   ensureFileOpen,

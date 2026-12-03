@@ -25,7 +25,7 @@
  *              warn "missing source" on every single build.
  *
  * Both lists MUST stay in sync with `SUPPORTED_GRAMMARS` in
- * `packages/feature/explorer/src/server/codeMap/languageMap.ts`.
+ * `packages/feature/explorer/src/common/syntax/languageMap.ts`.
  *
  * Behaviour:
  *   - Idempotent: skips files that already match by size + mtime.
@@ -42,7 +42,7 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const SCRIPT_PROJECT_ROOT = join(SCRIPT_DIR, '..');
 
 // Keep both lists aligned with SUPPORTED_GRAMMARS in
-// packages/feature/explorer/src/server/codeMap/languageMap.ts.
+// packages/feature/explorer/src/common/syntax/languageMap.ts.
 /** Copied out of @vscode/tree-sitter-wasm on every build. */
 const GRAMMARS = ['typescript', 'tsx', 'javascript', 'python', 'go', 'rust'];
 /** Committed binaries — no upstream source to copy from. See header. */

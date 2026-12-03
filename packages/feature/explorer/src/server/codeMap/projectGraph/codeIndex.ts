@@ -33,31 +33,47 @@ import { Effect, Schedule } from 'effect';
 import { AppError } from '@cockpit/effect-core';
 import { inSlice } from '../eventLoopBudget';
 import { scanIndexFiles, readIndexSource, readGitIndexState, requireGitProject, diffIndexFiles, indexExclusion, type ExcludedIndexFile, type IndexScan, type SourceContent } from './indexFiles';
-import { getServerParser, grammarForExtension, type ServerGrammarId } from './serverTreeSitter';
+import { getServerParser, type ServerGrammarId } from './serverTreeSitter';
 import type { Node } from 'web-tree-sitter';
-import { SUPPORTED_GRAMMARS } from '../languageMap';
+import { SUPPORTED_GRAMMARS } from '../../../common/syntax/languageMap';
 import {
   loadTsconfigs,
   loadWorkspaces,
   MAX_FILES,
 } from './buildGraph';
 import { emitBuildProgress } from './buildProgress';
-import type { FileFunctionsResponse } from './types';
-import type { ImportBinding } from '../extractCalls';
+import type { FileFunctionsResponse } from '../../../contract/codeGraph';
+import type { ImportBinding } from '../../../common/syntax/extractCalls';
 import { commentRanges } from './comments';
-import type { ExtractedSymbol } from '../types';
+import type { ExtractedSymbol } from '../../../common/syntax/types';
 // Importing the handlers barrel triggers per-language `registerHandler`
 // side effects, so `getHandler(grammar)` below is guaranteed to find a
-// handler for any grammar that `grammarForExtension` returns — which is a
-// strict SUBSET of `SUPPORTED_GRAMMARS` (see the seeding loop). Extraction
-// and resolution both go through the handler.
+// handler for any grammar that `grammarForFile` returns — it answers from the
+// registered handlers themselves, a SUBSET of `SUPPORTED_GRAMMARS` (see the
+// seeding loop). Everything language-specific goes through the handler.
 import { getHandler, tryGetHandler } from '../handlers';
-import { dedupeQualifiedNames } from '../extractSymbols';
+import { grammarForFile } from '../handlers/registry';
+import { dedupeQualifiedNames } from '../../../common/syntax/extractSymbols';
 import { IndexSharing, type PreparedRelations, type SharedParse } from './indexSharing';
 import { computeComplexity } from '../complexity';
 import { computeBodyStarts } from '../bodyStart';
 import type { SymbolAddr, IndexedLiteral, IndexedSymbol, IndexedFile, CodeIndex, ParsedFile } from './indexModel';
 import { fileFunctionsFromIndex } from './queries';
+import {
+  busyRefused,
+  buildSuperseded,
+  dropAfterSettle,
+  failureReportable,
+  initialOwner,
+  MAX_WAITS,
+  reduceOwner,
+  publishedIsCurrent,
+  ticketFor,
+  waiterVerdict,
+  type OwnerEvent,
+  type OwnerState,
+} from './indexLifecycle';
+import { tupleKey } from '../../../common/syntax/tupleKey';
 
 // ============================================================================
 // Edge helpers (the data model itself lives in indexModel.ts)
@@ -65,6 +81,7 @@ import { fileFunctionsFromIndex } from './queries';
 
 type IntraEdge = IndexedFile['intraCalls'][number];
 type OutEdge = IndexedFile['outgoingCalls'][number];
+
 
 /** Record one resolved call on `file`, merging repeated calls of the same pair.
  *  The one place edges are made (full build and single-file refresh alike), so
@@ -79,7 +96,7 @@ function addSymbolEdge(
   outByKey: Map<string, OutEdge>,
 ): void {
   const intra = r.addr.filePath === file.path;
-  const key = intra ? `${from}\u0000${r.addr.qualifiedName}` : `${from}\u0000${r.addr.filePath}\u0000${r.addr.qualifiedName}`;
+  const key = intra ? tupleKey(from, r.addr.qualifiedName) : tupleKey(from, r.addr.filePath, r.addr.qualifiedName);
   const existing = intra ? intraByKey.get(key) : outByKey.get(key);
   if (existing) {
     existing.lines.push(line);
@@ -197,7 +214,7 @@ function extractStringLiterals(
     if (out.length >= MAX_LITERALS_PER_FILE) break;
     const value = m[2];
     const line = lineOf(m.index);
-    const key = `${value}\u0000${line}`;
+    const key = tupleKey(value, line);
     if (seen.has(key)) continue;
     seen.add(key);
     const enclosing = findEnclosingFlat(flatSymbols, line);
@@ -236,7 +253,7 @@ export async function withParsedSource<T>(
   input: SourceContent,
   analyse: (parsed: ParsedSource) => T | Promise<T>,
 ): Promise<T | null> {
-  const grammar = grammarForExtension(relPath);
+  const grammar = grammarForFile(relPath);
   if (!grammar) return null;
   const { source } = input;
   if (indexExclusion(relPath, input)) return null;
@@ -254,7 +271,7 @@ export async function withParsedSource<T>(
       return { symbolsTree, flatSymbols: flattenSymbols(relPath, symbolsTree) };
     });
     await inSlice(() => {
-      const complexity = computeComplexity(tree.rootNode, grammar, flatSymbols);
+      const complexity = computeComplexity(tree.rootNode, handler.decisions, flatSymbols);
       const bodyStarts = computeBodyStarts(tree.rootNode, flatSymbols);
       for (const s of flatSymbols) {
         const c = complexity.get(s.qualifiedName);
@@ -312,6 +329,158 @@ function findEnclosingFlat(symbols: IndexedSymbol[], line: number): IndexedSymbo
     }
   }
   return best;
+}
+
+// ============================================================================
+// One file's entry and edges — shared by the full build and the file-local
+// projection, so both apply the same resolution and edge rules.
+// ============================================================================
+
+type Lookups = Pick<IndexedFile, 'symbolsByName' | 'symbolsByQname' | 'bindingsByLocalName' | 'reexportsByLocalName'>;
+
+/** A file's index entry with its imports resolved against `fileSet` and its
+ *  lookup maps built (or `reused`), but no call edges yet — those need every
+ *  entry in place first (`resolveFileCalls`). */
+function indexFileEntry(
+  f: ParsedFile,
+  mtime: number,
+  projectContexts: Map<string, unknown>,
+  fileSet: Set<string>,
+  reused?: Lookups,
+): IndexedFile {
+  // The handler owns all language-specific resolution (TS aliases /
+  // workspaces, Python dotted paths …); this layer stays language-agnostic.
+  const handler = getHandler(f.language as Parameters<typeof getHandler>[0]);
+  const ctx = projectContexts.get(f.language);
+  const resolvedImports = new Map<string, string>();
+  const importedFiles = new Set<string>();
+  for (const spec of f.importSpecifiers) {
+    if (resolvedImports.has(spec)) continue;
+    const resolved = handler.resolveSpecifier(spec, f.path, ctx, fileSet);
+    if (resolved && resolved !== f.path) {
+      resolvedImports.set(spec, resolved);
+      importedFiles.add(resolved);
+    }
+  }
+
+  // Precomputed lookup maps so handler.resolveCall and the projections don't
+  // re-scan flatSymbols / importBindings per call site. See IndexedFile.
+  const symbolsByName = reused?.symbolsByName ?? new Map<string, IndexedSymbol[]>();
+  const symbolsByQname = reused?.symbolsByQname ?? new Map<string, IndexedSymbol>();
+  for (const s of reused ? [] : f.flatSymbols) {
+    symbolsByQname.set(s.qualifiedName, s);
+    addByName(symbolsByName, s);
+  }
+  const bindingsByLocalName = reused?.bindingsByLocalName ?? new Map<string, ImportBinding>();
+  const reexportsByLocalName = reused?.reexportsByLocalName ?? new Map<string, ImportBinding>();
+  for (const b of reused ? [] : f.importBindings) {
+    if (b.isReexport) reexportsByLocalName.set(b.localName, b);
+    else bindingsByLocalName.set(b.localName, b);
+  }
+
+  return {
+    path: f.path,
+    language: f.language,
+    mtime,
+    symbolsTree: f.symbolsTree,
+    flatSymbols: f.flatSymbols,
+    literals: f.literals,
+    comments: f.comments,
+    sourceHash: f.sourceHash,
+    importedFiles,
+    importedBy: new Set(),
+    importBindings: f.importBindings,
+    resolvedImports,
+    intraCalls: [],
+    outgoingCalls: [],
+    incomingCalls: [],
+    externalCalls: [],
+    methodCalls: [],
+    symbolsByName,
+    symbolsByQname,
+    bindingsByLocalName,
+    reexportsByLocalName,
+  };
+}
+
+type ExternalEdge = IndexedFile['externalCalls'][number];
+type MethodEdge = IndexedFile['methodCalls'][number];
+
+/**
+ * Resolve every call site of `f` through its language handler and record the
+ * results on `file` (which must already be in `files`).
+ *
+ * The handler returns a list of `CallResolution` entries per call site —
+ * several for the JS/TS bare-name case where `foo()` matches more than one
+ * local symbol (no type info, so every candidate gets an edge). Each maps to
+ * one edge list:
+ *
+ *    'symbol' + addr.filePath === file.path → intraCalls
+ *    'symbol' + addr.filePath !== file.path → outgoingCalls
+ *    'external'                             → externalCalls
+ *    'method-unresolved'                    → methodCalls
+ *
+ * Repeated calls of the same pair merge into one edge with a line list; the
+ * handler never sees the file's edge state. Incoming edges are not touched:
+ * inverting them needs every file's outgoing edges.
+ */
+function resolveFileCalls(
+  f: ParsedFile,
+  file: IndexedFile,
+  files: Map<string, IndexedFile>,
+  projectContexts: Map<string, unknown>,
+): void {
+  const handler = getHandler(f.language as Parameters<typeof getHandler>[0]);
+  const ctx = projectContexts.get(f.language);
+  const intraByKey = new Map<string, IntraEdge>();
+  const outByKey = new Map<string, OutEdge>();
+  const extByKey = new Map<string, ExternalEdge>();
+  const methodByKey = new Map<string, MethodEdge>();
+
+  for (const call of f.rawCalls) {
+    const from = findEnclosingFlat(file.flatSymbols, call.line);
+    // Caller can be ANY top-level symbol kind — `export const x =
+    // createX()` is a real edge from `x` to `createX`. Skip when the
+    // enclosing symbol can't be found at all (calls in module-level
+    // statements outside any tracked symbol).
+    if (!from) continue;
+
+    for (const r of handler.resolveCall(call, from, file, files, ctx)) {
+      if (r.kind === 'symbol') {
+        addSymbolEdge(file, from.qualifiedName, r, call.line, intraByKey, outByKey);
+      } else if (r.kind === 'external') {
+        const key = tupleKey(from.qualifiedName, r.packageSpec, r.name);
+        const existing = extByKey.get(key);
+        if (existing) {
+          existing.lines.push(call.line);
+        } else {
+          const edge: ExternalEdge = { from: from.qualifiedName, packageSpec: r.packageSpec, importedName: r.name, lines: [call.line] };
+          extByKey.set(key, edge);
+          file.externalCalls.push(edge);
+        }
+      } else if (r.kind === 'method-unresolved') {
+        // The handler doesn't surface the receiver's file; recover it from
+        // the local import binding (re-exports introduce no local name, so
+        // they can't be the receiver).
+        const recvBinding = file.bindingsByLocalName.get(r.receiverName);
+        const receiverFilePath = recvBinding ? file.resolvedImports.get(recvBinding.specifier) ?? '' : '';
+        const key = tupleKey(from.qualifiedName, r.receiverName, r.methodName);
+        const existing = methodByKey.get(key);
+        if (existing) {
+          existing.lines.push(call.line);
+        } else {
+          const edge: MethodEdge = { from: from.qualifiedName, receiverName: r.receiverName, methodName: r.methodName, receiverFilePath, lines: [call.line] };
+          methodByKey.set(key, edge);
+          file.methodCalls.push(edge);
+        }
+      }
+    }
+  }
+  // Ascending, so clients pick lines[0] = first call site in source order.
+  for (const e of file.intraCalls) e.lines.sort((a, b) => a - b);
+  for (const e of file.outgoingCalls) e.lines.sort((a, b) => a - b);
+  for (const e of file.externalCalls) e.lines.sort((a, b) => a - b);
+  for (const e of file.methodCalls) e.lines.sort((a, b) => a - b);
 }
 
 interface IndexBaseline {
@@ -384,7 +553,7 @@ async function buildIndexSnapshot(cwd: string, scan: IndexScan, previous?: CodeI
     await inSlice(() => undefined);
     const unchanged = !force && prior?.git.commonDir === scan.git.commonDir && prior?.hashes.get(f) === scan.hashes.get(f);
     const reuse = unchanged && prior?.facts.has(f);
-    const grammar = grammarForExtension(f);
+    const grammar = grammarForFile(f);
     const shared = !force && !reuse && grammar
       ? sharing.findParse(scan.git.commonDir, f, grammar, scan.hashes.get(f)!) : undefined;
     if (shared) sharedParses.set(f, shared);
@@ -406,61 +575,10 @@ async function buildIndexSnapshot(cwd: string, scan: IndexScan, previous?: CodeI
   const indexedFiles = new Map<string, IndexedFile>();
   for (const f of parsed) {
     await inSlice(() => {
-      const handler = getHandler(f.language as Parameters<typeof getHandler>[0]);
-      const ctx = projectContexts.get(f.language);
-
-      const resolvedImports = new Map<string, string>();
-      const importedFiles = new Set<string>();
-      for (const spec of f.importSpecifiers) {
-        if (resolvedImports.has(spec)) continue;
-        const resolved = handler.resolveSpecifier(spec, f.path, ctx, fileSet);
-        if (resolved && resolved !== f.path) {
-          resolvedImports.set(spec, resolved);
-          importedFiles.add(resolved);
-        }
-      }
-
-      // Precomputed lookup maps — built once here so handler.resolveCall
-      // and the API projections don't re-scan flatSymbols /
-      // importBindings linearly per callsite. See IndexedFile jsdoc.
+      // Lookup maps of an unchanged or pooled parse are reused as they are.
       const reused = (prior?.facts.get(f.path) === f ? previous?.files.get(f.path) : undefined)
         ?? sharedParses.get(f.path)?.lookups;
-      const symbolsByName = reused?.symbolsByName ?? new Map<string, IndexedSymbol[]>();
-      const symbolsByQname = reused?.symbolsByQname ?? new Map<string, IndexedSymbol>();
-      for (const s of reused ? [] : f.flatSymbols) {
-        symbolsByQname.set(s.qualifiedName, s);
-        addByName(symbolsByName, s);
-      }
-      const bindingsByLocalName = reused?.bindingsByLocalName ?? new Map<string, ImportBinding>();
-      const reexportsByLocalName = reused?.reexportsByLocalName ?? new Map<string, ImportBinding>();
-      for (const b of reused ? [] : f.importBindings) {
-        if (b.isReexport) reexportsByLocalName.set(b.localName, b);
-        else bindingsByLocalName.set(b.localName, b);
-      }
-
-      indexedFiles.set(f.path, {
-        path: f.path,
-        language: f.language,
-        mtime: scan.sources.get(f.path)!.mtime,
-        symbolsTree: f.symbolsTree,
-        flatSymbols: f.flatSymbols,
-        literals: f.literals,
-        comments: f.comments,
-        sourceHash: f.sourceHash,
-        importedFiles,
-        importedBy: new Set(),
-        importBindings: f.importBindings,
-        resolvedImports,
-        intraCalls: [],
-        outgoingCalls: [],
-        incomingCalls: [],
-        externalCalls: [],
-        methodCalls: [],
-        symbolsByName,
-        symbolsByQname,
-        bindingsByLocalName,
-        reexportsByLocalName,
-      });
+      indexedFiles.set(f.path, indexFileEntry(f, scan.sources.get(f.path)!.mtime, projectContexts, fileSet, reused));
     });
   }
 
@@ -476,107 +594,9 @@ async function buildIndexSnapshot(cwd: string, scan: IndexScan, previous?: CodeI
 
   emitBuildProgress(cwd, 'edges', totalToParse, totalToParse, undefined, true);
 
-  // 6. Resolve calls per file via the per-language handler.
-  //
-  // The handler returns a list of `CallResolution` entries per call
-  // site. Multiple entries support the JS/TS bare-name case where
-  // `foo()` matches multiple local symbols (function + same-named
-  // class method) — without type info we emit edges to all
-  // candidates. codeIndex translates each resolution to a legacy
-  // edge type:
-  //
-  //    'symbol' + addr.filePath === fromFile.path → intra
-  //    'symbol' + addr.filePath !== fromFile.path → outgoing (cross)
-  //    'external'                                  → externalCalls
-  //    'method-unresolved'                         → methodCalls
-  //
-  // Dedup-by-key + line-list accumulation stays here at the
-  // orchestration layer (handler doesn't see the file's edge state).
+  // 6. Resolve calls per file via the per-language handler (`resolveFileCalls`).
   for (const f of parsed) {
-    await inSlice(() => {
-      const file = indexedFiles.get(f.path)!;
-      const handler = getHandler(f.language as Parameters<typeof getHandler>[0]);
-      const ctx = projectContexts.get(f.language);
-
-      const intraByKey = new Map<string, IntraEdge>();
-      const outByKey = new Map<string, OutEdge>();
-      const extByKey = new Map<
-        string,
-        { from: string; packageSpec: string; importedName: string; lines: number[] }
-      >();
-      const methodByKey = new Map<
-        string,
-        {
-          from: string;
-          receiverName: string;
-          methodName: string;
-          receiverFilePath: string;
-          lines: number[];
-        }
-      >();
-
-      for (const call of f.rawCalls) {
-        const from = findEnclosingFlat(file.flatSymbols, call.line);
-        // Caller can be ANY top-level symbol kind — `export const x =
-        // createX()` is a real edge from `x` to `createX`. Skip when
-        // the enclosing symbol can't be found at all (calls in
-        // module-level statements outside any tracked symbol).
-        if (!from) continue;
-
-        const resolutions = handler.resolveCall(call, from, file, indexedFiles, ctx);
-        for (const r of resolutions) {
-          if (r.kind === 'symbol') {
-            addSymbolEdge(file, from.qualifiedName, r, call.line, intraByKey, outByKey);
-          } else if (r.kind === 'external') {
-            const key = `${from.qualifiedName}${r.packageSpec}${r.name}`;
-            const existing = extByKey.get(key);
-            if (existing) {
-              existing.lines.push(call.line);
-            } else {
-              const edge = {
-                from: from.qualifiedName,
-                packageSpec: r.packageSpec,
-                importedName: r.name,
-                lines: [call.line],
-              };
-              extByKey.set(key, edge);
-              file.externalCalls.push(edge);
-            }
-          } else if (r.kind === 'method-unresolved') {
-            // Recover receiverFilePath from the file's import bindings —
-            // the handler doesn't surface it, but it's cheap to look up
-            // here (at most one local binding per receiver name per
-            // file). Skip re-exports — they don't introduce a local
-            // name, so they couldn't have been the receiver.
-            const recvBinding = file.bindingsByLocalName.get(r.receiverName);
-            const recvFilePath = recvBinding
-              ? file.resolvedImports.get(recvBinding.specifier) ?? ''
-              : '';
-            const key = `${from.qualifiedName}${r.receiverName}${r.methodName}`;
-            const existing = methodByKey.get(key);
-            if (existing) {
-              existing.lines.push(call.line);
-            } else {
-              const edge = {
-                from: from.qualifiedName,
-                receiverName: r.receiverName,
-                methodName: r.methodName,
-                receiverFilePath: recvFilePath,
-                lines: [call.line],
-              };
-              methodByKey.set(key, edge);
-              file.methodCalls.push(edge);
-            }
-          }
-        }
-      }
-      // Sort each edge's lines ascending so clients pick lines[0] = first
-      // call site in source order.
-      for (const e of file.intraCalls) e.lines.sort((a, b) => a - b);
-      for (const e of file.outgoingCalls) e.lines.sort((a, b) => a - b);
-      for (const e of file.externalCalls) e.lines.sort((a, b) => a - b);
-      for (const e of file.methodCalls) e.lines.sort((a, b) => a - b);
-    });
+    await inSlice(() => resolveFileCalls(f, indexedFiles.get(f.path)!, indexedFiles, projectContexts));
   }
 
   // 7. Invert outgoing → incoming. Lines flow through unchanged:
@@ -778,44 +798,46 @@ export function startCodeIndexIdleSweeper(): void {
 }
 
 // One owner per project serializes scans/builds and owns its subscription.
-interface ProjectUpdates {
-  version: number;
-  publishedVersion: number;
-  generation: number;
-  force: boolean;
-  retired?: boolean;
-  runningGeneration?: number;
+// Its state is a pure record (indexLifecycle.ts) — every ordering decision is
+// made there; this holder only adds the identity `ownsProject` checks compare
+// and the watcher subscription, which is IO.
+interface ProjectOwner {
+  state: OwnerState;
   unsubscribe?: () => void;
 }
-const updates = new Map<string, ProjectUpdates>();
+const owners = new Map<string, ProjectOwner>();
 const buildFailures = new Map<string, unknown>();
 export type WatcherSubscriber = (cwd: string, onDirty: () => void) => (() => void);
 let watcherSubscriber: WatcherSubscriber | null = null;
 
+function apply(owner: ProjectOwner, event: OwnerEvent): void {
+  owner.state = reduceOwner(owner.state, event);
+}
+
 export function registerWatcherSubscriber(fn: WatcherSubscriber | null): void {
   watcherSubscriber = fn;
-  for (const [cwd, state] of updates) {
-    state.unsubscribe?.();
-    state.unsubscribe = fn?.(cwd, () => markIndexDirty(cwd));
+  for (const [cwd, owner] of owners) {
+    owner.unsubscribe?.();
+    owner.unsubscribe = fn?.(cwd, () => markIndexDirty(cwd));
   }
 }
 
 export function markIndexDirty(cwd: string): void {
-  const state = updates.get(cwd);
-  if (state) state.version++;
+  const owner = owners.get(cwd);
+  if (owner) apply(owner, { type: 'dirty' });
 }
 
-function ownerFor(cwd: string): ProjectUpdates {
-  let state = updates.get(cwd);
-  if (!state) {
-    state = { version: 0, publishedVersion: -1, generation: 0, force: false };
-    updates.set(cwd, state);
-    state.unsubscribe = watcherSubscriber?.(cwd, () => markIndexDirty(cwd));
-  } else if (state.retired) {
-    state.retired = false;
-    state.unsubscribe = watcherSubscriber?.(cwd, () => markIndexDirty(cwd));
+function ownerFor(cwd: string): ProjectOwner {
+  let owner = owners.get(cwd);
+  if (!owner) {
+    owner = { state: initialOwner };
+    owners.set(cwd, owner);
+    owner.unsubscribe = watcherSubscriber?.(cwd, () => markIndexDirty(cwd));
+  } else if (owner.state.retired) {
+    apply(owner, { type: 'revived' });
+    owner.unsubscribe = watcherSubscriber?.(cwd, () => markIndexDirty(cwd));
   }
-  return state;
+  return owner;
 }
 
 function touchIndex(cwd: string, index: CodeIndex): void {
@@ -829,60 +851,62 @@ function releaseIndex(cwd: string): void {
   indexCache.delete(cwd);
   indexLastUsed.delete(cwd);
   buildFailures.delete(cwd);
-  const state = updates.get(cwd);
-  if (!state) return;
-  state.generation++;
-  state.retired = true;
-  state.unsubscribe?.();
-  state.unsubscribe = undefined;
-  if (!inflight.has(cwd)) updates.delete(cwd);
+  const owner = owners.get(cwd);
+  if (!owner) return;
+  apply(owner, { type: 'released' });
+  owner.unsubscribe?.();
+  owner.unsubscribe = undefined;
+  // A running build keeps the owner until it settles (`dropAfterSettle`).
+  if (!inflight.has(cwd)) owners.delete(cwd);
 }
+
+const busyError = () => new AppError({ message: 'Workspace is changing: finish the Git operation or explicitly rebuild the index' });
 
 export interface GetIndexOptions { forceRefresh?: boolean }
 
 /** Every project query verifies membership and content, even without events. */
 export async function getCodeIndex(cwd: string, opts: GetIndexOptions = {}): Promise<CodeIndex> {
-  const state = ownerFor(cwd);
-  if (opts.forceRefresh) {
-    state.generation++;
-    state.version++;
-    state.force = true;
+  const owner = ownerFor(cwd);
+  const explicit = !!opts.forceRefresh;
+  if (explicit) {
+    apply(owner, { type: 'rebuildRequested' });
     buildFailures.delete(cwd);
   }
-  const requiredVersion = state.version;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  const requiredVersion = owner.state.version;
+  for (let attempt = 0; attempt < MAX_WAITS; attempt++) {
     const running = inflight.get(cwd);
     if (running) {
-      const generation = state.runningGeneration;
-      // A forced request may supersede a task already reading the old workspace.
+      const seenGeneration = owner.state.runningGeneration;
       const result = await running.then(
         (index) => ({ index, error: undefined }),
         (error: unknown) => ({ index: undefined, error }),
       );
-      if (state.force || generation !== state.generation) continue;
-      if (result.error) throw result.error;
-      if (!opts.forceRefresh && result.index && baselines.get(result.index)?.git.busy) {
-        throw new AppError({ message: 'Workspace is changing: finish the Git operation or explicitly rebuild the index' });
-      }
-      if (state.publishedVersion >= requiredVersion && result.index && indexCache.get(cwd) === result.index) {
-        touchIndex(cwd, result.index);
-        return result.index;
+      const verdict = waiterVerdict(owner.state, {
+        seenGeneration,
+        requiredVersion,
+        failed: !!result.error,
+        busy: !!result.index && !!baselines.get(result.index)?.git.busy,
+        explicit,
+        isCachedRevision: !!result.index && indexCache.get(cwd) === result.index,
+      });
+      if (verdict === 'fail') throw result.error;
+      if (verdict === 'busy') throw busyError();
+      if (verdict === 'serve') {
+        touchIndex(cwd, result.index!);
+        return result.index!;
       }
       continue;
     }
-    const generation = state.generation;
-    const version = state.version;
-    const force = state.force;
-    state.force = false;
-    state.runningGeneration = generation;
+    const ticket = ticketFor(owner.state);
+    apply(owner, { type: 'claimed' });
     const task = (async () => {
-      const scan = await scanIndexFiles(cwd, force);
+      const scan = await scanIndexFiles(cwd, ticket.force);
       const cached = indexCache.get(cwd);
       const prior = cached && baselines.get(cached);
       const delta = diffIndexFiles(prior?.hashes ?? new Map(), scan.hashes);
-      const unchanged = !force && cached && prior && !delta.count && prior.configHash === scan.configHash
+      const unchanged = !ticket.force && cached && prior && !delta.count && prior.configHash === scan.configHash
         && prior.git.busy === scan.git.busy && prior.git.commonDir === scan.git.commonDir && prior.scanTruncated === scan.truncated;
-      const next = unchanged ? cached : await buildIndexSnapshot(cwd, scan, cached, force);
+      const next = unchanged ? cached : await buildIndexSnapshot(cwd, scan, cached, ticket.force);
       // Relation hashing is sliced (it yields), so it runs before the checks
       // below: nothing may await between them and the synchronous commit.
       // Another root published meanwhile → prepare again, so concurrent cold
@@ -891,10 +915,10 @@ export async function getCodeIndex(cwd: string, opts: GetIndexOptions = {}): Pro
       for (;;) {
         prepared = unchanged ? undefined : await sharing.prepareRelations(next, scan.git.commonDir);
         const end = await readGitIndexState(cwd);
-        if (end.commonDir !== scan.git.commonDir || (!force && (end.busy || end.head !== scan.git.head))) {
+        if (end.commonDir !== scan.git.commonDir || (!ticket.force && (end.busy || end.head !== scan.git.head))) {
           throw new AppError({ message: 'Workspace changed during indexing; retry after the Git operation finishes' });
         }
-        if (state.generation !== generation || updates.get(cwd) !== state) {
+        if (buildSuperseded(owner.state, ticket, owners.get(cwd) === owner)) {
           throw new AppError({ message: 'Index update was superseded; retry the query' });
         }
         if (!prepared || sharing.isCurrent(prepared)) break;
@@ -905,7 +929,7 @@ export async function getCodeIndex(cwd: string, opts: GetIndexOptions = {}): Pro
         const baseline = baselines.get(next)!;
         sharing.publish(next, scan.git.commonDir, baseline.hashes, baseline.facts, prepared);
       }
-      state.publishedVersion = version;
+      apply(owner, { type: 'published', ticket });
       touchIndex(cwd, next);
       buildFailures.delete(cwd);
       enforceCodeMapBudget(cwd);
@@ -913,33 +937,27 @@ export async function getCodeIndex(cwd: string, opts: GetIndexOptions = {}): Pro
     })();
     // Retain the task until completion even when invalidated: never run two builds.
     const tracked = task.catch((error: unknown) => {
-      // Only the current build owner can publish diagnostics. A superseded
-      // task must not overwrite a rebuild's state or resurrect an evicted cwd.
-      if (updates.get(cwd) === state && state.generation === generation && !state.force) {
-        buildFailures.set(cwd, error);
-      }
+      if (failureReportable(owner.state, ticket, owners.get(cwd) === owner)) buildFailures.set(cwd, error);
       throw error;
     }).finally(() => {
       if (inflight.get(cwd) === tracked) inflight.delete(cwd);
-      if (state.retired && !state.force && updates.get(cwd) === state) {
-        state.unsubscribe?.();
-        updates.delete(cwd);
+      if (dropAfterSettle(owner.state, owners.get(cwd) === owner)) {
+        owner.unsubscribe?.();
+        owners.delete(cwd);
       }
       emitBuildProgress(cwd, 'done', 0, 0, undefined, true);
     });
     inflight.set(cwd, tracked);
     const result = await tracked;
     // This caller may have started work on behalf of a queued explicit rebuild.
-    if (!opts.forceRefresh && baselines.get(result)?.git.busy) {
-      throw new AppError({ message: 'Workspace is changing: finish the Git operation or explicitly rebuild the index' });
-    }
+    if (busyRefused(explicit, !!baselines.get(result)?.git.busy)) throw busyError();
     return result;
   }
   throw new AppError({ message: 'Workspace is changing; retry the index query' });
 }
 
 export function invalidateIndex(cwd?: string): void {
-  const paths = cwd ? [cwd] : [...new Set([...indexCache.keys(), ...updates.keys()])];
+  const paths = cwd ? [cwd] : [...new Set([...indexCache.keys(), ...owners.keys()])];
   for (const p of paths) releaseIndex(p);
 }
 
@@ -972,11 +990,11 @@ export async function fileFunctionsForBrowse(cwd: string, relPath: string): Prom
   // The project may publish while the focal read is awaiting disk IO.
   const index = peekCodeIndex(cwd);
   const baseline = index && baselines.get(index);
-  const state = updates.get(cwd);
+  const owner = owners.get(cwd);
   const failure = buildFailures.get(cwd) as { message?: string; cause?: unknown } | undefined;
   const indexUpdateError = failure?.cause instanceof Error ? failure.cause.message : failure?.message;
   const crossFilePending = codeIndexBuilding(cwd);
-  if (index && baseline?.hashes.get(relPath) === content.hash && (!state || state.version === state.publishedVersion)) {
+  if (index && baseline?.hashes.get(relPath) === content.hash && (!owner || publishedIsCurrent(owner.state))) {
     const payload = fileFunctionsFromIndex(index, relPath);
     if (payload) return { ...payload, mtimeMs: content.mtime, crossFileRevision: index.revision,
       crossFilePending, crossFileStale: crossFilePending || !!failure, indexUpdateError };
@@ -1014,143 +1032,15 @@ export async function fileFunctionsLocal(
     truncated: false,
     tsconfigs: [],
     workspaces: new Map(),
-    projectContexts: new Map([[parsed.language, parsed.language === 'go'
-      ? await getHandler('go').buildProjectContext(cwd, new Set([parsed.path])) : undefined]]),
+    projectContexts: new Map([[parsed.language,
+      await getHandler(parsed.language as Parameters<typeof getHandler>[0]).fileLocalContext(cwd, parsed.path)]]),
     fileSet: new Set([parsed.path]),
     generatedAt: Date.now(),
     buildMs: 0,
   };
-  await buildIndexedFileEntry({ ...parsed, importBindings: [], importSpecifiers: [] }, local, input.mtime);
+  const facts: ParsedFile = { ...parsed, importBindings: [], importSpecifiers: [] };
+  const entry = indexFileEntry(facts, input.mtime, local.projectContexts, local.fileSet);
+  local.files.set(parsed.path, entry);
+  resolveFileCalls(facts, entry, local.files, local.projectContexts);
   return fileFunctionsFromIndex(local, parsed.path);
 }
-
-/** Build one isolated file-local projection; never publishes into the shared index. */
-async function buildIndexedFileEntry(
-  parsed: ParsedFile,
-  index: CodeIndex,
-  mtime: number,
-): Promise<IndexedFile> {
-  const handler = getHandler(parsed.language as Parameters<typeof getHandler>[0]);
-  const ctx = index.projectContexts.get(parsed.language);
-
-  const resolvedImports = new Map<string, string>();
-  const importedFiles = new Set<string>();
-  for (const spec of parsed.importSpecifiers) {
-    if (resolvedImports.has(spec)) continue;
-    const resolved = handler.resolveSpecifier(spec, parsed.path, ctx, index.fileSet);
-    if (resolved && resolved !== parsed.path) {
-      resolvedImports.set(spec, resolved);
-      importedFiles.add(resolved);
-    }
-  }
-
-  const symbolsByName = new Map<string, IndexedSymbol[]>();
-  const symbolsByQname = new Map<string, IndexedSymbol>();
-  for (const s of parsed.flatSymbols) {
-    symbolsByQname.set(s.qualifiedName, s);
-    addByName(symbolsByName, s);
-  }
-  const bindingsByLocalName = new Map<string, ImportBinding>();
-  const reexportsByLocalName = new Map<string, ImportBinding>();
-  for (const b of parsed.importBindings) {
-    if (b.isReexport) reexportsByLocalName.set(b.localName, b);
-    else bindingsByLocalName.set(b.localName, b);
-  }
-
-  const newEntry: IndexedFile = {
-    path: parsed.path,
-    language: parsed.language,
-    mtime,
-    symbolsTree: parsed.symbolsTree,
-    flatSymbols: parsed.flatSymbols,
-    literals: parsed.literals,
-    comments: parsed.comments,
-    sourceHash: parsed.sourceHash,
-    importedFiles,
-    importedBy: new Set<string>(),
-    importBindings: parsed.importBindings,
-    resolvedImports,
-    intraCalls: [],
-    outgoingCalls: [],
-    incomingCalls: [],
-    externalCalls: [],
-    methodCalls: [],
-    symbolsByName,
-    symbolsByQname,
-    bindingsByLocalName,
-    reexportsByLocalName,
-  };
-
-  const intraByKey = new Map<string, IntraEdge>();
-  const outByKey = new Map<string, OutEdge>();
-  const extByKey = new Map<
-    string,
-    { from: string; packageSpec: string; importedName: string; lines: number[] }
-  >();
-  const methodByKey = new Map<
-    string,
-    {
-      from: string;
-      receiverName: string;
-      methodName: string;
-      receiverFilePath: string;
-      lines: number[];
-    }
-  >();
-
-  index.files.set(parsed.path, newEntry);
-
-  for (const call of parsed.rawCalls) {
-    const from = findEnclosingFlat(newEntry.flatSymbols, call.line);
-    if (!from) continue;
-
-    const resolutions = handler.resolveCall(call, from, newEntry, index.files, ctx);
-    for (const r of resolutions) {
-      if (r.kind === 'symbol') {
-        addSymbolEdge(newEntry, from.qualifiedName, r, call.line, intraByKey, outByKey);
-      } else if (r.kind === 'external') {
-        const key = `${from.qualifiedName}${r.packageSpec}${r.name}`;
-        const existing = extByKey.get(key);
-        if (existing) {
-          existing.lines.push(call.line);
-        } else {
-          const edge = {
-            from: from.qualifiedName,
-            packageSpec: r.packageSpec,
-            importedName: r.name,
-            lines: [call.line],
-          };
-          extByKey.set(key, edge);
-          newEntry.externalCalls.push(edge);
-        }
-      } else if (r.kind === 'method-unresolved') {
-        const recvBinding = newEntry.bindingsByLocalName.get(r.receiverName);
-        const recvFilePath = recvBinding
-          ? newEntry.resolvedImports.get(recvBinding.specifier) ?? ''
-          : '';
-        const key = `${from.qualifiedName}${r.receiverName}${r.methodName}`;
-        const existing = methodByKey.get(key);
-        if (existing) {
-          existing.lines.push(call.line);
-        } else {
-          const edge = {
-            from: from.qualifiedName,
-            receiverName: r.receiverName,
-            methodName: r.methodName,
-            receiverFilePath: recvFilePath,
-            lines: [call.line],
-          };
-          methodByKey.set(key, edge);
-          newEntry.methodCalls.push(edge);
-        }
-      }
-    }
-  }
-  for (const e of newEntry.intraCalls) e.lines.sort((a, b) => a - b);
-  for (const e of newEntry.outgoingCalls) e.lines.sort((a, b) => a - b);
-  for (const e of newEntry.externalCalls) e.lines.sort((a, b) => a - b);
-  for (const e of newEntry.methodCalls) e.lines.sort((a, b) => a - b);
-
-  return newEntry;
-}
-

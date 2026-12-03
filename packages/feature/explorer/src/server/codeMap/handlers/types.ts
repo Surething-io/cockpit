@@ -48,10 +48,11 @@
  */
 
 import type { Node } from 'web-tree-sitter';
-import type { GrammarId } from '../languageMap';
-import type { ExtractedSymbol } from '../types';
-import type { ImportBinding, RawCall } from '../extractCalls';
+import type { GrammarId } from '../../../common/syntax/languageMap';
+import type { ExtractedSymbol } from '../../../common/syntax/types';
+import type { ImportBinding, RawCall } from '../../../common/syntax/extractCalls';
 import type { IndexedFile, IndexedSymbol, SymbolAddr } from '../projectGraph/indexModel';
+import type { DecisionTable } from '../complexity';
 
 // ============================================================================
 // Project context
@@ -259,4 +260,36 @@ export interface LanguageHandler {
     allFiles: ReadonlyMap<string, IndexedFile>,
     ctx: ProjectContext,
   ): CallResolution[];
+
+  /** Project context for a file analysed ALONE — the file-local projection
+   *  (`fileFunctionsLocal`), which has no project scan and drops imports.
+   *  Most languages need none; Go resolves same-package calls through it. */
+  fileLocalContext(cwd: string, filePath: string): Promise<ProjectContext>;
+
+  // --------------------------------------------------------------------
+  // Measures and module semantics read by the analyses
+  // --------------------------------------------------------------------
+
+  /** Cyclomatic-complexity decision points (complexity.ts); `null` when the
+   *  language is not measured. */
+  readonly decisions: DecisionTable | null;
+
+  /** The top-level definition `file` exports as `name`, or null when there is
+   *  none or it is ambiguous. JS/TS follow re-export chains and `export *`;
+   *  elsewhere a module's top-level symbols are its exports. */
+  exportedDefinition(
+    file: IndexedFile,
+    name: string,
+    allFiles: ReadonlyMap<string, IndexedFile>,
+  ): IndexedSymbol | null;
+
+  /** The specifier under which `from <spec> import <name>` would import a
+   *  whole SUBMODULE (Python `from pkg import mod`), or null where an imported
+   *  name is never a module. */
+  submoduleSpecifier(spec: string, name: string): string | null;
+
+  /** The module-level string constants syntax proves in `text` (comment-free),
+   *  by name — see analytics/sourceText.ts for the per-language proofs.
+   *  `decls` maps each module-level declaration the index recorded to its line. */
+  moduleStringConstants(text: string, decls: ReadonlyMap<string, number>): Map<string, string>;
 }

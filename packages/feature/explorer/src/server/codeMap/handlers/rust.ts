@@ -51,10 +51,11 @@ import {
   normalizeForHash,
   absorbLeadingComments,
   computeFillerBlocks,
-} from '../extractSymbols';
-import type { ExtractedSymbol } from '../types';
-import type { ImportBinding, RawCall } from '../extractCalls';
+} from '../../../common/syntax/extractSymbols';
+import type { ExtractedSymbol } from '../../../common/syntax/types';
+import type { ImportBinding, RawCall } from '../../../common/syntax/extractCalls';
 import type { IndexedFile, IndexedSymbol } from '../projectGraph/indexModel';
+import { noFileLocalContext, noStringConstants, noSubmodule, topLevelDefinition } from './defaults';
 
 // ============================================================================
 // Symbol-construction helpers (Rust-flavoured, parallel to go.ts /
@@ -842,6 +843,19 @@ function resolveModPath(
 export const rustHandler: LanguageHandler = {
   grammarId: 'rust',
   extensions: ['.rs'],
+
+  decisions: {
+    nodes: new Set(['if_expression', 'while_expression', 'for_expression', 'loop_expression', 'match_arm']),
+    binary: { type: 'binary_expression', operators: new Set(['&&', '||']) },
+  },
+
+  fileLocalContext: noFileLocalContext,
+
+  exportedDefinition: topLevelDefinition,
+
+  submoduleSpecifier: noSubmodule,
+
+  moduleStringConstants: noStringConstants,
 
   extractSymbols(rootNode: Node, _source: string): ExtractedSymbol[] {
     const out: ExtractedSymbol[] = [];

@@ -15,13 +15,13 @@
  * no guessing which call is "the factory".
  */
 import type { CodeIndex, IndexedSymbol } from '../projectGraph/indexModel';
-import { resolveExport } from '../handlers/typescript';
+import { getHandler } from '../handlers';
+import type { GrammarId } from '../../../common/syntax/languageMap';
 
 export const HTTP_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const;
 
 // Prefer the conventional `src/app/` root; otherwise the first `app/` directory.
 const ROUTE_FILE_RES = [/(?:^|\/)src\/app\/(?:(.*)\/)?route\.[cm]?[jt]sx?$/, /^(?:.*?\/)?app\/(?:(.*)\/)?route\.[cm]?[jt]sx?$/];
-const JS_LANGUAGES = new Set(['typescript', 'tsx', 'javascript']);
 const HANDLER_KINDS = new Set<IndexedSymbol['kind']>(['function', 'method', 'const']);
 
 /** URL path a Next.js App Router `route.ts` serves, or null for any other file.
@@ -48,11 +48,13 @@ export function nextRouteEntries(index: CodeIndex, excluded: (filePath: string) 
   const out: RouteEntry[] = [];
   for (const [filePath, file] of index.files) {
     const url = nextRouteUrl(filePath);
-    if (url === null || !JS_LANGUAGES.has(file.language) || excluded(filePath)) continue;
+    // Route files are JS/TS by name, so their handler resolves exports as JS does.
+    if (url === null || excluded(filePath)) continue;
+    const handler = getHandler(file.language as GrammarId);
     for (const method of HTTP_METHODS) {
-      const def = resolveExport(file, method, index.files);
+      const def = handler.exportedDefinition(file, method, index.files);
       // A type or interface named GET is not a handler.
-      if (!def || def === 'ambiguous' || !HANDLER_KINDS.has(def.kind) || excluded(def.filePath)) continue;
+      if (!def || !HANDLER_KINDS.has(def.kind) || excluded(def.filePath)) continue;
       out.push({ method, url, fn: `${def.filePath}#${def.qualifiedName}` });
     }
   }

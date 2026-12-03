@@ -4,21 +4,7 @@
 // ============================================
 
 import type { ChildProcess } from 'child_process';
-
-/** Code location */
-export interface Location {
-  file: string;
-  line: number;      // 1-based
-  column: number;    // 1-based
-  lineText?: string; // source text of the line, for frontend display
-}
-
-/** Hover type information */
-export interface HoverInfo {
-  displayString: string;   // type signature
-  documentation?: string;  // JSDoc / docstring
-  kind?: string;           // function / variable / class ...
-}
+import type { HoverInfo, Location } from '../../contract/lsp';
 
 /** Unified Language Server adapter interface */
 export interface LanguageServerAdapter {
@@ -66,17 +52,4 @@ export interface LSPServerInstance {
   ready: boolean;            // initialization complete flag
   readyPromise: Promise<void>; // resolves when initialization is complete
   lastUsedAt: number;        // last-used timestamp (for LRU + idle timeout)
-}
-
-/** Languages with LSP support */
-export type SupportedLanguage = 'typescript' | 'python';
-
-/** Get the language type for a file based on its extension */
-export function getLanguageForFile(filePath: string): SupportedLanguage | null {
-  const ext = filePath.split('.').pop()?.toLowerCase();
-  if (!ext) return null;
-
-  if (['ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs'].includes(ext)) return 'typescript';
-  if (['py', 'pyi'].includes(ext)) return 'python';
-  return null;
 }

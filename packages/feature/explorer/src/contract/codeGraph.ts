@@ -12,7 +12,7 @@
  * and cached in `CodeIndex`. The client just lays out the chip from
  * the projection — no second round trip per focal change.
  */
-import type { ExtractedSymbol, SymbolKind } from '../types';
+import type { ExtractedSymbol, SymbolKind } from '../common/syntax/types';
 
 // ============================================================================
 // Function-level building blocks

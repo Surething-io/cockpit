@@ -14,7 +14,7 @@
  */
 
 import { Parser, Language } from 'web-tree-sitter';
-import type { GrammarId } from './languageMap';
+import type { GrammarId } from '../../common/syntax/languageMap';
 
 const GRAMMAR_BASE = '/tree-sitter';
 

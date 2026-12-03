@@ -554,3 +554,108 @@ describe('full rebuild thresholds', () => {
     expect(changed(5000, 0).count).toBe(0);
   });
 });
+
+// Order and retry paths of the per-project update owner that the scenarios
+// above do not reach: joined failures, a HEAD move mid-build, eviction of a
+// building project, and release/revival around a running task.
+describe('index lifecycle order and retry', () => {
+  it('hands a joined waiter the failing build\'s own error without starting another build', async () => {
+    await getCodeIndex(cwd);
+    let entered!: () => void, release!: () => void;
+    const reached = new Promise<void>((resolve) => { entered = resolve; });
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const read = fs.readFile.bind(fs);
+    let leafReads = 0;
+    vi.spyOn(fs, 'readFile').mockImplementation((async (...args: Parameters<typeof fs.readFile>) => {
+      if (String(args[0]) === path.join(cwd, 'leaf.ts')) {
+        leafReads++;
+        entered(); await gate;
+        throw Object.assign(new Error('joined denied'), { code: 'EACCES' });
+      }
+      return read(...args);
+    }) as typeof fs.readFile);
+    const owner = getCodeIndex(cwd);
+    await reached;
+    const joined = getCodeIndex(cwd);
+    release();
+    await expect(owner).rejects.toMatchObject({ _tag: 'FSError' });
+    await expect(joined).rejects.toMatchObject({ _tag: 'FSError' });
+    expect(leafReads).toBe(1);
+  });
+
+  it('rejects a build whose HEAD moved underneath it, keeps the last revision, and recovers on the next query', async () => {
+    const first = await getCodeIndex(cwd);
+    const hold = holdSourceRead();
+    const moved = getCodeIndex(cwd);
+    const rejection = expect(moved).rejects.toMatchObject({ message: expect.stringContaining('Workspace changed during indexing') });
+    await hold.reached;
+    git('add', '.');
+    git('-c', 'user.name=Index Test', '-c', 'user.email=index@example.test', 'commit', '-qm', 'mid-build');
+    hold.release();
+    await rejection;
+    expect(peekCodeIndex(cwd)).toBe(first);
+    expect(await getCodeIndex(cwd)).toBe(first);
+  });
+
+  it('never idle-evicts a project while its build is running', async () => {
+    await getCodeIndex(cwd);
+    const hold = holdSourceRead();
+    const updating = getCodeIndex(cwd);
+    await hold.reached;
+    expect(evictIdleCodeIndexes(Date.now() + INDEX_IDLE_MS + 1)).not.toContain(cwd);
+    hold.release();
+    await updating;
+    expect(peekCodeIndex(cwd)).not.toBeNull();
+  });
+
+  it('keeps an owner revived during a superseded build subscribed after that build settles', async () => {
+    const unsubscribe = vi.fn();
+    const subscribe = vi.fn(() => unsubscribe);
+    registerWatcherSubscriber(subscribe);
+    await getCodeIndex(cwd);
+    const hold = holdSourceRead();
+    const old = getCodeIndex(cwd).then(() => 'published', () => 'superseded');
+    await hold.reached;
+    invalidateIndex(cwd);
+    const revived = getCodeIndex(cwd);
+    hold.release();
+    expect(await old).toBe('superseded');
+    await revived;
+    await getCodeIndex(cwd);
+    expect(subscribe).toHaveBeenCalledTimes(2);
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('still completes an explicit rebuild that was queued when the project got released', async () => {
+    await getCodeIndex(cwd);
+    const hold = holdSourceRead();
+    const old = getCodeIndex(cwd).then(() => 'published', () => 'superseded');
+    await hold.reached;
+    const forced = getCodeIndex(cwd, { forceRefresh: true });
+    invalidateIndex(cwd);
+    hold.release();
+    expect(await old).toBe('superseded');
+    // Released first, so it rebuilds from nothing — and must still publish.
+    const rebuilt = await forced;
+    expect(rebuilt.files.size).toBe(2);
+    expect(peekCodeIndex(cwd)).toBe(rebuilt);
+  });
+
+  it('drops a released owner once its running build settles, so the next query subscribes afresh', async () => {
+    const unsubscribe = vi.fn();
+    const subscribe = vi.fn(() => unsubscribe);
+    registerWatcherSubscriber(subscribe);
+    await getCodeIndex(cwd);
+    const hold = holdSourceRead();
+    const old = getCodeIndex(cwd).then(() => 'published', () => 'superseded');
+    await hold.reached;
+    invalidateIndex(cwd);
+    hold.release();
+    expect(await old).toBe('superseded');
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(peekCodeIndex(cwd)).toBeNull();
+    await getCodeIndex(cwd);
+    expect(subscribe).toHaveBeenCalledTimes(2);
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  });
+});

@@ -847,7 +847,7 @@ Output (plain, TAB-separated):
 Exit: 0=symbols found, 1=empty file / not indexed, 2=usage, 3=server
 
 Examples:
-  cockpit codegraph file packages/feature/explorer/src/server/codeMap/types.ts
+  cockpit codegraph file packages/feature/explorer/src/common/syntax/types.ts
   cockpit codegraph file packages/feature/explorer/src/server/codeMap/projectGraph/codeIndex.ts --json`,
 
   coedit: `Usage: cockpit codegraph coedit <path> [--commits N=100] [--json]

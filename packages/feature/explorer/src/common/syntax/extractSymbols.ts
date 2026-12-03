@@ -46,7 +46,9 @@ export function normalizeForHash(s: string): string {
 // Helpers
 // ============================================================================
 
-function qualify(parent: string | undefined, name: string): string {
+/** A child's qualifiedName under `parent` — the one place the `parent>child`
+ *  form is spelled; build lookups through it rather than by hand. */
+export function qualify(parent: string | undefined, name: string): string {
   return parent ? `${parent}>${name}` : name;
 }
 
@@ -692,7 +694,7 @@ function leafCalleeName(node: Node): string {
  * Boundary detection: scan top-level statements in source order; collect
  * contiguous `import_statement` nodes plus `export_statement` nodes that
  * have a `source` field (those are re-exports — `export { x } from
- * './y'` / `export * from './y'`). Stop at the first non-header statement.
+ * './y'` / `export * from '../../server/codeMap/y'`). Stop at the first non-header statement.
  *
  * Range: from the FIRST header statement's start line to the LAST one's
  * end line. Anything before the first import (file-level docstrings,
@@ -853,7 +855,7 @@ function extractImportHeader(rootNode: Node): ExtractedSymbol | null {
     const isHeader =
       // JS/TS: `import X from 'y'`, `import 'y'`
       c.type === 'import_statement' ||
-      // JS/TS: `export { x } from './y'` (re-export with `source` field)
+      // JS/TS: `export { x } from '../../server/codeMap/y'` (re-export with `source` field)
       (c.type === 'export_statement' && c.childForFieldName('source') !== null) ||
       // Python: `from x import y` / `from .x import y`
       c.type === 'import_from_statement' ||

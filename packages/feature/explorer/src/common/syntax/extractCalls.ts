@@ -19,6 +19,7 @@
  */
 
 import type { Node } from 'web-tree-sitter';
+import { tupleKey } from './tupleKey';
 
 export interface ImportBinding {
   /** Module specifier — e.g. `react`, `@/lib/foo`, `./bar`.
@@ -31,12 +32,12 @@ export interface ImportBinding {
    *  unless `import { foo as bar }`. */
   localName: string;
   /** When true, this binding publishes the name to consumers of
-   *  THIS file (i.e. `export { foo } from '...'` in JS/TS, `pub use
+   *  THIS file (i.e. `export { foo } from '../../server/codeMap/...'` in JS/TS, `pub use
    *  foo::Bar;` in Rust). The resolver follows the chain when looking
    *  up `foo` against this file: a local symbol takes precedence,
    *  then we check `bindings.find(b => b.localName === foo &&
    *  b.isReexport)` and recurse to its `specifier`. Default `false`
-   *  for plain `import { foo } from '...'` — those are local-scope
+   *  for plain `import { foo } from '../../server/codeMap/...'` — those are local-scope
    *  only and never visible to upstream consumers.
    *
    *  JS/TS also uses this for explicit local exports (specifier='') and
@@ -64,9 +65,9 @@ export interface RawCall {
    *  member expression. For `foo()` undefined, for `obj.bar()` it's
    *  `obj`, for `a.b.c()` it's `a`. The resolver uses this to handle
    *  three patterns the leaf-only lookup misses:
-   *    - namespace imports:    `import * as ns from './x'; ns.foo()`
-   *    - static class methods: `import { Cls } from './y'; Cls.warn()`
-   *    - imported object props (Tier 2): `import { api } from './z'; api.fetchUser()`
+   *    - namespace imports:    `import * as ns from '../../server/codeMap/x'; ns.foo()`
+   *    - static class methods: `import { Cls } from '../../server/codeMap/y'; Cls.warn()`
+   *    - imported object props (Tier 2): `import { api } from '../../server/codeMap/z'; api.fetchUser()`
    *  Skipped for `this.foo()` and `super.foo()` (already handled by
    *  the leaf path matching class members) and for chains whose root
    *  isn't a plain identifier (`getThing().foo()` etc — unresolvable
@@ -157,7 +158,7 @@ export function extractRawCalls(root: Node): RawCall[] {
   const writeSets = writtenNames(root); // per extraction: names and `x.m` members assigned anywhere
   const writes = {
     names: writeSets.names,
-    member: (object: string, key: string) => writeSets.members.has(`${object}.${key}`) || writeSets.members.has(`${object}.*`),
+    member: (object: string, key: string) => writeSets.members.has(tupleKey(object, key)) || writeSets.members.has(tupleKey(object)),
   };
   function visit(node: Node) {
     // JS/TS: `foo()` / `obj.bar()` — node type is `call_expression`.
@@ -516,7 +517,7 @@ function boundInEnclosingScope(node: Node, name: string, cache: Map<string, Read
   for (const [from, scope] of outward(node)) {
     // scopeBindings is a function of (scope, part) only, so that pair is the key.
     const part = scopePart(scope, from);
-    const key = `${scope.startIndex}:${scope.endIndex}:${scope.type}:${part}`;
+    const key = tupleKey(scope.startIndex, scope.endIndex, scope.type, part);
     let set = cache.get(key);
     if (!set) {
       set = new Set(scopeBindings(scope, part));
@@ -579,7 +580,7 @@ function inDynamicScope(node: Node, cache: Map<string, boolean>): boolean {
     const position = FUNCTION_NODES.has(cur.type) ? memberPosition(cur, from) : 'body';
     if (position === 'outside') continue;
     const part = position === 'params' ? 'params' : 'all';
-    const key = `${cur.startIndex}:${cur.endIndex}:${cur.type}:${part}`;
+    const key = tupleKey(cur.startIndex, cur.endIndex, cur.type, part);
     let hit = cache.get(key);
     if (hit === undefined) { hit = callsEvalDirectly(cur, part); cache.set(key, hit); }
     if (hit) return true;
@@ -670,7 +671,8 @@ function writtenNames(root: Node): { names: Set<string>; members: Set<string> } 
         const key = target.type === 'member_expression'
           ? target.childForFieldName('property')?.text
           : constantString(target.childForFieldName('index'));
-        members.add(`${object.text}.${key ?? '*'}`);
+        // A key the syntax can't pin down writes every member: the one-field key.
+        members.add(key === undefined ? tupleKey(object.text) : tupleKey(object.text, key));
         return;
       }
       case 'array_pattern':

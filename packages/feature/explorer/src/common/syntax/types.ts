@@ -27,15 +27,13 @@ export type SymbolKind =
  * canvas needs but the call graph doesn't).
  *
  * Single source of truth — read by:
- *   - `isFunctionLike` in `projectGraph/queries.ts` (cross-file
- *     edge projection: skip non-function-like targets)
+ *   - `isFunctionLike` in `server/codeMap/projectGraph/queries.ts`
+ *     (cross-file edge projection: skip non-function-like targets)
  *   - `FileTOCSection` (TOC filter so the file index lists only
  *     traceable units, matching what the call-graph itself thinks)
  *
- * Keep this in `types.ts` rather than `codeIndex.ts` so the constant
- * stays importable from `'use client'` components — `codeIndex.ts`
- * pulls in `node:fs/promises`, which webpack would otherwise bundle
- * into the browser.
+ * Both sides import it, which is why it lives in `src/common/` (browser-safe
+ * by rule: constraints/explorer-client-never-imports-server.test.ts).
  */
 export const FUNCTION_LIKE_KINDS: ReadonlySet<SymbolKind> = new Set<SymbolKind>([
   'function',

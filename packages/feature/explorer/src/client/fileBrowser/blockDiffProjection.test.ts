@@ -11,7 +11,7 @@ import { buildImpactProjection } from './blockDiffProjection';
 
 // The browser loader fetches WASM over HTTP; the server loader reads the
 // same grammars from disk.
-vi.mock('@cockpit/feature-explorer/server/codeMap/treeSitter', () => ({
+vi.mock('./treeSitter', () => ({
   getParserFor: (id: string) => getServerParser(id as never),
 }));
 

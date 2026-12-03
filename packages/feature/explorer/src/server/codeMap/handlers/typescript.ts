@@ -34,17 +34,17 @@ import type {
   LanguageHandler,
   ProjectContext,
 } from './types';
-import type { GrammarId } from '../languageMap';
-import { extractSymbolsFromTree } from '../extractSymbols';
+import type { GrammarId } from '../../../common/syntax/languageMap';
+import { extractSymbolsFromTree, qualify } from '../../../common/syntax/extractSymbols';
 import {
   extractImportBindings,
   extractRawCalls,
   extractReexports,
   type RawCall,
   type ImportBinding,
-} from '../extractCalls';
-import { extractImportsFromTree } from '../projectGraph/extractImports';
-import type { ExtractedSymbol } from '../types';
+} from '../../../common/syntax/extractCalls';
+import { walkForJsTsImports } from '../projectGraph/extractImports';
+import type { ExtractedSymbol } from '../../../common/syntax/types';
 import type { IndexedFile, IndexedSymbol } from '../projectGraph/indexModel';
 import {
   fileInScope,
@@ -55,6 +55,9 @@ import {
   type TsconfigScope,
   type Workspace,
 } from '../projectGraph/buildGraph';
+import { noFileLocalContext, noSubmodule } from './defaults';
+import { jsStringConstants } from '../analytics/sourceText';
+import type { DecisionTable } from '../complexity';
 
 /** Internal shape of TS handler's ProjectContext — accessed via cast
  *  inside this module only; opaque to callers. */
@@ -176,9 +179,15 @@ function findReceiverMethod(
   const receiver = findExportedSymbol(file, receiverImportedName, depth, branch, allFiles);
   if (!receiver || receiver === 'ambiguous') return null;
   const owner = allFiles.get(receiver.filePath);
-  const member = owner?.symbolsByQname.get(`${receiver.qualifiedName}>${methodName}`);
+  const member = owner?.symbolsByQname.get(qualify(receiver.qualifiedName, methodName));
   return member && isFunctionLikeKind(member.kind) ? member : null;
 }
+
+/** Cyclomatic-complexity decision points, shared by TS / TSX / JS. */
+const JS_TS_DECISIONS: DecisionTable = {
+  nodes: new Set(['if_statement', 'for_statement', 'for_in_statement', 'while_statement', 'do_statement', 'switch_case', 'catch_clause', 'ternary_expression']),
+  binary: { type: 'binary_expression', operators: new Set(['&&', '||', '??']) },
+};
 
 /** Build a TS-family handler for one grammar id + extension set.
  *  Same handler logic, three registrations (typescript / tsx / javascript). */
@@ -189,6 +198,18 @@ function makeTsFamilyHandler(
   return {
     grammarId,
     extensions,
+    decisions: JS_TS_DECISIONS,
+
+    fileLocalContext: noFileLocalContext,
+
+    exportedDefinition(file, name, allFiles) {
+      const found = resolveExport(file, name, allFiles);
+      return found && found !== 'ambiguous' ? found : null;
+    },
+
+    submoduleSpecifier: noSubmodule,
+
+    moduleStringConstants: jsStringConstants,
 
     extractSymbols(root: Node, _source: string): ExtractedSymbol[] {
       return extractSymbolsFromTree(root);
@@ -196,7 +217,7 @@ function makeTsFamilyHandler(
 
     extractImports(root: Node): ImportExtraction {
       // Three legacy extractors combined into one ImportExtraction:
-      //   - extractImportsFromTree → spec strings (file-graph layer;
+      //   - walkForJsTsImports → spec strings (file-graph layer;
       //     includes side-effect / dynamic / require imports)
       //   - extractImportBindings  → regular per-name bindings
       //   - extractReexports       → reexport bindings (same shape, with
@@ -205,7 +226,7 @@ function makeTsFamilyHandler(
       //                              flat array. The resolver filters
       //                              by `b.isReexport` when it needs
       //                              barrel-chain semantics.
-      const specs = extractImportsFromTree(root, grammarId);
+      const specs = walkForJsTsImports(root);
       const baseBindings = extractImportBindings(root);
       const reexportBindings = extractReexports(root);
       return {

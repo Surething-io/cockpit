@@ -37,8 +37,8 @@
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { FunctionNode } from '@cockpit/feature-explorer/server/codeMap/projectGraph/types';
-import { isFunctionLike } from '@cockpit/feature-explorer/server/codeMap/types';
+import type { FunctionNode } from '../../contract/codeGraph';
+import { isFunctionLike } from '../../common/syntax/types';
 import { Tooltip } from '@cockpit/shared-ui';
 import { SymbolIcon } from './symbolIcon';
 

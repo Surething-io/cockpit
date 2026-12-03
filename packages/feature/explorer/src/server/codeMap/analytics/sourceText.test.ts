@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { firstArgument, moduleStringConstants, staticString } from './sourceText';
+import { firstArgument, staticString } from './sourceText';
+import { tryGetHandler } from '../handlers';
+import type { GrammarId } from '../../../common/syntax/languageMap';
+
+/** What the maps get for a file of `language`: its handler's proof, or none. */
+const moduleStringConstants = (text: string, language: string, decls: ReadonlyMap<string, number>) =>
+  tryGetHandler(language as GrammarId)?.moduleStringConstants(text, decls) ?? new Map<string, string>();
 import { buildArchitectureMaps } from './architectureMaps';
 import type { EdgesFile } from '../projectGraph/edges';
 

@@ -6,7 +6,7 @@ import { readFile, stat } from "node:fs/promises"
 import path from "node:path"
 import { Effect } from "effect"
 import { codeIndexBuilding, ensureCodeIndex, getCodeIndex, fileFunctionsForBrowse, peekCodeIndex } from "@cockpit/feature-explorer/server/codeMap/projectGraph/codeIndex"
-import type { FunctionNode } from "@cockpit/feature-explorer/server/codeMap/projectGraph/types"
+import type { FunctionNode } from "../../../contract/codeGraph"
 import {
   resolveSafePath,
   validateCwd,

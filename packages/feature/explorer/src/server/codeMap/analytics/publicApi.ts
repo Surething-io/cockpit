@@ -8,8 +8,9 @@
  * (`_name`) is flagged — a lead for a leaked internal.
  */
 import type { CodeIndex, IndexedFile, IndexedSymbol } from '../projectGraph/indexModel';
-import { resolveExport } from '../handlers/typescript';
-import { pythonSubmoduleSpec } from '../projectGraph/extractImports';
+import { getHandler } from '../handlers';
+import type { GrammarId } from '../../../common/syntax/languageMap';
+import { tupleKey } from '../../../common/syntax/tupleKey';
 
 export interface ApiSymbol {
   /** The name as imported: an export name, `default`, or `*` for the whole module. */
@@ -33,17 +34,14 @@ export interface ModuleApi {
   /** Every one, most imported first; markdown shows the first few. */
   symbols: ApiSymbol[];
 }
-const TS_FAMILY = new Set(['typescript', 'tsx', 'javascript']);
 /** Code-point order: deterministic in every locale. */
 const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
+const handlerOf = (file: IndexedFile) => getHandler(file.language as GrammarId);
+
+/** What `target` exports as `name`, by the target language's export rules. */
 function definition(target: IndexedFile, name: string, index: CodeIndex): IndexedSymbol | null {
-  if (TS_FAMILY.has(target.language)) {
-    const found = resolveExport(target, name, index.files);
-    return found && found !== 'ambiguous' ? found : null;
-  }
-  const own = target.symbolsByQname.get(name);
-  return own && !own.qualifiedName.includes('>') ? own : null;
+  return handlerOf(target).exportedDefinition(target, name, index.files);
 }
 
 /** Public API per module of the scope. `moduleOf` covers the scope's files only;
@@ -66,15 +64,16 @@ export function publicApi(
       let file = target ? index.files.get(target) : undefined;
       let def = file && name !== '*' ? definition(file, name, index) : null;
       if (def && excluded(def.filePath)) def = null;
-      // Python `from pkg import mod`: the name is a submodule, imported whole.
-      if (!def && importer.language === 'python' && name !== '*') {
-        const sub = importer.resolvedImports.get(pythonSubmoduleSpec(b.specifier, name));
+      // The name may be a submodule imported whole (Python `from pkg import mod`).
+      const subSpec = !def && name !== '*' ? handlerOf(importer).submoduleSpecifier(b.specifier, name) : null;
+      if (subSpec !== null) {
+        const sub = importer.resolvedImports.get(subSpec);
         if (sub) { target = sub; file = index.files.get(sub); name = '*'; }
       }
       if (!target || !file || excluded(target)) continue;
       const owner = moduleOf.get(target);
       if (owner === undefined || owner === from) continue;
-      const key = `${target}\0${name}`;
+      const key = tupleKey(target, name);
       let entry = byKey.get(key);
       if (!entry) {
         const isPrivate = /^_(?!_.*__$)/.test(name);

@@ -19,9 +19,12 @@
 import type { EdgesFile } from '../projectGraph/edges';
 import type { RouteEntry } from './nextRoutes';
 import type { CallTarget } from '../projectGraph/edges';
-import { firstArgument, moduleStringConstants, staticString } from './sourceText';
+import { firstArgument, staticString } from './sourceText';
+import { tryGetHandler } from '../handlers';
+import type { GrammarId } from '../../../common/syntax/languageMap';
 import { assignModules, SPLIT_SHARE } from './modules';
 import type { ModuleApi } from './publicApi';
+import { tupleKey } from '../../../common/syntax/tupleKey';
 
 export interface LayersSpec {
   /** Outermost layer first. */
@@ -230,7 +233,7 @@ export function buildArchitectureMaps(input: MapsInput): ArchitectureMaps {
     let s = calls.get(k);
     if (!s) { s = new Set(); calls.set(k, s); }
     s.add(key(c.toFile, c.to));
-    if (c.byName) guessed.add(`${k}\0${key(c.toFile, c.to)}`);
+    if (c.byName) guessed.add(tupleKey(k, key(c.toFile, c.to)));
   }
   const sinks = new Map<string, string[]>();
   for (const [k, fn] of fns) {
@@ -266,7 +269,7 @@ export function buildArchitectureMaps(input: MapsInput): ArchitectureMaps {
       const d = text.match(DECORATOR_RE);
       if (d) {
         const fn = f.functions.find((x) => x.kind !== 'class' && x.startLine <= i + 1 && i + 1 <= x.declLine);
-        constants ??= moduleStringConstants(ls.join('\n'), f.language, input.moduleConstants?.(f.path) ?? new Map());
+        constants ??= tryGetHandler(f.language as GrammarId)?.moduleStringConstants(ls.join('\n'), input.moduleConstants?.(f.path) ?? new Map()) ?? new Map();
         // The arguments may wrap over the following lines (black / ruff / prettier).
         const args = [text.slice(d[0].length), ...ls.slice(i + 1, i + 40)].join('\n').slice(0, 2000);
         if (fn) entries.push({ id: decoratorId(d[2], args, fn.qualifiedName, constants), fn: key(f.path, fn.qualifiedName) });
@@ -302,13 +305,13 @@ export function buildArchitectureMaps(input: MapsInput): ArchitectureMaps {
   const walkable = (k: string) => !input.excluded?.(fileOf(k));
   /** Call targets of `k`, each with whether the index matched it by name only. */
   const next = (k: string): Array<[string, boolean]> => {
-    if (inScope(k)) return [...(calls.get(k) ?? [])].map((to) => [to, guessed.has(`${k}\0${to}`)]);
+    if (inScope(k)) return [...(calls.get(k) ?? [])].map((to) => [to, guessed.has(tupleKey(k, to))]);
     return (input.outsideCalls?.(k) ?? []).map((t) => {
-      if (t.byName) guessed.add(`${k}\0${t.to}`);
+      if (t.byName) guessed.add(tupleKey(k, t.to));
       return [t.to, !!t.byName];
     });
   };
-  const byNameHops = (via: string[]) => via.slice(1).flatMap((to, i) => (guessed.has(`${via[i]}\0${to}`) ? [i] : []));
+  const byNameHops = (via: string[]) => via.slice(1).flatMap((to, i) => (guessed.has(tupleKey(via[i], to)) ? [i] : []));
   /** A path to every function reachable from `start`. Exact hops are walked
    *  first, so a node gets a path with a by-name hop only when no exact path
    *  (within `max`) reaches it: `byNameHops` on a reach means "by name only". */

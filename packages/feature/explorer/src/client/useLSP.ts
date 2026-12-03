@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useRef, useCallback, useEffect } from 'react';
-import type { Location, HoverInfo } from '@cockpit/feature-explorer/server/lsp/types';
-import { getLanguageForFile } from '@cockpit/feature-explorer/server/lsp/types';
+import type { Location, HoverInfo } from '../contract/lsp';
+import { getLanguageForFile } from '../common/lspLanguage';
 import { Effect } from 'effect';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { lspDefinition, lspHover, lspReferences, lspWarmup } from './effect/lspClient';

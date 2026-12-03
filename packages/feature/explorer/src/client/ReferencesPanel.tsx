@@ -3,7 +3,7 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
-import type { Location } from '@cockpit/feature-explorer/server/lsp/types';
+import type { Location } from '../contract/lsp';
 import { type BundledLanguage, getHighlighter, getLanguageFromPath, tokensToHtml } from '@cockpit/shared-ui';
 
 interface ReferencesPanelProps {

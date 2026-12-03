@@ -5,7 +5,8 @@ import type { CodeIndex } from '../projectGraph/indexModel';
 import { callersFromIndex, calleesFromIndex } from '../projectGraph/queries';
 import { findTargetFiles } from '../projectGraph/queries';
 import { coEditAuto, type CoEditHistoryEntry } from '../projectGraph/coedit';
-import type { FunctionNode } from '../projectGraph/types';
+import type { FunctionNode } from '../../../contract/codeGraph';
+import { tupleKey } from '../../../common/syntax/tupleKey';
 
 export type Relation =
   | { type: 'caller'; callLines: number[] }
@@ -56,7 +57,7 @@ export function buildRelated(index: CodeIndex, input: RelatedInput) {
     const add = (symbol: FunctionNode, relation: Relation, score: number) => {
       if (symbol.kind === 'unknown') return;
       if (symbol.filePath === primary.path && symbol.qualifiedName === input.qname) return;
-      const key = `${symbol.filePath}::${symbol.qualifiedName}`;
+      const key = tupleKey(symbol.filePath, symbol.qualifiedName);
       let hit = hits.get(key);
       if (!hit) {
         hit = { ...symbol, score: 0, relations: [] };

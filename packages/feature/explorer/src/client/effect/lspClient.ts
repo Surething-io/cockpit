@@ -7,7 +7,7 @@
  */
 import { Effect } from "effect"
 import { AppError } from "@cockpit/effect-core"
-import type { Location, HoverInfo } from "@cockpit/feature-explorer/server/lsp/types"
+import type { Location, HoverInfo } from "../../contract/lsp"
 
 interface LspBody {
   cwd: string

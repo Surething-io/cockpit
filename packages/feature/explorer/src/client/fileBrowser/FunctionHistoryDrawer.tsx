@@ -32,7 +32,7 @@
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 
-import type { SymbolKind } from '@cockpit/feature-explorer/server/codeMap/types';
+import type { SymbolKind } from '../../common/syntax/types';
 import { Tooltip } from '@cockpit/shared-ui';
 import { SymbolIcon } from './symbolIcon';
 

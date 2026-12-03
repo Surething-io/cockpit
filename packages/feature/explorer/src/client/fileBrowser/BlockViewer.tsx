@@ -59,7 +59,7 @@ import type {
   FunctionNode as FnNode,
   SearchHit,
   SearchResponse,
-} from '@cockpit/feature-explorer/server/codeMap/projectGraph/types';
+} from '../../contract/codeGraph';
 import {
   FunctionHistoryDrawer,
   pushHistoryEntry,

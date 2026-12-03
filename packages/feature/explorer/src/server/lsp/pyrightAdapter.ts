@@ -10,7 +10,8 @@ import { spawn, execSync, type ChildProcess } from 'child_process';
 import { readFile } from 'fs/promises';
 import { resolve } from 'path';
 import { pathToFileURL } from 'url';
-import type { LanguageServerAdapter, Location, HoverInfo } from './types';
+import type { LanguageServerAdapter } from './types';
+import type { Location, HoverInfo } from '../../contract/lsp';
 
 const REQUEST_TIMEOUT = 10_000;
 

@@ -120,7 +120,7 @@ describe('public export traversal', () => {
     await write('leaf.ts', 'export function target() {}');
     await write('private.ts', 'function target() {}');
     await write('types.ts', "export interface target {}\nexport type {target as alias} from './leaf';\nexport type * from './leaf';");
-    await write('barrel.ts', "export * from './private';\nexport * from './types';\nexport * from './leaf';");
+    await write('barrel.ts', "export * from './private';\nexport * from '../../../contract/codeGraph';\nexport * from './leaf';");
     await write('caller.ts', "import {target, alias} from './barrel';\nexport function caller() { target(); alias(); }");
     expect(outgoing(await getCodeIndex(cwd))).toEqual(['leaf.ts:target']);
   });

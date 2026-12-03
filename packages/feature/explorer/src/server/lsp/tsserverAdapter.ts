@@ -12,7 +12,8 @@ import { readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { totalmem } from 'os';
 import { resolve, join } from 'path';
-import type { LanguageServerAdapter, Location, HoverInfo } from './types';
+import type { LanguageServerAdapter } from './types';
+import type { Location, HoverInfo } from '../../contract/lsp';
 
 const REQUEST_TIMEOUT = 10_000; // 10s (definition, references)
 const HOVER_TIMEOUT = 3_000;   // 3s (hover doesn't need long; skip display on timeout)

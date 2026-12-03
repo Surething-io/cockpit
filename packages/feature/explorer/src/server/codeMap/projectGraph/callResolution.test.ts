@@ -48,7 +48,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getCodeIndex, invalidateIndex } from './codeIndex';
 import { getServerParser } from './serverTreeSitter';
-import { DECLARATION_BINDINGS, constantString, extractRawCalls } from '../extractCalls';
+import { DECLARATION_BINDINGS, constantString, extractRawCalls } from '../../../common/syntax/extractCalls';
 
 let cwd: string;
 async function write(file: string, content: string) {

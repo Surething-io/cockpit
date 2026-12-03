@@ -34,14 +34,25 @@ import type {
   LanguageHandler,
   ProjectContext,
 } from './types';
-import type { ExtractedSymbol } from '../types';
+import type { ExtractedSymbol } from '../../../common/syntax/types';
 import type { IndexedSymbol } from '../projectGraph/indexModel';
-import type { RawCall } from '../extractCalls';
-import { extractSymbolsFromTree } from '../extractSymbols';
+import type { RawCall } from '../../../common/syntax/extractCalls';
+import { extractSymbolsFromTree } from '../../../common/syntax/extractSymbols';
+import { noFileLocalContext, noStringConstants, noSubmodule, topLevelDefinition } from './defaults';
 
 export const leanHandler: LanguageHandler = {
   grammarId: 'lean',
   extensions: ['.lean'],
+
+  decisions: null,
+
+  fileLocalContext: noFileLocalContext,
+
+  exportedDefinition: topLevelDefinition,
+
+  submoduleSpecifier: noSubmodule,
+
+  moduleStringConstants: noStringConstants,
 
   extractSymbols(root: Node, _source: string): ExtractedSymbol[] {
     // The `'lean'` argument selects the namespace-stack walker; without it the

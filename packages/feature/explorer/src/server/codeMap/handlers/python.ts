@@ -16,15 +16,17 @@ import type {
   LanguageHandler,
   ProjectContext,
 } from './types';
-import { extractSymbolsFromTree } from '../extractSymbols';
+import { extractSymbolsFromTree } from '../../../common/syntax/extractSymbols';
 import {
   extractPythonImportBindingsDeep,
   extractRawCalls,
   type RawCall,
-} from '../extractCalls';
-import { extractImportsFromTree, pythonSubmoduleSpec } from '../projectGraph/extractImports';
-import type { ExtractedSymbol } from '../types';
+} from '../../../common/syntax/extractCalls';
+import { walkForPythonImports, pythonSubmoduleSpec } from '../projectGraph/extractImports';
+import type { ExtractedSymbol } from '../../../common/syntax/types';
 import type { IndexedFile, IndexedSymbol } from '../projectGraph/indexModel';
+import { noFileLocalContext, topLevelDefinition } from './defaults';
+import { pythonStringConstants } from '../analytics/sourceText';
 
 /** Python doesn't have JS/TS-style barrel reexports, so the receiver
  *  resolution flow is shorter than typescript.ts's. Otherwise the
@@ -138,6 +140,20 @@ export const pythonHandler: LanguageHandler = {
   grammarId: 'python',
   extensions: ['.py', '.pyi'],
 
+  // `boolean_operator` is `and` / `or`; comprehension `if` / `for` are decisions too.
+  decisions: {
+    nodes: new Set(['if_statement', 'elif_clause', 'for_statement', 'while_statement', 'except_clause', 'conditional_expression', 'case_clause', 'if_clause', 'for_in_clause', 'boolean_operator']),
+  },
+
+  fileLocalContext: noFileLocalContext,
+
+  exportedDefinition: topLevelDefinition,
+
+  // `from pkg import mod`: the name may be a submodule, imported whole.
+  submoduleSpecifier: pythonSubmoduleSpec,
+
+  moduleStringConstants: pythonStringConstants,
+
   extractSymbols(root: Node, _source: string): ExtractedSymbol[] {
     return extractSymbolsFromTree(root);
   },
@@ -147,7 +163,7 @@ export const pythonHandler: LanguageHandler = {
     // isReexport: true. We deliberately don't call extractReexports
     // here; Python ASTs contain no `export_statement` node so it'd be
     // a wasted walk anyway.
-    const specs = extractImportsFromTree(root, 'python');
+    const specs = walkForPythonImports(root);
     const bindings = extractPythonImportBindingsDeep(root);
     return { specs, bindings };
   },

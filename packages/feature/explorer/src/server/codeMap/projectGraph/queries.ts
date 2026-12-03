@@ -21,12 +21,13 @@ import type {
   MethodCallEdge,
   SearchHit,
   SearchResponse,
-} from './types';
-import type { ExtractedSymbol } from '../types';
-import { isFunctionLike } from '../types';
+} from '../../../contract/codeGraph';
+import type { ExtractedSymbol } from '../../../common/syntax/types';
+import { isFunctionLike } from '../../../common/syntax/types';
 import type { TestScope } from './testScope';
 import { SearchTopK } from './searchRanking';
 import type { CodeIndex, IndexedFile, IndexedLiteral, IndexedSymbol } from './indexModel';
+import { tupleKey } from '../../../common/syntax/tupleKey';
 
 // ============================================================================
 // Projections
@@ -129,7 +130,7 @@ export function fileFunctionsFromIndex(
     const to = topLevelQname(c.to);
     if (from === to) continue;
     if (!fnQnames.has(from) || !fnQnames.has(to)) continue;
-    const key = `${from}|${to}`;
+    const key = tupleKey(from, to);
     const existing = intraByKey.get(key);
     if (existing) {
       for (const line of c.lines) existing.lines.push(line);
@@ -168,7 +169,7 @@ export function fileFunctionsFromIndex(
     if (!targetFile) continue;
     const sym = targetFile.symbolsByQname.get(c.to.qualifiedName);
     if (!sym || !isFunctionLike(sym)) continue;
-    const key = `${sym.filePath}|${sym.qualifiedName}|${focalQname}`;
+    const key = tupleKey(sym.filePath, sym.qualifiedName, focalQname);
     const existing = downByKey.get(key);
     if (existing) {
       for (const line of c.lines) existing.lines.push(line);
@@ -193,7 +194,7 @@ export function fileFunctionsFromIndex(
     if (!sourceFile) continue;
     const sym = sourceFile.symbolsByQname.get(c.from.qualifiedName);
     if (!sym || !isFunctionLike(sym)) continue;
-    const key = `${sym.filePath}|${sym.qualifiedName}|${focalQname}`;
+    const key = tupleKey(sym.filePath, sym.qualifiedName, focalQname);
     const existing = upByKey.get(key);
     if (existing) {
       for (const line of c.lines) existing.lines.push(line);
@@ -226,7 +227,7 @@ export function fileFunctionsFromIndex(
   for (const c of file.externalCalls) {
     const focalQname = topLevelQname(c.from);
     if (!fnQnames.has(focalQname)) continue;
-    const key = `${focalQname}|${c.packageSpec}|${c.importedName}`;
+    const key = tupleKey(focalQname, c.packageSpec, c.importedName);
     const existing = extByKey.get(key);
     if (existing) {
       for (const line of c.lines) existing.lines.push(line);
@@ -256,7 +257,7 @@ export function fileFunctionsFromIndex(
   for (const c of file.methodCalls) {
     const focalQname = topLevelQname(c.from);
     if (!fnQnames.has(focalQname)) continue;
-    const key = `${focalQname}|${c.receiverName}|${c.methodName}`;
+    const key = tupleKey(focalQname, c.receiverName, c.methodName);
     const existing = mthByKey.get(key);
     if (existing) {
       for (const line of c.lines) existing.lines.push(line);
@@ -592,7 +593,7 @@ export function callersFromIndex(
       if (c.to !== qname) continue;
       const callerSym = tf.symbolsByQname.get(c.from);
       if (!callerSym) continue;
-      const key = `${tf.path}|${c.from}`;
+      const key = tupleKey(tf.path, c.from);
       const existing = byKey.get(key);
       if (existing) {
         for (const ln of c.lines) existing.callLines.push(ln);
@@ -611,7 +612,7 @@ export function callersFromIndex(
       const callerFile = index.files.get(c.from.filePath);
       const callerSym = callerFile?.symbolsByQname.get(c.from.qualifiedName);
       if (!callerSym) continue;
-      const key = `${c.from.filePath}|${c.from.qualifiedName}`;
+      const key = tupleKey(c.from.filePath, c.from.qualifiedName);
       const existing = byKey.get(key);
       if (existing) {
         for (const ln of c.lines) existing.callLines.push(ln);
@@ -663,7 +664,7 @@ export function calleesFromIndex(
       if (c.from !== qname) continue;
       const calleeSym = sf.symbolsByQname.get(c.to);
       if (!calleeSym) continue;
-      const key = `${sf.path}|${c.to}`;
+      const key = tupleKey(sf.path, c.to);
       const existing = byKey.get(key);
       if (existing) {
         for (const ln of c.lines) existing.callLines.push(ln);
@@ -682,7 +683,7 @@ export function calleesFromIndex(
       const calleeFile = index.files.get(c.to.filePath);
       const calleeSym = calleeFile?.symbolsByQname.get(c.to.qualifiedName);
       if (!calleeSym) continue;
-      const key = `${c.to.filePath}|${c.to.qualifiedName}`;
+      const key = tupleKey(c.to.filePath, c.to.qualifiedName);
       const existing = byKey.get(key);
       if (existing) {
         for (const ln of c.lines) existing.callLines.push(ln);
@@ -733,7 +734,7 @@ export function impactFromIndex(
   const safeDepth = Math.min(Math.max(depth, 1), 5);
   const target = toFunctionNode(targetFiles[0].symbolsByQname.get(qname)!);
 
-  // BFS frontier. Key = `${filePath}|${qname}` so same-named symbols in
+  // BFS frontier. Key = tupleKey(filePath, qname) so same-named symbols in
   // different files stay distinct. The depth=0 seed identifies the target
   // and does not count against IMPACT_NODE_CAP.
   type Seed = { filePath: string; qname: string };
@@ -741,7 +742,7 @@ export function impactFromIndex(
     filePath: f.path,
     qname,
   }));
-  const visited = new Set<string>(seeds.map((s) => `${s.filePath}|${s.qname}`));
+  const visited = new Set<string>(seeds.map((s) => tupleKey(s.filePath, s.qname)));
   const nodes: CodeGraphImpactNode[] = seeds.map((s) => {
     const sym = index.files.get(s.filePath)!.symbolsByQname.get(s.qname)!;
     return { symbol: toFunctionNode(sym), depth: 0 };
@@ -764,7 +765,7 @@ export function impactFromIndex(
         if (c.to !== cur.qname) continue;
         const callerSym = curFile.symbolsByQname.get(c.from);
         if (!callerSym) continue;
-        const key = `${curFile.path}|${c.from}`;
+        const key = tupleKey(curFile.path, c.from);
         if (visited.has(key)) continue;
         visited.add(key);
         nodes.push({ symbol: toFunctionNode(callerSym), depth: d });
@@ -782,7 +783,7 @@ export function impactFromIndex(
           c.from.qualifiedName,
         );
         if (!callerSym) continue;
-        const key = `${c.from.filePath}|${c.from.qualifiedName}`;
+        const key = tupleKey(c.from.filePath, c.from.qualifiedName);
         if (visited.has(key)) continue;
         visited.add(key);
         nodes.push({ symbol: toFunctionNode(callerSym), depth: d });

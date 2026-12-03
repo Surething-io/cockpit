@@ -47,10 +47,11 @@ import {
   normalizeForHash,
   absorbLeadingComments,
   computeFillerBlocks,
-} from '../extractSymbols';
-import type { ExtractedSymbol } from '../types';
-import type { ImportBinding, RawCall } from '../extractCalls';
+} from '../../../common/syntax/extractSymbols';
+import type { ExtractedSymbol } from '../../../common/syntax/types';
+import type { ImportBinding, RawCall } from '../../../common/syntax/extractCalls';
 import type { IndexedFile, IndexedSymbol } from '../projectGraph/indexModel';
+import { noStringConstants, noSubmodule, topLevelDefinition } from './defaults';
 
 // ============================================================================
 // Symbol-construction helpers (Go-flavoured analogues of the JS/TS ones in
@@ -552,6 +553,22 @@ function bucketGoFilesByDir(
 export const goHandler: LanguageHandler = {
   grammarId: 'go',
   extensions: ['.go'],
+
+  decisions: {
+    nodes: new Set(['if_statement', 'for_statement', 'expression_case', 'type_case', 'communication_case']),
+    binary: { type: 'binary_expression', operators: new Set(['&&', '||']) },
+  },
+
+  // Same-package calls resolve through the package context, even for one file.
+  async fileLocalContext(cwd: string, filePath: string): Promise<ProjectContext> {
+    return goHandler.buildProjectContext(cwd, new Set([filePath]));
+  },
+
+  exportedDefinition: topLevelDefinition,
+
+  submoduleSpecifier: noSubmodule,
+
+  moduleStringConstants: noStringConstants,
 
   extractSymbols(rootNode: Node, _source: string): ExtractedSymbol[] {
     const out: ExtractedSymbol[] = [];

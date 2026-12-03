@@ -6,8 +6,8 @@
  * pulling in the builder (and the handlers that the builder registers).
  */
 
-import type { ImportBinding } from '../extractCalls';
-import type { ExtractedSymbol, SymbolKind } from '../types';
+import type { ImportBinding } from '../../../common/syntax/extractCalls';
+import type { ExtractedSymbol, SymbolKind } from '../../../common/syntax/types';
 import type { CommentRange } from './comments';
 import type { ExcludedIndexFile } from './indexFiles';
 import type { TsconfigScope, Workspace } from './buildGraph';

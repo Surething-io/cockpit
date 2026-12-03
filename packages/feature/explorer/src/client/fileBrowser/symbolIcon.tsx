@@ -41,7 +41,7 @@ import {
   Plug,
   SquareFunction,
 } from 'lucide-react';
-import type { SymbolKind } from '@cockpit/feature-explorer/server/codeMap/types';
+import type { SymbolKind } from '../../common/syntax/types';
 
 interface SymbolIconProps {
   /** Backend symbol kind. Accepts the loose `string` form too because

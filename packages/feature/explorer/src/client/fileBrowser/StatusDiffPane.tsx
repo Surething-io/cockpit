@@ -38,7 +38,7 @@ import { isMarkdownFile, isHtmlFile } from '../toolCallUtils';
 import { Tooltip } from '@cockpit/shared-ui';
 
 import { useFileFunctions } from '../hooks/useFileBlocks';
-import { isFunctionLike } from '@cockpit/feature-explorer/server/codeMap/types';
+import { isFunctionLike } from '../../common/syntax/types';
 
 import { BlockDiffViewer } from './BlockDiffViewer';
 import { FileImagePreview } from './FileImagePreview';

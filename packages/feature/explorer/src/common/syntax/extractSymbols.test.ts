@@ -9,9 +9,9 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { getServerParser } from './projectGraph/serverTreeSitter';
+import { getServerParser } from '../../server/codeMap/projectGraph/serverTreeSitter';
 import { extractSymbolsFromTree } from './extractSymbols';
-import { getHandler } from './handlers';
+import { getHandler } from '../../server/codeMap/handlers';
 import type { ExtractedSymbol } from './types';
 
 async function symbolsOf(source: string): Promise<ExtractedSymbol[]> {

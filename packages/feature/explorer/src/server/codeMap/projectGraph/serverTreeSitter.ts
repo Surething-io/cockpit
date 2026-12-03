@@ -1,7 +1,7 @@
 /**
  * Server-side tree-sitter loader.
  *
- * Mirrors the browser-side `src/lib/codeMap/treeSitter.ts` but loads WASMs
+ * Mirrors the browser-side `client/fileBrowser/treeSitter.ts` but loads WASMs
  * from the filesystem (via `public/tree-sitter/`) instead of a `/tree-sitter/`
  * HTTP path. `web-tree-sitter` has built-in Node detection — when given an
  * absolute filesystem path, `Language.load` reads it via `fs.promises.readFile`.
@@ -15,6 +15,7 @@
 
 import { Parser, Language } from 'web-tree-sitter';
 import path from 'node:path';
+import type { GrammarId } from '../../../common/syntax/languageMap';
 
 /**
  * Absolute path to the bundled tree-sitter WASMs.
@@ -24,23 +25,11 @@ import path from 'node:path';
  */
 const WASM_DIR = path.join(process.cwd(), 'public', 'tree-sitter');
 
-/** Grammar ids loadable server-side — i.e. whose `.wasm` we bundle.
- *
- * "Loadable" is NOT "indexed". What a project graph build actually walks is
- * decided by `grammarForExtension` below, which maps only the extensions we
- * have a `LanguageHandler` for. A grammar may be bundled purely for the
- * browser-side block diff (which parses on demand and needs no index) and
- * never appear there.
- *
- * Keep in lockstep with the browser-side `SUPPORTED_GRAMMARS`. */
-export type ServerGrammarId =
-  | 'typescript'
-  | 'tsx'
-  | 'javascript'
-  | 'python'
-  | 'go'
-  | 'rust'
-  | 'lean';
+/** Grammar ids loadable server-side — whose `.wasm` we bundle: the same set
+ *  as the browser's (`SUPPORTED_GRAMMARS`). Which files the project graph
+ *  indexes is a separate question, answered by the registered handlers
+ *  (`grammarForFile` in handlers/registry.ts). */
+export type ServerGrammarId = GrammarId;
 
 let initPromise: Promise<void> | null = null;
 const grammarPromises = new Map<ServerGrammarId, Promise<Language>>();
@@ -87,36 +76,4 @@ export async function getServerParser(id: ServerGrammarId): Promise<Parser> {
   parser.setLanguage(language);
   parserCache.set(id, parser);
   return parser;
-}
-
-/** Path → grammar mapping — the gate on what the project graph indexes.
- *
- * Adding an extension here commits you to a registered `LanguageHandler` for
- * that grammar: `codeIndex` calls `getHandler` on whatever this returns and
- * that throws when none is registered. Bundling a grammar does NOT require an
- * entry here. */
-export function grammarForExtension(filePath: string): ServerGrammarId | null {
-  const ext = filePath.slice(filePath.lastIndexOf('.')).toLowerCase();
-  switch (ext) {
-    case '.ts':
-      return 'typescript';
-    case '.tsx':
-    case '.jsx':   // TSX grammar handles JSX; share until we ship a separate JSX grammar.
-      return 'tsx';
-    case '.js':
-    case '.mjs':
-    case '.cjs':
-      return 'javascript';
-    case '.py':
-    case '.pyi':
-      return 'python';
-    case '.go':
-      return 'go';
-    case '.rs':
-      return 'rust';
-    case '.lean':
-      return 'lean';
-    default:
-      return null;
-  }
 }

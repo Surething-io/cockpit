@@ -13,7 +13,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { getServerParser } from './projectGraph/serverTreeSitter';
+import { getServerParser } from '../../server/codeMap/projectGraph/serverTreeSitter';
 import { extractSymbolsFromTree } from './extractSymbols';
 import type { ExtractedSymbol } from './types';
 

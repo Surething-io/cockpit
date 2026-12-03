@@ -11,7 +11,7 @@
  * Registering a grammar id again replaces the earlier handler (a plain Map
  * set), which keeps Next.js HMR re-evaluation of the barrel harmless. */
 
-import type { GrammarId } from '../languageMap';
+import type { GrammarId } from '../../../common/syntax/languageMap';
 import type { LanguageHandler } from './types';
 
 const handlers = new Map<GrammarId, LanguageHandler>();
@@ -70,4 +70,18 @@ export function getAllExtensions(): readonly string[] {
     for (const ext of h.extensions) out.add(ext.toLowerCase());
   }
   return [...out];
+}
+
+/** Every registered handler, one entry per grammar id. */
+export function registeredHandlers(): LanguageHandler[] {
+  return [...handlers.values()];
+}
+
+/** The grammar the project graph indexes `filePath` with — the registered
+ *  handler claiming its extension — or null when no handler does. This is the
+ *  gate on what gets indexed; bundling a grammar alone does not add to it. */
+export function grammarForFile(filePath: string): GrammarId | null {
+  const ext = filePath.slice(filePath.lastIndexOf('.')).toLowerCase();
+  for (const h of handlers.values()) if (h.extensions.includes(ext)) return h.grammarId;
+  return null;
 }

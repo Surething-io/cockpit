@@ -7,7 +7,7 @@ import { readFile } from "fs/promises"
 import { resolve } from "path"
 import { Effect } from "effect"
 import { handler, ok, parseJsonRaw } from "@cockpit/effect-runtime/server"
-import { getLanguageForFile } from "@cockpit/feature-explorer/server/lsp/types"
+import { getLanguageForFile } from "../../../common/lspLanguage"
 import {
   getOrCreateServer,
   ensureFileOpen,

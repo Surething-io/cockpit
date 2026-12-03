@@ -1,10 +1,7 @@
 /**
- * Tree-sitter based import extractor.
- *
- * Replaces the previous regex approach so adding new languages later is a
- * matter of registering a per-grammar walker, not maintaining a regex set
- * per language. Currently supports TS / TSX / JS — all share the same node
- * shape for imports.
+ * Tree-sitter import-specifier walkers for JS / TS / TSX and Python. Each is
+ * called by its own language handler (handlers/typescript.ts, handlers/python.ts);
+ * Go and Rust walk imports inside their handlers.
  *
  * What we extract:
  *   - `import ... from '<spec>'`            → spec
@@ -21,7 +18,6 @@
  */
 
 import type { Node } from 'web-tree-sitter';
-import type { GrammarId } from '../languageMap';
 
 /**
  * Walk the AST and collect import specifiers.
@@ -35,7 +31,8 @@ import type { GrammarId } from '../languageMap';
  * tokens trims work substantially. Dynamic imports inside function bodies
  * are caught because we walk the whole tree, not just top-level.
  */
-function walkForJsTsImports(root: Node): string[] {
+/** Import specifiers of a JS / TS / TSX file (the TS-family handlers'). */
+export function walkForJsTsImports(root: Node): string[] {
   const out: string[] = [];
 
   // String node has a `string_fragment` named child whose `.text` is the literal value.
@@ -103,7 +100,8 @@ function walkForJsTsImports(root: Node): string[] {
  * downstream resolver only needs to know which module is depended on;
  * which specific names came from it is recovered from import bindings.
  */
-function walkForPythonImports(root: Node): string[] {
+/** Import specifiers of a Python file (the Python handler's). */
+export function walkForPythonImports(root: Node): string[] {
   const out: string[] = [];
 
   function visit(node: Node) {
@@ -187,29 +185,4 @@ export function readPythonModuleSpec(node: Node): string {
     return dots + modulePath;
   }
   return '';
-}
-
-// ============================================================================
-// Per-grammar dispatch — add a walker entry alongside the WASM bundle.
-// ============================================================================
-
-// Partial: grammars without an entry (Go / Rust / future languages)
-// fall through to the `if (!walker) return []` guard below — those
-// languages have their own handler-internal walkers and don't go
-// through this dispatcher.
-const WALKERS: Partial<Record<GrammarId, (root: Node) => string[]>> = {
-  typescript: walkForJsTsImports,
-  tsx: walkForJsTsImports,
-  javascript: walkForJsTsImports,
-  python: walkForPythonImports,
-};
-
-// Takes the full `GrammarId`, not `ServerGrammarId`: callers hold a handler's
-// own `grammarId` and shouldn't have to narrow. Grammars with no walker (Go,
-// Rust — handler-internal walkers; Lean — block-diff only, never indexed) hit
-// the guard below and get an empty spec list, same as before.
-export function extractImportsFromTree(root: Node, grammar: GrammarId): string[] {
-  const walker = WALKERS[grammar];
-  if (!walker) return [];
-  return walker(root);
 }

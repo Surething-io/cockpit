@@ -7,7 +7,8 @@
 
 import { resolve } from 'path';
 import { createHash } from 'crypto';
-import type { LanguageServerAdapter, LSPServerInstance, SupportedLanguage } from './types';
+import type { LanguageServerAdapter, LSPServerInstance } from './types';
+import type { SupportedLanguage } from '../../common/lspLanguage';
 import { TSServerAdapter } from './tsserverAdapter';
 import { PyrightAdapter } from './pyrightAdapter';
 

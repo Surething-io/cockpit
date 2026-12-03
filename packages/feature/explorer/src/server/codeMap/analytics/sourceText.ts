@@ -20,39 +20,47 @@ function skipString(text: string, start: number): number {
   return i;
 }
 
-const TS_FAMILY = new Set(['typescript', 'tsx', 'javascript']);
-
-/** The string constants syntax proves, by name. The definition must be a
- *  module-level declaration the parse tree recorded — `decls` maps each such
- *  name to its line (from the index) — so a look-alike inside a string is none:
- *  - JS/TS: a module-level (column 0) `const NAME = "…"` — the language forbids
- *    rebinding it, so no other occurrence matters;
- *  - Python: a module-level `NAME = "…"` whose every other occurrence in the
- *    file lies inside a decorator's argument list (and is not a `:=` target).
- *    Any other use — a read, or a binding of any form — leaves the value
- *    unknown, so no binding form needs listing.
- *    A Python file with a star import (`from m import *`, which may bind any
- *    name without spelling it) proves none.
- *  Other languages: none. `text` is comment-free. */
-export function moduleStringConstants(text: string, language: string, decls: ReadonlyMap<string, number>): Map<string, string> {
-  const out = new Map<string, string>();
-  // Linear in the text for any number of constants: one line table, one
-  // identifier scan. Per-constant rescans of the text held the main thread for
-  // 700 ms+ on a file with 8,000 constants.
+/** The test every proven constant passes: its definition is the module-level
+ *  declaration the parse tree recorded (`decls`: name → line), so a look-alike
+ *  inside a string is none.
+ *
+ *  Linear in the text for any number of constants: one line table, one
+ *  identifier scan. Per-constant rescans of the text held the main thread for
+ *  700 ms+ on a file with 8,000 constants. */
+function declaredIn(text: string, decls: ReadonlyMap<string, number>): (name: string, offset: number) => boolean {
   const lineOf = lineIndex(text);
-  const declared = (name: string, offset: number) => decls.get(name) === lineOf(offset);
-  if (TS_FAMILY.has(language)) {
-    const re = /^(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::\s*[\w.[\]| ]+)?=\s*(["'])((?:\\.|(?!\2)[^\\\n])*)\2\s*;?\s*$/gm;
-    const seen = new Map<string, number>();
-    for (const m of text.matchAll(re)) {
-      if (!declared(m[1], m.index!)) continue;
-      seen.set(m[1], (seen.get(m[1]) ?? 0) + 1);
-      out.set(m[1], m[3]);
-    }
-    for (const [name, n] of seen) if (n > 1) out.delete(name);
-    return out;
+  return (name, offset) => decls.get(name) === lineOf(offset);
+}
+
+/** JS/TS string constants (the TS-family handlers' `moduleStringConstants`):
+ *  a module-level (column 0) `const NAME = "…"` the index recorded — the
+ *  language forbids rebinding it, so no other occurrence matters. A name
+ *  declared twice proves nothing. `text` is comment-free. */
+export function jsStringConstants(text: string, decls: ReadonlyMap<string, number>): Map<string, string> {
+  const out = new Map<string, string>();
+  const declared = declaredIn(text, decls);
+  const re = /^(?:export\s+)?const\s+([A-Za-z_$][\w$]*)\s*(?::\s*[\w.[\]| ]+)?=\s*(["'])((?:\\.|(?!\2)[^\\\n])*)\2\s*;?\s*$/gm;
+  const seen = new Map<string, number>();
+  for (const m of text.matchAll(re)) {
+    if (!declared(m[1], m.index!)) continue;
+    seen.set(m[1], (seen.get(m[1]) ?? 0) + 1);
+    out.set(m[1], m[3]);
   }
-  if (language !== 'python' || /^[ \t]*from\s+\S+\s+import\s+\*/m.test(text)) return out;
+  for (const [name, n] of seen) if (n > 1) out.delete(name);
+  return out;
+}
+
+/** Python string constants (the Python handler's `moduleStringConstants`): a
+ *  module-level `NAME = "…"` the index recorded whose every other occurrence in
+ *  the file lies inside a decorator's argument list (and is not a `:=` target).
+ *  Any other use — a read, or a binding of any form — leaves the value unknown,
+ *  so no binding form needs listing. A file with a star import
+ *  (`from m import *`, which may bind any name without spelling it) proves
+ *  none. `text` is comment-free. */
+export function pythonStringConstants(text: string, decls: ReadonlyMap<string, number>): Map<string, string> {
+  const out = new Map<string, string>();
+  if (/^[ \t]*from\s+\S+\s+import\s+\*/m.test(text)) return out;
+  const declared = declaredIn(text, decls);
   const re = /^([A-Za-z_]\w*)\s*(?::\s*[\w.[\]| ]+)?=\s*(["'])((?:\\.|(?!\2)[^\\\n])*)\2\s*$/gm;
   const inDecorator = regionIndex(decoratorArgRegions(text));
   const candidates = [...text.matchAll(re)].filter(m => declared(m[1], m.index!));

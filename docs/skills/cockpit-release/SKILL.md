@@ -174,7 +174,7 @@ VER=$(node -p "require('./package.json').version")
 VERSION_BODY=$(curl -fsS "http://localhost:$SMOKE_PORT/api/version") || FAIL=1
 echo "$VERSION_BODY" | grep -qF "\"version\":\"$VER\"" || { echo "expected $VER, got: $VERSION_BODY"; FAIL=1; }
 curl -fsS "http://localhost:$SMOKE_PORT/api/commands?cwd=$PWD"                                                >/dev/null || FAIL=1
-curl -fsS "http://localhost:$SMOKE_PORT/api/projectGraph/file-functions?cwd=$PWD&path=packages/feature/explorer/src/server/codeMap/types.ts" >/dev/null || FAIL=1
+curl -fsS "http://localhost:$SMOKE_PORT/api/projectGraph/file-functions?cwd=$PWD&path=packages/feature/explorer/src/common/syntax/types.ts" >/dev/null || FAIL=1
 # First-run path. $SMOKE_HOME is a fresh dir, so this instance has no projects —
 # exactly the state a new user installs into, and the only state in which the
 # empty screen renders. It backs the project browser, which is now the sole way

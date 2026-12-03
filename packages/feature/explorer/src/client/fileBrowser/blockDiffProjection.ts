@@ -41,10 +41,10 @@
  */
 
 import { computeLineDiff } from '../diffAlgorithm';
-import { extractSymbolsFromTree } from '@cockpit/feature-explorer/server/codeMap/extractSymbols';
-import { grammarForPath } from '@cockpit/feature-explorer/server/codeMap/languageMap';
-import { getParserFor } from '@cockpit/feature-explorer/server/codeMap/treeSitter';
-import type { ExtractedSymbol } from '@cockpit/feature-explorer/server/codeMap/types';
+import { extractSymbolsFromTree } from '../../common/syntax/extractSymbols';
+import { grammarForPath } from '../../common/syntax/languageMap';
+import { getParserFor } from './treeSitter';
+import type { ExtractedSymbol } from '../../common/syntax/types';
 
 // ============================================================================
 // Block extraction + classification

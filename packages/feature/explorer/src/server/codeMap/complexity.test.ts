@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { getServerParser, type ServerGrammarId } from './projectGraph/serverTreeSitter';
 import { computeComplexity } from './complexity';
+import { getHandler } from './handlers';
 
 async function cx(grammar: ServerGrammarId, src: string, symbols: Array<{ qualifiedName: string; startLine: number; endLine: number; kind?: string }>) {
   const tree = (await getServerParser(grammar)).parse(src)!;
   try {
-    return Object.fromEntries(computeComplexity(tree.rootNode, grammar, symbols.map((s) => ({ kind: 'function', ...s }))));
+    return Object.fromEntries(computeComplexity(tree.rootNode, getHandler(grammar).decisions, symbols.map((s) => ({ kind: 'function', ...s }))));
   } finally {
     tree.delete();
   }

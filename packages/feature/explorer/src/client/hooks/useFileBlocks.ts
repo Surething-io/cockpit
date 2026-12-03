@@ -7,7 +7,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { FileFunctionsResponse } from '@cockpit/feature-explorer/server/codeMap/projectGraph/types';
+import type { FileFunctionsResponse } from '../../contract/codeGraph';
 // Effect preserves tagged failures; the map below only coalesces in-flight IO.
 import { Effect } from 'effect';
 import { BrowserRuntime } from '@cockpit/effect-runtime';

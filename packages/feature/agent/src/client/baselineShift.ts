@@ -3,55 +3,163 @@
  *
  * Snapshots record every mutating tool call honestly, so
  * `git checkout -b x origin/main` shows up as a call that rewrote 200 files.
- * That is true, and useless to aggregate across: the 17k lines it moved are
- * other people's commits, and they bury everything the turn actually did.
+ * That is true, and useless to aggregate across: the lines it moved are other
+ * people's commits, and they bury everything the turn actually did.
  *
- * There is no signal in a snapshot that says "this was a branch switch" —
- * commits carry the tool name and the files, not the project's own git HEAD —
- * so size stands in for intent. That makes this a symptom-level fix with two
- * known limits, both deliberate:
+ * Snapshots carry no record of the project's own git HEAD, so the call's own
+ * shell command stands in: a call that ran a git command replacing the working
+ * tree with another commit's (rebase / pull / checkout <branch> / reset --hard
+ * …) moved the baseline. That names exactly WHICH call it was, so the range
+ * may be cut anywhere, not just at the start.
  *
- *   - It can only be applied to LEADING calls. A baseline shift in the MIDDLE
- *     of a range poisons the diff just as badly, and dropping the calls around
- *     it would silently discard real work. Catching that needs the project's
- *     git HEAD recorded per snapshot, and the range cut at the last change.
- *   - A wide mechanical edit (a codemod, a formatter run) is indistinguishable
- *     from a branch switch by file count. Callers must surface the skip and
- *     let the user undo it rather than applying it silently.
+ * There is deliberately no file-count fallback. It used to exist, and its
+ * misfire — an agent's formatter / rename / codemod run reading as a branch
+ * switch and being hidden — is more common than what it caught.
+ *
+ * Known limits: a git command hidden inside a script (`./sync.sh`, `make
+ * sync`) is not seen, and a command that both pulls and edits (`git pull &&
+ * sed -i …`) counts as a shift as a whole. Callers must surface every skip
+ * and let the user undo it.
  */
 
-/**
- * File count at or above which a call reads as a baseline shift.
- *
- * A judgement call, not a measurement: hand-authored turns land well below it,
- * bulk mechanical ones well above.
- */
-export const BASELINE_SHIFT_FILES = 50;
-
-/** The shape this module needs from a call — its size, nothing else. */
-export interface CallSize {
-  readonly files: ReadonlyArray<unknown>;
-  /** Server capped the file list (200+ files). */
-  readonly truncated?: boolean;
+/** The shape this module needs from a call. */
+export interface BaselineCall {
+  /** Shell command the call ran, when it was a shell call. */
+  readonly command?: string;
 }
 
-/** Did this call move the baseline instead of authoring the work? */
-export function isBaselineShift(call: CallSize): boolean {
-  // `truncated` is checked separately because a capped call reports exactly
-  // the cap as its length, never its real size.
-  return call.truncated === true || call.files.length >= BASELINE_SHIFT_FILES;
-}
+// ---------------------------------------------------------------------------
+// Command recognition
+// ---------------------------------------------------------------------------
+
+/** Words that may precede `git` without changing what it does. */
+const PREFIX_WORDS = new Set(['sudo', 'command', 'exec', 'time', 'nice', 'env']);
+
+/** Git global options that consume the NEXT token as their value. */
+const GIT_OPTS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace']);
+
+/** Strip one layer of matching quotes from a token. */
+const unquote = (s: string) => s.replace(/^(['"])(.*)\1$/, '$2');
 
 /**
- * How many calls at the START of the list read as baseline shifts.
- *
- * Never returns the full length: a range has to span something, so the last
- * call is always kept even when it too looks like a shift. A single call is
- * therefore never skipped — with nothing after it, "skip it" would leave the
- * aggregate with no content and no way to explain itself.
+ * Split a shell command into simple-command word lists. Coarse on purpose:
+ * separators (`&& || ; | & newline`, subshell parens) split segments, and
+ * quoting is honoured only enough that a separator inside a quoted string —
+ * typically a commit message — does not start a fake segment.
  */
-export function countLeadingBaselineShifts(calls: ReadonlyArray<CallSize>): number {
+function segments(command: string): string[][] {
+  const out: string[][] = [];
+  let words: string[] = [];
+  let word = '';
+  let quote: '"' | "'" | null = null;
+  const endWord = () => {
+    if (word) words.push(word);
+    word = '';
+  };
+  const endSegment = () => {
+    endWord();
+    if (words.length) out.push(words);
+    words = [];
+  };
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      else word += ch;
+      continue;
+    }
+    if (ch === '"' || ch === "'") { quote = ch; continue; }
+    if (ch === '\\' && i + 1 < command.length) { word += command[++i]; continue; }
+    if (ch === ' ' || ch === '\t') { endWord(); continue; }
+    if (ch === '\n' || ch === ';' || ch === '|' || ch === '&' || ch === '(' || ch === ')') {
+      endSegment();
+      continue;
+    }
+    word += ch;
+  }
+  endSegment();
+  return out;
+}
+
+/** Does this git subcommand + its arguments replace the working tree? */
+function gitMovesBaseline(sub: string, args: string[]): boolean {
+  switch (sub) {
+    case 'rebase':
+    case 'pull':
+    case 'merge':
+    case 'switch':
+    case 'cherry-pick':
+    case 'am':
+      return true;
+    case 'checkout':
+      // `checkout -- file`, `checkout HEAD -- file`, `checkout .` restore
+      // files — undoing this turn's own edits, not changing the baseline.
+      return !args.includes('--') && !args.includes('.');
+    case 'reset':
+      return args.some((a) => a === '--hard' || a === '--keep' || a === '--merge');
+    case 'stash':
+      // pop / apply bring back work stashed earlier — not authored this turn.
+      return args[0] === 'pop' || args[0] === 'apply';
+    default:
+      return false;
+  }
+}
+
+/** One simple command (word list) → does it move the baseline? */
+function segmentMovesBaseline(words: string[]): boolean {
   let i = 0;
-  while (i < calls.length - 1 && isBaselineShift(calls[i])) i++;
-  return i;
+  // Leading env assignments (FOO=bar git …) and neutral prefixes.
+  while (i < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i]) || PREFIX_WORDS.has(words[i]))) i++;
+  const head = words[i];
+  if (head === 'gh') {
+    // `gh pr checkout 123` checks out someone's branch.
+    return words[i + 1] === 'pr' && words[i + 2] === 'checkout';
+  }
+  if (head !== 'git' && !head?.endsWith('/git')) return false;
+  i++;
+  // Global options sit between `git` and the subcommand.
+  while (i < words.length && words[i].startsWith('-')) {
+    if (GIT_OPTS_WITH_VALUE.has(words[i])) i++;
+    i++;
+  }
+  const sub = words[i];
+  if (!sub) return false;
+  return gitMovesBaseline(sub, words.slice(i + 1).map(unquote));
+}
+
+/** Did this shell command move the project's baseline? */
+export function isBaselineShiftCommand(command: string): boolean {
+  return segments(command).some(segmentMovesBaseline);
+}
+
+// ---------------------------------------------------------------------------
+// The range cut
+// ---------------------------------------------------------------------------
+
+/** Did this call move the project's baseline? */
+export function isBaselineShift(call: BaselineCall): boolean {
+  return call.command !== undefined && isBaselineShiftCommand(call.command);
+}
+
+export interface BaselineCut {
+  /** How many calls at the START of the list the aggregate drops. */
+  readonly skip: number;
+  /** Indices (< skip) of the calls that are themselves shifts — the ones the
+   *  per-call list hides. Authored calls before a mid-range shift stay listed:
+   *  they are real work, only the NET diff can no longer start before them. */
+  readonly shifts: ReadonlyArray<number>;
+}
+
+/**
+ * Where the aggregate range should start: right after the LAST shift.
+ *
+ * Never the whole list: the last call is always kept, so a lone call is never
+ * skipped and a trailing shift is the call spanned, not a cut point — with
+ * nothing after it, "skip it" would leave the aggregate empty and unable to
+ * explain itself.
+ */
+export function baselineCut(calls: ReadonlyArray<BaselineCall>): BaselineCut {
+  const shifts: number[] = [];
+  for (let i = 0; i < calls.length - 1; i++) if (isBaselineShift(calls[i])) shifts.push(i);
+  return { skip: shifts.length > 0 ? shifts[shifts.length - 1] + 1 : 0, shifts };
 }

@@ -39,7 +39,7 @@ import {
 } from './effect/snapshotClient';
 import type { ToolCallInfo } from './types';
 import { isMutatingToolName } from '../shared/toolMutation';
-import { BASELINE_SHIFT_FILES, countLeadingBaselineShifts } from './baselineShift';
+import { baselineCut } from './baselineShift';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { loadDiffAggregateDefault, saveDiffAggregateDefault } from './effect/diffAggregatePref';
 
@@ -102,6 +102,9 @@ interface CallEntry {
   truncated?: boolean;
   /** Non-critical marker: EVERY file in this call is a test / docs file. */
   changeClass?: ChangeClass | null;
+  /** Shell command the call ran (from its tool input) — the baseline-shift
+   *  check reads it to spot rebase / pull / checkout calls. */
+  command?: string;
 }
 
 interface DiffViewerModalProps {
@@ -209,12 +212,28 @@ function toolCallDetail(toolCall: ToolCallInfo | undefined): string | undefined 
   return undefined;
 }
 
-function hydrateFullSubjects(calls: CallEntry[], toolCalls: ToolCallInfo[]): CallEntry[] {
+/** The shell command a tool call ran. Engines differ in shape: a string
+ *  (Claude `Bash`) or an argv array (Codex `["bash", "-lc", "…"]`). */
+function toolCallCommand(toolCall: ToolCallInfo | undefined): string | undefined {
+  const command = toolCall?.input.command;
+  if (typeof command === 'string' && command) return command;
+  if (Array.isArray(command) && command.every((w) => typeof w === 'string')) return command.join(' ');
+  return undefined;
+}
+
+/** Fill in what only the tool input knows: the full subject and the command. */
+function hydrateFromToolCalls(calls: CallEntry[], toolCalls: ToolCallInfo[]): CallEntry[] {
   const toolCallById = new Map(toolCalls.map((tc) => [tc.id, tc]));
   return calls.map((call) => {
-    const detail = toolCallDetail(toolCallById.get(call.key));
-    if (!detail) return call;
-    return { ...call, fullSubject: `[${call.toolName}] ${detail}` };
+    const toolCall = toolCallById.get(call.key);
+    const detail = toolCallDetail(toolCall);
+    const command = toolCallCommand(toolCall);
+    if (!detail && !command) return call;
+    return {
+      ...call,
+      ...(detail ? { fullSubject: `[${call.toolName}] ${detail}` } : {}),
+      ...(command ? { command } : {}),
+    };
   });
 }
 
@@ -286,7 +305,7 @@ export function resolveDiffCalls(
 ): CallEntry[] {
   const fromSnapshots = callsFromSnapshots(diffs);
   const resolved = fromSnapshots.length > 0 ? fromSnapshots : callsFromToolParams(toolCalls, cwd);
-  return hydrateFullSubjects(resolved, toolCalls);
+  return hydrateFromToolCalls(resolved, toolCalls);
 }
 
 /**
@@ -431,36 +450,32 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
   const [aggregateDefault, setAggregateDefault] = useState(() =>
     BrowserRuntime.runSync(loadDiffAggregateDefault().pipe(Effect.catchAll(() => Effect.succeed(false)))),
   );
-  // Escape hatch for the file-count heuristic below: a genuine wide codemod
-  // looks exactly like a branch switch by size alone, so the user can always
-  // pull the skipped calls back in. One switch for both views, so the call
+  // Escape hatch for the baseline-shift detection below: it reads the call's
+  // command, so `git pull && edit` in one call is skipped whole — the user can
+  // always pull the skipped calls back in. One switch for both views, so the call
   // list and the aggregate never disagree about what the turn consists of.
   const [includeBaselineShifts, setIncludeBaselineShifts] = useState(false);
 
   // Snapshot-backed calls, oldest first — the only ones a range can span
   // (legacy pseudo-calls are rebuilt from tool parameters and have no commit).
   const hashedCalls = useMemo(() => calls.filter((c) => c.hash), [calls]);
-  // base..head for the aggregate view. `base` is the OLDEST call's PARENT so
-  // that call's own changes are inside the range; null means the range starts
-  // at the empty tree (parentless day-root commit).
-  // Leading baseline shifts, counted regardless of whether they are currently
-  // being skipped — the meta bar needs the number either way to offer the undo.
-  const leadingBaselineShifts = useMemo(
-    () => countLeadingBaselineShifts(hashedCalls),
-    [hashedCalls],
-  );
-  // The calls the aggregate actually spans.
+  // Where the baseline last moved, computed regardless of whether the skip is
+  // currently applied — the meta bar needs the numbers either way to offer
+  // the undo. See baselineCut for which calls count and why.
+  const cut = useMemo(() => baselineCut(hashedCalls), [hashedCalls]);
+  // The calls the aggregate actually spans: everything after the last shift.
   const spannedCalls = useMemo(
-    () => (includeBaselineShifts ? hashedCalls : hashedCalls.slice(leadingBaselineShifts)),
-    [hashedCalls, includeBaselineShifts, leadingBaselineShifts],
+    () => (includeBaselineShifts ? hashedCalls : hashedCalls.slice(cut.skip)),
+    [hashedCalls, includeBaselineShifts, cut],
   );
-  // The per-call list hides the same leading shifts: opening the viewer on a
-  // 200-file branch switch buries the calls the user came to look at.
+  // The per-call list hides only the shift calls themselves: opening the
+  // viewer on a 200-file branch switch buries the calls the user came to look
+  // at, but authored calls before a mid-turn rebase are still real work.
   const listedCalls = useMemo(() => {
-    if (includeBaselineShifts || leadingBaselineShifts === 0) return calls;
-    const hidden = new Set(hashedCalls.slice(0, leadingBaselineShifts).map((c) => c.key));
+    if (includeBaselineShifts || cut.shifts.length === 0) return calls;
+    const hidden = new Set(cut.shifts.map((i) => hashedCalls[i].key));
     return calls.filter((c) => !hidden.has(c.key));
-  }, [calls, hashedCalls, includeBaselineShifts, leadingBaselineShifts]);
+  }, [calls, hashedCalls, includeBaselineShifts, cut]);
   // base..head for the aggregate view. `base` is the OLDEST spanned call's
   // PARENT so that call's own changes are inside the range; null means the
   // range starts at the empty tree (parentless day-root commit).
@@ -469,12 +484,12 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
   // the branch switch" is a real answer even when it is a single call.
   const range = useMemo(() => {
     if (spannedCalls.length === 0) return null;
-    if (spannedCalls.length < 2 && leadingBaselineShifts === 0) return null;
+    if (spannedCalls.length < 2 && cut.skip === 0) return null;
     return {
       base: spannedCalls[0].parent ?? null,
       head: spannedCalls[spannedCalls.length - 1].hash as string,
     };
-  }, [spannedCalls, leadingBaselineShifts]);
+  }, [spannedCalls, cut]);
   // Shown from two calls up (aggregating a single call would just restate it),
   // disabled when those calls carry no snapshots to diff between.
   const canShowAggregate = Boolean(cwd) && calls.length >= 2;
@@ -822,17 +837,15 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
             <div className="w-60 flex-shrink-0 border-r border-border overflow-y-auto">
               {/* Same never-silently rule as the aggregate bar: say what is
                   hidden and offer it back in place. */}
-              {leadingBaselineShifts > 0 && (
+              {cut.shifts.length > 0 && (
                 <button
                   onClick={() => setIncludeBaselineShifts((v) => !v)}
-                  data-tooltip={t('diffViewer.aggregateSkippedHint', {
-                    threshold: BASELINE_SHIFT_FILES,
-                  })}
+                  data-tooltip={t('diffViewer.aggregateSkippedHint')}
                   className="w-full px-3 py-1.5 border-b border-border text-left text-xs bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition-colors"
                 >
                   {includeBaselineShifts
-                    ? t('diffViewer.callsBaselineShown', { count: leadingBaselineShifts })
-                    : t('diffViewer.callsBaselineHidden', { count: leadingBaselineShifts })}
+                    ? t('diffViewer.callsBaselineShown', { count: cut.shifts.length })
+                    : t('diffViewer.callsBaselineHidden', { count: cut.shifts.length })}
                 </button>
               )}
               {listedCalls.map((call) => (
@@ -896,17 +909,15 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
                       </span>
                       {/* Never skip silently: the heuristic is a guess, so it
                           states what it dropped and offers the undo inline. */}
-                      {leadingBaselineShifts > 0 && (
+                      {cut.skip > 0 && (
                         <button
                           onClick={() => setIncludeBaselineShifts((v) => !v)}
-                          data-tooltip={t('diffViewer.aggregateSkippedHint', {
-                            threshold: BASELINE_SHIFT_FILES,
-                          })}
+                          data-tooltip={t('diffViewer.aggregateSkippedHint')}
                           className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25 transition-colors"
                         >
                           {includeBaselineShifts
-                            ? t('diffViewer.aggregateBaselineIncluded', { count: leadingBaselineShifts })
-                            : t('diffViewer.aggregateBaselineSkipped', { count: leadingBaselineShifts })}
+                            ? t('diffViewer.aggregateBaselineIncluded', { count: cut.skip })
+                            : t('diffViewer.aggregateBaselineSkipped', { count: cut.skip })}
                         </button>
                       )}
                       {activeStats && (activeStats.additions > 0 || activeStats.deletions > 0) && (

@@ -40,6 +40,8 @@ import {
 import type { ToolCallInfo } from './types';
 import { isMutatingToolName } from '../shared/toolMutation';
 import { BASELINE_SHIFT_FILES, countLeadingBaselineShifts } from './baselineShift';
+import { BrowserRuntime } from '@cockpit/effect-runtime';
+import { loadDiffAggregateDefault, saveDiffAggregateDefault } from './effect/diffAggregatePref';
 
 // Layout mirrors the Explorer "History" tab: a commit list on the left
 // (one entry per tool call = one shadow-git snapshot commit), and a
@@ -401,9 +403,14 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
   }, [snapshotsQ, toolCalls, cwd]);
 
   // 汇总 — one net diff across every call instead of one call at a time.
-  // Pane-local like the density / view-mode toggles; opening the viewer always
-  // starts per-call, because "what did THIS call do" is the common question.
+  // The toggle itself is per-viewing; where a viewer STARTS is the remembered
+  // 默认汇总 switch next to it (off unless chosen: "what did THIS call do" is
+  // the common question). Two controls for the same reason as full width — a
+  // passing look at the net diff never silently becomes the default.
   const [aggregate, setAggregate] = useState(false);
+  const [aggregateDefault, setAggregateDefault] = useState(() =>
+    BrowserRuntime.runSync(loadDiffAggregateDefault().pipe(Effect.catchAll(() => Effect.succeed(false)))),
+  );
   // Escape hatch for the file-count heuristic below: a genuine wide codemod
   // looks exactly like a branch switch by size alone, so the user can always
   // pull the skipped calls back in. One switch for both views, so the call
@@ -457,6 +464,24 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
   useEffect(() => {
     if (aggregate && !range) setAggregate(false);
   }, [aggregate, range]);
+  // Apply the default once, at the first moment 汇总 is actually possible —
+  // not at mount: calls are rebuilt from tool params (no hashes, no range)
+  // until the snapshot query lands, and the effect above would immediately
+  // undo a mount-time `true`. Once only, so a later toggle is never fought.
+  const aggregateDefaultAppliedRef = useRef(false);
+  useEffect(() => {
+    if (aggregateDefaultAppliedRef.current || !range) return;
+    aggregateDefaultAppliedRef.current = true;
+    if (aggregateDefault) setAggregate(true);
+  }, [range, aggregateDefault]);
+  // Flipping the default also applies it to what is on screen, matching the
+  // open-full switch: the press should visibly do something.
+  const handleToggleAggregateDefault = useCallback(() => {
+    const next = !aggregateDefault;
+    setAggregateDefault(next);
+    if (range) setAggregate(next);
+    BrowserRuntime.runSync(saveDiffAggregateDefault(next).pipe(Effect.catchAll(() => Effect.void)));
+  }, [aggregateDefault, range]);
 
   const rangeQ = useEffectQuery(
     aggregate && cwd && range
@@ -715,12 +740,15 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
             )}
             {/* 汇总: the whole turn's net diff. A two-state toggle (same shape
                 as the Explorer history tab's 对比) — no selection step, no
-                confirm: one click loads, one click returns. */}
+                confirm: one click loads, one click returns. An icon (the same
+                Layers glyph the aggregate meta bar uses) so the text chip next
+                to it is unambiguously the remembered default, not this. */}
             {canShowAggregate && (
               <button
                 onClick={() => setAggregate((v) => !v)}
                 disabled={aggregateDisabled}
                 aria-pressed={aggregate}
+                aria-label={t('diffViewer.aggregate')}
                 title={
                   aggregateDisabled
                     ? t('diffViewer.aggregateUnavailable')
@@ -728,15 +756,31 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
                       ? t('diffViewer.aggregateOff')
                       : t('diffViewer.aggregateOn')
                 }
-                className={`ml-0.5 px-2 py-0.5 text-xs rounded border transition-colors ${
+                className={`p-1 rounded transition-colors ${
                   aggregateDisabled
-                    ? 'border-border text-foreground-subtle opacity-60 cursor-not-allowed'
+                    ? 'text-foreground-subtle opacity-60 cursor-not-allowed'
                     : aggregate
-                      ? 'bg-brand text-white border-brand'
-                      : 'border-border text-muted-foreground hover:text-foreground hover:bg-hover'
+                      ? 'bg-brand text-white'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-hover'
                 }`}
               >
-                {t('diffViewer.aggregate')}
+                <Layers className="w-4 h-4" />
+              </button>
+            )}
+            {/* Where a viewer starts: per-call or 汇总. Only alongside the 汇总
+                button — on a single-call diff there is nothing it would set. */}
+            {canShowAggregate && (
+              <button
+                onClick={handleToggleAggregateDefault}
+                aria-pressed={aggregateDefault}
+                title={aggregateDefault ? t('diffViewer.openAggregateOn') : t('diffViewer.openAggregateOff')}
+                className={`ml-0.5 px-2 py-0.5 text-xs rounded border transition-colors ${
+                  aggregateDefault
+                    ? 'bg-brand text-white border-brand'
+                    : 'border-border text-muted-foreground hover:text-foreground hover:bg-hover'
+                }`}
+              >
+                {t('diffViewer.openAggregate')}
               </button>
             )}
           </div>

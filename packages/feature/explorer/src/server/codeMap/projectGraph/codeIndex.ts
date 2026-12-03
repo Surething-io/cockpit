@@ -134,6 +134,8 @@ export interface IndexedSymbol extends SymbolAddr {
   bodyLine?: number;
   /** See `ExtractedSymbol.boundNames`. */
   boundNames?: string[];
+  /** See `ExtractedSymbol.static`. */
+  static?: true;
 }
 
 type IntraEdge = IndexedFile['intraCalls'][number];
@@ -338,6 +340,7 @@ function flattenSymbols(filePath: string, syms: ExtractedSymbol[]): IndexedSymbo
         declLine: s.declLine,
         params: s.params,
         ...(s.boundNames ? { boundNames: s.boundNames } : {}),
+        ...(s.static ? { static: true as const } : {}),
       });
       walk(s.children);
     }

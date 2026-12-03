@@ -377,8 +377,10 @@ function resolveCallForm(
   // W1's precondition: bindings must be readable from the source. Inside
   // `with` or a function calling eval they are not — whatever the call
   // resolves to is a guess.
-  if (call.dynamicScope) {
-    const { dynamicScope: _dynamic, ...readable } = call;
+  // Likewise when the name or member the call goes through is written in the
+  // file: it may not hold the declaration when the call runs.
+  if (call.dynamicScope || call.written) {
+    const { dynamicScope: _dynamic, written: _written, ...readable } = call;
     return resolveCallForm(readable, from, fromFile, allFiles, _ctx)
       .map(r => (r.kind === 'symbol' ? { ...r, byName: true as const } : r));
   }
@@ -422,12 +424,11 @@ function resolveCallForm(
       allFiles,
     );
     if (sym) {
-      return [
-        {
-          kind: 'symbol',
-          addr: { filePath: sym.filePath, qualifiedName: sym.qualifiedName },
-        },
-      ];
+      // A class receiver reaches its static members; an instance member through
+      // the class itself is not provable (W3 holds for the static side only).
+      const parentQname = sym.qualifiedName.slice(0, Math.max(0, sym.qualifiedName.lastIndexOf('>')));
+      const parent = parentQname ? allFiles.get(sym.filePath)?.symbolsByQname.get(parentQname) : undefined;
+      return [toSymbol(sym, parent?.kind === 'class' && !sym.static)];
     }
     // Receiver is a real project import but the method itself
     // didn't resolve — visibility-only METHOD pin.
@@ -448,10 +449,12 @@ function resolveCallForm(
   //   CR3 `super.m()`, `this.x.m()`, `make().m()` — the receiver's type is
   //                          unknown: every method named `m` here, byName.
   if (call.receiverKind === 'this') {
-    // W2: `this` bound (per the syntax tree) to an indexed owner that has m → exact.
-    // Otherwise the owner is unknown here: same-named methods, as guesses.
+    // W2: `this` bound (per the syntax tree) to an indexed owner that has m on
+    // the same side (static `this` → static m, instance `this` → instance m) →
+    // exact. Otherwise the owner or side is unknown here: same-named methods, as guesses.
     const own = call.thisOwner
-      ? local.find(s => s.qualifiedName === `${call.thisOwner}>${call.calleeName}` && s.kind === 'method')
+      ? local.find(s => s.qualifiedName === `${call.thisOwner}>${call.calleeName}` && s.kind === 'method'
+        && Boolean(s.static) === Boolean(call.thisStatic))
       : undefined;
     return own ? [toSymbol(own)] : methodsNamed().map(s => toSymbol(s, true));
   }

@@ -96,6 +96,8 @@ export interface ExtractedSymbol {
    *  make()`): `name` is then the pattern text, and these are the names other
    *  files import, so name lookups register the symbol under each of them. */
   boundNames?: string[];
+  /** A `static` class member: reached through the class, not its instances. */
+  static?: true;
 }
 
 /* Note: the legacy `SymbolChange` / `FileSymbolDiff` / `SymbolChangeKind`

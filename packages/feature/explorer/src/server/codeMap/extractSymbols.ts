@@ -204,21 +204,26 @@ function extractClassMembers(body: Node | null, parentQname: string): ExtractedS
     const m = body.namedChild(i);
     if (!m) continue;
     if (m.type === 'method_definition') {
-      out.push(
+      out.push(withStatic(m,
         makeSymbol(m, nameOf(m), 'method', parentQname, [], extractParams(m)),
-      );
+      ));
     } else if (m.type === 'public_field_definition') {
       const value = m.childForFieldName('value');
       if (value && (value.type === 'arrow_function' || value.type === 'function_expression')) {
         // Arrow-as-field methods carry params on the value node, not
         // the field-definition wrapper.
-        out.push(
+        out.push(withStatic(m,
           makeSymbol(m, nameOf(m), 'method', parentQname, [], extractParams(value)),
-        );
+        ));
       }
     }
   }
   return out;
+}
+
+/** Marks a symbol made from a `static` class member. */
+function withStatic(member: Node, symbol: ExtractedSymbol): ExtractedSymbol {
+  return member.children.some(c => c?.type === 'static') ? { ...symbol, static: true } : symbol;
 }
 
 /** Recognize function-valued wrappers by their import binding, not just a

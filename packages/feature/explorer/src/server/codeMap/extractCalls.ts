@@ -99,6 +99,13 @@ export interface RawCall {
    *  calls `eval` directly — where bindings cannot be read from the source:
    *  whatever it resolves to is a guess. */
   dynamicScope?: true;
+  /** For `this.m()`: `this` is the class itself (a static method, static field
+   *  or static block), so it reaches static members only. */
+  thisStatic?: true;
+  /** The name or member the call goes through is written somewhere in the file
+   *  (`m = …`, `o.m = …`, `this.m = …`, `m++`), so it may not hold the
+   *  declaration when the call runs: whatever it resolves to is a guess. */
+  written?: true;
 }
 
 // Re-exports are now modelled as ImportBindings with `isReexport: true`
@@ -146,7 +153,12 @@ export interface RawCall {
 export function extractRawCalls(root: Node): RawCall[] {
   const out: RawCall[] = [];
   const bindings = new Map<string, ReadonlySet<string>>(); // per extraction: each scope computed once
-  const evalScopes = new Map<string, boolean>(); // per extraction: does a function call eval directly
+  const evalScopes = new Map<string, boolean>(); // per extraction: does a scope call eval directly
+  const writeSets = writtenNames(root); // per extraction: names and `x.m` members assigned anywhere
+  const writes = {
+    names: writeSets.names,
+    member: (object: string, key: string) => writeSets.members.has(`${object}.${key}`) || writeSets.members.has(`${object}.*`),
+  };
   function visit(node: Node) {
     // JS/TS: `foo()` / `obj.bar()` — node type is `call_expression`.
     // Python: same concept, different node type (`call`). Both expose
@@ -159,8 +171,13 @@ export function extractRawCalls(root: Node): RawCall[] {
         const receiverName = receiverRootName(fn);
         const receiverKind = receiverName ? undefined : receiverKindOf(fn);
         const bare = fn?.type === 'identifier';
-        const thisOwner = receiverKind === 'this' ? thisOwnerOf(node) : undefined;
+        const thisBinding = receiverKind === 'this' ? thisBindingOf(node) : undefined;
+        const thisOwner = thisBinding?.owner;
         const receiverDepth = receiverName ? memberDepth(fn) : undefined;
+        const written = bare ? writes.names.has(name)
+          : receiverName ? (receiverDepth === 1 && writes.member(receiverName, name)) || writes.names.has(receiverName)
+            : receiverKind === 'this' ? writes.member('this', name) || (!!thisOwner && writes.member(thisOwner, name))
+              : false;
         out.push({
           calleeName: name,
           line: node.startPosition.row + 1,
@@ -169,7 +186,9 @@ export function extractRawCalls(root: Node): RawCall[] {
           ...(bare && boundInEnclosingScope(node, name, bindings) ? { shadowed: true as const } : {}),
           ...(receiverName && boundInEnclosingScope(node, receiverName, bindings) ? { receiverShadowed: true as const } : {}),
           ...(thisOwner ? { thisOwner } : {}),
+          ...(thisBinding?.isStatic ? { thisStatic: true as const } : {}),
           ...(inDynamicScope(node, evalScopes) ? { dynamicScope: true as const } : {}),
+          ...(written ? { written: true as const } : {}),
         });
       }
     } else if (
@@ -192,6 +211,8 @@ export function extractRawCalls(root: Node): RawCall[] {
             }
             : boundInEnclosingScope(node, name, bindings) ? { shadowed: true as const } : {}),
           ...(inDynamicScope(node, evalScopes) ? { dynamicScope: true as const } : {}),
+          ...((member ? writes.names.has(member.root) || (member.depth === 1 && writes.member(member.root, name)) : writes.names.has(name))
+            ? { written: true as const } : {}),
         });
       }
     }
@@ -270,6 +291,8 @@ function receiverRootName(node: Node | null): string | undefined {
 //                       `for (… in / of …)` binding
 //   catch               its parameter
 //   class               a class's own name, inside the class
+//   enum body           its members' names, for the members' initializers
+//   function (non-arrow) the implicit `arguments`, in its parameters and body
 //
 // `var` also hoists out of nested blocks and for heads to the nearest function
 // or static block.
@@ -375,6 +398,39 @@ function declaredIn(statements: Node): string[] {
   return statements.namedChildren.flatMap(c => (c ? declarationNames(unwrapDeclaration(c)) : []));
 }
 
+/** The function whose parameter `node` decorates, when `node` is such a
+ *  decorator: `run(@d(m()) x)` — evaluated where the member is defined, outside
+ *  the function, with the outer bindings and the outer `this`. */
+function decoratedParamFunction(node: Node): Node | null {
+  if (node.type !== 'decorator') return null;
+  const param = node.parent;
+  if (param?.type !== 'required_parameter' && param?.type !== 'optional_parameter') return null;
+  const fn = param.parent?.parent;
+  return fn && FUNCTION_NODES.has(fn.type) ? fn : null;
+}
+
+/** Decorators on a function's parameters (see decoratedParamFunction). */
+function parameterDecorators(fn: Node): Node[] {
+  const params = fn.childForFieldName('parameters');
+  return (params?.namedChildren ?? []).flatMap(p => (p?.namedChildren ?? []).filter((c): c is Node => c?.type === 'decorator'));
+}
+
+/** (from, scope) pairs from `node` out to the module. A parameter decorator is
+ *  lifted out of its function: the walk resumes outside the function. Every
+ *  question about a call's position — bindings, `this`, dynamic scope — walks
+ *  this, so they agree on what is inside a member. */
+function* outward(node: Node): Generator<[Node, Node]> {
+  let from = node;
+  let cur = node.parent;
+  while (cur && cur.type !== 'program') {
+    const fn = decoratedParamFunction(cur);
+    if (fn) { from = fn; cur = fn.parent; continue; }
+    yield [from, cur];
+    from = cur;
+    cur = cur.parent;
+  }
+}
+
 /** Which part of a function / member its `from` child is: only the parameters
  *  and the body are inside it — a computed name is evaluated outside. */
 function memberPosition(fn: Node, from: Node): 'params' | 'body' | 'outside' {
@@ -409,6 +465,7 @@ function scopeBindings(scope: Node, part: ScopePart): string[] {
     return [
       ...parameterNames(scope.childForFieldName('parameters') ?? scope.childForFieldName('parameter')),
       ...(own ? [own.text] : []),
+      ...(scope.type === 'arrow_function' ? [] : ['arguments']), // an arrow sees the outer one
       ...(position === 'body' ? hoistedVarNames(scope.childForFieldName('body')) : []),
     ];
   }
@@ -425,6 +482,15 @@ function scopeBindings(scope: Node, part: ScopePart): string[] {
     }
     case 'for_in_statement':
       return forInDeclared(scope)?.names ?? [];
+    case 'enum_body':
+      // A member's name in every form: identifier, string, escaped string, computed string.
+      return scope.namedChildren.flatMap(c => {
+        const name = c?.type === 'enum_assignment' ? c.namedChild(0) : c;
+        if (!name) return [];
+        if (name.type === 'property_identifier' || name.type === 'identifier') return [name.text];
+        const value = constantString(name);
+        return value !== undefined ? [value] : [];
+      });
     case 'catch_clause': {
       const param = scope.childForFieldName('parameter');
       return param ? patternBindingNames(param) : [];
@@ -447,8 +513,7 @@ function scopeBindings(scope: Node, part: ScopePart): string[] {
  *  scope, and for a function or class on whether the call is in its body — so
  *  each scope is scanned once, not once per call inside it. */
 function boundInEnclosingScope(node: Node, name: string, cache: Map<string, ReadonlySet<string>>): boolean {
-  for (let from: Node = node, cur = node.parent; cur && cur.type !== 'program'; from = cur, cur = cur.parent) {
-    const scope = cur;
+  for (const [from, scope] of outward(node)) {
     // scopeBindings is a function of (scope, part) only, so that pair is the key.
     const part = scopePart(scope, from);
     const key = `${scope.startIndex}:${scope.endIndex}:${scope.type}:${part}`;
@@ -477,36 +542,160 @@ function isDirectEvalCallee(callee: Node | null): boolean {
   return cur?.type === 'identifier' && cur.text === 'eval';
 }
 
-/** A direct `eval(…)` call in a var scope — its parameters or its body, not
- *  in nested functions (a default parameter's eval sees the parameter scope). */
-function callsEvalDirectly(scope: Node): boolean {
+/** A direct `eval(…)` call in a var scope — in its parameters only, or in its
+ *  parameters and body — not in nested functions (a nested member's computed
+ *  name and its parameter decorators are evaluated here, so they count) and
+ *  not in this scope's own parameter decorators (evaluated outside it). */
+function callsEvalDirectly(scope: Node, part: 'params' | 'all'): boolean {
   const visit = (n: Node): boolean => {
     if (n.type === 'call_expression' && isDirectEvalCallee(n.childForFieldName('function'))) return true;
     return n.namedChildren.some(c => {
       if (!c || c.type === 'class_static_block') return false; // its own var scope
+      if (decoratedParamFunction(c)) return false;             // evaluated outside its function
       // A nested function's parameters and body are its own scope; what it
-      // evaluates outside them (a computed name) runs here — memberPosition, as
-      // for bindings and `this`.
-      if (FUNCTION_NODES.has(c.type)) return c.namedChildren.some(p => !!p && memberPosition(c, p) === 'outside' && visit(p));
+      // evaluates outside them (a computed name, parameter decorators) runs here.
+      if (FUNCTION_NODES.has(c.type)) {
+        return c.namedChildren.some(p => !!p && memberPosition(c, p) === 'outside' && visit(p))
+          || parameterDecorators(c).some(visit);
+      }
       return visit(c);
     });
   };
-  // The scope's own parameters and body (and, for a member, nothing outside them).
-  return scope.namedChildren.some(c => !!c && (!FUNCTION_NODES.has(scope.type) || memberPosition(scope, c) !== 'outside') && visit(c));
+  if (!FUNCTION_NODES.has(scope.type)) return scope.namedChildren.some(c => !!c && visit(c));
+  return scope.namedChildren.some(c => {
+    if (!c) return false;
+    const position = memberPosition(scope, c);
+    return position !== 'outside' && (part === 'all' || position === 'params') && visit(c);
+  });
 }
 
-/** Inside `with`, or inside a function that calls eval directly: bindings there
- *  cannot be read from the source (memoised per function in `cache`). */
+/** Inside `with`, or where a direct eval can reach: a function's parameters see
+ *  an eval in the parameters; its body sees one in the parameters or the body;
+ *  a computed name or decorator sees neither (memoised per scope and part). */
 function inDynamicScope(node: Node, cache: Map<string, boolean>): boolean {
-  for (let cur = node.parent; cur && cur.type !== 'program'; cur = cur.parent) {
+  for (const [from, cur] of outward(node)) {
     if (cur.type === 'with_statement') return true;
     if (!VAR_SCOPE_NODES.has(cur.type)) continue;
-    const key = `${cur.startIndex}:${cur.endIndex}:${cur.type}`;
+    const position = FUNCTION_NODES.has(cur.type) ? memberPosition(cur, from) : 'body';
+    if (position === 'outside') continue;
+    const part = position === 'params' ? 'params' : 'all';
+    const key = `${cur.startIndex}:${cur.endIndex}:${cur.type}:${part}`;
     let hit = cache.get(key);
-    if (hit === undefined) { hit = callsEvalDirectly(cur); cache.set(key, hit); }
+    if (hit === undefined) { hit = callsEvalDirectly(cur, part); cache.set(key, hit); }
     if (hit) return true;
   }
   return false;
+}
+
+/** The value of a string literal or a substitution-free template, exactly as
+ *  the engine reads it, or undefined when that cannot be proven (a
+ *  substitution, an escape this does not decode, one that is a syntax error).
+ *  callResolution.test.ts checks every escape form against the engine. */
+export function constantString(node: Node | null): string | undefined {
+  if (!node) return undefined;
+  if (node.type === 'computed_property_name') return constantString(node.namedChild(0));
+  if (node.type !== 'string' && node.type !== 'template_string') return undefined;
+  const template = node.type === 'template_string';
+  let out = '';
+  for (const c of node.namedChildren) {
+    if (!c) continue;
+    if (c.type === 'string_fragment') { out += c.text; continue; }
+    if (c.type !== 'escape_sequence') return undefined; // a template substitution: not constant
+    const decoded = decodeEscape(c.text, template);
+    if (decoded === undefined) return undefined;
+    out += decoded;
+  }
+  return out;
+}
+
+const SIMPLE_ESCAPES: Readonly<Record<string, string>> = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v' };
+
+/** One escape token (`\` + its body) per ECMAScript, or undefined when the
+ *  token is not a valid escape there (templates allow no legacy octal). */
+function decodeEscape(token: string, template: boolean): string | undefined {
+  const body = token.slice(1);
+  const c = body[0];
+  if (c === undefined) return undefined;
+  if (body === '\n' || body === '\r' || body === '\r\n' || body === ' ' || body === ' ') return ''; // line continuation
+  if (c === 'u') {
+    const m = /^u(?:\{([0-9a-fA-F]+)\}|([0-9a-fA-F]{4}))$/.exec(body);
+    if (!m) return undefined;
+    const cp = parseInt(m[1] ?? m[2]!, 16);
+    return cp <= 0x10ffff ? String.fromCodePoint(cp) : undefined;
+  }
+  if (c === 'x') {
+    const m = /^x([0-9a-fA-F]{2})$/.exec(body);
+    return m ? String.fromCharCode(parseInt(m[1]!, 16)) : undefined;
+  }
+  if (c >= '0' && c <= '9') {
+    if (body === '0') return '\0';
+    if (template) return undefined; // legacy octal, \8 and \9 are syntax errors in a template
+    if (c === '8' || c === '9') return body;
+    const m = /^([0-3][0-7]{0,2}|[4-7][0-7]?)([\s\S]*)$/.exec(body);
+    return m ? String.fromCharCode(parseInt(m[1]!, 8)) + m[2] : undefined;
+  }
+  if (body.length !== 1) return undefined;
+  return SIMPLE_ESCAPES[c] ?? c; // `\'` → `'`, `\q` → `q`
+}
+
+/** Wrappers with no runtime effect: parentheses and type-only syntax. */
+const NO_RUNTIME_WRAPPERS = new Set(['parenthesized_expression', 'as_expression', 'satisfies_expression', 'non_null_expression', 'type_assertion']);
+
+/** The expression inside every no-runtime wrapper (`(x)`, `x as T`, `<T>x`, `x!`). */
+function unwrapExpression(node: Node | null): Node | null {
+  let cur = node;
+  while (cur && NO_RUNTIME_WRAPPERS.has(cur.type)) {
+    cur = cur.type === 'type_assertion' ? cur.namedChild(cur.namedChildCount - 1) : cur.namedChild(0);
+  }
+  return cur;
+}
+
+/** Names and one-level members (`x.m`, `this.m`) written anywhere in the file:
+ *  every target of an assignment, compound assignment, `++` / `--` or a bare
+ *  `for (… in / of …)` head, through every target form — parentheses, type
+ *  wrappers, array and object patterns with defaults and rests, `x.m`,
+ *  `x["m"]`. A computed key (`x[k] = …`) may write any member: `x.*`. */
+function writtenNames(root: Node): { names: Set<string>; members: Set<string> } {
+  const names = new Set<string>();
+  const members = new Set<string>();
+  const record = (written: Node | null): void => {
+    const target = unwrapExpression(written);
+    if (!target) return;
+    switch (target.type) {
+      case 'identifier': case 'shorthand_property_identifier_pattern':
+        names.add(target.text); return;
+      case 'member_expression': case 'subscript_expression': {
+        const object = unwrapExpression(target.childForFieldName('object'));
+        if (object?.type !== 'identifier' && object?.type !== 'this') return;
+        const key = target.type === 'member_expression'
+          ? target.childForFieldName('property')?.text
+          : constantString(target.childForFieldName('index'));
+        members.add(`${object.text}.${key ?? '*'}`);
+        return;
+      }
+      case 'array_pattern':
+        for (const c of target.namedChildren) record(c);
+        return;
+      case 'object_pattern':
+        for (const c of target.namedChildren) {
+          if (!c) continue;
+          if (c.type === 'pair_pattern') record(c.childForFieldName('value'));
+          else if (c.type === 'object_assignment_pattern') record(c.childForFieldName('left'));
+          else record(c);
+        }
+        return;
+      case 'assignment_pattern': record(target.childForFieldName('left')); return;
+      case 'rest_pattern': record(target.namedChild(0)); return;
+    }
+  };
+  const visit = (n: Node) => {
+    if (n.type === 'assignment_expression' || n.type === 'augmented_assignment_expression') record(n.childForFieldName('left'));
+    else if (n.type === 'update_expression') record(n.childForFieldName('argument'));
+    else if (n.type === 'for_in_statement' && !n.childForFieldName('kind')) record(n.childForFieldName('left'));
+    for (const c of n.namedChildren) if (c) visit(c);
+  };
+  visit(root);
+  return { names, members };
 }
 
 // ---------------------------------------------------------------------------
@@ -547,30 +736,35 @@ function classOwner(classBody: Node | null): string | undefined {
 /** Arrows pass `this` through; inside a member's parameters or body, a class
  *  member binds its class and an object method its object; a field value and
  *  a static block bind the class; a plain function binds its own `this`
- *  (unknown here). A computed name, a decorator and `extends` are evaluated
- *  outside the member, with the outer `this` — the walk goes on past them. */
-function thisOwnerOf(node: Node): string | undefined {
-  for (let from: Node = node, cur = node.parent; cur && cur.type !== 'program'; from = cur, cur = cur.parent) {
+ *  (unknown here). A computed name, a member or parameter decorator and
+ *  `extends` are evaluated outside the member, with the outer `this` — the walk
+ *  goes on past them. `isStatic`: `this` is the class itself (static member,
+ *  static field, static block), not an instance. */
+function thisBindingOf(node: Node): { owner?: string; isStatic: boolean } | undefined {
+  const isStaticMember = (member: Node) => member.children.some(c => c?.type === 'static');
+  for (const [from, cur] of outward(node)) {
     if (cur.type === 'arrow_function') continue;
     if (OWN_THIS_FUNCTIONS.has(cur.type)) {
       if (memberPosition(cur, from) === 'outside') continue;
       // `{ a: function () { this.m() } }`: a function-valued property is a method of its object.
       const pair = cur.parent;
       if (pair?.type === 'pair' && sameNode(pair.childForFieldName('value'), cur) && pair.parent?.type === 'object') {
-        return indexedObjectName(pair.parent);
+        return { owner: indexedObjectName(pair.parent), isStatic: false };
       }
       return undefined;
     }
     if (cur.type === 'method_definition') {
       if (memberPosition(cur, from) === 'outside') continue; // computed name
       const container = cur.parent;
-      return container?.type === 'object' ? indexedObjectName(container) : classOwner(container);
+      return container?.type === 'object'
+        ? { owner: indexedObjectName(container), isStatic: false }
+        : { owner: classOwner(container), isStatic: isStaticMember(cur) };
     }
     if (cur.type === 'public_field_definition' || cur.type === 'field_definition') {
-      if (sameNode(cur.childForFieldName('value'), from)) return classOwner(cur.parent);
+      if (sameNode(cur.childForFieldName('value'), from)) return { owner: classOwner(cur.parent), isStatic: isStaticMember(cur) };
       continue; // computed field name
     }
-    if (cur.type === 'class_static_block') return classOwner(cur.parent);
+    if (cur.type === 'class_static_block') return { owner: classOwner(cur.parent), isStatic: true };
     // class_body reached from a decorator, class_heritage: outside any member.
   }
   return undefined;

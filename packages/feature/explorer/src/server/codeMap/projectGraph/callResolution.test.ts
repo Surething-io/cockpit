@@ -15,12 +15,20 @@
  *       and eval forms or positions not listed here;
  *   W2  `this.m()` where the syntax tree binds `this` to a top-level class or
  *       object literal (method, function-valued property, field value, static
- *       block — never through a computed name, decorator or `extends`) that has
- *       a method `m`;
+ *       block — never through a computed name, a member or parameter decorator
+ *       or `extends`) that has a method `m` on the same side — static `this`
+ *       (static method, static field, static block) reaches only static
+ *       members, instance `this` only instance members;
  *   W3  `imp.m()` where `imp` is a runtime import binding (never `import type`
  *       or `{ type m }`: those bind no value, so nothing is called through
  *       them) that no enclosing scope shadows, and the chain is one level deep;
  *   W4  bare `m()` resolved through a runtime import, under W1's preconditions.
+ *
+ * Every rule also needs the binding it resolves through to be the declared
+ * one: a name or member written anywhere in the file (`m = …`, `o.m = …`,
+ * `this.m = …`, `m++`) may hold something else when the call runs, so a call
+ * through it is a guess. Writes from other files are outside the model. An
+ * import receiver that is a class reaches only its static members exactly.
  *
  * Anything else that matches by name is a guess, labelled `byName` (CR3:
  * `this.x.m()`, `make().m()`, `super.m()`, an unknown `this`, a dynamic
@@ -40,7 +48,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getCodeIndex, invalidateIndex } from './codeIndex';
 import { getServerParser } from './serverTreeSitter';
-import { DECLARATION_BINDINGS, extractRawCalls } from '../extractCalls';
+import { DECLARATION_BINDINGS, constantString, extractRawCalls } from '../extractCalls';
 
 let cwd: string;
 async function write(file: string, content: string) {
@@ -359,6 +367,7 @@ describe('call resolution contract (CR1–CR4)', () => {
     { row: 'field value', code: 'class P {\n  v = m();\n}', call: 'm', shadowed: false },
     { row: 'decorator, parameter m', code: 'class P {\n  @d(m()) run(m: any) { return m; }\n}', call: 'm', shadowed: false },
     { row: 'extends', code: 'class P extends m() {}', call: 'm', shadowed: false },
+    { row: 'parameter decorator, parameter m', code: 'class P {\n  run(@d(m()) m: any) { return m; }\n}', call: 'm', shadowed: false },
     // CR2 — which indexed object (if any) `this` is bound to.
     { row: 'method body', code: 'class C {\n  k() { return 1; }\n  run() { this.k(); }\n}', call: 'k', thisOwner: 'C' },
     { row: 'default parameter', code: 'class C {\n  k() { return 1; }\n  run(x = this.k()) { return x; }\n}', call: 'k', thisOwner: 'C' },
@@ -368,6 +377,7 @@ describe('call resolution contract (CR1–CR4)', () => {
     { row: 'computed field name (module this)', code: 'class C {\n  k() { return 1; }\n  [this.k()] = 1;\n}', call: 'k', thisOwner: undefined },
     { row: 'decorator (module this)', code: 'class C {\n  k() { return 1; }\n  @d(this.k()) run() {}\n}', call: 'k', thisOwner: undefined },
     { row: 'extends (module this)', code: 'class C extends this.k() {}', call: 'k', thisOwner: undefined },
+    { row: 'parameter decorator (module this)', code: 'class C {\n  k() { return 1; }\n  run(@d(this.k()) x: any) { return x; }\n}', call: 'k', thisOwner: undefined },
     { row: 'computed key of an object nested in a method', code: 'class C {\n  k() { return 1; }\n  run() { return { [this.k()]() {} }; }\n}', call: 'k', thisOwner: 'C' },
     { row: 'object method', code: 'const o = {\n  k() { return 1; },\n  run() { return this.k(); },\n};', call: 'k', thisOwner: 'o' },
     { row: 'object computed key (module this)', code: 'const o = {\n  k() { return 1; },\n  [this.k()]() {},\n};', call: 'k', thisOwner: undefined },
@@ -695,6 +705,226 @@ describe('call resolution contract (CR1–CR4)', () => {
     ].join('\n'));
     const file = (await getCodeIndex(cwd)).files.get('self.ts')!;
     expect(file.intraCalls.map(e => `${e.from} -> ${e.to}${e.byName ? ' ~' : ''}`)).toEqual([]);
+  });
+  it('dynamic scope follows member position: a body eval does not reach names, decorators or defaults', async () => {
+    // [code, grammar, dynamic] — the call to m sits where the row says; the eval where it says.
+    const rows: Array<[string, 'typescript' | 'javascript', boolean]> = [
+      ['class K { [m()]() { eval("1"); } }', 'javascript', false],
+      ['const o = { [m()]() { eval("1"); } }', 'javascript', false],
+      ['declare function d(x: unknown): any;\nclass K { run(@d(m()) x: any) { eval("1"); } }', 'typescript', false],
+      ['class K { run(x = m()) { eval("1"); } }', 'javascript', false],
+      ['class K { run() { eval("1"); return m(); } }', 'javascript', true],
+      ['class K { run(x = eval("1"), y = m()) { return y; } }', 'javascript', true],
+      ['class K { run(x = eval("1")) { return m(); } }', 'javascript', true],
+    ];
+    const wrong: string[] = [];
+    for (const [code, grammar, dynamic] of rows) {
+      const call = await callIn(code, 'm', grammar);
+      if (!call) { wrong.push(`${code}: no call`); continue; }
+      if (Boolean(call.dynamicScope) !== dynamic) wrong.push(`${code}: dynamicScope=${Boolean(call.dynamicScope)}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('W1: implicit bindings — a non-arrow function binds `arguments`, an enum body binds its members', async () => {
+    const rows: Array<[string, string, 'typescript' | 'javascript', boolean]> = [
+      ['function arguments() { return 1; }\nexport function f() { return arguments(); }', 'arguments', 'javascript', true],
+      ['function arguments() { return 1; }\nexport function f() { return (() => arguments())(); }', 'arguments', 'javascript', true],
+      ['function arguments() { return 1; }\nexport const g = () => arguments();', 'arguments', 'javascript', false],
+      ['function arguments() { return 1; }\nexport class K { run() { return arguments(); } }', 'arguments', 'javascript', true],
+      ['export enum E { m = 1, n = m() }', 'm', 'typescript', true],
+      ['export enum E { a = m() }', 'm', 'typescript', false],
+    ];
+    const wrong: string[] = [];
+    for (const [code, name, grammar, shadowed] of rows) {
+      const call = await callIn(code, name, grammar);
+      if (!call) { wrong.push(`${code}: no call`); continue; }
+      if (Boolean(call.shadowed) !== shadowed) wrong.push(`${code}: shadowed=${Boolean(call.shadowed)}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('a name or member written in the file is not provably the declared one: calls through it are guesses', async () => {
+    await write('lib.js', 'export const api = { f() { return 1; }, g() { return 2; } };\n');
+    await write('reassign.js', [
+      "import { api } from './lib';",
+      'function m() { return 1; }',
+      'function n() { return 2; }',
+      'function p() { return 3; }',
+      'export function swap() { m = () => 0; p++; }',
+      'export function callM() { return m(); }',
+      'export function callN() { return n(); }',
+      'export function callP() { return p(); }',
+      'export const o = {',
+      '  a() { return 1; },',
+      '  b() { return this.a(); },',
+      '  c() { return 2; },',
+      '  d() { return this.c(); },',
+      '};',
+      'o.a = () => 0;',
+      'export class C {',
+      '  constructor() { this.k = () => 0; }',
+      '  k() { return 1; }',
+      '  j() { return 2; }',
+      '  run() { return this.k(); }',
+      '  run2() { return this.j(); }',
+      '}',
+      'api.f = () => 0;',
+      'export function useF() { return api.f(); }',
+      'export function useG() { return api.g(); }',
+    ].join('\n'));
+    const file = (await getCodeIndex(cwd)).files.get('reassign.js')!;
+    expect(file.intraCalls.map(e => `${e.from} -> ${e.to}${e.byName ? ' ~' : ''}`).sort()).toEqual([
+      'C>run -> C>k ~',
+      'C>run2 -> C>j',
+      'callM -> m ~',
+      'callN -> n',
+      'callP -> p ~',
+      'o>b -> o>a ~',
+      'o>d -> o>c',
+    ]);
+    expect(file.outgoingCalls.map(e => `${e.from} -> ${e.to.filePath}#${e.to.qualifiedName}${e.byName ? ' ~' : ''}`).sort()).toEqual([
+      'useF -> lib.js#api>f ~',
+      'useG -> lib.js#api>g',
+    ]);
+  });
+
+  it('W2 / W3: static and instance members are different sides; only the same side is exact', async () => {
+    await write('lib.ts', 'export class K {\n  static s() { return 1; }\n  i() { return 2; }\n}\n');
+    await write('sides.ts', [
+      "import { K } from './lib';",
+      'export class S {',
+      '  static make() { return this.build(); }',
+      '  static build() { return 1; }',
+      '  inst() { return this.helper(); }',
+      '  helper() { return 2; }',
+      '  bad() { return this.build(); }',
+      '  static bad2() { return this.helper(); }',
+      '  static v = this.build();',
+      '  w = this.helper();',
+      '  static { this.build(); }',
+      '}',
+      'export function a() { return K.s(); }',
+      'export function b() { return K.i(); }',
+    ].join('\n'));
+    const file = (await getCodeIndex(cwd)).files.get('sides.ts')!;
+    expect(file.intraCalls.map(e => `${e.from} -> ${e.to}${e.byName ? ' ~' : ''}`).sort()).toEqual([
+      'S -> S>build',
+      'S -> S>helper',
+      'S>bad -> S>build ~',
+      'S>bad2 -> S>helper ~',
+      'S>inst -> S>helper',
+      'S>make -> S>build',
+    ]);
+    expect(file.outgoingCalls.map(e => `${e.from} -> ${e.to.filePath}#${e.to.qualifiedName}${e.byName ? ' ~' : ''}`).sort()).toEqual([
+      'a -> lib.ts#K>s',
+      'b -> lib.ts#K>i ~',
+    ]);
+  });
+  it('a write is recognised through every assignment-target form', async () => {
+    // [code, call, grammar, written] — `function m` is declared above each row.
+    const rows: Array<[string, string, 'typescript' | 'javascript', boolean]> = [
+      ['m = () => 0;\nexport const f = () => m();', 'm', 'javascript', true],
+      ['[m] = [() => 0];\nexport const f = () => m();', 'm', 'javascript', true],
+      ['[m = 1] = [];\nexport const f = () => m();', 'm', 'javascript', true],
+      ['[a, ...m] = [];\nexport const f = () => m();', 'm', 'javascript', true],
+      ['({ m } = o);\nexport const f = () => m();', 'm', 'javascript', true],
+      ['({ a: m } = o);\nexport const f = () => m();', 'm', 'javascript', true],
+      ['({ a: { m } } = o);\nexport const f = () => m();', 'm', 'javascript', true],
+      ['({ m = 1 } = o);\nexport const f = () => m();', 'm', 'javascript', true],
+      ['({ ...m } = o);\nexport const f = () => m();', 'm', 'javascript', true],
+      ['(m) = () => 0;\nexport const f = () => m();', 'm', 'javascript', true],
+      ['(m as any) = 0;\nexport const f = () => m();', 'm', 'typescript', true],
+      ['m! = 0 as any;\nexport const f = () => m();', 'm', 'typescript', true],
+      ['m ??= () => 0;\nexport const f = () => m();', 'm', 'javascript', true],
+      ['m++;\nexport const f = () => m();', 'm', 'javascript', true],
+      ['for (m of [() => 0]) {}\nexport const f = () => m();', 'm', 'javascript', true],
+      ['for (m in {}) {}\nexport const f = () => m();', 'm', 'javascript', true],
+      ['for (const m of []) {}\nexport const f = () => m();', 'm', 'javascript', false],
+      ['const [n] = [m];\nexport const f = () => m();', 'm', 'javascript', false],
+      // one-level members: x.m, x["m"], x[`m`], inside patterns, and a computed key (any member)
+      ['const o = { m() {} };\no.m = 1;\nexport const f = () => o.m();', 'm', 'javascript', true],
+      ['const o = { m() {} };\no["m"] = 1;\nexport const f = () => o.m();', 'm', 'javascript', true],
+      ['const o = { m() {} };\no[`m`] = 1;\nexport const f = () => o.m();', 'm', 'javascript', true],
+      ['const o = { m() {} };\n[o.m] = [1];\nexport const f = () => o.m();', 'm', 'javascript', true],
+      ['const o = { m() {} };\no[key] = 1;\nexport const f = () => o.m();', 'm', 'javascript', true],
+      ['const o = { m() {} };\no.n = 1;\nexport const f = () => o.m();', 'm', 'javascript', false],
+      ['export class C {\n  k() {}\n  run() { this["k"] = 1; return this.k(); }\n}', 'k', 'javascript', true],
+      ['export class C {\n  k() {}\n  run() { [this.k] = [1]; return this.k(); }\n}', 'k', 'javascript', true],
+      ['export class C {\n  k() {}\n  run(key) { this[key] = 1; return this.k(); }\n}', 'k', 'javascript', true],
+      // wrappers with no runtime effect, around the target or its object
+      ['const o = { m() {} };\n(o).m = 1;\nexport const f = () => o.m();', 'm', 'javascript', true],
+      ['const o = { m() {} };\n(o as any).m = 1;\nexport const f = () => o.m();', 'm', 'typescript', true],
+      ['const o = { m() {} };\n(<any>o).m = 1;\nexport const f = () => o.m();', 'm', 'typescript', true],
+      ['const o = { m() {} };\no!.m = 1;\nexport const f = () => o.m();', 'm', 'typescript', true],
+      ['(<any>m) = 1;\nexport const f = () => m();', 'm', 'typescript', true],
+      ['export class C {\n  k() {}\n  run() { (this).k = 1; return this.k(); }\n}', 'k', 'javascript', true],
+      // a key that cannot be decoded may be any member; it never stops the extraction
+      ['const o = { m() {} };\no["\\u{110000}"] = 1;\nexport const f = () => o.m();', 'm', 'javascript', true],
+      ['const o = { m() {} };\no["\\155"] = 1;\nexport const f = () => o.m();', 'm', 'javascript', true],
+      ['const o = { m() {} };\no["\\156"] = 1;\nexport const f = () => o.m();', 'm', 'javascript', false],
+    ];
+    const wrong: string[] = [];
+    for (const [code, name, grammar, written] of rows) {
+      const call = await callIn(code, name, grammar);
+      if (!call) { wrong.push(`${code}: no call`); continue; }
+      if (Boolean(call.written) !== written) wrong.push(`${code}: written=${Boolean(call.written)}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('W1: an enum member binds under every name form — identifier, string, escaped string, computed string', async () => {
+    const rows: Array<[string, boolean]> = [
+      ['export enum E { m = 1, n = m() }', true],
+      ['export enum E { "m" = 1, n = m() }', true],
+      ["export enum E { 'm' = 1, n = m() }", true],
+      ['export enum E { "\\u006d" = 1, n = m() }', true],
+      ['export enum E { "\\u{6d}" = 1, n = m() }', true],
+      ['export enum E { "\\x6d" = 1, n = m() }', true],
+      ['export enum E { ["m"] = 1, n = m() }', true],
+      ['export enum E { "mm" = 1, n = m() }', false],
+      ['export enum E { a = m() }', false],
+    ];
+    const wrong: string[] = [];
+    for (const [code, shadowed] of rows) {
+      const call = await callIn(code, 'm', 'typescript');
+      if (!call) { wrong.push(`${code}: no call`); continue; }
+      if (Boolean(call.shadowed) !== shadowed) wrong.push(`${code}: shadowed=${Boolean(call.shadowed)}`);
+    }
+    expect(wrong).toEqual([]);
+  });
+  it('a constant key decodes to exactly the runtime string, or to nothing — never to a wrong one', async () => {
+    // Pieces a string or template literal can hold; every combination is checked
+    // against the JS engine itself as the oracle (sloppy mode: legacy octal is legal).
+    const pieces = ['m', '\\m', '\\155', '\\1555', '\\0', '\\01', '\\8', '\\9', '\\x6d', '\\x6', '\\u006d', '\\u6d',
+      '\\u{6d}', '\\u{10FFFF}', '\\u{110000}', '\\u{}', '\\n', '\\t', '\\v', '\\b', '\\f', '\\r', "\\'", '\\"', '\\`', '\\\\',
+      '\\\n', '\\\r\n', '\\ ', 'é', '😀'];
+    const oracle = (lit: string): string | undefined => {
+      try { return (new Function(`return ${lit};`) as () => string)(); } catch { return undefined; }
+    };
+    const parser = await getServerParser('javascript');
+    const wrong: string[] = [];
+    for (const a of pieces) for (const b of pieces) for (const q of ['"', "'", '`']) {
+      const lit = `${q}${a}${b}${q}`;
+      const expected = oracle(lit);
+      const tree = parser.parse(`x = ${lit};\n`)!;
+      try {
+        const node = tree.rootNode.descendantsOfType(q === '`' ? 'template_string' : 'string')[0] ?? null;
+        if (!node || node.hasError) continue; // the grammar rejects it: not a constant key either way
+        let got: string | undefined;
+        try { got = constantString(node); } catch (e) { wrong.push(`${lit}: threw ${(e as Error).message}`); continue; }
+        if (got !== undefined && got !== expected) wrong.push(`${lit}: ${JSON.stringify(got)} ≠ ${JSON.stringify(expected)}`);
+      } finally {
+        tree.delete();
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('an undecodable key in a file never stops the index build', async () => {
+    await write('bad.js', 'const o = { m() { return 1; } };\no["\\u{110000}"] = 1;\nexport function f() { return o.m(); }\n');
+    const file = (await getCodeIndex(cwd)).files.get('bad.js')!;
+    expect(file.intraCalls.map(e => `${e.from} -> ${e.to}${e.byName ? ' ~' : ''}`)).toEqual(['f -> o>m ~']);
   });
 });
 

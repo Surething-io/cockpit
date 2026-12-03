@@ -9,10 +9,11 @@ import type { ProjectContextFiles } from './types';
  *                     generated; chip view renders Go files end-to-end.
  *   T2 (params):      IMPLEMENTED — Go's multi-name `func(a, b int)`
  *                     handled; variadic `...args` preserved with sigil.
- *   T3 (call graph):  STUBBED — buildProjectContext / resolveSpecifier /
- *                     resolveCall return safe defaults so caller pins
- *                     are empty. Go's "directory = package" model and
- *                     receiver-method dispatch land in a follow-up.
+ *   T3 (call graph):  IMPLEMENTED — buildProjectContext reads go.mod and
+ *                     groups files by directory (directory = package);
+ *                     resolveSpecifier maps module import paths to a
+ *                     package directory; resolveCall resolves calls
+ *                     through them. Interface dispatch is not resolved.
  *
  * Go-specific design notes:
  *
@@ -736,15 +737,6 @@ export const goHandler: LanguageHandler = {
       }
     }
     return out;
-  },
-
-  moduleForFile(filePath: string, ctx: ProjectContext): string {
-    // Use module path + relative dir if we have a go.mod; falls back
-    // to bare directory when not in a Go module.
-    const c = ctx as GoProjectContext | undefined;
-    const dir = path.dirname(filePath);
-    if (!c?.modulePath) return dir;
-    return dir === '.' ? c.modulePath : `${c.modulePath}/${dir}`;
   },
 };
 

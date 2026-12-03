@@ -9,10 +9,12 @@ import type { ProjectContextFiles } from './types';
  *                     filler + imports synthetic blocks generated.
  *   T2 (params):      IMPLEMENTED — `&self` / `&mut self` preserved
  *                     verbatim; destructured params kept as text.
- *   T3 (call graph):  STUBBED — buildProjectContext / resolveSpecifier /
- *                     resolveCall return safe defaults. Rust's mod tree
- *                     + use-alias resolution + trait dispatch land in
- *                     a follow-up.
+ *   T3 (call graph):  IMPLEMENTED — buildProjectContext walks the mod
+ *                     tree (Cargo workspace members, lib.rs / main.rs,
+ *                     `mod foo;`); resolveSpecifier follows `crate::` /
+ *                     `self::` / `super::` / `use` paths; resolveCall
+ *                     resolves calls through them. Trait dispatch is
+ *                     not resolved.
  *
  * Rust-specific design notes:
  *
@@ -651,7 +653,7 @@ interface RustProjectContext {
   modTree: Map<string, string>;
   /** Reverse: filePath → modPath. Lets us know what mod a given file
    *  corresponds to (used to resolve `crate::` paths from the file's
-   *  perspective, and to assign moduleForFile output). */
+   *  perspective). */
   fileToMod: Map<string, string>;
 }
 
@@ -1068,11 +1070,6 @@ export const rustHandler: LanguageHandler = {
         addr: { filePath: sym.filePath, qualifiedName: sym.qualifiedName },
       },
     ];
-  },
-
-  moduleForFile(filePath: string, ctx: ProjectContext): string {
-    const c = ctx as RustProjectContext | undefined;
-    return c?.fileToMod.get(filePath) ?? path.posix.dirname(filePath);
   },
 };
 

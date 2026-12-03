@@ -16,10 +16,10 @@ vi.mock('react', () => ({
 }));
 vi.mock('@cockpit/shared-ui', () => ({ useWebSocket: (options: typeof model.socket) => { model.socket = options; } }));
 vi.mock('@cockpit/effect-runtime', () => ({ BrowserRuntime: { runPromiseExit: (effect: Effect.Effect<unknown>) => Effect.runPromiseExit(effect) } }));
-import { invalidateBlocksCache, useFileFunctions } from './useFileBlocks';
+import { dropInflightFileFunctions, useFileFunctions } from './useFileBlocks';
 
 beforeEach(() => { model.writes = []; model.socket = undefined; });
-afterEach(() => { invalidateBlocksCache(); vi.unstubAllGlobals(); });
+afterEach(() => { dropInflightFileFunctions(); vi.unstubAllGlobals(); });
 const completion = { type: 'graphProgress', data: { cwd: '/repo', phase: 'done' } };
 const response = (revision: number, pending = false) => Response.json({ crossFileRevision: revision, crossFilePending: pending });
 

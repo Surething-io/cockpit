@@ -1,8 +1,7 @@
 /**
  * /api/projectGraph/affected — file-level reverse-import closure for test impact.
  *
- * Sister to `/risk`. Where risk is symbol-level, precision-oriented, and
- * built for human/LLM analysis, `affected` is:
+ * Unlike the symbol-level relation queries (callers / impact), `affected` is:
  *   - File-level (input is a SET of file paths, e.g. `git diff --name-only`)
  *   - Recall-oriented (BFS the full importedBy closure; better to over-
  *     include a test than to miss one in CI)

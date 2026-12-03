@@ -25,7 +25,9 @@ const ffInflight = new Map<string, Promise<FileFunctionsResponse | 'not-found'>>
 
 const ffKey = (cwd: string, file: string, relations = false) => `${cwd}::${relations ? 'project' : 'file'}::${file}`;
 
-export function invalidateBlocksCache(cwd?: string): void {
+/** Forget in-flight reads (for one cwd, or all) so the next read fetches anew.
+ *  There is no response cache: only concurrent requests are coalesced. */
+export function dropInflightFileFunctions(cwd?: string): void {
   if (!cwd) {
     ffInflight.clear();
     return;
@@ -45,7 +47,7 @@ async function fetchFileFunctions(
     const pending = ffInflight.get(k);
     if (pending) return pending;
   } else {
-    invalidateBlocksCache(cwd);
+    dropInflightFileFunctions(cwd);
   }
   // Effect wrapper: status 404 -> 'not-found'; 4xx throws the inner Error via cause.
   // Note: to keep the `.catch((err: Error) => err.message)` semantics intact, when
@@ -143,7 +145,7 @@ export function useFileFunctions(cwd: string, filePath: string | null, includeRe
   const reloadAfterBuild = useCallback(() => {
     // A completion frame can arrive while the previous response is in flight.
     // Do not coalesce this read with the request that observed the old revision.
-    invalidateBlocksCache(cwd);
+    dropInflightFileFunctions(cwd);
     if (filePath) run(cwd, filePath, false, true, false);
   }, [cwd, filePath, run]);
   const onWatchMessage = useCallback(

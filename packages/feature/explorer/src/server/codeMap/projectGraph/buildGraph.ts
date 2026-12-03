@@ -1,25 +1,16 @@
 /**
- * Server-only project graph builder.
- *
- * Pipeline:
- *   1. Enumerate Git working-tree paths → list of source files.
- *   2. For each file: parse with tree-sitter (per file extension), extract
- *      import specifiers from the AST.
- *   3. Resolve each specifier to a project-relative file path
- *      (handles `./`, `../`, `@/`, and tries common extensions / index files).
- *   4. Group files into modules — folder-fallback (parent dir capped at depth 3).
- *   5. Collapse file-level edges into module-level edges with weights.
- *
- * Why tree-sitter (not regex): keeps the extraction layer language-agnostic.
- * Adding Python / Go / Rust later means writing a per-grammar walker, not
- * maintaining a parallel regex set per language. Cost is modest — full
- * project parses still finish in well under a second for typical projects.
+ * Import-resolution helpers shared by the index and the TS-family handler:
+ * the index file cap, project-relative path lookups against the indexed file
+ * set (`findFileForBase`, `findFileRelativeToProject`), directory scope
+ * checks (`fileInScope`), and the project context the TS handler builds —
+ * workspace packages (`loadWorkspaces`) and tsconfig path scopes
+ * (`loadTsconfigs`). It builds no graph: the index is built in codeIndex.ts.
  */
 
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { ProjectContextFiles } from '../handlers/types';
-import { listIndexPaths, isIndexSource, INDEX_FILE_LIMIT } from './indexFiles';
+import { listIndexPaths, INDEX_FILE_LIMIT } from './indexFiles';
 // Candidate paths come from Git; node_modules is excluded even when tracked.
 // Supported extensions are supplied by registered language handlers.
 
@@ -48,20 +39,6 @@ export const MAX_FILES = INDEX_FILE_LIMIT;
 // the runtime registry. Recomputing per call is cheap (a handful of
 // handlers, each with a small extensions array) and it sidesteps
 // the entire HMR-invalidation question.
-/**
- * List source files via `git ls-files`, respecting `.gitignore` automatically.
- * Rejects non-Git projects and preserves NUL-delimited paths.
- *
- * Flags used:
- *   --cached              tracked files
- *   --others              untracked files
- *   --exclude-standard    apply .gitignore + .git/info/exclude + global excludes
- *   -c core.quotePath=false   pass-through non-ASCII paths instead of escaping
- */
-export async function listFilesViaGit(cwd: string): Promise<string[]> {
-  return (await listIndexPaths(cwd)).filter(isIndexSource);
-}
-
 // ============================================================================
 // Path resolution
 // ============================================================================
@@ -435,17 +412,3 @@ function sortAliasesByLength(
 // Module assignment
 // ============================================================================
 
-/**
- * Folder-fallback rule: parent directory of the file, capped at depth 3.
- * Examples:
- *   src/components/foo.tsx              → src/components
- *   src/lib/codeMap/types.ts            → src/lib/codeMap
- *   src/lib/codeMap/projectGraph/x.ts   → src/lib/codeMap (capped at 3)
- *   package.json                        → (root)
- */
-export function folderFallbackModule(relPath: string): string {
-  const parts = relPath.split('/');
-  if (parts.length === 1) return '(root)';
-  const dirParts = parts.slice(0, parts.length - 1);
-  return dirParts.slice(0, 3).join('/') || '(root)';
-}

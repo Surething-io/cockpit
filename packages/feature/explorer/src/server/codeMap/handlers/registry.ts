@@ -2,26 +2,14 @@
  * Handler registry — singleton map keyed by `GrammarId`.
  *
  * Lifecycle:
- *   - Per-handler module (e.g. `typescript.ts`) calls `registerHandler`
- *     at top level. Importing the module thus triggers registration
- *     as a side effect.
- *   - `handlers/index.ts` is a barrel that imports every handler
- *     module — the application bootstrap path imports the barrel
- *     once, which causes every handler to register.
- *   - The codeMap pipeline calls `getHandler(grammarId)` lazily, so
- *     by the time the first file parses the registry is populated.
+ *   - `handlers/index.ts` (the barrel) imports every handler module and
+ *     registers each with `registerHandler`; importing the barrel is the
+ *     single bootstrap point.
+ *   - The codeMap pipeline calls `getHandler(grammarId)` lazily, so by
+ *     the time the first file parses the registry is populated.
  *
- * Why module-side-effect registration vs explicit `bootstrap()`:
- *   - One import chain (the barrel) is the single bootstrap point.
- *     Forgetting to call an explicit bootstrap from N entry points
- *     (server route, build step, test setup) is a known foot-gun.
- *   - Each handler module's registration is colocated with its
- *     definition, so adding a handler is a one-file change (write
- *     handler + add to barrel; no third "register me" file to edit).
- *
- * Duplicate registration throws — registering twice is always a bug
- * (two handler modules trying to claim the same grammar id), and a
- * silent overwrite would mask the conflict. */
+ * Registering a grammar id again replaces the earlier handler (a plain Map
+ * set), which keeps Next.js HMR re-evaluation of the barrel harmless. */
 
 import type { GrammarId } from '../languageMap';
 import type { LanguageHandler } from './types';
@@ -67,21 +55,8 @@ export function tryGetHandler(id: GrammarId): LanguageHandler | undefined {
   return handlers.get(id);
 }
 
-/** True iff a handler is registered for this grammar. Cheap check —
- *  prefer `tryGetHandler` if you'll consume the handler too. */
-export function hasHandler(id: GrammarId): boolean {
-  return handlers.has(id);
-}
-
-/** Test-only — clear all registrations. Useful between unit-test
- *  cases that want to register their own fixtures. NEVER call from
- *  production code; the registry is a process-wide singleton. */
-export function _resetHandlersForTest(): void {
-  handlers.clear();
-}
-
 /** Union of every registered handler's `extensions`, lowercased and
- *  deduplicated. Used by walkSource / listFilesViaGit to decide
+ *  deduplicated. Used by the index's file listing to decide
  *  whether a file is a source file at all (the first filter, before
  *  grammar selection).
  *

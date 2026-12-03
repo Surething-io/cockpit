@@ -74,12 +74,4 @@ export const leanHandler: LanguageHandler = {
     // Unreachable in practice: `extractCallSites` emits no calls.
     return [];
   },
-
-  moduleForFile(filePath: string): string {
-    // Lean's own module name IS the path: `Theorems/Thm_Foo.lean` is imported
-    // as `Theorems.Thm_Foo`. Reproducing that (rather than Python's
-    // return-the-path fallback) makes the module-graph labels match what a
-    // reader would type in an `import` line.
-    return filePath.replace(/\.lean$/i, '').replace(/[/\\]/g, '.');
-  },
 };

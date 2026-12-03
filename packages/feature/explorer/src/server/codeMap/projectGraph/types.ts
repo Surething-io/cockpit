@@ -208,12 +208,13 @@ export interface FileFunctionsResponse {
    *  Undefined / false means the entry IS in the index and an empty
    *  `functions` (if any) genuinely reflects the parsed file. */
   notIndexed?: boolean;
-  /** True when the project index was not built yet, so only the
-   *  file-local layer is filled in: `functions` and `intraCalls` are
-   *  final, while `externalCalls`, `methodCalls`, `upstreamCalls`,
-   *  `downstreamCalls` and `notIndexed` are not computed yet. A build is
-   *  running in the background; refetch after its `done` progress frame
-   *  to get the full projection. */
+  /** True while a project build is running: refetch after its `done`
+   *  progress frame for the newer projection. The payload itself may be
+   *  either kind — the last published index's projection (with
+   *  `crossFileStale`), or, when the focal file is not in it yet, the
+   *  file-local layer only (`functions` and `intraCalls` final;
+   *  `externalCalls`, `methodCalls`, `upstreamCalls`, `downstreamCalls`
+   *  and `notIndexed` not computed). */
   crossFilePending?: boolean;
   /** Cross-file facts belong to this last published project revision. */
   crossFileRevision?: number;

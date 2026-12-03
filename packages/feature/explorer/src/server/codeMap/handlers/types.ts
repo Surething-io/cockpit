@@ -12,20 +12,16 @@
  * This file is types-only. The runtime registry and the per-language
  * handler implementations live in sibling files:
  *   - `registry.ts`      — register / lookup
- *   - `index.ts`         — barrel that imports each handler module so
- *                          their top-level `registerHandler(...)` side
- *                          effects fire on first import
- *   - `typescript.ts`    — TS/TSX/JS handler (P1)
- *   - `python.ts`        — Python handler (P2)
- *   - `go.ts`, `rust.ts` — later phases
+ *   - `index.ts`         — the barrel: imports every handler and registers
+ *                          each with `registerHandler(...)`
+ *   - `typescript.ts` (TS / TSX / JS), `python.ts`, `go.ts`, `rust.ts`,
+ *     `lean.ts`          — one handler per language
  *
  * Interface design notes:
  *
- *   - **7 methods + 2 readonly fields**, all required (no optional
- *     hooks). Languages that don't use a feature return an empty value
- *     (e.g. Python's `extractImports().bindings` has `isReexport`
- *     never set; Python's `buildProjectContext` returns `undefined`
- *     wrapped as `unknown`).
+ *   - **Every method and field is required** (no optional hooks).
+ *     Languages that don't use a feature return an empty value (e.g.
+ *     Python's `extractImports().bindings` never sets `isReexport`).
  *
  *   - **`ProjectContext` is `unknown`**. Each handler casts to its own
  *     internal shape. Reason: the contexts are too different across
@@ -197,8 +193,7 @@ export interface LanguageHandler {
    *
    *  Output is opaque to the rest of the pipeline
    *  (`ProjectContext = unknown`); the same value is threaded back
-   *  into every subsequent `resolveSpecifier` / `resolveCall` /
-   *  `moduleForFile` call. Most handlers stash `cwd` inside the
+   *  into every subsequent `resolveSpecifier` / `resolveCall` call. Most handlers stash `cwd` inside the
    *  context too, so the resolution methods don't need it as a
    *  separate argument.
    *
@@ -264,19 +259,4 @@ export interface LanguageHandler {
     allFiles: ReadonlyMap<string, IndexedFile>,
     ctx: ProjectContext,
   ): CallResolution[];
-
-  // --------------------------------------------------------------------
-  // Module assignment (high-level module-graph view, not call graph)
-  // --------------------------------------------------------------------
-
-  /** Logical module name for a file — used by the higher-level
-   *  module-graph visualization (one node per logical module, edges
-   *  aggregated from per-file `importedFiles` after passing through
-   *  `moduleForFile`). The exact form is up to the handler:
-   *
-   *    JS/TS:  folder fallback (depth ≤ 3) or workspace package name
-   *    Python: dotted package path (`a.b.c`)
-   *    Go:     full package import path
-   *    Rust:   `crate::foo::bar` or crate name */
-  moduleForFile(filePath: string, ctx: ProjectContext): string;
 }

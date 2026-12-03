@@ -1,15 +1,11 @@
 /**
  * Python handler — covers `.py`, `.pyi`.
  *
- * P1a status: delegates to legacy module-level extractors. Reexports
- * are not a Python concept — `extractReexports` is a no-op for Python
- * grammar and Python's `extractImports.bindings` never carries
- * `isReexport: true`.
- *
- * Resolution methods are stubs in P1a (see typescript.ts for the same
- * pattern). codeIndex.ts's `tryPythonPaths` and the `isPython` branches
- * in `resolveCallSites` continue to do the real work; P1b will move
- * that logic into this handler.
+ * Extraction uses the shared extractors. Reexports are not a Python
+ * concept — Python's import bindings never carry `isReexport: true`.
+ * Project resolution lives here: `buildProjectContext` finds the import
+ * roots, `resolveSpecifier` (with `tryPythonPaths`) maps a dotted module
+ * to a file, and `resolveCall` resolves calls through the bindings.
  */
 
 import path from 'node:path';
@@ -298,9 +294,5 @@ export const pythonHandler: LanguageHandler = {
         addr: { filePath: sym.filePath, qualifiedName: sym.qualifiedName },
       },
     ];
-  },
-
-  moduleForFile(filePath: string, _ctx: ProjectContext): string {
-    return filePath;
   },
 };

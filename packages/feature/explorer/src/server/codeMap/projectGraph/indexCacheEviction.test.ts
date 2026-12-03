@@ -12,7 +12,7 @@
  * survive, while a few large ones must not.
  *
  * Driven through `__indexCacheTesting` rather than by stubbing
- * `buildCodeIndex`: `getCodeIndex` calls the builder through a direct local
+ * the builder: `getCodeIndex` calls `buildIndexSnapshot` through a direct local
  * binding, so an ESM module-export spy never intercepts it. A first version
  * of this file did exactly that and four of its five cases passed
  * vacuously — the stub never ran, and every assertion happened to be

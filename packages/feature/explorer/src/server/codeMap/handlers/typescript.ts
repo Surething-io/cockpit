@@ -17,19 +17,13 @@ import type { ProjectContextFiles } from './types';
  *     (`function_declaration`, `class_declaration`, `import_statement`,
  *     `call_expression`) that the existing implementation in
  *     `extractSymbols.ts` / `extractCalls.ts` / `extractImports.ts`
- *     handles all three with one code path. We delegate to those
- *     existing modules for now; P1b will inline them here.
+ *     handles all three with one code path; this handler calls them.
  *
- * P1a status: this handler delegates to the legacy module-level
- * functions. The abstraction is structurally in place — codeIndex's
- * extraction step now goes through the handler — but the per-method
- * code still lives in the legacy files. P1b will move the bodies
- * into this file and slim the legacy files down to shared helpers.
- *
- * Resolution methods (`resolveSpecifier`, `resolveCall`,
- * `moduleForFile`, `buildProjectContext`) are STUBS in P1a — the
- * codeIndex resolveCallSites pipeline still invokes the legacy
- * resolution logic directly. P1b moves that into the handler too.
+ * Project resolution lives here: `buildProjectContext` loads tsconfig
+ * path scopes and workspace packages, `resolveSpecifier` maps an import
+ * to a project file, and `resolveCall` applies the call-resolution
+ * contract (callResolution.test.ts: exact only where provable, byName
+ * otherwise).
  */
 
 import path from 'node:path';
@@ -281,7 +275,7 @@ function makeTsFamilyHandler(
 
       // Per-file owning tsconfig scopes. Cached on first lookup —
       // a file's owningScopes is fixed for the duration of one
-      // buildCodeIndex run and the same file usually triggers many
+      // index build and the same file usually triggers many
       // resolveSpecifier calls (one per import).
       let owningScopes = c.owningScopesCache.get(fromFilePath);
       if (!owningScopes) {
@@ -356,10 +350,6 @@ function makeTsFamilyHandler(
       return resolveCallForm(call, from, fromFile, allFiles, ctx).filter(r => !(
         r.kind === 'symbol' && r.addr.filePath === from.filePath && r.addr.qualifiedName === from.qualifiedName
       ));
-    },
-
-    moduleForFile(filePath: string, _ctx: ProjectContext): string {
-      return filePath;
     },
   };
 }

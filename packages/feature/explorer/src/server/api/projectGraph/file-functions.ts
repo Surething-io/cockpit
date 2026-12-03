@@ -63,7 +63,7 @@ export const GET = handler((req) =>
     // would create separate entries for "foo.ts" vs "./foo.ts" otherwise.
     // Focal projection and shared index use the same normalized relative path.
     // / resolveSafePath all see the same canonical form (matches what
-    // `git ls-files` produces in buildCodeIndex).
+    // `git ls-files` produces for the index).
     const normalizedPath = path.posix.normalize(filePath).replace(/^\.\//, "")
     if (
       normalizedPath.startsWith("../") ||

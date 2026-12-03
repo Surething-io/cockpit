@@ -94,7 +94,7 @@ export async function getServerParser(id: ServerGrammarId): Promise<Parser> {
  * Adding an extension here commits you to a registered `LanguageHandler` for
  * that grammar: `codeIndex` calls `getHandler` on whatever this returns and
  * that throws when none is registered. Bundling a grammar does NOT require an
- * entry here (Lean has none on purpose). */
+ * entry here. */
 export function grammarForExtension(filePath: string): ServerGrammarId | null {
   const ext = filePath.slice(filePath.lastIndexOf('.')).toLowerCase();
   switch (ext) {

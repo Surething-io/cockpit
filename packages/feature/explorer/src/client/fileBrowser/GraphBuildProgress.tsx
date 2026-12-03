@@ -9,7 +9,7 @@
  * 17.9s @ 7.7k files — and `INDEX_FILE_LIMIT` admits up to 100k files, so
  * large repos wait far longer).
  *
- * Where the data comes from: `buildCodeIndex` emits progress frames, which
+ * Where the data comes from: the index build emits progress frames, which
  * `src/lib/effect/fileWatchHandler.ts` forwards over `/ws/watch?cwd=`.
  * `useWebSocket` de-dupes connections BY URL, so subscribing here reuses the
  * very socket FileBrowserModal already holds — no second connection, and no
@@ -34,7 +34,7 @@ import { useWebSocket } from '@cockpit/shared-ui';
  *  under `isolatedModules`. */
 interface GraphProgress {
   cwd: string;
-  phase: 'listing' | 'contexts' | 'parsing' | 'resolving' | 'edges' | 'done';
+  phase: 'contexts' | 'parsing' | 'resolving' | 'edges' | 'done';
   filesDone: number;
   filesTotal: number;
   currentFile?: string;
@@ -140,7 +140,6 @@ export function GraphBuildProgress({ cwd }: GraphBuildProgressProps) {
 }
 
 const PHASE_FALLBACK: Record<GraphProgress['phase'], string> = {
-  listing: 'Listing files…',
   contexts: 'Reading project config…',
   parsing: 'Parsing files',
   resolving: 'Resolving imports…',

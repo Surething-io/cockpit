@@ -15,14 +15,14 @@
  *       * `incomingCalls` — calls entering this file. Inverted from
  *         every other file's outgoing edges in a post-pass.
  *
- * From the cached index, the route handlers project four views:
- *   - `fileFunctionsFromIndex`     → focal file's functions + intra-file
- *                                    call edges (Code Map's file mode).
- *   - `functionNeighborsFromIndex` → focal function + 1-hop callers and
- *                                    callees, both intra and cross-file
- *                                    (Code Map's function mode).
- *   - `fileDetailFromIndex`        → one file's symbol tree (drawer payload).
- *   - `searchIndex`                → categorized hits (Cmd+K palette).
+ * From the cached index, the route handlers project these views:
+ *   - `fileFunctionsFromIndex` → focal file's functions + call edges
+ *                                (Code Map; `fileFunctionsForBrowse` adds
+ *                                the file-local fallback while it builds).
+ *   - `fileDetailFromIndex`    → one file's symbol tree (drawer payload).
+ *   - `searchIndex`            → categorized hits (search endpoint).
+ *   - `callersFromIndex` / `calleesFromIndex` / `impactFromIndex`
+ *                              → the relation endpoints.
  *
  * Why server-side: the file edge graph requires resolving every import
  * specifier to a project-relative path (depends on tsconfig path
@@ -67,9 +67,8 @@ import { isFunctionLike } from '../types';
 // Importing the handlers barrel triggers per-language `registerHandler`
 // side effects, so `getHandler(grammar)` below is guaranteed to find a
 // handler for any grammar that `grammarForExtension` returns — which is a
-// strict SUBSET of `SUPPORTED_GRAMMARS` (see the seeding loop). (P1a:
-// only file-level extraction goes through the handler; resolution
-// still uses the legacy local helpers below — moves to handlers in P1b.)
+// strict SUBSET of `SUPPORTED_GRAMMARS` (see the seeding loop). Extraction
+// and resolution both go through the handler.
 import { getHandler, tryGetHandler } from '../handlers';
 import { dedupeQualifiedNames } from '../extractSymbols';
 import { IndexSharing, type PreparedRelations, type SharedParse } from './indexSharing';
@@ -252,7 +251,7 @@ export interface IndexedFile {
 
   // === Precomputed lookup indexes ===
   // Each map below is built ONCE when this IndexedFile is constructed
-  // (in `buildCodeIndex`). They turn what used to be linear
+  // (in `buildIndexSnapshot`). They turn what used to be linear
   // `flatSymbols.find / filter` and `importBindings.find` calls in
   // every handler.resolveCall invocation into O(1) lookups. With ~50
   // callsites × ~30 bindings per file × thousands of files, the linear
@@ -537,10 +536,6 @@ interface IndexBaseline {
   facts: Map<string, ParsedFile | null>;
 }
 const baselines = new WeakMap<CodeIndex, IndexBaseline>();
-
-export async function buildCodeIndex(cwd: string): Promise<CodeIndex> {
-  return buildIndexSnapshot(cwd, await scanIndexFiles(cwd), undefined, false);
-}
 
 async function buildIndexSnapshot(cwd: string, scan: IndexScan, previous?: CodeIndex, force = false): Promise<CodeIndex> {
   const startedAt = Date.now();
@@ -897,7 +892,7 @@ export const MAX_CACHED_BYTES = codeMapBudgetForHeap(getHeapStatistics().heap_si
  * lifecycle guarantee `getCodeIndex` provides.
  *
  * It exists because the eviction path cannot be driven any other way:
- * `getCodeIndex` calls `buildCodeIndex` through a direct local binding, so
+ * `getCodeIndex` calls `buildIndexSnapshot` through a direct local binding, so
  * an ESM spy on the module export does not intercept it (an earlier version
  * of the eviction tests "passed" for exactly that reason — the stub never
  * ran and every assertion was vacuously true), and a real fixture cannot

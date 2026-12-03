@@ -688,8 +688,8 @@ function getSubHelp() { return {
                               [--explain-tests] [--include-literals] [--json]
 
 Purpose:  Find symbols by name and files by path, with case +
-          word-separator folding (so 'build_code_index' ↔ 'buildCodeIndex'
-          ↔ 'BUILD-CODE-INDEX' all collide). Use this when you know the
+          word-separator folding (so 'get_code_index' ↔ 'getCodeIndex'
+          ↔ 'GET-CODE-INDEX' all collide). Use this when you know the
           symbol's name but not its location.
 
 Flags:
@@ -724,7 +724,7 @@ Exit: 0=hits, 1=no hits, 2=usage, 3=server unreachable
 
 Examples:
   cockpit codegraph search getCodeIndex
-  cockpit codegraph search build_code_index             # snake-case query, still finds buildCodeIndex
+  cockpit codegraph search get_code_index               # snake-case query, still finds getCodeIndex
   cockpit codegraph search useChatStore --path packages/feature --limit 5
   cockpit codegraph search runTask --include-tests            # tests are destinations too
   cockpit codegraph search 'agent.fork' --include-literals    # find a name hiding in a literal
@@ -807,7 +807,7 @@ Exit: 0=callees found, 1=none, 2=usage/ambiguous target, 3=server
 
 Examples:
   cockpit codegraph callees runDialogue
-  cockpit codegraph callees buildCodeIndex --file packages/feature/explorer/src/server/codeMap/projectGraph/codeIndex.ts`,
+  cockpit codegraph callees getCodeIndex --file packages/feature/explorer/src/server/codeMap/projectGraph/codeIndex.ts`,
 
   impact: `Usage: cockpit codegraph impact <qname> [--file PATH] [--depth N=2] [--json]
 

@@ -64,7 +64,7 @@ async function gitOutput(cwd: string, args: string[], maxBuffer: number, allowUn
 export interface CoEditHistoryEntry {
   /** Project-relative path of the co-edited file. Named `filePath` to match
    *  every other node in this API (and the `coedit[]` echo embedded in
-   *  /risk + /related) — the old `file` was the only spelling of this slot
+   *  /related) — the old `file` was the only spelling of this slot
    *  that differed, which made parsers written against one endpoint read
    *  `undefined` against the other. */
   filePath: string;

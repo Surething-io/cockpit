@@ -1,17 +1,11 @@
-/** Queries derived from the base CodeIndex; no secondary cache. */
+/** Queries derived from the base CodeIndex; no secondary cache. The route
+ *  handlers import these; tests import the modules directly. */
 export { buildRelated } from './relatedBuilder';
-export type { Relation, RelatedHit, RelatedInput, RelatedResponse } from './relatedBuilder';
-export { findAffected, isTestFile } from './affected';
-export type {
-  AffectedInput,
-  AffectedResponse,
-  AffectedByInput,
-  AffectedTestEntry,
-  AffectedStats,
-} from './affected';
-export { buildArchitectureMaps, renderArchitectureMaps, globToRegExp } from './architectureMaps';
-export type { ArchitectureMaps, FnRef, LayersSpec, MapsEntry, MapsInput } from './architectureMaps';
+export { findAffected } from './affected';
+export type { AffectedResponse } from './affected';
+export { buildArchitectureMaps, renderArchitectureMaps } from './architectureMaps';
+export type { LayersSpec } from './architectureMaps';
 export { computeFingerprints, findClonePairs, groupClonePairs } from './clones';
-export type { CloneUnit, ClonePair, CloneGroup, CloneSide, CloneTarget, FingerprintOptions } from './clones';
-export { parseCoverage, parseLcov, parseGoCoverProfile, mergeFileCoverage, matchCoverageFiles, functionCrap, crapScore } from './crap';
-export type { CoverageReport, FileCoverage, FunctionCrap, CrapTarget, MatchedCoverage } from './crap';
+export type { CloneUnit } from './clones';
+export { parseCoverage, mergeFileCoverage, matchCoverageFiles, functionCrap } from './crap';
+export type { FileCoverage } from './crap';

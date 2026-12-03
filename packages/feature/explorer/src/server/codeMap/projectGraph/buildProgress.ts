@@ -1,5 +1,5 @@
 /**
- * buildProgress — progress reporting for `buildCodeIndex`.
+ * buildProgress — progress reporting for the index build (`buildIndexSnapshot`).
  *
  * Why this exists: a full index build is a multi-second, occasionally
  * multi-TEN-second operation (measured: 2.0s @ 255 files, 8.0s @ 4.5k files,
@@ -23,7 +23,6 @@
  *  granularity — the rest are short synchronous passes (each well under the
  *  200ms worst case above), so they report as indeterminate steps. */
 export type BuildPhase =
-  | 'listing'
   | 'contexts'
   | 'parsing'
   | 'resolving'
@@ -35,7 +34,7 @@ export interface BuildProgressEvent {
   phase: BuildPhase;
   /** Files parsed so far. Only meaningful while `phase === 'parsing'`. */
   filesDone: number;
-  /** Total files to parse. 0 until the listing phase completes. */
+  /** Total files to parse. 0 until the files are listed. */
   filesTotal: number;
   /** Most recently parsed file (project-relative). Absent outside `parsing`. */
   currentFile?: string;
@@ -99,8 +98,7 @@ const THROTTLE_MS = 100;
  *  while work is still happening (a bar that reaches 100% and then waits
  *  reads as "stuck" — worse than one that reaches 85% and keeps moving). */
 const PHASE_RANGE: Record<BuildPhase, [number, number]> = {
-  listing: [0, 3],
-  contexts: [3, 6],
+  contexts: [0, 6],
   parsing: [6, 85],
   resolving: [85, 92],
   edges: [92, 99],
@@ -139,7 +137,7 @@ export function subscribeBuildProgress(cwd: string, fn: Listener): () => void {
 }
 
 /**
- * Emit a progress frame. Called from `buildCodeIndex`.
+ * Emit a progress frame. Called from `buildIndexSnapshot`.
  *
  * `force` bypasses the throttle — used for phase transitions and `done`.
  * Deliberately never throws: progress reporting must not be able to fail a

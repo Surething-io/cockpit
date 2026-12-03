@@ -105,7 +105,7 @@ export function resolveSafePath(cwd: string, userPath: string): string | null {
  * surfaces in a 400 response.
  *
  * Cost: one fs.stat — typically <1 ms on warm cache. Routes do this
- * once per request; for buildCodeIndex requests the next step
+ * once per request; for requests that build the index the next step
  * (parsing the project) dominates by orders of magnitude.
  */
 export async function validateCwd(

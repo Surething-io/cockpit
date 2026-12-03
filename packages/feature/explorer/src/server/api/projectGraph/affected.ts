@@ -5,7 +5,7 @@ import { indexQueryError } from "@cockpit/feature-explorer/server/codeMap/projec
  *
  * Given a SET of changed source files (e.g. from `git diff --name-only`),
  * trace the importedBy graph and return the test files transitively
- * affected. Sister to /risk (which is symbol-centric + precision-oriented).
+ * affected.
  *
  * Two transport forms:
  *

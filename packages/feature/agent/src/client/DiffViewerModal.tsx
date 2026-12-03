@@ -336,6 +336,26 @@ function formatCallTime(epochSeconds: number): string {
 // DiffViewerModal
 // ============================================
 
+// The header carries two identical pairs — [view toggle icon][remembered
+// default chip] for full width and for 汇总 — so each half of a pair is drawn
+// by one function. Icon toggles stay quiet when pressed (the chips are the
+// brand-coloured, persistent part); a lone teal icon beside a teal chip read
+// as a third kind of control.
+const headerIconToggleClass = (pressed: boolean, disabled = false) =>
+  `p-1 rounded transition-colors ${
+    disabled
+      ? 'text-foreground-subtle opacity-60 cursor-not-allowed'
+      : pressed
+        ? 'bg-hover text-foreground'
+        : 'text-muted-foreground hover:text-foreground hover:bg-hover'
+  }`;
+const headerDefaultChipClass = (on: boolean) =>
+  `ml-0.5 px-2 py-0.5 text-xs rounded border transition-colors ${
+    on
+      ? 'bg-brand text-white border-brand'
+      : 'border-border text-muted-foreground hover:text-foreground hover:bg-hover'
+  }`;
+
 export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSearch, fullscreen, onToggleFullscreen, fullscreenByDefault, onToggleFullscreenByDefault }: DiffViewerModalProps) {
   const { t } = useTranslation();
 
@@ -714,7 +734,7 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
                 aria-label={fullscreen ? t('diffViewer.exitFull') : t('diffViewer.expandFull')}
                 title={fullscreen ? t('diffViewer.exitFull') : t('diffViewer.expandFull')}
                 aria-pressed={fullscreen === true}
-                className="p-1 text-muted-foreground hover:text-foreground hover:bg-hover rounded transition-colors"
+                className={headerIconToggleClass(fullscreen === true)}
               >
                 {fullscreen
                   ? <Minimize className="w-4 h-4" />
@@ -729,11 +749,7 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
                 onClick={onToggleFullscreenByDefault}
                 aria-pressed={fullscreenByDefault === true}
                 title={fullscreenByDefault ? t('diffViewer.openFullOn') : t('diffViewer.openFullOff')}
-                className={`ml-0.5 px-2 py-0.5 text-xs rounded border transition-colors ${
-                  fullscreenByDefault
-                    ? 'bg-brand text-white border-brand'
-                    : 'border-border text-muted-foreground hover:text-foreground hover:bg-hover'
-                }`}
+                className={headerDefaultChipClass(fullscreenByDefault === true)}
               >
                 {t('diffViewer.openFull')}
               </button>
@@ -756,13 +772,7 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
                       ? t('diffViewer.aggregateOff')
                       : t('diffViewer.aggregateOn')
                 }
-                className={`p-1 rounded transition-colors ${
-                  aggregateDisabled
-                    ? 'text-foreground-subtle opacity-60 cursor-not-allowed'
-                    : aggregate
-                      ? 'bg-brand text-white'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-hover'
-                }`}
+                className={headerIconToggleClass(aggregate, aggregateDisabled)}
               >
                 <Layers className="w-4 h-4" />
               </button>
@@ -774,11 +784,7 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
                 onClick={handleToggleAggregateDefault}
                 aria-pressed={aggregateDefault}
                 title={aggregateDefault ? t('diffViewer.openAggregateOn') : t('diffViewer.openAggregateOff')}
-                className={`ml-0.5 px-2 py-0.5 text-xs rounded border transition-colors ${
-                  aggregateDefault
-                    ? 'bg-brand text-white border-brand'
-                    : 'border-border text-muted-foreground hover:text-foreground hover:bg-hover'
-                }`}
+                className={headerDefaultChipClass(aggregateDefault === true)}
               >
                 {t('diffViewer.openAggregate')}
               </button>

@@ -12,6 +12,9 @@ Reason from these when no rule fits:
 - **P4 Solution diagram first, then the breaks** — the reader understands a problem only against
   the whole solution; draw once, say only what the drawing can't; rate by the harm the broken
   promise existed to prevent.
+- **Report every break the checklists surface.** A suspected break you cannot fully prove is
+  still a finding — run it (§2.A "Run it") if you can, otherwise say in Why what would settle
+  it; never a silent omission. Leads you checked and cleared go in coverage, one line each.
 - **Your report is §4's five parts** — nothing else; no fix plan.
 - **Run §4's `format_gate` on your own report before you emit.** A bounce fixes form only; a
   changed number, rating or origin must be said in the re-emitted report.

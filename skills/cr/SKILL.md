@@ -266,8 +266,10 @@ def plan_fixes(report):
         # 1. the cause lives in code this change wrote or modified, not shared or old code
         # 2. the fix adds no mechanism (below) and touches no module the diff didn't
         # 3. it is not much larger than patching the symptoms one by one
-        # the same class back two rounds running → recommend a separate structural
-        # diagnosis of that class, not a wider fix inside this review loop
+        # the same class back two rounds running → stop patching examples: the plan's first
+        # step is a structural diagnosis of that class (its root cause and the invariant that
+        # closes it), run once the user agrees; its fix is then placed by the three conditions
+        # above — this PR when all hold, else a separate PR
         if fix.adds_mechanism:          # new state, persisted shape, error / status code,
                                         # background or retry path, or an edit in a module
                                         # the diff didn't touch

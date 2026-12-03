@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { promises as fs } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -21,6 +21,7 @@ beforeEach(async () => {
   await write('src/b.ts', 'import { a } from "./a";\nexport function b() { return db.insert(rows).values({}); }\nexport const c = () => a();\n');
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   invalidateIndex();
   await fs.rm(cwd, { recursive: true, force: true });
 });
@@ -136,6 +137,47 @@ describe('maps API', () => {
     expect(md).toContain('- _secret  function  pkg/svc.py:4  ← 1  private');
   });
 
+  it('decorator paths use only constants the parse tree declares at module level (real index)', async () => {
+    await write('svc/r.py', [
+      'ACCOUNT = "/accounts"',
+      'DOC = """',
+      'FAKE = "/fake"',
+      '"""',
+      '@router.get(ACCOUNT + "/list")',
+      'def listing(): pass',
+      '@router.get(FAKE)',
+      'def faked(): pass',
+    ].join('\n'));
+    const body = await (await get({ path: 'svc' })).json();
+    expect(body.entries.map((e: { id: string }) => e.id).sort()).toEqual(['GET /accounts/list', 'GET faked (path: FAKE)']);
+  });
+
+  it('public API: a re-export from another module counts as an import; a same-module barrel does not (real index)', async () => {
+    await write('a/h.ts', 'export async function GET() { return 1; }\nexport function helper() { return 2; }\n');
+    await write('a/x.ts', 'export function x1() { return 1; }\n');
+    await write('a/index.ts', "export { helper } from './h';\n");
+    await write('web/route.ts', "export { GET } from '../a/h';\n");
+    await write('web/all.ts', "export * from '../a/x';\n");
+    const body = await (await get({ path: '.' })).json();
+    const api = body.publicApi.find((m: { module: string }) => m.module === 'a');
+    expect(api.symbols.map((s: { name: string; file: string; importers: number }) => [s.name, s.file, s.importers])).toEqual([
+      ['GET', 'a/h.ts', 1],
+      ['*', 'a/x.ts', 1],
+    ]);
+  });
+
+  it('public API: JSON lists every name imported from outside; markdown caps and points there', async () => {
+    const names = Array.from({ length: 55 }, (_, i) => `f${i}`);
+    await write('lib/many.ts', names.map(n => `export function ${n}() { return 1; }`).join('\n') + '\n');
+    await write('app/use.ts', `import { ${names.join(', ')} } from '../lib/many';\nexport const all = [${names.join(', ')}];\n`);
+    const body = await (await get({ path: '.' })).json();
+    const lib = body.publicApi.find((m: { module: string }) => m.module === 'lib');
+    expect(lib.total).toBe(55);
+    expect(lib.symbols).toHaveLength(55);
+    const md = await (await get({ path: '.', format: 'markdown' })).text();
+    expect(md).toContain('- … 45 more (JSON `publicApi`)');
+  });
+
   it('a folder with a package manifest is a module of its own (real files)', async () => {
     for (const pkg of ['packages/ui', 'packages/core', 'packages/py']) {
       await write(`${pkg}/${pkg.endsWith('py') ? 'pyproject.toml' : 'package.json'}`, pkg.endsWith('py') ? '[project]\n' : '{}\n');
@@ -153,6 +195,45 @@ describe('maps API', () => {
     expect(mods['packages/py']).toBe(1);
     expect(mods.packages).toBe(1);
     expect(body.layerMatrix['packages/ui']).toEqual({ 'packages/core': 1 });
+  });
+
+  it('comment ranges follow the content read, not its length: an equal-length edit after indexing (real index)', async () => {
+    // The edit moves the comment from one write to the other without changing
+    // the length. It lands after the index scan read the file, before maps reads it.
+    const indexed = 'export function a() {\n  //db.insert(orders).values({});\n  db.insert(users).values({});;;\n}\n';
+    const edited = 'export function a() {\n  db.insert(orders).values({});;;\n  //db.insert(users).values({});\n}\n';
+    expect(edited.length).toBe(indexed.length);
+    await write('pkg/a.ts', indexed);
+    const target = path.join(cwd, 'pkg/a.ts');
+    const read = fs.readFile.bind(fs);
+    let reads = 0;
+    vi.spyOn(fs, 'readFile').mockImplementation((async (...args: Parameters<typeof fs.readFile>) => {
+      if (String(args[0]) === target && ++reads === 2) await fs.writeFile(target, edited);
+      return read(...args);
+    }) as typeof fs.readFile);
+    const body = await (await get({ path: 'pkg' })).json();
+    expect(reads).toBe(2); // the index scan, then the maps read
+    expect(body.states.map((s: { state: string }) => s.state)).toEqual(['table orders']);
+  });
+
+  it('patterns read comment-free source: prose is no write, code after a regex or JSX text still is (real index)', async () => {
+    await write('pkg/a.ts', [
+      'export function a() {',
+      '  // The UPDATE above already threw, so this is safe.',
+      '  /* in-lock check + UPDATE WHERE guard */',
+      '  return 1;',
+      '}',
+      'const url = /^https?:\\/\\//;',
+      'export function b() { return db.insert(users).values({}); }',
+    ].join('\n'));
+    await write('pkg/v.tsx', 'export const V = () => <p>Use src/*.ts</p>;\nexport function c() { return db.insert(orders).values({}); }\n');
+    await write('pkg/r.py', '# UPDATE ghosts SET x = 1\ndef d():\n    cur.execute("UPDATE accounts SET x = 1")\n');
+    const body = await (await get({ path: 'pkg' })).json();
+    expect(body.states.map((s: { state: string; writers: Array<{ fn: string }> }) => [s.state, s.writers.map(w => w.fn)]).sort()).toEqual([
+      ['table accounts', ['pkg/r.py#d']],
+      ['table orders', ['pkg/v.tsx#c']],
+      ['table users', ['pkg/a.ts#b']],
+    ]);
   });
 
   it('rejects malformed layers', async () => {

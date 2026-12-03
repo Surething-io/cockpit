@@ -10,7 +10,13 @@ import { getAllExtensions } from '../handlers/registry';
 
 const exec = promisify(execFile);
 export const INDEX_FILE_LIMIT = 100_000;
-export const INDEX_SOURCE_LIMIT_BYTES = 2 * 1024 * 1024;
+/** Each per-file stage (parse, call-site extraction, …) is one synchronous
+ *  main-thread unit (eventLoopBudget.ts), so this cap bounds the longest
+ *  stall. Measured on TSX: call-site extraction, the slowest stage, takes
+ *  ~73 ms at 256 KiB and ~135 ms at 512 KiB (~11k lines); 2 MiB held the
+ *  event loop for over a second. 512 KiB leaves headroom for 4-5k line
+ *  hand-written files (~200 KiB) and still excludes generated data lists. */
+export const INDEX_SOURCE_LIMIT_BYTES = 512 * 1024;
 
 export type ExcludedIndexFile =
   | { filePath: string; reason: 'source-too-large'; sizeBytes: number; limitBytes: number }

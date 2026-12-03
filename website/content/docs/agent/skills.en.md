@@ -170,7 +170,7 @@ Use it when: a directory keeps getting harder to change, or a change has grown a
 /rf review the current branch's refactoring debt
 ```
 
-`/rf` reviews from four independent angles in clean subagents — **knowledge written in more than one place**, **code that should not be there** (dead code, half migrations, defensive branches nobody decided on), **decisions in the wrong place**, and **boundaries and contracts**. The reviewers of the last two also get architecture maps from the code graph (layers, cycles, entry point → writes, most complex functions). The report opens with a diagram, then groups the findings under 2–6 root causes, each marked *now / follow-up / not worth it*, with a recommended default.
+`/rf` reviews from four independent angles in clean subagents — **knowledge written in more than one place**, **code that should not be there** (dead code, half migrations, defensive branches nobody decided on), **decisions in the wrong place**, and **boundaries and contracts**. The reviewers of the last two also get architecture maps from the code graph (modules, entry points, layers and cycles, each module's public API, most complex functions and the functions that write each state). The report opens with a diagram, then groups the findings under 2–6 root causes, each marked *now / follow-up / not worth it*, with a recommended default.
 
 Reply with a plain yes to apply the recommended plan, or name causes or findings. Fix mode plans batches first, marks a snapshot before each batch and undoes a batch that goes red. A fix is accepted only if it leaves **less code with quality no worse** — tests, invariants and the architecture measures are compared before and after. It never commits.
 

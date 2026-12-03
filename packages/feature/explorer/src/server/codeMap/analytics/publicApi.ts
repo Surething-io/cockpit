@@ -1,7 +1,7 @@
 /**
  * The public API of each module, as the rest of the project uses it: the names
- * other modules import from it, each with its definition site and how many
- * files import it. Import statements alone settle this — no call graph.
+ * other modules import or re-export from it (`export *` counts as the whole
+ * module), each with its definition site and how many files import it. Import statements alone settle this — no call graph.
  *
  * "Public" is measured, not declared: an export nobody outside imports is not
  * listed, and a name imported from outside that its language marks private
@@ -28,12 +28,11 @@ export interface ApiSymbol {
 
 export interface ModuleApi {
   module: string;
-  /** Names imported from outside; `symbols` keeps the most imported `LIMIT`. */
+  /** Names imported from outside (= `symbols.length`). */
   total: number;
+  /** Every one, most imported first; markdown shows the first few. */
   symbols: ApiSymbol[];
 }
-
-export const API_LIMIT = 50;
 const TS_FAMILY = new Set(['typescript', 'tsx', 'javascript']);
 /** Code-point order: deterministic in every locale. */
 const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -58,8 +57,10 @@ export function publicApi(
   for (const importer of index.files.values()) {
     if (excluded(importer.path)) continue;
     const from = moduleOf.get(importer.path);
+    // Imports and re-exports alike: `export { X } from '../a'` in another module
+    // (a Next.js route shim, a barrel) consumes X as much as an import does.
+    // A file's own exports carry no specifier and resolve to nothing here.
     for (const b of importer.importBindings) {
-      if (b.isReexport) continue;
       let target = importer.resolvedImports.get(b.specifier);
       let name = b.importedName;
       let file = target ? index.files.get(target) : undefined;
@@ -102,7 +103,7 @@ export function publicApi(
     .map(([module, list]) => ({
       module,
       total: list.length,
-      symbols: list.sort((a, b) => b.importers - a.importers || byCode(a.file, b.file) || byCode(a.name, b.name)).slice(0, API_LIMIT),
+      symbols: list.sort((a, b) => b.importers - a.importers || byCode(a.file, b.file) || byCode(a.name, b.name)),
       weight: weight(list),
     }))
     .sort((a, b) => b.weight - a.weight || byCode(a.module, b.module))

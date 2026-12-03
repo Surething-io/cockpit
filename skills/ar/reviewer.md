@@ -76,7 +76,7 @@ change. A written rule that endorses a costly pattern is a conflict for the user
 
 | Source | Sees | Blind to |
 |---|---|---|
-| **cg** | imports between layers, cycles, fan-in / fan-out, outside importers, reverse-import closure, callers, per-function complexity, entry point → writes, states with several writers, co-edited files, same-shape functions, string literals | aliases, methods on instances of unknown class, dynamic dispatch, callbacks passed as values — **an empty result is not absence** |
+| **cg** | imports between layers, cycles, fan-in / fan-out, outside importers, reverse-import closure, callers, per-function complexity, entry points and their direct calls, states with several writers, the names each module exports to others, co-edited files, same-shape functions, string literals | aliases, methods on instances of unknown class, dynamic dispatch, callbacks passed as values — **an empty result is not absence** |
 | **git** | churn, co-change, when and why something appeared (`log -S`, `log -L`) | what the code does now |
 | **grep / rg** | every spelling and file type (SQL, YAML, docs), untracked files | names built at runtime |
 
@@ -97,7 +97,7 @@ curl -fsS "$B/callers?cwd=$PWD&qname=<QNAME>&filePath=<FILE>" # 1 hop; `impact` 
 Without it `maps` draws imports between modules (folders) with no order — no back edges, every
 dependency a lead, not a finding. `maps` prints, outside in: **Modules**; **Entry points** with
 their handler and direct calls; **Dependencies** (layer or module imports, back edges, cycles as
-file sets, fan-in / fan-out, outside importers); **Public API** (names other modules import,
+file sets, fan-in / fan-out, outside importers); **Public API** (names other modules import or re-export,
 `private` ones flagged); **Hotspots** (most complex functions, state ← its writers). Every item
 carries `file:line` — trace further with `callers` / `callees` and grep.
 

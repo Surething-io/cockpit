@@ -8,13 +8,13 @@ async function units(grammar: ServerGrammarId, filePath: string, src: string, fn
   const tree = (await getServerParser(grammar)).parse(src)!;
   try {
     const targets: CloneTarget[] = fns.map(f => ({ kind: 'function', declLine: f.startLine, ...f }));
-    return computeFingerprints(tree.rootNode, filePath, targets, { minLines: 1, minNodes });
+    return await computeFingerprints(tree.rootNode, filePath, targets, { minLines: 1, minNodes });
   } finally {
     tree.delete();
   }
 }
 
-const pairNames = (pairs: ReturnType<typeof findClonePairs>) =>
+const pairNames = (pairs: Awaited<ReturnType<typeof findClonePairs>>) =>
   pairs.map(p => [p.a.qualifiedName, p.b.qualifiedName, p.score]);
 
 describe('structural clones', () => {
@@ -33,7 +33,7 @@ describe('structural clones', () => {
       { qualifiedName: 'alpha', startLine: 1, endLine: 4 },
       { qualifiedName: 'beta', startLine: 5, endLine: 8 },
     ]);
-    expect(pairNames(findClonePairs(u, 0.82))).toEqual([['alpha', 'beta', 1]]);
+    expect(pairNames(await findClonePairs(u, 0.82))).toEqual([['alpha', 'beta', 1]]);
   });
 
   it('keeps called names and operators: a different call or operator lowers the score', async () => {
@@ -51,8 +51,8 @@ describe('structural clones', () => {
       { qualifiedName: 'alpha', startLine: 1, endLine: 4 },
       { qualifiedName: 'gamma', startLine: 5, endLine: 8 },
     ]);
-    expect(findClonePairs(u, 0.82)).toEqual([]);
-    const [loose] = findClonePairs(u, 0.01);
+    expect(await findClonePairs(u, 0.82)).toEqual([]);
+    const [loose] = await findClonePairs(u, 0.01);
     expect(loose.score).toBeGreaterThan(0);
     expect(loose.score).toBeLessThan(0.82);
   });
@@ -69,7 +69,7 @@ describe('structural clones', () => {
       '    res = [i for i in items if i.enabled]',
       '    return sorted(res, key=lambda i: i.updated)',
     ].join('\n'), [{ qualifiedName: 'fetch', startLine: 1, endLine: 3 }]);
-    expect(findClonePairs([...a, ...b], 0.82).map(p => [p.a.filePath, p.b.filePath, p.score])).toEqual([['a.py', 'b.py', 1]]);
+    expect((await findClonePairs([...a, ...b], 0.82)).map(p => [p.a.filePath, p.b.filePath, p.score])).toEqual([['a.py', 'b.py', 1]]);
   });
 
   it('never pairs a function with one nested inside it, and charges nested bodies to the inner function', async () => {
@@ -88,15 +88,15 @@ describe('structural clones', () => {
       { qualifiedName: 'outer.inner', startLine: 2, endLine: 5 },
     ]);
     expect(u.map(x => x.qualifiedName).sort()).toEqual(['outer', 'outer.inner']);
-    expect(findClonePairs(u, 0.5)).toEqual([]);
+    expect(await findClonePairs(u, 0.5)).toEqual([]);
   });
 
   it('drops functions under the size floor', async () => {
     const tree = (await getServerParser('typescript')).parse('function f() {\n  return 1;\n}\n')!;
     try {
       const target = { qualifiedName: 'f', kind: 'function', startLine: 1, endLine: 3, declLine: 1 };
-      expect(computeFingerprints(tree.rootNode, 'a.ts', [target])).toEqual([]);
-      expect(computeFingerprints(tree.rootNode, 'a.ts', [target], { minLines: 1, minNodes: 1 })).toHaveLength(1);
+      expect(await computeFingerprints(tree.rootNode, 'a.ts', [target])).toEqual([]);
+      expect(await computeFingerprints(tree.rootNode, 'a.ts', [target], { minLines: 1, minNodes: 1 })).toHaveLength(1);
     } finally {
       tree.delete();
     }
@@ -120,7 +120,7 @@ describe('structural clones', () => {
         const shared = [...x].filter(v => y.has(v)).length;
         if (shared / (x.size + y.size - shared) >= t) brute.push(`${u[i].qualifiedName}-${u[j].qualifiedName}`);
       }
-      const fast = findClonePairs(u, t).map(p => `${p.a.qualifiedName}-${p.b.qualifiedName}`);
+      const fast = (await findClonePairs(u, t)).map(p => `${p.a.qualifiedName}-${p.b.qualifiedName}`);
       expect(fast.sort()).toEqual(brute.sort());
     }
   });

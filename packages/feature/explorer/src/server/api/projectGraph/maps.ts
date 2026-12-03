@@ -11,17 +11,19 @@
  * deeper with callees / grep. `reach=true` adds multi-hop entry → write paths
  * (a lead: the call graph is incomplete).
  * `layers` is the repo's declared layering: `{"order":[…],"layers":{name:[globs]},"pure":[…]}`;
- * without it layers are guessed from directory names. JSON by default;
+ * without it dependencies are drawn between modules, unordered — nothing is
+ * guessed from directory names. JSON by default;
  * `format=markdown` renders the reviewer-facing text the rf skill reads.
  */
 import { Effect } from 'effect';
-import { access, readFile } from 'node:fs/promises';
+import { access } from 'node:fs/promises';
 import path from 'node:path';
 import { ValidationError } from '@cockpit/effect-core';
 import { handler } from '@cockpit/effect-runtime/server';
 import { validateCwd } from '../../files/shared';
-import { getCodeIndex } from '../../codeMap/projectGraph/codeIndex';
-import { indexQueryError } from '../../codeMap/projectGraph/indexFiles';
+import { getCodeIndex, withParsedSource } from '../../codeMap/projectGraph/codeIndex';
+import { blankRanges, commentRanges } from '../../codeMap/projectGraph/comments';
+import { indexQueryError, readIndexSource, type SourceContent } from '../../codeMap/projectGraph/indexFiles';
 import { callTargets, edgesFromIndex, parseEdgesOptions } from '../../codeMap/projectGraph/edges';
 import { buildArchitectureMaps, renderArchitectureMaps, type LayersSpec } from '../../codeMap/analytics/index';
 import { nextRouteEntries } from '../../codeMap/analytics/nextRoutes';
@@ -60,12 +62,26 @@ export const GET = handler(req => Effect.gen(function* () {
     catch: cause => indexQueryError(cause, 'Maps export failed'),
   });
   const { files, filtered } = edgesFromIndex(index, options);
+  // Comments blanked with the parse tree's ranges, so no pattern matches prose.
+  // The indexed ranges belong to the indexed content: they are used only when
+  // the file read now hashes the same. A file edited since — even to the same
+  // length — has its ranges taken from a parse of what was read; a file the
+  // index cannot parse now (too large, minified) is read as is.
+  const withoutComments = (p: string, input: SourceContent) => {
+    const indexed = index.files.get(p);
+    if (indexed?.sourceHash === input.hash) return Effect.succeed(blankRanges(input.source, indexed.comments));
+    return Effect.tryPromise(() => withParsedSource(p, input, ({ root }) => commentRanges(root))).pipe(
+      Effect.orElseSucceed(() => null),
+      Effect.map(ranges => (ranges ? blankRanges(input.source, ranges) : input.source)),
+    );
+  };
   // Pattern matching needs the source; read every scope file once, up front. An
   // unreadable file just contributes no entry points or writes. Next.js route
   // entries come from the index alone, so no file outside the scope is read.
   const sources = new Map(yield* Effect.all(
-    files.map(f => f.path).map(p => Effect.tryPromise(() => readFile(path.join(cwd.abs, p), 'utf8')).pipe(
+    files.map(f => f.path).map(p => Effect.tryPromise(() => readIndexSource(cwd.abs, p)).pipe(
       Effect.orElseSucceed(() => null),
+      Effect.flatMap(input => (input ? withoutComments(p, input) : Effect.succeed(null))),
       Effect.map(text => [p, text] as const),
     )),
     { concurrency: 16 },
@@ -88,6 +104,9 @@ export const GET = handler(req => Effect.gen(function* () {
   const maps = buildArchitectureMaps({
     directory: options.directory, files, layers, readSource: p => sources.get(p) ?? null,
     routes: nextRouteEntries(index, excluded), outsideCalls: fn => callTargets(index, fn), excluded, reach, packages,
+    moduleConstants: p => new Map((index.files.get(p)?.flatSymbols ?? [])
+      .filter(s => s.kind === 'const' && !s.qualifiedName.includes('>'))
+      .map(s => [s.qualifiedName, s.declLine] as const)),
     locate: fn => {
       const at = fn.indexOf('#');
       return index.files.get(fn.slice(0, at))?.symbolsByQname.get(fn.slice(at + 1))?.declLine;

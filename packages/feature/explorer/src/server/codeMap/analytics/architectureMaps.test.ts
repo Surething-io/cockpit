@@ -184,7 +184,7 @@ describe('architecture maps', () => {
     ]);
     expect(m.layerOf['app/handlers/h.ts']).toBe('app/handlers');
     expect(m.layerMatrix['app/services']).toEqual({ 'app/repo': 1, 'app/handlers': 1 });
-    expect([m.backEdges, m.impure, m.pure]).toEqual([[], [], []]);
+    expect([m.order, m.backEdges, m.impure, m.pure]).toEqual([[], [], [], []]);
     expect(m.outsideImports).toEqual([{ from: 'other/x.ts', to: 'app/repo/r.ts', layer: 'app/repo' }]);
     const md = renderArchitectureMaps(m);
     expect(md).toContain('## Modules');
@@ -325,6 +325,12 @@ describe('architecture maps', () => {
       ["client.from('orders').upsert(row)", ['table orders']],
       ['admin.from(`audit_log`).insert(row)', ['table audit_log']],
       ['supabase.from(tableName).delete()', []],
+      // Prisma names the table in the receiver: prisma.<model>.<write>({ … }).
+      ['await prisma.order.delete({ where: { id } })', ['table order']],
+      ['prisma.user.upsert({ where, create, update })', ['table user']],
+      ['prisma.session.deleteMany({})', ['table session']],
+      ['await tx.invoice.createMany({ data })', ['table invoice']],
+      ['prisma.$transaction([])', []],
       ['db.delete()', []],
       ['map.delete(key)', []],
     ];

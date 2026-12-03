@@ -1,22 +1,25 @@
 /**
- * Architecture maps of one directory, in any language the index parses — the
- * mechanical facts a reviewer compares with the layering a repo declares:
+ * Architecture maps of one directory, in any language the index parses, outside
+ * in — only what syntax settles, each item with its definition site:
  *
- *   1. imports between layers: back edges, impure layers, import cycles,
- *      fan-in / fan-out, who outside the directory imports which files;
- *   2. what each entry point (decorated handler, router registration, Next.js
- *      App Router `route.ts` method export, event `case` dispatch, program
- *      main) ends up writing, through the call graph;
- *   3. each written state and its writer functions.
+ *   modules       packages and folders (modules.ts), with their entries and writers;
+ *   entry points  decorated handlers, router registrations, Next.js App Router
+ *                 `route.ts` method exports, event `case` dispatch, program main —
+ *                 each with the functions it calls directly (exact edges, one hop);
+ *   dependencies  imports between declared layers (back edges, impure layers) or,
+ *                 without them, between modules; cycles, fan-in / fan-out, outside
+ *                 importers;
+ *   hotspots      the most complex functions; each written state and its writers.
  *
- * Leads, not evidence: calls are resolved by name, entry points and writes come
- * from a pattern table over the source. Pure — the caller supplies the edges
- * and a source reader.
+ * `reach` adds multi-hop entry → write paths: a lead, the call graph being
+ * incomplete. Entry points and writes come from pattern tables over
+ * comment-free source (comments blanked by the caller from the parse tree). Pure — the caller supplies the edges and a source reader;
+ * the public API (publicApi.ts) needs the whole index and is set by the caller.
  */
 import type { EdgesFile } from '../projectGraph/edges';
 import type { RouteEntry } from './nextRoutes';
 import type { CallTarget } from '../projectGraph/edges';
-import { firstArgument, moduleStringConstants, staticString, stripComments } from './sourceText';
+import { firstArgument, moduleStringConstants, staticString } from './sourceText';
 import { assignModules, SPLIT_SHARE } from './modules';
 import type { ModuleApi } from './publicApi';
 
@@ -32,6 +35,8 @@ export interface LayersSpec {
 export interface MapsInput {
   directory: string;
   files: EdgesFile[];
+  /** The source of a scope file with its comments blanked to spaces (lines
+   *  unchanged) — patterns must never match prose. */
   readSource: (path: string) => string | null;
   layers?: LayersSpec;
   /** Next.js route entries of the whole project (nextRoutes.ts); those that
@@ -44,6 +49,10 @@ export interface MapsInput {
   /** Files the request's test policy leaves out: no function in them is ever a
    *  node of a traversal, inside the scope or outside it (contract C3). */
   excluded?: (filePath: string) => boolean;
+  /** Module-level constant declarations the parse tree recorded, per scope file:
+   *  name → declaration line. Decorator paths substitute only these (sourceText.ts);
+   *  absent → no constant is proven. */
+  moduleConstants?: (filePath: string) => ReadonlyMap<string, number>;
   /** Folders holding a package manifest: each is a module (modules.ts). */
   packages?: ReadonlySet<string>;
   /** Declaration line of a function outside the scope (`file#qname`). */
@@ -64,7 +73,8 @@ export interface MapsEntry {
   /** Functions the handler calls directly, exact edges only — one hop. Go
    *  deeper with cg callees / grep from these definition sites. */
   calls: FnRef[];
-  /** Only with `reach`. `byNameHops`: indexes i where via[i] → via[i+1] was
+  /** Only with `reach`: the write paths found — an empty list means none was
+   *  found, not that the entry writes nothing. `byNameHops`: indexes i where via[i] → via[i+1] was
    *  matched by name only (receiver type unknown) — the path is a lead there,
    *  not a fact. Present only when no exact path reaches the sink: a shorter
    *  guess never hides one. */
@@ -78,7 +88,7 @@ export interface ModuleSummary {
   languages: string[];
   /** Entry points whose handler is defined in this module. */
   entries: number;
-  /** Functions in this module whose body writes a state (map 3). */
+  /** Functions in this module whose body writes a state (Hotspots). */
   writers: number;
 }
 
@@ -109,7 +119,7 @@ export interface ArchitectureMaps {
   states: Array<{ state: string; writers: Array<{ fn: string; declLine: number }>; entries?: string[]; entriesByName?: string[] }>;
   /** Whether `entries[].writes` and `states[].entries` were computed. */
   reach: boolean;
-  /** Per module, the names other modules import from it (publicApi.ts); set by
+  /** Per module, the names other modules import or re-export from it (publicApi.ts); set by
    *  the caller, which has the whole index. */
   publicApi?: ModuleApi[];
 }
@@ -122,8 +132,11 @@ const WRITE_PATTERNS: Array<[RegExp, (m: RegExpMatchArray) => string | null]> = 
   [/\bSELECT\s+\*\s+FROM\s+([a-z_]\w*)\s*\(/gi, (m) => 'rpc ' + m[1]],
   // Query builders only on a receiver that looks like a connection, so Map.delete is not a write.
   // The table is the argument (`schema.users` → users); no argument names no table, never the verb.
-  [/\b(?:\w*db|\w*Db|tx|trx|conn|knex|qb|em|prisma\.\w+)\s*\.(?:insert|update|delete|upsert)\(\s*([A-Za-z_][\w.]*)?/g,
+  [/\b(?:\w*db|\w*Db|tx|trx|conn|knex|qb|em)\s*\.(?:insert|update|delete|upsert)\(\s*([A-Za-z_][\w.]*)?/g,
     (m) => (m[1] ? 'table ' + m[1].split('.').pop() : null)],
+  // Prisma: the table is the model the receiver names, `prisma.<model>.<write>({ … })`.
+  [/\b(?:prisma|tx)\.([A-Za-z_]\w*)\s*\.(?:create|createMany|update|updateMany|delete|deleteMany|upsert)\(/g,
+    (m) => 'table ' + m[1]],
   // PostgREST / Supabase: the table is the `.from("…")` the write chains on.
   [/\.from\(\s*["'`]([A-Za-z_][\w.]*)["'`]\s*\)\s*\.(?:insert|update|delete|upsert)\(/g, (m) => 'table ' + m[1]],
   [/\b(?:session|db|tx|conn|cursor)\.(add|add_all|merge|delete|commit|bulk_save_objects)\(/g, (m) => 'db ' + m[1]],
@@ -142,7 +155,7 @@ const WRITE_PATTERNS: Array<[RegExp, (m: RegExpMatchArray) => string | null]> = 
 const DECORATOR_RE = /^\s*@\s*([\w.]+)\.(get|post|put|patch|delete|route|websocket|command|task|scheduled_job|job|on_event|callback)\(/;
 
 /** An entry id from a decorator: `VERB /path` when syntax settles the path
- *  (literals and same-file string constants joined by `+`); `VERB handler` when
+ *  (literals and the string constants syntax proves, `moduleStringConstants`, joined by `+`); `VERB handler` when
  *  there is no path argument or it is empty (the router's own prefix); otherwise
  *  `VERB handler (path: <expression>)` — never a fragment of the expression. */
 function decoratorId(verb: string, args: string, handler: string, constants: ReadonlyMap<string, string>): string {
@@ -196,11 +209,12 @@ export function buildArchitectureMaps(input: MapsInput): ArchitectureMaps {
   const rank = (l: string) => { const i = order.indexOf(l); return i < 0 ? null : i; };
 
   // ---- source ----
-  // Comments are blanked before any pattern runs: prose never makes a write or an entry.
+  // `readSource` gives comment-free text (the caller blanks comments with the
+  // index's ranges): prose never makes a write or an entry.
   const lineCache = new Map<string, string[]>();
   const lines = (p: string) => {
     let ls = lineCache.get(p);
-    if (!ls) { ls = stripComments(readSource(p) ?? '', byPath.get(p)?.language ?? '').split('\n'); lineCache.set(p, ls); }
+    if (!ls) { ls = (readSource(p) ?? '').split('\n'); lineCache.set(p, ls); }
     return ls;
   };
 
@@ -252,8 +266,10 @@ export function buildArchitectureMaps(input: MapsInput): ArchitectureMaps {
       const d = text.match(DECORATOR_RE);
       if (d) {
         const fn = f.functions.find((x) => x.kind !== 'class' && x.startLine <= i + 1 && i + 1 <= x.declLine);
-        constants ??= moduleStringConstants(ls.join('\n'));
-        if (fn) entries.push({ id: decoratorId(d[2], text.slice(d[0].length), fn.qualifiedName, constants), fn: key(f.path, fn.qualifiedName) });
+        constants ??= moduleStringConstants(ls.join('\n'), f.language, input.moduleConstants?.(f.path) ?? new Map());
+        // The arguments may wrap over the following lines (black / ruff / prettier).
+        const args = [text.slice(d[0].length), ...ls.slice(i + 1, i + 40)].join('\n').slice(0, 2000);
+        if (fn) entries.push({ id: decoratorId(d[2], args, fn.qualifiedName, constants), fn: key(f.path, fn.qualifiedName) });
       }
       const r = text.match(REGISTER_RE);
       if (r) {
@@ -331,7 +347,7 @@ export function buildArchitectureMaps(input: MapsInput): ArchitectureMaps {
     return { ...out, writes };
   });
 
-  // ---- map 1 ----
+  // ---- dependencies ----
   const edges = files.flatMap((f) => f.imports.map((to) => ({ from: f.path, to })));
   const layerMatrix: Record<string, Record<string, number>> = {};
   for (const e of edges) {
@@ -354,7 +370,7 @@ export function buildArchitectureMaps(input: MapsInput): ArchitectureMaps {
   const fanInMap = new Map<string, number>();
   for (const e of edges) if (byPath.has(e.to)) fanInMap.set(e.to, (fanInMap.get(e.to) ?? 0) + 1);
 
-  // ---- map 3 ----
+  // ---- states and their writers ----
   const byState = new Map<string, { fns: Set<string>; entries: Set<string>; exact: Set<string> }>();
   for (const [s, ws] of sinks) for (const w of ws) {
     let v = byState.get(w);
@@ -383,7 +399,7 @@ export function buildArchitectureMaps(input: MapsInput): ArchitectureMaps {
       };
     }),
     layersSource: spec ? 'declared' : 'folders',
-    order: spec ? order : moduleOrder,
+    order,
     pure: [...pure],
     layerOf: Object.fromEntries(files.map((f) => [f.path, layerOf(f.path)])),
     layerMatrix,
@@ -539,7 +555,7 @@ export function renderArchitectureMaps(m: ArchitectureMaps, notes: readonly stri
   if (m.publicApi) {
     p('## Public API');
     p();
-    p('Per module, the names other modules import from it (import statements), most imported first, with');
+    p('Per module, the names other modules import or re-export from it (import statements), most imported first, with');
     p('where each is defined. `private` = named private (`_name`) yet imported from outside.');
     for (const api of m.publicApi) {
       p();

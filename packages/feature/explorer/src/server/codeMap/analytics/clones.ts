@@ -15,6 +15,7 @@
  * piece of knowledge can be written in two shapes (this cannot see that).
  */
 import type { Node } from 'web-tree-sitter';
+import { inSlice, sortInSlices } from '../eventLoopBudget';
 
 export interface CloneTarget {
   qualifiedName: string;
@@ -98,6 +99,9 @@ function hash(s: string): number {
   return h >>> 0;
 }
 
+/** Walk steps per slice: a few ms of work at the measured ~1 µs per step. */
+const WALK_BATCH = 2000;
+
 export interface FingerprintOptions {
   /** Minimum lines from the declaration to the end (default 4). */
   minLines?: number;
@@ -109,13 +113,16 @@ export interface FingerprintOptions {
  * Fingerprint every function / method in `symbols` that clears the size floor.
  * A node belongs to the smallest function whose lines contain it, so a nested function's body is not charged to its parent; inline callbacks
  * that are not symbols stay with the function around them.
+ * The walk runs in bounded `inSlice` batches (eventLoopBudget.ts): one dense
+ * file is 150 ms+ of main-thread work otherwise. The caller must keep `root`'s
+ * tree alive until the returned promise settles.
  */
-export function computeFingerprints(
+export async function computeFingerprints(
   root: Node,
   filePath: string,
   symbols: readonly CloneTarget[],
   options: FingerprintOptions = {},
-): CloneUnit[] {
+): Promise<CloneUnit[]> {
   const minLines = options.minLines ?? 4;
   const minNodes = options.minNodes ?? 20;
   const fns = symbols.filter(s => (s.kind === 'function' || s.kind === 'method') && s.endLine - s.declLine + 1 >= minLines);
@@ -138,7 +145,8 @@ export function computeFingerprints(
   const labels = new Map<number, string>();
   const h1s = new Map<number, number>();
   const stack: Array<{ n: Node; done: boolean }> = [{ n: root, done: false }];
-  while (stack.length) {
+  // One step = one stack entry; a batch is a bounded slice of the walk.
+  const step = () => {
     const top = stack.pop()!;
     const n = top.n;
     if (!top.done) {
@@ -147,7 +155,7 @@ export function computeFingerprints(
         const c = n.child(i);
         if (c && kept(c)) stack.push({ n: c, done: false });
       }
-      continue;
+      return;
     }
     const own = label(n);
     const children: Node[] = [];
@@ -161,13 +169,16 @@ export function computeFingerprints(
     // The file root and other enclosing nodes start inside a function's first
     // line too; a node belongs to a function only if it ends inside it.
     const fn = n.isNamed ? ownerOf(n.startPosition.row + 1) : null;
-    if (!fn || n.endPosition.row + 1 > fn.endLine) continue;
+    if (!fn || n.endPosition.row + 1 > fn.endLine) return;
     counts.set(fn, (counts.get(fn) ?? 0) + 1);
-    if (!children.length) continue; // a leaf already shows up in its parent's fingerprints
+    if (!children.length) return; // a leaf already shows up in its parent's fingerprints
     let set = sets.get(fn);
     if (!set) sets.set(fn, set = new Set());
     set.add(h1);
     set.add(hash(`${own}[${children.map(c => h1s.get(c.id)).join(',')}]`));
+  };
+  while (stack.length) {
+    await inSlice(() => { for (let k = 0; k < WALK_BATCH && stack.length; k++) step(); });
   }
 
   const out: CloneUnit[] = [];
@@ -208,37 +219,44 @@ function side({ fingerprints: _, ...rest }: CloneUnit): CloneSide {
  * each set by global rarity; two sets with Jaccard ≥ t must share an element
  * among the first |A| − ⌈t·|A|⌉ + 1 of each, so only those are indexed.
  * A function nested inside another is never paired with it.
+ * Yields between units (eventLoopBudget.ts): a whole project is ~0.3-0.7 s of
+ * main-thread work in one call otherwise.
  */
-export function findClonePairs(units: readonly CloneUnit[], threshold: number): ClonePair[] {
+export async function findClonePairs(units: readonly CloneUnit[], threshold: number): Promise<ClonePair[]> {
   const freq = new Map<number, number>();
-  for (const u of units) for (const f of u.fingerprints) freq.set(f, (freq.get(f) ?? 0) + 1);
+  for (const u of units) await inSlice(() => { for (const f of u.fingerprints) freq.set(f, (freq.get(f) ?? 0) + 1); });
   const rarest = (a: number, b: number) => (freq.get(a)! - freq.get(b)!) || a - b;
 
   const posting = new Map<number, number[]>();
   const pairs: ClonePair[] = [];
-  units.forEach((u, i) => {
-    const ordered = Array.from(u.fingerprints).sort(rarest);
-    const prefix = ordered.slice(0, ordered.length - Math.ceil(threshold * ordered.length) + 1);
-    const candidates = new Set<number>();
-    for (const f of prefix) for (const j of posting.get(f) ?? []) candidates.add(j);
-    for (const j of candidates) {
-      const v = units[j];
-      const small = Math.min(u.fingerprints.length, v.fingerprints.length);
-      const large = Math.max(u.fingerprints.length, v.fingerprints.length);
-      if (small < threshold * large || overlaps(u, v)) continue;
-      const score = jaccard(u.fingerprints, v.fingerprints);
-      if (score >= threshold) pairs.push({ score: Math.round(score * 100) / 100, a: side(v), b: side(u) });
-    }
-    for (const f of prefix) {
-      let list = posting.get(f);
-      if (!list) posting.set(f, list = []);
-      list.push(i);
-    }
-  });
+  for (const [i, u] of units.entries()) {
+    await inSlice(() => {
+      const ordered = Array.from(u.fingerprints).sort(rarest);
+      const prefix = ordered.slice(0, ordered.length - Math.ceil(threshold * ordered.length) + 1);
+      const candidates = new Set<number>();
+      for (const f of prefix) for (const j of posting.get(f) ?? []) candidates.add(j);
+      for (const j of candidates) {
+        const v = units[j];
+        const small = Math.min(u.fingerprints.length, v.fingerprints.length);
+        const large = Math.max(u.fingerprints.length, v.fingerprints.length);
+        if (small < threshold * large || overlaps(u, v)) continue;
+        const score = jaccard(u.fingerprints, v.fingerprints);
+        if (score >= threshold) pairs.push({ score: Math.round(score * 100) / 100, a: side(v), b: side(u) });
+      }
+      for (const f of prefix) {
+        let list = posting.get(f);
+        if (!list) posting.set(f, list = []);
+        list.push(i);
+      }
+    });
+  }
   // Equal scores: the bigger copy first — it costs more to keep in step.
-  const size = (p: ClonePair) => Math.min(p.a.nodes, p.b.nodes);
-  return pairs.sort((x, y) => y.score - x.score || size(y) - size(x)
-    || sideKey(x.a).localeCompare(sideKey(y.a)) || sideKey(x.b).localeCompare(sideKey(y.b)));
+  // Keys are built once, not per comparison, and compared with the collator
+  // localeCompare uses; the sort itself is sliced like the loop above.
+  const collate = new Intl.Collator().compare;
+  const keyed = pairs.map(p => ({ p, size: Math.min(p.a.nodes, p.b.nodes), a: sideKey(p.a), b: sideKey(p.b) }));
+  const sorted = await sortInSlices(keyed, (x, y) => y.p.score - x.p.score || y.size - x.size || collate(x.a, y.a) || collate(x.b, y.b));
+  return sorted.map(k => k.p);
 }
 
 const sideKey = (s: CloneSide) => `${s.filePath}:${String(s.startLine).padStart(8, '0')}`;

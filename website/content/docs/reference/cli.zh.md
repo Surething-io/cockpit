@@ -528,7 +528,7 @@ cockpit terminal xy789 output | tail -50
 需要时通过 `--include-synthetic` 包含。
 目录筛选包含子目录，排除规则可重复传入。JSON 包含 `revision`、`incomplete`、
 `total` 和扁平的 `symbols[]` 坐标列表。结果不设条数上限；`incomplete` 表示
-源文件索引存在覆盖限制。单文件超过 2 MiB（2,097,152 字节）会被排除；
+源文件索引存在覆盖限制。单文件超过 512 KiB（524,288 字节）会被排除；
 JSON 的 `excludedFiles[]` 列出整个索引版本中被排除文件的路径、原因、实际大小和上限。
 
 `--summary` 按类型和所选目录的直接子目录统计，不返回符号坐标；沿用全部筛选条件，

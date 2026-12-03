@@ -178,7 +178,7 @@ Manual force rebuild reparses all admitted sources. Symbol-only file previews
 stay local. Opening the function call graph queries the project index on demand
 and waits for its relations (`file-functions&relations=1`). Source/file caps are reported as incomplete
 coverage (`X-Code-Index-Incomplete: 1` on project queries). Sources exceeding
-2 MiB (2,097,152 actual input bytes) are excluded; exactly 2 MiB is admitted.
+512 KiB (524,288 actual input bytes) are excluded; exactly 512 KiB is admitted.
 Minified bundles (`*.min.js` and the like, or 4 KiB+ sources averaging over
 250 characters per line) are excluded too, but as policy, not as incomplete
 coverage. The symbols response lists every excluded path, its reason and byte

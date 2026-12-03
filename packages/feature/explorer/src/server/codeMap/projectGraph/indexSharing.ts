@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { AppError } from '@cockpit/effect-core';
+import { inSlice } from '../eventLoopBudget';
 import type { CodeIndex, IndexedFile, ParsedFile } from './codeIndex';
 
 const RELATIONS = ['resolvedImports', 'importedFiles', 'importedBy', 'intraCalls', 'outgoingCalls', 'incomingCalls', 'externalCalls', 'methodCalls'] as const;
@@ -10,6 +12,12 @@ interface Repository {
   roots: number;
   parses: Map<string, Entry<SharedParse>>;
   relations: Map<string, Entry<Relations>[]>;
+}
+/** Per-file relation digests computed ahead of the commit, with the pooled
+ *  entry each one equalled at that time, and the pool generation they saw. */
+export interface PreparedRelations {
+  generation: number;
+  files: Map<string, { key: string; text: string; match?: Entry<Relations> }>;
 }
 interface Lease {
   repository: string;
@@ -36,7 +44,7 @@ function parseBytes(facts: ParsedFile): number {
   // Heap estimates, not serialized sizes. Count shared blocks once.
   const structural = 768 + facts.flatSymbols.length * 1024 + facts.rawCalls.length * 96
     + facts.importBindings.length * 192 + facts.importSpecifiers.length * 64
-    + facts.literals.length * 128;
+    + facts.literals.length * 128 + facts.comments.length * 48;
   // Retain the former 4000 bytes/symbol safety floor (with headroom) for
   // symbol-heavy languages; the TypeScript measurements alone understate them.
   return Math.max(structural, facts.flatSymbols.length * 4000 / HEAP_ESTIMATE_HEADROOM);
@@ -49,20 +57,54 @@ export class IndexSharing {
   private readonly repositories = new Map<string, Repository>();
   private readonly leases = new Map<string, Lease>();
   private bytes = 0;
+  /** Bumped on every publish: a preparation older than this may have missed
+   *  entries it should share. */
+  private generation = 0;
 
   findParse(repository: string, filePath: string, language: string, hash: string): SharedParse | undefined {
     return this.repositories.get(repository)?.parses.get(parseKey(filePath, language, hash))?.value;
   }
 
+  /** The CPU-heavy half of publishing (serialize + hash + equality per file),
+   * sliced so it never holds the main thread. Runs before the owner's
+   * generation/HEAD checks; only reads the pool. `index` must be the
+   * unpublished revision, whose relation collections nothing else mutates. */
+  async prepareRelations(index: CodeIndex, repository: string): Promise<PreparedRelations> {
+    const prepared: PreparedRelations = { generation: this.generation, files: new Map() };
+    for (const [filePath, file] of index.files) {
+      await inSlice(() => {
+        const text = relationText(file);
+        const key = JSON.stringify([filePath, createHash('sha256').update(text).digest('hex')]);
+        // The digest locates candidates; equality establishes safe sharing.
+        // Re-read the pool each step: it may change while this loop yields.
+        const match = this.repositories.get(repository)?.relations.get(key)?.find(entry => relationText(entry.value) === text);
+        prepared.files.set(filePath, { key, text, match });
+      });
+    }
+    return prepared;
+  }
+
+  /** False once another root has been published since `prepared` began: its
+   *  matches would miss that root's entries, so prepare again before the commit. */
+  isCurrent(prepared: PreparedRelations): boolean {
+    return prepared.generation === this.generation;
+  }
+
   /** Synchronous commit, called only after the owner's generation/HEAD checks.
-   * Retain the new root before releasing the old one so equal blocks survive. */
-  publish(index: CodeIndex, repository: string, hashes: ReadonlyMap<string, string>, facts: Map<string, ParsedFile | null>): void {
+   * Retain the new root before releasing the old one so equal blocks survive.
+   * Pooled values are immutable, so a match found by `prepareRelations` is
+   * still equal now if it is still pooled; one released in between is not
+   * reused. Entries pooled in between are excluded by the caller checking
+   * `isCurrent` first. */
+  publish(index: CodeIndex, repository: string, hashes: ReadonlyMap<string, string>, facts: Map<string, ParsedFile | null>, prepared: PreparedRelations): void {
+    if (!this.isCurrent(prepared)) throw new AppError({ message: 'Index relations were prepared against an older shared pool' });
     let repo = this.repositories.get(repository);
     if (!repo) {
       repo = { roots: 0, parses: new Map(), relations: new Map() };
       this.repositories.set(repository, repo);
     }
     repo.roots++;
+    this.generation++;
     const lease: Lease = { repository, parses: [], relations: [], bytes: 1024 + hashes.size * 512 };
     for (const [filePath, file] of index.files) {
       const parsed = facts.get(filePath)!;
@@ -81,16 +123,16 @@ export class IndexSharing {
       file.symbolsTree = shared.symbolsTree;
       file.flatSymbols = shared.flatSymbols;
       file.literals = shared.literals;
+      file.comments = shared.comments;
+      file.sourceHash = shared.sourceHash;
       file.importBindings = shared.importBindings;
       Object.assign(file, parse.value.lookups);
       parse.references++;
       lease.parses.push(parse);
 
-      const text = relationText(file);
-      const relationKey = JSON.stringify([filePath, createHash('sha256').update(text).digest('hex')]);
+      const { key: relationKey, text, match } = prepared.files.get(filePath)!;
       const bucket = repo.relations.get(relationKey) ?? [];
-      // The digest locates candidates; equality establishes safe sharing.
-      let relation = bucket.find(entry => relationText(entry.value) === text);
+      let relation = match && bucket.includes(match) ? match : undefined;
       if (!relation) {
         const value: Relations = {
           resolvedImports: file.resolvedImports, importedFiles: file.importedFiles, importedBy: file.importedBy,

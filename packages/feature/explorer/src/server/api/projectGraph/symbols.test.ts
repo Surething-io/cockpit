@@ -132,7 +132,7 @@ describe('symbols API', () => {
     }] });
   });
 
-  it('admits exactly 2 MiB and reports UTF-8 byte exclusions, then clears resolved exclusions', async () => {
+  it('admits exactly the source limit and reports UTF-8 byte exclusions, then clears resolved exclusions', async () => {
     const header = 'export function boundary() {}\n';
     // Newline padding keeps the fixture hand-written-shaped so only size decides.
     const exact = header + '\n'.repeat(INDEX_SOURCE_LIMIT_BYTES - Buffer.byteLength(header));

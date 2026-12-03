@@ -33,9 +33,9 @@
  */
 
 import { getHeapStatistics } from 'node:v8';
-import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { Effect, Schedule } from 'effect';
 import { AppError } from '@cockpit/effect-core';
+import { inSlice } from '../eventLoopBudget';
 import { scanIndexFiles, readIndexSource, readGitIndexState, requireGitProject, diffIndexFiles, indexExclusion, type ExcludedIndexFile, type IndexScan, type SourceContent } from './indexFiles';
 import { getServerParser, grammarForExtension, type ServerGrammarId } from './serverTreeSitter';
 import type { Node } from 'web-tree-sitter';
@@ -61,6 +61,7 @@ import type {
   SearchResponse,
 } from './types';
 import type { ImportBinding } from '../extractCalls';
+import { commentRanges, type CommentRange } from './comments';
 import type { ExtractedSymbol, SymbolKind } from '../types';
 import { isFunctionLike } from '../types';
 // Importing the handlers barrel triggers per-language `registerHandler`
@@ -71,7 +72,7 @@ import { isFunctionLike } from '../types';
 // still uses the legacy local helpers below — moves to handlers in P1b.)
 import { getHandler, tryGetHandler } from '../handlers';
 import { dedupeQualifiedNames } from '../extractSymbols';
-import { IndexSharing, type SharedParse } from './indexSharing';
+import { IndexSharing, type PreparedRelations, type SharedParse } from './indexSharing';
 import type { TestScope } from './testScope';
 import { SearchTopK } from './searchRanking';
 import { computeComplexity } from '../complexity';
@@ -198,6 +199,11 @@ export interface IndexedFile {
    *  See `IndexedLiteral` for the filtering contract. Empty array when
    *  no qualifying literals were found in the file. */
   literals: IndexedLiteral[];
+  /** Comment ranges of the parsed source (comments.ts) and that source's
+   *  content hash (`contentHash`): a reader trusts the ranges on a fresh read
+   *  only when the hash matches — equal length is no proof of equal text. */
+  comments: CommentRange[];
+  sourceHash: string;
   /** Resolved file → file edges (set of project-relative target paths). */
   importedFiles: Set<string>;
   /** Inverse of `importedFiles`. Filled in pass 2 of build. */
@@ -296,41 +302,6 @@ export interface CodeIndex {
 // Build
 // ============================================================================
 
-// File admission is bounded by scanIndexFiles before parser work starts.
-const READ_CONCURRENCY = 50;
-
-async function mapWithConcurrency<T, U>(
-  items: T[],
-  limit: number,
-  fn: (item: T) => Promise<U>,
-): Promise<U[]> {
-  const results: U[] = new Array(items.length);
-  let cursor = 0;
-  let failed = false;
-  let batchStarted = performance.now();
-  let yielding: Promise<void> | undefined;
-  async function worker() {
-    while (!failed && cursor < items.length) {
-      // Cached parser promises only yield microtasks. Share a real event-loop
-      // break across workers so timers, requests and progress frames can run.
-      if (!yielding && performance.now() - batchStarted >= 8) {
-        yielding = Effect.runPromise(Effect.promise(() => yieldToEventLoop())).then(() => {
-          batchStarted = performance.now();
-          yielding = undefined;
-        });
-      }
-      if (yielding) await yielding;
-      if (failed || cursor >= items.length) break;
-      const i = cursor++;
-      results[i] = await fn(items[i]).catch((cause: unknown) => { failed = true; throw cause; });
-    }
-  }
-  const outcomes = await Promise.allSettled(Array.from({ length: Math.min(limit, items.length) }, worker));
-  const failure = outcomes.find((result) => result.status === 'rejected');
-  if (failure?.status === 'rejected') throw failure.reason;
-  return results;
-}
-
 /** Per-file parse result before any cross-file resolution. */
 export interface ParsedFile {
   path: string;
@@ -346,6 +317,11 @@ export interface ParsedFile {
   /** Identifier-shaped string literals (post-filter). See
    *  `extractStringLiterals` for the regex / size contract. */
   literals: IndexedLiteral[];
+  /** Comment ranges of the parsed source (comments.ts) and that source's
+   *  content hash (`contentHash`): a reader trusts the ranges on a fresh read
+   *  only when the hash matches — equal length is no proof of equal text. */
+  comments: CommentRange[];
+  sourceHash: string;
 }
 
 function flattenSymbols(filePath: string, syms: ExtractedSymbol[]): IndexedSymbol[] {
@@ -389,7 +365,7 @@ function flattenSymbols(filePath: string, syms: ExtractedSymbol[]): IndexedSymbo
 const IDENT_STRING_RE =
   /(['"`])([A-Za-z][A-Za-z0-9_.-]{2,63})\1/g;
 
-/** Per-file cap. Source input is already capped at 2 MiB; this guards the
+/** Per-file cap. Source input is already size-capped (indexFiles.ts); this guards the
  *  pathological case of a generated `enum` of thousands of names. */
 const MAX_LITERALS_PER_FILE = 500;
 
@@ -452,43 +428,56 @@ export interface ParsedSource {
 
 /**
  * Parse one source file and extract its symbols the way the index does, then
- * hand the live tree to `analyse`; the tree is freed when it returns. Null for
+ * hand the live tree to `analyse`; the tree is freed when it settles. Null for
  * files the index skips (no grammar, over the size limit, minified). Analyses that need
  * the syntax tree itself (clones) go through here so their qualified names and
  * line ranges always match the index's.
+ *
+ * Every stage runs through `inSlice`, so one file never holds the main thread
+ * for longer than its largest single stage (eventLoopBudget.ts). The tree is
+ * private to this call, so yielding while it is live is safe. `analyse` runs
+ * as one unit; analyses with several heavy stages slice them themselves.
  */
-export async function withParsedSource<T>(relPath: string, input: SourceContent, analyse: (parsed: ParsedSource) => T): Promise<T | null> {
+export async function withParsedSource<T>(
+  relPath: string,
+  input: SourceContent,
+  analyse: (parsed: ParsedSource) => T | Promise<T>,
+): Promise<T | null> {
   const grammar = grammarForExtension(relPath);
   if (!grammar) return null;
   const { source } = input;
   if (indexExclusion(relPath, input)) return null;
   const parser = await getServerParser(grammar);
-  const tree = parser.parse(source);
+  const tree = await inSlice(() => parser.parse(source));
   if (!tree) throw new AppError({ message: `Unable to parse ${relPath}` });
   try {
     const handler = getHandler(grammar);
-    const symbolsTree = handler.extractSymbols(tree.rootNode, source);
-    // Every language funnels through here, so the qname-uniqueness invariant
-    // gets enforced once for all of them — the Go / Rust handlers have their
-    // own extraction paths and never see extractSymbolsFromTree.
-    dedupeQualifiedNames(symbolsTree);
-    const flatSymbols = flattenSymbols(relPath, symbolsTree);
-    const complexity = computeComplexity(tree.rootNode, grammar, flatSymbols);
-    const bodyStarts = computeBodyStarts(tree.rootNode, flatSymbols);
-    for (const s of flatSymbols) {
-      const c = complexity.get(s.qualifiedName);
-      if (c !== undefined) s.complexity = c;
-      const b = bodyStarts.get(s.qualifiedName);
-      if (b !== undefined) s.bodyLine = b;
-    }
-    return analyse({ grammar, root: tree.rootNode, handler, symbolsTree, flatSymbols });
+    const { symbolsTree, flatSymbols } = await inSlice(() => {
+      const symbolsTree = handler.extractSymbols(tree.rootNode, source);
+      // Every language funnels through here, so the qname-uniqueness invariant
+      // gets enforced once for all of them — the Go / Rust handlers have their
+      // own extraction paths and never see extractSymbolsFromTree.
+      dedupeQualifiedNames(symbolsTree);
+      return { symbolsTree, flatSymbols: flattenSymbols(relPath, symbolsTree) };
+    });
+    await inSlice(() => {
+      const complexity = computeComplexity(tree.rootNode, grammar, flatSymbols);
+      const bodyStarts = computeBodyStarts(tree.rootNode, flatSymbols);
+      for (const s of flatSymbols) {
+        const c = complexity.get(s.qualifiedName);
+        if (c !== undefined) s.complexity = c;
+        const b = bodyStarts.get(s.qualifiedName);
+        if (b !== undefined) s.bodyLine = b;
+      }
+    });
+    return await inSlice(() => analyse({ grammar, root: tree.rootNode, handler, symbolsTree, flatSymbols }));
   } finally {
     tree.delete();
   }
 }
 
 function parseOneFile(relPath: string, input: SourceContent): Promise<ParsedFile | null> {
-  return withParsedSource(relPath, input, ({ grammar, root, handler, symbolsTree, flatSymbols }) => {
+  return withParsedSource(relPath, input, async ({ grammar, root, handler, symbolsTree, flatSymbols }) => {
     // Per-language extraction goes through the handler. The handler
     // emits a single combined `bindings` array (regular imports +
     // re-exports, the latter marked `isReexport: true`). codeIndex
@@ -496,11 +485,12 @@ function parseOneFile(relPath: string, input: SourceContent): Promise<ParsedFile
     // handler's resolveCall implementation reads back via
     // `b.isReexport` filtering when it needs to walk barrel chains.
     const { specs: importSpecifiers, bindings: importBindings } = handler.extractImports(root);
-    const rawCalls = handler.extractCallSites(root, flatSymbols);
+    const rawCalls = await inSlice(() => handler.extractCallSites(root, flatSymbols));
     // Literal harvest runs on the same source we just parsed — language-
     // agnostic regex, no extra IO. Skipped on minified bundles by the
-    // 2 MiB size cap above; sub-ms per typical source file.
-    const literals = extractStringLiterals(input.source, flatSymbols);
+    // source size cap above; sub-ms per typical source file.
+    const literals = await inSlice(() => extractStringLiterals(input.source, flatSymbols));
+    const comments = await inSlice(() => commentRanges(root));
     return {
       path: relPath,
       language: grammar,
@@ -510,6 +500,8 @@ function parseOneFile(relPath: string, input: SourceContent): Promise<ParsedFile
       importSpecifiers,
       rawCalls,
       literals,
+      comments,
+      sourceHash: input.hash,
     };
   });
 }
@@ -599,22 +591,26 @@ async function buildIndexSnapshot(cwd: string, scan: IndexScan, previous?: CodeI
   emitBuildProgress(cwd, 'parsing', 0, totalToParse, undefined, true);
   const facts = new Map<string, ParsedFile | null>();
   const sharedParses = new Map<string, SharedParse>();
-  const parsed = (
-    await mapWithConcurrency(files, READ_CONCURRENCY, async (f) => {
-      const unchanged = !force && prior?.git.commonDir === scan.git.commonDir && prior?.hashes.get(f) === scan.hashes.get(f);
-      const reuse = unchanged && prior?.facts.has(f);
-      const grammar = grammarForExtension(f);
-      const shared = !force && !reuse && grammar
-        ? sharing.findParse(scan.git.commonDir, f, grammar, scan.hashes.get(f)!) : undefined;
-      if (shared) sharedParses.set(f, shared);
-      const result = reuse ? prior!.facts.get(f)! : shared?.facts ?? await parseOneFile(f, scan.sources.get(f)!);
-      if (!reuse && !shared) reparsed++;
-      facts.set(f, result);
-      parsedCount++;
-      emitBuildProgress(cwd, 'parsing', parsedCount, totalToParse, f);
-      return result;
-    })
-  ).filter((p): p is ParsedFile => p !== null);
+  // Serial on purpose: parsing is CPU work on the main thread, so concurrency
+  // bought nothing but let every worker pass the yield check in one turn.
+  // withParsedSource yields between its own stages (eventLoopBudget.ts).
+  const parsed: ParsedFile[] = [];
+  for (const f of files) {
+    // Bookkeeping below is cheap; parseOneFile slices its own stages.
+    await inSlice(() => undefined);
+    const unchanged = !force && prior?.git.commonDir === scan.git.commonDir && prior?.hashes.get(f) === scan.hashes.get(f);
+    const reuse = unchanged && prior?.facts.has(f);
+    const grammar = grammarForExtension(f);
+    const shared = !force && !reuse && grammar
+      ? sharing.findParse(scan.git.commonDir, f, grammar, scan.hashes.get(f)!) : undefined;
+    if (shared) sharedParses.set(f, shared);
+    const result = reuse ? prior!.facts.get(f)! : shared?.facts ?? await parseOneFile(f, scan.sources.get(f)!);
+    if (!reuse && !shared) reparsed++;
+    facts.set(f, result);
+    if (result) parsed.push(result);
+    parsedCount++;
+    emitBuildProgress(cwd, 'parsing', parsedCount, totalToParse, f);
+  }
 
   // 5. Resolve each import specifier → project file (or drop as external).
   //    Per-file: look up the language handler, get its project context,
@@ -625,67 +621,73 @@ async function buildIndexSnapshot(cwd: string, scan: IndexScan, previous?: CodeI
   emitBuildProgress(cwd, 'resolving', totalToParse, totalToParse, undefined, true);
   const indexedFiles = new Map<string, IndexedFile>();
   for (const f of parsed) {
-    const handler = getHandler(f.language as Parameters<typeof getHandler>[0]);
-    const ctx = projectContexts.get(f.language);
+    await inSlice(() => {
+      const handler = getHandler(f.language as Parameters<typeof getHandler>[0]);
+      const ctx = projectContexts.get(f.language);
 
-    const resolvedImports = new Map<string, string>();
-    const importedFiles = new Set<string>();
-    for (const spec of f.importSpecifiers) {
-      if (resolvedImports.has(spec)) continue;
-      const resolved = handler.resolveSpecifier(spec, f.path, ctx, fileSet);
-      if (resolved && resolved !== f.path) {
-        resolvedImports.set(spec, resolved);
-        importedFiles.add(resolved);
+      const resolvedImports = new Map<string, string>();
+      const importedFiles = new Set<string>();
+      for (const spec of f.importSpecifiers) {
+        if (resolvedImports.has(spec)) continue;
+        const resolved = handler.resolveSpecifier(spec, f.path, ctx, fileSet);
+        if (resolved && resolved !== f.path) {
+          resolvedImports.set(spec, resolved);
+          importedFiles.add(resolved);
+        }
       }
-    }
 
-    // Precomputed lookup maps — built once here so handler.resolveCall
-    // and the API projections don't re-scan flatSymbols /
-    // importBindings linearly per callsite. See IndexedFile jsdoc.
-    const reused = (prior?.facts.get(f.path) === f ? previous?.files.get(f.path) : undefined)
-      ?? sharedParses.get(f.path)?.lookups;
-    const symbolsByName = reused?.symbolsByName ?? new Map<string, IndexedSymbol[]>();
-    const symbolsByQname = reused?.symbolsByQname ?? new Map<string, IndexedSymbol>();
-    for (const s of reused ? [] : f.flatSymbols) {
-      symbolsByQname.set(s.qualifiedName, s);
-      addByName(symbolsByName, s);
-    }
-    const bindingsByLocalName = reused?.bindingsByLocalName ?? new Map<string, ImportBinding>();
-    const reexportsByLocalName = reused?.reexportsByLocalName ?? new Map<string, ImportBinding>();
-    for (const b of reused ? [] : f.importBindings) {
-      if (b.isReexport) reexportsByLocalName.set(b.localName, b);
-      else bindingsByLocalName.set(b.localName, b);
-    }
+      // Precomputed lookup maps — built once here so handler.resolveCall
+      // and the API projections don't re-scan flatSymbols /
+      // importBindings linearly per callsite. See IndexedFile jsdoc.
+      const reused = (prior?.facts.get(f.path) === f ? previous?.files.get(f.path) : undefined)
+        ?? sharedParses.get(f.path)?.lookups;
+      const symbolsByName = reused?.symbolsByName ?? new Map<string, IndexedSymbol[]>();
+      const symbolsByQname = reused?.symbolsByQname ?? new Map<string, IndexedSymbol>();
+      for (const s of reused ? [] : f.flatSymbols) {
+        symbolsByQname.set(s.qualifiedName, s);
+        addByName(symbolsByName, s);
+      }
+      const bindingsByLocalName = reused?.bindingsByLocalName ?? new Map<string, ImportBinding>();
+      const reexportsByLocalName = reused?.reexportsByLocalName ?? new Map<string, ImportBinding>();
+      for (const b of reused ? [] : f.importBindings) {
+        if (b.isReexport) reexportsByLocalName.set(b.localName, b);
+        else bindingsByLocalName.set(b.localName, b);
+      }
 
-    indexedFiles.set(f.path, {
-      path: f.path,
-      language: f.language,
-      mtime: scan.sources.get(f.path)!.mtime,
-      symbolsTree: f.symbolsTree,
-      flatSymbols: f.flatSymbols,
-      literals: f.literals,
-      importedFiles,
-      importedBy: new Set(),
-      importBindings: f.importBindings,
-      resolvedImports,
-      intraCalls: [],
-      outgoingCalls: [],
-      incomingCalls: [],
-      externalCalls: [],
-      methodCalls: [],
-      symbolsByName,
-      symbolsByQname,
-      bindingsByLocalName,
-      reexportsByLocalName,
+      indexedFiles.set(f.path, {
+        path: f.path,
+        language: f.language,
+        mtime: scan.sources.get(f.path)!.mtime,
+        symbolsTree: f.symbolsTree,
+        flatSymbols: f.flatSymbols,
+        literals: f.literals,
+        comments: f.comments,
+        sourceHash: f.sourceHash,
+        importedFiles,
+        importedBy: new Set(),
+        importBindings: f.importBindings,
+        resolvedImports,
+        intraCalls: [],
+        outgoingCalls: [],
+        incomingCalls: [],
+        externalCalls: [],
+        methodCalls: [],
+        symbolsByName,
+        symbolsByQname,
+        bindingsByLocalName,
+        reexportsByLocalName,
+      });
     });
   }
 
   // 5. Invert file-level imports → importedBy.
   for (const f of indexedFiles.values()) {
-    for (const target of f.importedFiles) {
-      const t = indexedFiles.get(target);
-      if (t) t.importedBy.add(f.path);
-    }
+    await inSlice(() => {
+      for (const target of f.importedFiles) {
+        const t = indexedFiles.get(target);
+        if (t) t.importedBy.add(f.path);
+      }
+    });
   }
 
   emitBuildProgress(cwd, 'edges', totalToParse, totalToParse, undefined, true);
@@ -707,88 +709,90 @@ async function buildIndexSnapshot(cwd: string, scan: IndexScan, previous?: CodeI
   // Dedup-by-key + line-list accumulation stays here at the
   // orchestration layer (handler doesn't see the file's edge state).
   for (const f of parsed) {
-    const file = indexedFiles.get(f.path)!;
-    const handler = getHandler(f.language as Parameters<typeof getHandler>[0]);
-    const ctx = projectContexts.get(f.language);
+    await inSlice(() => {
+      const file = indexedFiles.get(f.path)!;
+      const handler = getHandler(f.language as Parameters<typeof getHandler>[0]);
+      const ctx = projectContexts.get(f.language);
 
-    const intraByKey = new Map<string, IntraEdge>();
-    const outByKey = new Map<string, OutEdge>();
-    const extByKey = new Map<
-      string,
-      { from: string; packageSpec: string; importedName: string; lines: number[] }
-    >();
-    const methodByKey = new Map<
-      string,
-      {
-        from: string;
-        receiverName: string;
-        methodName: string;
-        receiverFilePath: string;
-        lines: number[];
-      }
-    >();
+      const intraByKey = new Map<string, IntraEdge>();
+      const outByKey = new Map<string, OutEdge>();
+      const extByKey = new Map<
+        string,
+        { from: string; packageSpec: string; importedName: string; lines: number[] }
+      >();
+      const methodByKey = new Map<
+        string,
+        {
+          from: string;
+          receiverName: string;
+          methodName: string;
+          receiverFilePath: string;
+          lines: number[];
+        }
+      >();
 
-    for (const call of f.rawCalls) {
-      const from = findEnclosingFlat(file.flatSymbols, call.line);
-      // Caller can be ANY top-level symbol kind — `export const x =
-      // createX()` is a real edge from `x` to `createX`. Skip when
-      // the enclosing symbol can't be found at all (calls in
-      // module-level statements outside any tracked symbol).
-      if (!from) continue;
+      for (const call of f.rawCalls) {
+        const from = findEnclosingFlat(file.flatSymbols, call.line);
+        // Caller can be ANY top-level symbol kind — `export const x =
+        // createX()` is a real edge from `x` to `createX`. Skip when
+        // the enclosing symbol can't be found at all (calls in
+        // module-level statements outside any tracked symbol).
+        if (!from) continue;
 
-      const resolutions = handler.resolveCall(call, from, file, indexedFiles, ctx);
-      for (const r of resolutions) {
-        if (r.kind === 'symbol') {
-          addSymbolEdge(file, from.qualifiedName, r, call.line, intraByKey, outByKey);
-        } else if (r.kind === 'external') {
-          const key = `${from.qualifiedName}${r.packageSpec}${r.name}`;
-          const existing = extByKey.get(key);
-          if (existing) {
-            existing.lines.push(call.line);
-          } else {
-            const edge = {
-              from: from.qualifiedName,
-              packageSpec: r.packageSpec,
-              importedName: r.name,
-              lines: [call.line],
-            };
-            extByKey.set(key, edge);
-            file.externalCalls.push(edge);
-          }
-        } else if (r.kind === 'method-unresolved') {
-          // Recover receiverFilePath from the file's import bindings —
-          // the handler doesn't surface it, but it's cheap to look up
-          // here (at most one local binding per receiver name per
-          // file). Skip re-exports — they don't introduce a local
-          // name, so they couldn't have been the receiver.
-          const recvBinding = file.bindingsByLocalName.get(r.receiverName);
-          const recvFilePath = recvBinding
-            ? file.resolvedImports.get(recvBinding.specifier) ?? ''
-            : '';
-          const key = `${from.qualifiedName}${r.receiverName}${r.methodName}`;
-          const existing = methodByKey.get(key);
-          if (existing) {
-            existing.lines.push(call.line);
-          } else {
-            const edge = {
-              from: from.qualifiedName,
-              receiverName: r.receiverName,
-              methodName: r.methodName,
-              receiverFilePath: recvFilePath,
-              lines: [call.line],
-            };
-            methodByKey.set(key, edge);
-            file.methodCalls.push(edge);
+        const resolutions = handler.resolveCall(call, from, file, indexedFiles, ctx);
+        for (const r of resolutions) {
+          if (r.kind === 'symbol') {
+            addSymbolEdge(file, from.qualifiedName, r, call.line, intraByKey, outByKey);
+          } else if (r.kind === 'external') {
+            const key = `${from.qualifiedName}${r.packageSpec}${r.name}`;
+            const existing = extByKey.get(key);
+            if (existing) {
+              existing.lines.push(call.line);
+            } else {
+              const edge = {
+                from: from.qualifiedName,
+                packageSpec: r.packageSpec,
+                importedName: r.name,
+                lines: [call.line],
+              };
+              extByKey.set(key, edge);
+              file.externalCalls.push(edge);
+            }
+          } else if (r.kind === 'method-unresolved') {
+            // Recover receiverFilePath from the file's import bindings —
+            // the handler doesn't surface it, but it's cheap to look up
+            // here (at most one local binding per receiver name per
+            // file). Skip re-exports — they don't introduce a local
+            // name, so they couldn't have been the receiver.
+            const recvBinding = file.bindingsByLocalName.get(r.receiverName);
+            const recvFilePath = recvBinding
+              ? file.resolvedImports.get(recvBinding.specifier) ?? ''
+              : '';
+            const key = `${from.qualifiedName}${r.receiverName}${r.methodName}`;
+            const existing = methodByKey.get(key);
+            if (existing) {
+              existing.lines.push(call.line);
+            } else {
+              const edge = {
+                from: from.qualifiedName,
+                receiverName: r.receiverName,
+                methodName: r.methodName,
+                receiverFilePath: recvFilePath,
+                lines: [call.line],
+              };
+              methodByKey.set(key, edge);
+              file.methodCalls.push(edge);
+            }
           }
         }
       }
-    }
-    // Sort each edge's lines ascending so clients pick lines[0] = first
-    // call site in source order.
-    for (const e of file.intraCalls) e.lines.sort((a, b) => a - b);
-    for (const e of file.outgoingCalls) e.lines.sort((a, b) => a - b);
-    for (const e of file.externalCalls) e.lines.sort((a, b) => a - b);
-    for (const e of file.methodCalls) e.lines.sort((a, b) => a - b);
+      // Sort each edge's lines ascending so clients pick lines[0] = first
+      // call site in source order.
+      for (const e of file.intraCalls) e.lines.sort((a, b) => a - b);
+      for (const e of file.outgoingCalls) e.lines.sort((a, b) => a - b);
+      for (const e of file.externalCalls) e.lines.sort((a, b) => a - b);
+      for (const e of file.methodCalls) e.lines.sort((a, b) => a - b);
+    });
   }
 
   // 7. Invert outgoing → incoming. Lines flow through unchanged:
@@ -801,19 +805,28 @@ async function buildIndexSnapshot(cwd: string, scan: IndexScan, previous?: CodeI
   // worth of allocations + heap churn — for a kiowi-sized project
   // this is hundreds of MB of redundant arrays avoided.
   for (const file of indexedFiles.values()) {
-    for (const out of file.outgoingCalls) {
-      const target = indexedFiles.get(out.to.filePath);
-      if (!target) continue;
-      target.incomingCalls.push({
-        from: { filePath: file.path, qualifiedName: out.from },
-        to: out.to.qualifiedName,
-        lines: out.lines,
-        ...(out.byName ? { byName: true as const } : {}),
-      });
-    }
+    await inSlice(() => {
+      for (const out of file.outgoingCalls) {
+        const target = indexedFiles.get(out.to.filePath);
+        if (!target) continue;
+        target.incomingCalls.push({
+          from: { filePath: file.path, qualifiedName: out.from },
+          to: out.to.qualifiedName,
+          lines: out.lines,
+          ...(out.byName ? { byName: true as const } : {}),
+        });
+      }
+    });
   }
 
-  const excludedFiles = files.flatMap(filePath => indexExclusion(filePath, scan.sources.get(filePath)!) ?? []);
+  // indexExclusion scans each source for line lengths: per-file CPU like the rest.
+  const excludedFiles: ExcludedIndexFile[] = [];
+  for (const filePath of files) {
+    await inSlice(() => {
+      const excluded = indexExclusion(filePath, scan.sources.get(filePath)!);
+      if (excluded) excludedFiles.push(excluded);
+    });
+  }
   const index: CodeIndex = {
     cwd, files: indexedFiles, truncated,
     fileCountCap: truncated ? MAX_FILES : undefined,
@@ -1086,18 +1099,27 @@ export async function getCodeIndex(cwd: string, opts: GetIndexOptions = {}): Pro
       const unchanged = !force && cached && prior && !delta.count && prior.configHash === scan.configHash
         && prior.git.busy === scan.git.busy && prior.git.commonDir === scan.git.commonDir && prior.scanTruncated === scan.truncated;
       const next = unchanged ? cached : await buildIndexSnapshot(cwd, scan, cached, force);
-      const end = await readGitIndexState(cwd);
-      if (end.commonDir !== scan.git.commonDir || (!force && (end.busy || end.head !== scan.git.head))) {
-        throw new AppError({ message: 'Workspace changed during indexing; retry after the Git operation finishes' });
-      }
-      if (state.generation !== generation || updates.get(cwd) !== state) {
-        throw new AppError({ message: 'Index update was superseded; retry the query' });
+      // Relation hashing is sliced (it yields), so it runs before the checks
+      // below: nothing may await between them and the synchronous commit.
+      // Another root published meanwhile → prepare again, so concurrent cold
+      // builds of one repository still share their equal relations.
+      let prepared: PreparedRelations | undefined;
+      for (;;) {
+        prepared = unchanged ? undefined : await sharing.prepareRelations(next, scan.git.commonDir);
+        const end = await readGitIndexState(cwd);
+        if (end.commonDir !== scan.git.commonDir || (!force && (end.busy || end.head !== scan.git.head))) {
+          throw new AppError({ message: 'Workspace changed during indexing; retry after the Git operation finishes' });
+        }
+        if (state.generation !== generation || updates.get(cwd) !== state) {
+          throw new AppError({ message: 'Index update was superseded; retry the query' });
+        }
+        if (!prepared || sharing.isCurrent(prepared)) break;
       }
       // HEAD can advance on an ordinary commit with identical workspace content.
       if (unchanged && prior) baselines.set(next, { ...prior, git: scan.git });
-      if (!unchanged) {
+      if (prepared) {
         const baseline = baselines.get(next)!;
-        sharing.publish(next, scan.git.commonDir, baseline.hashes, baseline.facts);
+        sharing.publish(next, scan.git.commonDir, baseline.hashes, baseline.facts, prepared);
       }
       state.publishedVersion = version;
       touchIndex(cwd, next);
@@ -1258,6 +1280,8 @@ async function buildIndexedFileEntry(
     symbolsTree: parsed.symbolsTree,
     flatSymbols: parsed.flatSymbols,
     literals: parsed.literals,
+    comments: parsed.comments,
+    sourceHash: parsed.sourceHash,
     importedFiles,
     importedBy: new Set<string>(),
     importBindings: parsed.importBindings,

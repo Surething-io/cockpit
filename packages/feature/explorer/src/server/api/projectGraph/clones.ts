@@ -70,7 +70,8 @@ export const GET = handler(req => Effect.gen(function* () {
     { concurrency: 8 },
   );
   const units = perFile.flat();
-  const groups = groupClonePairs(findClonePairs(units, options.threshold));
+  const pairs = yield* Effect.promise(() => findClonePairs(units, options.threshold));
+  const groups = groupClonePairs(pairs);
   return indexResponse(index, {
     directory: directory || '.',
     threshold: options.threshold,

@@ -75,8 +75,14 @@ curl -fsSG "{{BASE_URL}}/api/projectGraph/crap" --data-urlencode "cwd=$PWD" \
   --data-urlencode 'limit=5000' \
   > <scratch>/crap-before.json        # every function, worst first; truncated:true → narrow <DIR>
 curl -fsSG "{{BASE_URL}}/api/projectGraph/maps" --data-urlencode "cwd=$PWD" \
-  --data-urlencode 'path=<DIR>' > <scratch>/maps-before.json    # measures to compare at the end
+  --data-urlencode 'path=<DIR>' --data-urlencode "layers=$(cat <scratch>/layers.json)" \
+  > <scratch>/maps-before.json    # measures to compare at the end; no declared layering → drop `layers`
+curl -fsSG "{{BASE_URL}}/api/projectGraph/edges" --data-urlencode "cwd=$PWD" \
+  --data-urlencode 'path=<DIR>' > <scratch>/edges-before.json   # complexity of every function
 ```
+
+`<scratch>/layers.json` is the repo's declared layering, written as `sources.md` "Maps" says;
+the same file goes into both `maps` runs.
 
 - Red → stop and report; never fix it inside the refactor.
 - Replacing case-by-case branches with an invariant (`converge`) → the first batch adds an
@@ -155,9 +161,14 @@ Accept only if both hold over the whole run:
   shown subsumed; invariant tests failed before and pass after; nothing on `axes.md`'s
   never-simplify list removed; the reviewer found no unapproved change; no new cycle, no
   added ④ complexity, no new import of another module's internals — checked mechanically:
-  save cg `maps` (JSON) for the touched directories before the first edit and again at the
-  end, with the same `layers` both times (without it `backEdges` is always empty), and compare
-  `cycles`, `backEdges`, `outsideImports` and each touched function's `complexity`. A rise is reported with the function, even when every test passes. With a
+  save cg `maps` and `edges` (JSON) for the touched directories before the first edit and again
+  at the end, `maps` with the same `layers` both times, and compare `cycles`, `outsideImports`,
+  `backEdges` (declared layering) or — with none declared, where `backEdges` is always empty —
+  new imports between modules: map both ends of every file import (`edges` `imports`) of both
+  runs through the *before* `maps` `layerOf` (a file it lacks takes the module of its nearest
+  folder it has), and report cross-module pairs only the after run has — modules are re-drawn
+  from file counts each run, so never compare the two runs' `layerMatrix` directly. And each touched function's `complexity` from `edges`
+  (`maps` lists only the most complex few). A rise is reported with the function, even when every test passes. With a
   baseline coverage report, rerun the same tests the same way into `<scratch>/after` and
   compare each touched function's `crap` (a split function: the worst of its parts): a
   rise means the change made code harder to verify — not accepted, add the tests or undo.

@@ -111,8 +111,9 @@ Outside in, five sections:
   `Cargo.toml`), then folders; one holding more than 40% of the files is split into its
   sub-folders. Files, entry points and writer functions per module.
 - **Entry points** — decorated handlers (the path evaluated when it is string literals and
-  same-file string constants joined by `+`; otherwise the handler name and the path expression),
-  router registrations, Next.js `route.ts` method exports (URL from the route directory, resolved
+  constants syntax proves — a JS/TS module `const`, a Python module-level name used nowhere but in
+  decorators — joined by `+`; otherwise the handler name and the path expression), router
+  registrations, Next.js `route.ts` method exports (URL from the route directory, resolved
   through `export … from` / `export *` chains and `= makeRoute(…)` values; a route outside `path`
   counts when the whole call graph takes it into `path`; not seen: Pages Router `pages/api`,
   CommonJS routes, wildcard exports that resolve to two definitions, several handlers declared on
@@ -122,7 +123,7 @@ Outside in, five sections:
   importing others or writing) or, without `layers`, between modules; **import cycles** (a set of
   files reaching each other, not a path — look for the edges); fan-in / fan-out; who outside the
   scope imports which files. Type-only imports count as imports.
-- **Public API** — per module, the names other modules import from it, most imported first, with
+- **Public API** — per module, the names other modules import or re-export from it, most imported first, with
   their definitions; `private` marks a `_name` imported from outside (a leaked internal).
 - **Hotspots** — the most complex functions, and each state ← the functions whose bodies write it
   (markdown caps long lists; JSON `states` has them all). File writes are grouped by kind, not

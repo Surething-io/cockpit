@@ -529,7 +529,7 @@ unless `--include-synthetic` is passed.
 The directory includes descendants, and exclusions can be repeated. JSON carries
 `revision`, `incomplete`, `total`, and flat `symbols[]` coordinates. There is no
 result-count cap; `incomplete` reports source-index coverage limits. Sources over
-2 MiB (2,097,152 bytes) are excluded; JSON `excludedFiles[]` reports their
+512 KiB (524,288 bytes) are excluded; JSON `excludedFiles[]` reports their
 `filePath`, `reason`, `sizeBytes`, and `limitBytes` across the whole revision.
 
 `--summary` returns counts by kind and immediate child directory of `--path`,

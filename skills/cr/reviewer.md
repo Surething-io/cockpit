@@ -87,7 +87,8 @@ Only semantic problems tools can't judge (style / format / unused / type errors 
   with the repo's own runtime and already-installed tooling — e.g. `npx tsx`, `python -c`,
   `go run`). That is not a write — the
   read-only constraint covers the repo, installs and external systems. Name the script and
-  its result in the finding's Why or the last coverage line.
+  its result in the finding's Why or the last coverage line. Scratch scripts are allowed even
+  when the brief says "Tests: not allowed" — that line is about the repo's test suite.
 - **A3 vs surroundings** — contract drift (all consumers updated? find them with §2.C);
   **dependency
   contracts** checked in the dependency's source or docs (returns / throws / internal

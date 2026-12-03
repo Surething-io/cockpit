@@ -1,6 +1,6 @@
 ---
 name: rf
-description: "Find — and find all — the real problems that make a codebase harder to change: knowledge duplicated across places, dead or unfinished code, decisions in the wrong layer, broken boundaries and contracts. Several independent angles, merged and evidence-checked. Scope: a path, a feature or scenario, a just-finished change (PR / branch / diff), review findings that keep coming, or `audit` for the whole repo. Diagnosis is read-only; the report groups findings into a few root causes with a recommended plan, and replying to it (or naming causes / numbers) fixes them after you approve, accepting only less code with quality no worse."
+description: "Find — and find all — the real problems that make a codebase harder to change: knowledge duplicated across places, dead or unfinished code, decisions in the wrong layer, broken boundaries and contracts, code a human cannot read without reconstructing it. Several independent angles, merged and evidence-checked. Scope: a path, a feature or scenario, a just-finished change (PR / branch / diff), review findings that keep coming, or `audit` for the whole repo. Diagnosis is read-only; the report groups findings into a few root causes with a recommended plan, and replying to it (or naming causes / numbers) fixes them after you approve, accepting only less code with quality no worse."
 argument-hint: "[audit | <path / feature / PR · branch · diff / findings> | yes · <root causes ①② or finding numbers to fix>]"
 ---
 
@@ -83,7 +83,7 @@ The main session prepares the scope, never the verdicts:
 ```python
 def diagnose(scope):
     tier = "single" if clearly_small(scope) else "angles"     # a few files → one reviewer, all lenses
-    reviewers = [ANGLES_ALL] if tier == "single" else ANGLES   # lenses.md: A · B · C · D
+    reviewers = [ANGLES_ALL] if tier == "single" else ANGLES   # lenses.md: A · B · C · D · E
     maps = run_maps(scope, layers_from_repo_rules())               # sources.md "Maps"; None if skipped
     reports = parallel(spawn_clean(PROMPT.format(scope=scope, angle=a,
                        maps=maps if a in ("C", "D") else None)) for a in reviewers)

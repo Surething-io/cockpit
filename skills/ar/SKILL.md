@@ -1,25 +1,27 @@
 ---
 name: ar
-description: "Architecture review of a change: does it leave the repo easier or harder to change next time? Three non-overlapping dimensions — boundary (what changes together lives together), structure (decisions cheap to verify), evolution (contracts never break in place) — each judged by a clean reviewer, every finding traced to whether this change introduced it. Health, not correctness. `audit` for the whole repo, `audit <path / feature>` for one area as it stands."
+description: "Architecture review of a change: does it leave the repo easier or harder to change next time? Four non-overlapping dimensions — boundary (what changes together lives together), structure (decisions cheap to verify), evolution (contracts never break in place), legibility (the structure tells a reader where things are and what they do) — each judged by a clean reviewer, every finding traced to whether this change introduced it. Health, not correctness. `audit` for the whole repo, `audit <path / feature>` for one area as it stands."
 argument-hint: "[PR · branch · commit | audit [<path / feature>] | new]"
 ---
 
 # ar — Architecture Review
 
 Architecture debt never turns a test red, so line-by-line review and tools both miss it. It
-lives in three things that rot slowly: **where boundaries are drawn, where code is placed, how
-contracts are changed**. ar asks one question — **is the next change cheaper or more
+lives in four things that rot slowly: **where boundaries are drawn, where code is placed, how
+contracts are changed, whether a newcomer can still read the structure**. ar asks one question — **is the next change cheaper or more
 expensive?** Whether the code is *correct* is not ar's question.
 
-## Three dimensions
+## Four dimensions
 
 | Dimension | Invariant |
 |---|---|
 | **Boundary** | what changes together lives together |
 | **Structure** | decisions are cheap to verify |
 | **Evolution** | contracts never break in place |
+| **Legibility** | the structure tells a reader where things are and what they do |
 
-They are the three orthogonal axes of change cost — space, verification, coordination. The
+They are the four orthogonal axes of change cost — space, verification, coordination,
+understanding. The
 first principle, the admission gate and every judgement live in `reviewer.md`; this file is the
 main session's: it picks the mode, dispatches, gates and assembles, and never judges.
 
@@ -44,7 +46,7 @@ main session's: it picks the mode, dispatches, gates and assembles, and never ju
 |---|---|---|
 | `SKILL.md` | principles, modes, orchestration, report gate, fix plan | the main session only |
 | `reviewer.md` | first principle, admission gate, instantiation, sources (cg / git / grep), finding semantics, map, output format, format gate | every reviewer; the main session for "Output" and "Format gate" when gating |
-| `boundary.md` · `structure.md` · `evolution.md` | one dimension's method | the reviewer of that dimension; an `all` reviewer opens each fired one |
+| `boundary.md` · `structure.md` · `evolution.md` · `legibility.md` | one dimension's method | the reviewer of that dimension; an `all` reviewer opens each fired one |
 
 A reviewer that skips its dimension file reviews with no method and its findings fail the
 gate. Running a file from memory of this table is not running it — open it.
@@ -70,8 +72,8 @@ Every rule below that depends on the mode reads this table; nothing else branche
 |---|---|---|---|
 | Question | which way did this change move it | how healthy is this area | how healthy is the repo |
 | Range | `git diff <merge-base>` + untracked | the area's paths (findings live here); what they import and what imports them is evidence only | the whole working tree |
-| Triage (§2.1) | yes | no — all three fire | no — all three fire |
-| Reviewers | per fired dimension; clearly tiny → 1 × all fired | 3 | 3 |
+| Triage (§2.1) | yes | no — all four fire | no — all four fire |
+| Reviewers | per fired dimension; clearly tiny → 1 × all fired | 4 | 4 |
 | Rounds (§2.2) | per task | per area | per repo |
 | Origin | introduced / worsened / pre-existing | `audit` | `audit` |
 | Outside list | pre-existing debt the change didn't touch | debt located outside the area's paths, neighbours included | none |
@@ -127,7 +129,7 @@ def run_ar(target, user_args):
 
     brief = BRIEF.fill(mode, scope, round, intent, registered)
     assert dispatch_check(brief, round)
-    mapper = first fired of (boundary, structure, evolution)  # the one reviewer that draws the map
+    mapper = first fired of (boundary, structure, evolution, legibility)  # draws the map
     reports = parallel(spawn_clean(brief.with_scope(r, draws_map=(mapper in r.dimensions)))
                        for r in reviewers)
     for r in reports:
@@ -139,8 +141,8 @@ def run_ar(target, user_args):
 
 def assemble(reports, mode):
     # Reviewer text is relayed VERBATIM, one section per dimension, in the order boundary,
-    # structure, evolution (an `all` reviewer's report is split at its own dimension lines).
-    # Findings are already numbered by their reviewer — B1.., S1.., E1.. — so nothing is merged,
+    # structure, evolution, legibility (an `all` reviewer's report is split at its own dimension
+    # lines). Findings are already numbered by their reviewer — B1.., S1.., E1.., L1.. — so nothing is merged,
     # renumbered, de-duplicated, trimmed or re-worded. One spot seen on several axes stays as
     # several findings: each axis says something different about it, and the fix plan (§4) is
     # where one root cause becomes one group.
@@ -155,7 +157,7 @@ def assemble(reports, mode):
     # MUST NOT: relay findings between reviewers; point a reviewer at a path; downgrade, drop,
     #           reclassify; explain a finding away with the dev session's context.
     #           Dispute → a FRESH clean subagent re-checks it.
-    sections = [Section(dim, r.part(dim)) for dim in (BOUNDARY, STRUCTURE, EVOLUTION)
+    sections = [Section(dim, r.part(dim)) for dim in (BOUNDARY, STRUCTURE, EVOLUTION, LEGIBILITY)
                 for r in reports if dim in r.dimensions]
     xref = overlaps(f for sec in sections for f in sec.findings)   # by first Evidence range
     return render(heading_and_verdict(sections, mode), xref, sections,
@@ -171,6 +173,7 @@ The main session decides only *which reviewers to spawn*, from facts a script co
 | **Boundary** | touches ≥ 2 top-level modules, adds an import across modules, adds a module or a file at a module root, or adds a type / constant to a shared file |
 | **Structure** | adds or changes branching in code with `await` / callbacks / threads / I/O, or adds code to a persistence / transport layer |
 | **Evolution** | touches a contract surface: migrations / schema, event or queue payloads, cross-process types, public API routes, persisted enums / ids / config keys, telemetry definitions |
+| **Legibility** | adds, moves or renames a module, directory, file or export; changes a public signature; adds a layer of indirection (factory, registry, re-export, event hop); touches architecture docs |
 
 None fires (copy, rename proven complete by grep, tests or docs only) → "no architectural
 impact". Unsure → it fires.
@@ -187,7 +190,7 @@ heading carries both: `## Architecture review: <task> (round N)`.
 ```text
 Read and follow {{COCKPIT_DIR}}/skills/ar/reviewer.md and, for each dimension in your scope,
 {{COCKPIT_DIR}}/skills/ar/<dimension>.md. You are the clean reviewer.
-Your scope: <boundary | structure | evolution | all: <fired dimensions>>.
+Your scope: <boundary | structure | evolution | legibility | all: <fired dimensions>>.
 Map: <you draw it | you don't draw one>.
 Mode: <change | area audit | repo audit> — origin: <§1 row>; outside: <§1 row>;
 co-change: <§1 row>; map: <§1 row>
@@ -229,12 +232,12 @@ def dispatch_check(brief, round):
 REPORT = [                    # exactly these parts, in this order, nothing else
     "heading+verdict",  # "## Architecture review: <task> (round N)" +
                         # "<N> findings (🔴a 🟡b ⚪c). Worst: <Consequence verbatim> (<id>)"
-                        # ties (Worst and index): B before S before E, then by number
+                        # ties (Worst and index): B, S, E, L in that order, then by number
                         # N counts what §1 row "Verdict counts" says, across all sections;
                         # > 5 findings → an index, a Markdown list sorted by severity:
                         # "- S1 🔴 <Consequence>" (change mode adds the origin after the rating)
     "cross-reference",  # "(main) same spot: B2 ↔ S1" — omitted when no ranges overlap
-    "sections",         # "### Boundary" / "### Structure" / "### Evolution", each followed by
+    "sections",         # "### Boundary" / "### Structure" / "### Evolution" / "### Legibility", each followed by
                         # that reviewer's report verbatim: map (mapper only), findings,
                         # outside, coverage — reviewer.md "Output"
     "total",            # "(main) <the §1 'Verdict counts' line>" after the last section

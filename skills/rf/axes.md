@@ -4,16 +4,18 @@
 
 Software's cost is in changing it, and nobody holds the whole system in their head. A
 problem is **a place where the next change got more expensive for an ordinary maintainer
-who did not write this part**, along three orthogonal axes:
+who did not write this part**, along four orthogonal axes:
 
 | Axis | Cost | Invariant |
 |---|---|---|
 | **Boundary** | blast radius — how much must be held at once | what changes together lives together; each piece of knowledge lives once |
 | **Structure** | verifying a change — by reading vs by modelling timing | decisions are cheap to verify |
 | **Evolution** | coordinating parties that deploy apart | contracts never break in place |
+| **Legibility** | understanding the code before changing it — reading vs reconstructing | code says what it does where a reader looks for it |
 
 **Gate.** Each finding says in one sentence which class of future change it makes more
-expensive, harder to verify, or dependent on impossible coordination. No sentence → drop it.
+expensive, harder to understand, harder to verify, or dependent on impossible coordination. No
+sentence → drop it — taste ("I would name it differently") never passes.
 
 **Order** by impact (a judgement, in words), churn breaking ties (`git log`, measured). No
 scores. Ugly code nobody touches comes last.
@@ -42,6 +44,25 @@ expand → migrate → contract. Adding an enum member is safe only if old consu
 closed on unknown values; giving an existing value a new meaning is never safe in place.
 Signatures inside one deployable are not contracts.
 
+**Legibility.** Code in a repository exists to be read and understood by a human engineer;
+whatever makes that harder is a cost on every later change, because a change made without
+understanding is a guess. Names that say something other than what the code does, a function
+doing several things at mixed levels, a rule implied by call order or a boolean flag, a
+non-obvious branch with no stated reason, indirection that hides where the work happens — each
+makes the reader reconstruct what the code should have said (`lenses.md` E).
+
+**Evidence for any finding on this axis**, whichever angle reports it — one of the two, cited,
+for every claim the finding makes (a claim without its own evidence is cut, not carried by the
+others):
+1. the code contradicts itself: a name against what it names — functions, types, files,
+   directories and path conventions alike; one concept under names the code treats differently;
+   a comment or doc against the code (reported by B, "Stale words");
+2. the misreading has already happened: a commit that fixed it, a bug it caused, or code, docs,
+   help or other user-facing text in the repo that already acts on the wrong reading. A
+   misreading of a different name does not count; code that copies or works around something
+   after reading it correctly is not a misreading.
+"Several names", "I would name it differently" or "someone might misread this" alone → drop it.
+
 ## Tags — what kind of problem, in the order to consider them
 
 | Tag | Means | Before proposing it |
@@ -51,6 +72,7 @@ Signatures inside one deployable are not contracts.
 | `finish` | a half migration, an unfinished contract step | both halves located |
 | `move` | in the wrong place: layering, ownership, fan-in | the declared or dominant direction it breaks |
 | `converge` | case-by-case patches approximating an invariant; shadow state; a contract failing open; guards that should fold into one exit | the invariant in one sentence |
+| `rename` | a name that says something other than what it names, or nothing at all | the behaviour the new name states, checked on every caller |
 | `reshape` | the shape itself — split, extract, inline | none of the above fits |
 | `pin` | the shape is right but nothing stops it regressing | the rule form the repo already uses; for a removed guard, a `Pruned → <where the state now goes>` comment in the language's comment syntax |
 | `drift` | code contradicting a rule the repo wrote down | the rule, quoted |

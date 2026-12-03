@@ -1,6 +1,6 @@
-# rf lenses — four angles, each looking for one kind of problem
+# rf lenses — five angles, each looking for one kind of problem
 
-Each reviewer takes one angle (or all four when the scope is small). The angles do not
+Each reviewer takes one angle (or all five when the scope is small). The angles do not
 overlap: a finding belongs to the angle whose question it answers. Inside your angle, go
 through every lens — a lens skipped is a class of problem nobody looked for. Sources and
 their blind spots are in `sources.md`.
@@ -31,7 +31,7 @@ The question: **what can go?**
 | Dead feature | a flag that is a constant, a feature whose entry point lost its last caller | grep the flag; `git log -S` on the removed call |
 | Obsoleted | code a newer change supersedes but leaves in place; options nobody passes anymore | the change's diff vs the old callers |
 | Half migration | old and new way both alive; `legacy` / `v2` / `compat`; a rename that missed places | grep both names; cg `callers` on each |
-| Stale words | comments and docs describing behaviour the code no longer has | read comments next to changed logic; grep docs for the old behaviour |
+| Stale words | comments and docs describing behaviour the code no longer has — including docs, help text and guides that describe interfaces, counts or files that no longer match | read comments next to changed logic; grep docs for the old behaviour; compare any list a doc gives (endpoints, commands, options) with the code |
 | Subsumed tests | example tests an invariant / property test already covers (needs mutation evidence) | read the invariant test's header and the example tests' cases |
 | Unregistered leftovers | TODO / FIXME / HACK with no trigger, commented-out code | grep |
 | Defensive branch | a guard, early return, quiet default or default-returning error handler for a state nobody decided about | the evidence ladder below, per guard; shapes per language in `sources.md` |
@@ -74,3 +74,24 @@ The question: **does a change here force changes elsewhere, or break someone who
 | Internals imports / cycles | another module's internals imported; dependency cycles | cg `maps` Dependencies (cycles, outside importers) and Public API (`private` names imported from outside); cg `affected` |
 | Contract change | public API / cross-process type / event payload / persisted value changed in place; a new value — or an old value with a new meaning — that a consumer deployed apart treats as success | each consumer as deployed (HEAD) **and** as changed: does its default branch fail open on a value it doesn't know? |
 | Written-rule drift | code contradicting the repo's own rules (layering, constants, file size, test naming) | the rule files; grep the rule's subject |
+
+## E — Hard to read
+
+The question: **can an ordinary maintainer who did not write this read it and know what it
+does — without running it or reconstructing the author's head?** Code exists to be read by a
+human engineer; find every place that makes reading harder. Taste is not a finding: each one
+names the misreading it causes and the change that misreading would break.
+
+Every finding here needs the evidence the Legibility axis requires (`axes.md`, "Legibility"),
+claim by claim. A comment or doc that contradicts the code belongs to B ("Stale words"), and B
+reports it — not E; E covers names, implicit rules, missing reasons, indirection and misleading
+shape.
+
+| Lens | Look for | Best source |
+|---|---|---|
+| Names that lie | a name promising something else than the body does (`get…` that writes, `isValid` that also normalises, `utils` / `data` / `manager` / `handle` that say nothing); one concept under several names, several concepts under one | read the body against the name; grep the generic names; cg `search` on the concept's words |
+| Mixed levels | one function mixing policy and plumbing, or several unrelated jobs in sequence; a function too long or too nested to hold at once | cg `edges` complexity and length to locate, then read |
+| Implicit rules | correctness that depends on call order, a boolean / mode flag switching behaviour, an unnamed magic literal, a mutable argument the caller must not reuse | read the callers; grep the literal |
+| Missing why | a non-obvious branch, constant or workaround with no stated reason (the *what* is readable, the *why* is not) | read; `git log -L` for the commit that explains it |
+| Hidden work | layers of indirection — factories, registries, re-exports, event hops — before the code that does the work, without a second implementation that needs them | cg `callees` down from the entry; count hops to the real work |
+| Misleading shape | a file or module whose name, location or exports suggest one job while it does another | the file against its directory's declared role |

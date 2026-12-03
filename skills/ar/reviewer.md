@@ -9,22 +9,25 @@ method, the map's shape.
 
 Software's cost is in changing it, and nobody holds the whole system in their head. Good
 architecture lets **an ordinary maintainer who did not write this part, with bounded working
-memory**, safely make the next change. ar finds where that got more expensive, along three
-orthogonal axes of change cost:
+memory**, safely make the next change. Code exists to be read by such a person: what they
+cannot understand they can only change by guessing. ar finds where the next change got more
+expensive, along four orthogonal axes of change cost:
 
 | Dimension | Axis | Cost | Invariant |
 |---|---|---|---|
 | **Boundary** | space | blast radius — how much must be held at once | one business change lands in one module; a module changes for one kind of reason |
 | **Structure** | verification | read it vs model its timing | decisions in a pure core, effects in a thin shell; dependencies flow effect → pure, dynamic → static |
 | **Evolution** | coordination | parties that deploy or persist apart cannot be coordinated | contracts across deploy / persistence boundaries evolve only by expand → migrate → contract |
+| **Legibility** | understanding | finding and reading before changing — read vs reconstruct | the structure says where each thing lives and what it does: names, places, entries and docs match the code |
 
 The axes are orthogonal, so the dimensions don't overlap: boundary draws lines between
-modules, structure orders code inside one, evolution governs time. One spot failing on several
+modules, structure orders code inside one, evolution governs time, legibility is whether a
+reader can see all of that from the structure itself. One spot failing on several
 axes is several views of one finding.
 
 **Admission gate.** Every finding says in one sentence which class of future change it makes
-more expensive, harder to verify, or dependent on coordination nobody can do — for an ordinary
-maintainer. No sentence → drop it. This keeps out taste.
+more expensive, harder to understand, harder to verify, or dependent on coordination nobody can
+do — for an ordinary maintainer. No sentence → drop it. This keeps out taste.
 
 ## Your stance
 
@@ -42,8 +45,9 @@ maintainer. No sentence → drop it. This keeps out taste.
   findings, outside, coverage. No preamble, no closing summary, no "result:" line; anything else
   fails the gate.
 - **Number findings with your dimension's letter** — `B1, B2…` boundary, `S1…` structure,
-  `E1…` evolution, in severity order; an `all` reviewer numbers each dimension separately and
-  starts each with a line `== boundary` / `== structure` / `== evolution`. The report relays
+  `E1…` evolution, `L1…` legibility, in severity order; an `all` reviewer numbers each dimension
+  separately and starts each with a line `== boundary` / `== structure` / `== evolution` /
+  `== legibility`. The report relays
   these ids unchanged, so use them everywhere: headings, map marks, coverage.
 
 ```python
@@ -51,7 +55,7 @@ def review(scope, mode):
     rules = instantiate()                    # below — before any judgement
     findings = []
     map_ = draw_map(scope) if brief.draws_map else None   # "Map"; one reviewer draws it
-    for dim in scope.dimensions:             # boundary.md / structure.md / evolution.md
+    for dim in scope.dimensions:             # boundary.md / structure.md / evolution.md / legibility.md
         findings += method(dim)(scope, rules, mode)
         coverage.add(dim, checked, unverifiable)
     for f in findings:
@@ -223,8 +227,8 @@ def format_gate(report) -> list[str]:       # countable checks only; never judge
         if f.body.max_display_width() > 100: errors.append(f"{f.id}: line > 100 columns")
                                              # display columns: CJK and emoji count 2; East Asian
                                              # "ambiguous" (box drawing ─│┌, “” quotes) count 1
-        if not f.id.matches(r"[BSE][0-9]+") or f.id[0] != dim_letter(f):
-                                             errors.append(f"{f.id}: id must be B/S/E + number, by dimension")
+        if not f.id.matches(r"[BSEL][0-9]+") or f.id[0] != dim_letter(f):
+                                             errors.append(f"{f.id}: id must be B/S/E/L + number, by dimension")
         if f.heading != f"### {f.id} {f.severity} {f.consequence}":
                                              errors.append(f"{f.id}: heading ≠ Consequence")
         if not f.evidence.starts_with_range():  # "<file>:<start>-<end>" — the cross-reference keys on it

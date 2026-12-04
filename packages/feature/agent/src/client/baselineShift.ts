@@ -144,22 +144,41 @@ export function isBaselineShift(call: BaselineCall): boolean {
 export interface BaselineCut {
   /** How many calls at the START of the list the aggregate drops. */
   readonly skip: number;
-  /** Indices (< skip) of the calls that are themselves shifts — the ones the
-   *  per-call list hides. Authored calls before a mid-range shift stay listed:
-   *  they are real work, only the NET diff can no longer start before them. */
+  /** Exclusive end of the span: calls from here on are trailing shifts the
+   *  aggregate also drops. Equals the list length when nothing trails. */
+  readonly end: number;
+  /** Indices of the calls that are themselves shifts — the ones the per-call
+   *  list hides. Authored calls before a mid-range shift stay listed: they are
+   *  real work, only the NET diff can no longer start before them. */
   readonly shifts: ReadonlyArray<number>;
 }
 
 /**
- * Where the aggregate range should start: right after the LAST shift.
+ * The span the aggregate covers: `[skip, end)`.
  *
- * Never the whole list: the last call is always kept, so a lone call is never
- * skipped and a trailing shift is the call spanned, not a cut point — with
- * nothing after it, "skip it" would leave the aggregate empty and unable to
- * explain itself.
+ * Trailing shifts come off the END first — "commit, then rebase" is the
+ * routine way a turn wraps up, and the rebase must not bury the commit. Then
+ * the span starts right after the last shift left inside it.
+ *
+ * Never empty: shifts are only trimmed or skipped while an authored call is
+ * left to span. A lone call, or a turn that is nothing but shifts, keeps its
+ * last call — "skip it" would leave the aggregate empty and unable to explain
+ * itself.
  */
 export function baselineCut(calls: ReadonlyArray<BaselineCall>): BaselineCut {
-  const shifts: number[] = [];
-  for (let i = 0; i < calls.length - 1; i++) if (isBaselineShift(calls[i])) shifts.push(i);
-  return { skip: shifts.length > 0 ? shifts[shifts.length - 1] + 1 : 0, shifts };
+  const isShift = calls.map(isBaselineShift);
+  const firstAuthored = isShift.indexOf(false);
+  if (firstAuthored === -1) {
+    // Nothing authored: span the last call alone, hide the shifts before it.
+    const shifts = calls.length > 1 ? isShift.slice(0, -1).map((_, i) => i) : [];
+    return { skip: shifts.length, end: calls.length, shifts };
+  }
+  let end = calls.length;
+  while (isShift[end - 1]) end--;
+  let skip = 0;
+  for (let i = end - 1; i >= 0; i--) {
+    if (isShift[i]) { skip = i + 1; break; }
+  }
+  const shifts = isShift.flatMap((s, i) => (s ? [i] : []));
+  return { skip, end, shifts };
 }

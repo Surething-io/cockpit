@@ -522,11 +522,13 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
   // currently applied — the meta bar needs the numbers either way to offer
   // the undo. See baselineCut for which calls count and why.
   const cut = useMemo(() => baselineCut(hashedCalls), [hashedCalls]);
-  // The calls the aggregate actually spans: everything after the last shift.
+  // The calls the aggregate actually spans: after the last shift, before any
+  // trailing ones. `cutAway` counts what it leaves out, for the meta bar.
   const spannedCalls = useMemo(
-    () => (includeBaselineShifts ? hashedCalls : hashedCalls.slice(cut.skip)),
+    () => (includeBaselineShifts ? hashedCalls : hashedCalls.slice(cut.skip, cut.end)),
     [hashedCalls, includeBaselineShifts, cut],
   );
+  const cutAway = cut.skip + (hashedCalls.length - cut.end);
   // The per-call list hides only the shift calls themselves: opening the
   // viewer on a 200-file branch switch buries the calls the user came to look
   // at, but authored calls before a mid-turn rebase are still real work.
@@ -543,12 +545,12 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
   // the branch switch" is a real answer even when it is a single call.
   const range = useMemo(() => {
     if (spannedCalls.length === 0) return null;
-    if (spannedCalls.length < 2 && cut.skip === 0) return null;
+    if (spannedCalls.length < 2 && cutAway === 0) return null;
     return {
       base: spannedCalls[0].parent ?? null,
       head: spannedCalls[spannedCalls.length - 1].hash as string,
     };
-  }, [spannedCalls, cut]);
+  }, [spannedCalls, cutAway]);
   // Shown from two calls up (aggregating a single call would just restate it),
   // disabled when those calls carry no snapshots to diff between.
   const canShowAggregate = Boolean(cwd) && Math.max(calls.length, hashedCalls.length) >= 2;
@@ -996,15 +998,15 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
                       </span>
                       {/* Never skip silently: the heuristic is a guess, so it
                           states what it dropped and offers the undo inline. */}
-                      {cut.skip > 0 && (
+                      {cutAway > 0 && (
                         <button
                           onClick={() => setIncludeBaselineShifts((v) => !v)}
                           data-tooltip={t('diffViewer.aggregateSkippedHint')}
                           className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25 transition-colors"
                         >
                           {includeBaselineShifts
-                            ? t('diffViewer.aggregateBaselineIncluded', { count: cut.skip })
-                            : t('diffViewer.aggregateBaselineSkipped', { count: cut.skip })}
+                            ? t('diffViewer.aggregateBaselineIncluded', { count: cutAway })
+                            : t('diffViewer.aggregateBaselineSkipped', { count: cutAway })}
                         </button>
                       )}
                       {activeStats && (activeStats.additions > 0 || activeStats.deletions > 0) && (

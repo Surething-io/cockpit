@@ -4,7 +4,8 @@
  * Two contracts: the command recogniser must catch the git commands that
  * replace the working tree (however they are spelled) and nothing that merely
  * records or undoes this turn's own work; and the cut must start after the
- * last shift, never eat the whole list, and leave a lone call be.
+ * last shift, drop trailing shifts, never eat the whole list, and leave a
+ * lone call be.
  */
 import { describe, it, expect } from 'vitest';
 import { baselineCut, isBaselineShiftCommand, type BaselineCall } from './baselineShift';
@@ -79,51 +80,83 @@ describe('isBaselineShiftCommand', () => {
 
 describe('baselineCut', () => {
   it('skips nothing when the turn is all authored work', () => {
-    expect(baselineCut([SMALL, SMALL, SMALL])).toEqual({ skip: 0, shifts: [] });
+    expect(baselineCut([SMALL, SMALL, SMALL])).toEqual({ skip: 0, end: 3, shifts: [] });
   });
 
   it('skips a leading branch switch', () => {
-    expect(baselineCut([CHECKOUT, SMALL, SMALL])).toEqual({ skip: 1, shifts: [0] });
+    expect(baselineCut([CHECKOUT, SMALL, SMALL])).toEqual({ skip: 1, end: 3, shifts: [0] });
   });
 
   it('skips a run of them', () => {
-    expect(baselineCut([CHECKOUT, REBASE, SMALL])).toEqual({ skip: 2, shifts: [0, 1] });
+    expect(baselineCut([CHECKOUT, REBASE, SMALL])).toEqual({ skip: 2, end: 3, shifts: [0, 1] });
   });
 
   it('catches a small rebase, whatever its size', () => {
     // The reported case: a 14-file rebase. Size plays no part.
-    expect(baselineCut([cmd('git rebase main'), SMALL])).toEqual({ skip: 1, shifts: [0] });
+    expect(baselineCut([cmd('git rebase main'), SMALL])).toEqual({ skip: 1, end: 2, shifts: [0] });
   });
 
   it('never reads a wide call as a shift by size', () => {
     // A formatter / codemod run touching hundreds of files is authored work.
     const WIDE = cmd('npx prettier --write .', 400);
-    expect(baselineCut([WIDE, SMALL])).toEqual({ skip: 0, shifts: [] });
-    expect(baselineCut([{ files: new Array(400).fill(null) } as BaselineCall, SMALL])).toEqual({ skip: 0, shifts: [] });
+    expect(baselineCut([WIDE, SMALL])).toEqual({ skip: 0, end: 2, shifts: [] });
+    expect(baselineCut([{ files: new Array(400).fill(null) } as BaselineCall, SMALL])).toEqual({ skip: 0, end: 2, shifts: [] });
   });
 
   it('cuts after a mid-range shift, hiding only the shift itself', () => {
     // Work before the rebase is real, so it stays in the list; the NET diff
     // just cannot start before the baseline moved.
-    expect(baselineCut([SMALL, SMALL, REBASE, SMALL])).toEqual({ skip: 3, shifts: [2] });
+    expect(baselineCut([SMALL, SMALL, REBASE, SMALL])).toEqual({ skip: 3, end: 4, shifts: [2] });
   });
 
   it('cuts after the LAST shift when there are several', () => {
-    expect(baselineCut([REBASE, SMALL, REBASE, SMALL])).toEqual({ skip: 3, shifts: [0, 2] });
+    expect(baselineCut([REBASE, SMALL, REBASE, SMALL])).toEqual({ skip: 3, end: 4, shifts: [0, 2] });
+  });
+
+  it('drops a trailing shift: commit, then rebase', () => {
+    // The reported case: "commit & rebase & new pr" — the rebase is the
+    // turn's last snapshot and must not bury the commit in the aggregate.
+    const COMMIT = cmd('git add -A && git commit -m "x; y && z"', 1);
+    const FETCH_REBASE = cmd('git fetch -q origin main && echo "ahead: $(git log --oneline HEAD..origin/main | wc -l)" && git rebase origin/main 2>&1 | tail -2', 90);
+    expect(baselineCut([COMMIT, FETCH_REBASE])).toEqual({ skip: 0, end: 1, shifts: [1] });
+  });
+
+  it('drops a trailing run and still cuts after an inner shift', () => {
+    expect(baselineCut([SMALL, REBASE, SMALL, REBASE, CHECKOUT])).toEqual({ skip: 2, end: 3, shifts: [1, 3, 4] });
   });
 
   it('always leaves one call to span', () => {
-    expect(baselineCut([REBASE, REBASE, REBASE])).toEqual({ skip: 2, shifts: [0, 1] });
-    // A trailing shift is the call kept, not a cut point.
-    expect(baselineCut([SMALL, REBASE])).toEqual({ skip: 0, shifts: [] });
+    // Nothing authored: the last shift is the call kept.
+    expect(baselineCut([REBASE, REBASE, REBASE])).toEqual({ skip: 2, end: 3, shifts: [0, 1] });
   });
 
   it('never skips a lone call', () => {
-    expect(baselineCut([REBASE])).toEqual({ skip: 0, shifts: [] });
+    expect(baselineCut([REBASE])).toEqual({ skip: 0, end: 1, shifts: [] });
   });
 
   it('handles an empty list and calls with no command', () => {
-    expect(baselineCut([])).toEqual({ skip: 0, shifts: [] });
-    expect(baselineCut([{}, {}])).toEqual({ skip: 0, shifts: [] });
+    expect(baselineCut([])).toEqual({ skip: 0, end: 0, shifts: [] });
+    expect(baselineCut([{}, {}])).toEqual({ skip: 0, end: 2, shifts: [] });
+  });
+
+  it('spans a non-empty run of authored calls whenever one exists', () => {
+    // Property over every list of up to 6 calls drawn from {authored, shift}.
+    for (let n = 1; n <= 6; n++) {
+      for (let mask = 0; mask < 1 << n; mask++) {
+        const calls = Array.from({ length: n }, (_, i) => ((mask >> i) & 1 ? REBASE : SMALL));
+        const { skip, end, shifts } = baselineCut(calls);
+        expect(skip).toBeLessThan(end);
+        const span = calls.slice(skip, end);
+        const anyAuthored = calls.includes(SMALL);
+        if (anyAuthored) expect(span.every((c) => c === SMALL)).toBe(true);
+        else expect(span).toHaveLength(1);
+        // Every call outside the span is either a hidden shift or authored
+        // work before an inner shift; every hidden call is a shift outside it.
+        for (const i of shifts) {
+          expect(calls[i]).toBe(REBASE);
+          expect(i < skip || i >= end).toBe(true);
+        }
+      }
+    }
   });
 });

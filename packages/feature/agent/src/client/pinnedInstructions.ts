@@ -47,9 +47,6 @@ export const collectPinned = (...trees: InstructionNode[][]): string[] => {
   return out;
 };
 
-/** Cross-frame (every project iframe) save notification; see instructionsBus. */
-export { notifyInstructionsChanged, onInstructionsChanged } from '@cockpit/shared-api';
-
 /**
  * The tree minus its pins — what the quick-instruction menu lists, since a
  * pinned instruction already sits in the dock. A group left with no items is

@@ -8,9 +8,10 @@
  * Complements scheduledTasksClient.ts: this file covers chat-adjacent IO for
  * session / skills / bash / ollama / settings / file / claude-stats endpoints.
  */
-import { Effect } from "effect"
+import { Effect, Option, Stream } from "effect"
 import type { GlobalSessionInfo } from "../../shared/sessionDto"
 import { AppError, forgetInFlight, shareInFlight } from "@cockpit/effect-core"
+import { notifyInstructionsChanged, onInstructionsChanged } from "@cockpit/shared-api"
 import type { ChatEngine } from '../types'
 import type { ContextSnapshot, ContextSummary } from '../../shared/contextSnapshot'
 
@@ -38,8 +39,8 @@ const httpJson = <A>(
   init?: RequestInit
 ): Effect.Effect<A, AppError> =>
   Effect.tryPromise({
-    try: async () => {
-      const res = await fetch(url, init)
+    try: async (signal) => {
+      const res = await fetch(url, { ...init, signal: init?.signal ?? signal })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       return (await res.json()) as A
     },
@@ -598,13 +599,38 @@ export interface InstructionsConfigResponse {
 export const loadGlobalInstructionsConfig = (): Effect.Effect<
   InstructionsConfigResponse,
   AppError
-> => httpJson("/api/instructions/config?scope=global")
+> => httpJson("/api/instructions/config?scope=global", { cache: "no-store" })
 
 /** Project scope: ?cwd=... */
 export const loadProjectInstructionsConfig = (
   cwd: string
 ): Effect.Effect<InstructionsConfigResponse, AppError> =>
-  httpJson(`/api/instructions/config?cwd=${encodeURIComponent(cwd)}`)
+  httpJson(`/api/instructions/config?cwd=${encodeURIComponent(cwd)}`, { cache: "no-store" })
+
+/** The initial read and every save notification share one latest-only read lifecycle. */
+export function watchInstructionsConfig(cwd?: string) {
+  const changes = Stream.asyncPush<void>((emit) => Effect.acquireRelease(
+    Effect.sync(() => {
+      const unsubscribe = onInstructionsChanged(() => { emit.single(undefined) })
+      emit.single(undefined)
+      return unsubscribe
+    }),
+    (unsubscribe) => Effect.sync(unsubscribe),
+  ), { bufferSize: 1, strategy: "sliding" })
+
+  const read = Effect.all({
+    global: Effect.option(loadGlobalInstructionsConfig()),
+    project: cwd ? Effect.option(loadProjectInstructionsConfig(cwd)) : Effect.succeed(Option.none()),
+  }, { concurrency: "unbounded" })
+  return changes.pipe(
+    Stream.flatMap(() => Stream.fromEffect(read), { switch: true }),
+    Stream.scan({ cwd, global: [] as InstructionNode[], project: [] as InstructionNode[] }, (previous, result) => ({
+      cwd,
+      global: Option.match(result.global, { onSome: (value) => value.instructions ?? [], onNone: () => previous.global }),
+      project: Option.match(result.project, { onSome: (value) => value.instructions ?? [], onNone: () => previous.project }),
+    })),
+  )
+}
 
 /**
  * Returns the tree as actually PERSISTED — the server normalizes on write
@@ -615,4 +641,6 @@ export const loadProjectInstructionsConfig = (
 export const saveInstructionsConfig = (
   body: { cwd?: string; scope?: "global"; instructions: InstructionNode[] }
 ): Effect.Effect<InstructionsConfigResponse & { success?: boolean }, AppError> =>
-  httpPostJson("/api/instructions/config", body)
+  httpPostJson<InstructionsConfigResponse & { success?: boolean }>("/api/instructions/config", body).pipe(
+    Effect.tap(() => Effect.sync(notifyInstructionsChanged)),
+  )

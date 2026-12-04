@@ -1,43 +1,21 @@
 'use client';
 
-import { memo, useEffect, useState } from 'react';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pin, TextCursorInput } from 'lucide-react';
-import { BrowserRuntime } from '@cockpit/effect-runtime';
+import { Stream } from 'effect';
+import { useEffectStream } from '@cockpit/effect-react';
 import { Tooltip } from '@cockpit/shared-ui';
-import { loadGlobalInstructionsConfig, loadProjectInstructionsConfig } from './effect/agentClient';
-import { collectPinned, onInstructionsChanged } from './pinnedInstructions';
+import { watchInstructionsConfig } from './effect/agentClient';
+import { collectPinned } from './pinnedInstructions';
 
-/** Global + project pins (`*`-prefixed quick instructions), marker stripped.
- *  Re-read on cwd change and whenever any composer saves instructions. */
 function usePinnedInstructions(cwd?: string): string[] {
-  const [pinned, setPinned] = useState<string[]>([]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const load = async () => {
-      const [globalExit, projectExit] = await Promise.all([
-        BrowserRuntime.runPromiseExit(loadGlobalInstructionsConfig()),
-        cwd ? BrowserRuntime.runPromiseExit(loadProjectInstructionsConfig(cwd)) : null,
-      ]);
-      if (cancelled) return;
-      const globalNodes = globalExit._tag === 'Success' ? globalExit.value.instructions ?? [] : [];
-      const projectNodes = projectExit?._tag === 'Success' ? projectExit.value.instructions ?? [] : [];
-      const next = collectPinned(globalNodes, projectNodes);
-      // Keep the old array when nothing changed, so the memo'd dock does not re-render.
-      setPinned((prev) =>
-        prev.length === next.length && prev.every((text, i) => text === next[i]) ? prev : next
-      );
-    };
-    void load();
-    const unsubscribe = onInstructionsChanged(() => { void load(); });
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, [cwd]);
-
-  return pinned;
+  const state = useEffectStream(watchInstructionsConfig(cwd).pipe(
+    Stream.map((config) => ({ cwd: config.cwd, pins: collectPinned(config.global, config.project) })),
+    Stream.changesWith((previous, next) =>
+      previous.pins.length === next.pins.length && previous.pins.every((text, i) => text === next.pins[i])),
+  ), [cwd]);
+  return state.status === 'active' && state.latest.cwd === cwd ? state.latest.pins : [];
 }
 
 /**

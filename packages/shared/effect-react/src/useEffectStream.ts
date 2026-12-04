@@ -39,20 +39,22 @@ export function useEffectStream<A, E>(
         })
       ),
       Stream.runDrain,
-      Effect.catchAllCause((cause) =>
+      Effect.tap(() =>
         Effect.sync(() => {
+          setState({ status: "done", latest: latestValue })
+        })
+      ),
+      Effect.catchAllCause((cause) => {
+        // Cleanup of this subscription belongs to the old render.
+        if (Cause.isInterruptedOnly(cause)) return Effect.void
+        return Effect.sync(() => {
           const failure = Cause.failureOption(cause)
           const error = Option.isSome(failure)
             ? (failure.value as E)
             : (cause as Cause.Cause<unknown>)
           setState({ status: "error", error })
         })
-      ),
-      Effect.tap(() =>
-        Effect.sync(() => {
-          setState({ status: "done", latest: latestValue })
-        })
-      )
+      })
     )
 
     const fiber = BrowserRuntime.runFork(program)

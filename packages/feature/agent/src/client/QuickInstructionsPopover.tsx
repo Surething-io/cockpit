@@ -25,7 +25,7 @@ import {
   type InstructionGroup,
 } from './effect/agentClient';
 import { QuickInstructionsManager } from './QuickInstructionsManager';
-import { notifyInstructionsChanged, withoutPinned } from './pinnedInstructions';
+import { withoutPinned } from './pinnedInstructions';
 
 type Scope = 'global' | 'project';
 
@@ -1183,9 +1183,6 @@ export function QuickInstructionsPopover({ cwd, anchorRef, onClose, onSelect, on
       return false;
     }
     if (exit.value?.instructions) setLocal(exit.value.instructions);
-    // Pins live in the text (`*` prefix), so any save may add or drop one —
-    // tell the pinned docks to re-read.
-    notifyInstructionsChanged();
     return true;
   }, [cwd]);
 

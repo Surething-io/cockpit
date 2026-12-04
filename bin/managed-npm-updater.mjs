@@ -14,7 +14,7 @@ import { isDeepStrictEqual, promisify } from 'node:util';
 import {
   canonicalPath, checkUpdateBinaries, createUpdateRecord, managedControlSocket,
   MANAGED_PACKAGE_PATH as PACKAGE_PATH, resolveCockpitHome, UPDATE_PROTOCOL, updateJob, updatePaths,
-  waitForUpdateHealth,
+  authenticatedUpdateHealth, waitForUpdateHealth,
 } from './update-control.mjs';
 
 const PACKAGE = '@surething/cockpit';
@@ -176,7 +176,10 @@ export async function createManagedUpdater(env = process.env, { fetch: fetchImpl
   const systemctl = (action) => run('/usr/bin/systemctl', ['--user', action, '--', unit], { timeout: 35_000 });
 
   const awaitHealth = async (version, release) => waitForUpdateHealth(
-    async () => (await appHealth()).health, { version, buildId: await buildId(release), home: data },
+    () => authenticatedUpdateHealth(appHealth, env.COCKPIT_TOKEN, {
+      Host: origin.host, 'X-Forwarded-Proto': 'https',
+    }),
+    { version, buildId: await buildId(release), home: data },
   );
 
   async function releaseMetadata() {

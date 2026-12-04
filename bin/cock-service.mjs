@@ -298,11 +298,8 @@ export async function status() {
 /**
  * Is the running instance enforcing a token gate?
  *
- * Probed, not read from disk: the token is deliberately never persisted (it
- * would only widen the blast radius), so asking the server is the only way to
- * find out. A request carrying a forwarding header cannot qualify as "local",
- * so it gets 401 exactly when COCKPIT_TOKEN is set. 203.0.113.x is TEST-NET-3
- * and never routable.
+ * The running token can differ from a credential saved for the next boot.
+ * Probe it through the same request path the server uses for relayed traffic.
  */
 async function hasTokenGate(port) {
   try {
@@ -425,25 +422,27 @@ export async function update() {
   return 0;
 }
 
-async function waitForUpdateResult(job, data) {
-  console.log('Update accepted. Preparing the release...');
+async function waitForUpdateResult(job, data, mode = 'update') {
+  const restarting = mode === 'restart';
+  console.log(restarting ? 'Restart accepted. Waiting for Cockpit...' : 'Update accepted. Preparing the release...');
   const deadline = job.deadlineAt ?? Date.now() + UPDATE_WAIT_MS;
   while (Date.now() < deadline) {
     const state = readUpdateState(data, job.updateId);
     if (state?.updateId === job.updateId && state.phase === 'done') {
-      console.log(state.unchanged ? `Cockpit ${state.installed} is already up to date.`
+      if (restarting) console.log('Cockpit restarted.');
+      else console.log(state.unchanged ? `Cockpit ${state.installed} is already up to date.`
         : `Updated to v${state.installed}`);
       return 0;
     }
     if (state?.updateId === job.updateId && state.phase === 'failed') {
-      console.error(state.error ?? 'Update failed.');
+      console.error(state.error ?? (restarting ? 'Restart failed.' : 'Update failed.'));
       if (state.rolledBack) console.error('The previous release is healthy.');
       if (state.fixCommand) console.error(`Fix: ${state.fixCommand}`);
       break;
     }
     await sleep(1000);
   }
-  if (Date.now() >= deadline) console.error('Timed out waiting for the update result.');
+  if (Date.now() >= deadline) console.error(`Timed out waiting for the ${mode} result.`);
   if (job.logPath) console.error(`Log: ${job.logPath}`);
   return 1;
 }
@@ -474,6 +473,12 @@ export async function restart({ force = false } = {}) {
         signal: AbortSignal.timeout(5000),
       });
       if (res.ok) {
+        const job = await res.json().catch(() => ({}));
+        if (job.ok === false) {
+          console.error(job.error ?? 'Restart refused.');
+          return 1;
+        }
+        if (job.updateId) return waitForUpdateResult(job, COCKPIT_HOME_DIR, 'restart');
         const replacement = await waitForReplacement(running.port, running.pid);
         if (replacement) {
           console.log(`Cockpit restarted → http://localhost:${replacement.port || running.port}`);
@@ -484,10 +489,15 @@ export async function restart({ force = false } = {}) {
         console.error(`Check the log: ${join(LOG_DIR, 'updater.log')}`);
         return 1;
       }
-      // Non-OK means the server refused (dev mode, for instance). Fall through
-      // to the local path, which reports its own reasons.
+      if (res.status !== 404 && res.status !== 405) {
+        const body = await res.json().catch(() => ({}));
+        console.error(`Restart refused: ${body.error ?? `HTTP ${res.status}`}`);
+        return 1;
+      }
+      // Servers predating the handoff route still use the local CLI path.
     } catch {
-      // Unreachable or wedged — fall through and do it the blunt way.
+      console.error('Could not reach the restart route. Check whether a restart is already in progress.');
+      return 1;
     }
   }
 

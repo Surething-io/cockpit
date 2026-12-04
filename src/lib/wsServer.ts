@@ -26,6 +26,10 @@ import { recoverStashedCodexRollouts } from '@cockpit/feature-agent/server/engin
 // globalStateClients + broadcastToGlobalState live in a side-effect-free module so API
 // routes can broadcast without importing this server.
 import { globalStateClients, broadcastToGlobalState } from './globalStateBroadcast';
+import {
+  createConnectedDevices, publishConnectedDevices, type DevicePeer,
+} from '@cockpit/feature-workspace/server/connectedDevices';
+
 
 // Re-exported for existing callers that import it from here.
 export { broadcastToGlobalState };
@@ -103,13 +107,19 @@ const g_ws = globalThis as unknown as {
   __cockpitWss?: WebSocketServer;
 };
 
+const devices = createConnectedDevices();
+
+export function startConnectedDeviceTracking() {
+  publishConnectedDevices(devices.read);
+}
+
 const wss: WebSocketServer = g_ws.__cockpitWss ?? (() => {
   const server = new WebSocketServer({ noServer: true });
   g_ws.__cockpitWss = server;
 
   // Listener registered exactly once — re-registering on a second module load
   // would dispatch each connection twice (same WSS instance, two listeners).
-  server.on('connection', (ws: WebSocket, req: IncomingMessage) => {
+  server.on('connection', (ws: WebSocket, req: IncomingMessage, trackDevice?: ReturnType<typeof devices.observe>) => {
     const { pathname, query } = parse(req.url || '', true);
 
     if (pathname === '/ws/watch') {
@@ -121,7 +131,7 @@ const wss: WebSocketServer = g_ws.__cockpitWss ?? (() => {
       // `?limit=N` widens the snapshot past the default 20 (the mobile list asks
       // for everything retained). Clamped server-side by what state.json keeps.
       const limit = Number(query.limit);
-      runGlobalStateHandler(ws, Number.isInteger(limit) && limit > 0 ? limit : undefined);
+      runGlobalStateHandler(ws, Number.isInteger(limit) && limit > 0 ? limit : undefined, trackDevice);
     } else if (pathname === '/ws/terminal') {
       runTerminalHandler(ws, query.projectCwd as string);
     } else if (pathname === '/ws/bash') {
@@ -164,7 +174,7 @@ const wss: WebSocketServer = g_ws.__cockpitWss ?? (() => {
  * Handle HTTP upgrade requests, only accept /ws/ paths
  * Returns true if handled, false if not a ws path
  */
-export function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): boolean {
+export function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer, remotePeer?: DevicePeer): boolean {
   const { pathname } = parse(req.url || '', true);
 
   if (
@@ -178,7 +188,10 @@ export function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer
     pathname === '/ws/session-stream'
   ) {
     wss.handleUpgrade(req, socket, head, (ws) => {
-      wss.emit('connection', ws, req);
+      const trackDevice = pathname === '/ws/global-state' && remotePeer
+        ? devices.observe(remotePeer, req.headers['user-agent'])
+        : undefined;
+      wss.emit('connection', ws, req, trackDevice);
     });
     return true;
   }

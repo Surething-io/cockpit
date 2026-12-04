@@ -14,6 +14,7 @@ import { BotsModal } from './BotsModal';
 import { UseMobileButton } from './UseMobileButton';
 import { SessionCompleteToastContainer, showSessionCompleteToast } from '@cockpit/feature-agent';
 import { useEffectQuery } from '@cockpit/effect-react';
+import { browserUuid } from '@cockpit/shared-utils/browserUuid';
 import { Effect } from 'effect';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { fetchProjects, saveProjects as saveProjectsEffect } from './effect/projectClient';
@@ -226,7 +227,7 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
   }, [projects, sessionOrders]);
 
   const resolveSessionNumbers = useCallback((): Promise<Record<string, string>> => {
-    const requestId = crypto.randomUUID();
+    const requestId = browserUuid();
     const projectNumbers = new Map(projects.map((project, index) => [project.cwd, index + 1]));
     const frames = [...iframeRefs.current.values()];
     if (frames.length === 0) return Promise.resolve({});

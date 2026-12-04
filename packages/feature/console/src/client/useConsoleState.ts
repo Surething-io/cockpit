@@ -7,6 +7,7 @@ import { isWebUrl, openWebPage } from './openWebPage';
 import { Effect } from 'effect';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { useWebSocket } from '@cockpit/shared-ui';
+import { browserUuid } from '@cockpit/shared-utils/browserUuid';
 import { expandHomePath, isHomeRelativePath } from '@cockpit/shared-utils/homePath';
 import {
   loadTerminalEnv,
@@ -136,10 +137,7 @@ export function useConsoleState({ cwd, initialShellCwd, tabId, onCwdChange }: Us
   // broadcast can be ignored when it echoes back to the tab that caused it.
   const sourceIdRef = useRef<string>('');
   if (!sourceIdRef.current) {
-    sourceIdRef.current =
-      typeof crypto !== 'undefined' && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `s_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+    sourceIdRef.current = browserUuid();
   }
 
   // Scroll refs (passed in from ConsoleView)

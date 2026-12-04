@@ -8,6 +8,7 @@ export { Portal, PanelPortalProvider, usePanelPortalTarget } from './Portal';
 
 // Toast / Confirm
 export { ToastProvider, useToast, toast, confirm } from './Toast';
+export { copyTextToClipboard } from './clipboard';
 
 // i18n: shared-ui no longer exposes a translator IoC slot. Localized
 // strings come from @cockpit/shared-i18n directly — see Toast.tsx /

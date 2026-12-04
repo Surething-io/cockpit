@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef, memo } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
-import { Portal, toast, confirm as confirmDialog } from '@cockpit/shared-ui';
+import { Portal, copyTextToClipboard, toast, confirm as confirmDialog } from '@cockpit/shared-ui';
 import { Copy, FileDiff, MessageCircleQuestion, Circle, Loader, CheckCircle2, MessageSquareDashed, CornerDownRight, GitBranch, MessageSquareQuote, Trash2, ArrowRightToLine, ArrowLeftToLine, ChevronDown, ChevronUp } from 'lucide-react';
 import { ToolCallModal } from './ToolCallModal';
 import { AskQuestionViewerModal } from './AskQuestionViewerModal';
@@ -890,8 +890,11 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
       // A user turn copies as typed, so a copied command can be sent again as-is. An
       // assistant reply is copied verbatim — it was never resolved.
       const content = decisionContext ? decisionContext.body : message.content;
-      navigator.clipboard.writeText(isUser ? typedPromptText(content) : content);
-      toast(t('toast.copiedMessage'));
+      void BrowserRuntime.runPromiseExit(copyTextToClipboard(isUser ? typedPromptText(content) : content))
+        .then((exit) => {
+          const copied = exit._tag === 'Success';
+          toast(t(copied ? 'toast.copiedMessage' : 'common.copyFailed'), copied ? 'success' : 'error');
+        });
     }
   };
 

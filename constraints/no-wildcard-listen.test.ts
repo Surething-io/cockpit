@@ -1,9 +1,9 @@
 /**
  * Constraint: NoWildcardListen (architecture rule, L4).
  *
- * No server in this repo may hard-code a wildcard bind address. The only way to
- * listen beyond loopback is the operator's explicit `COCKPIT_HOST`, which the
- * main server reads and which is covered by the auth / origin gate.
+ * No server in this repo may hard-code a wildcard bind address. The main server
+ * reads the operator's explicit `COCKPIT_HOST`. Direct IP access adds an exact
+ * interface address chosen by the operator, with the same auth and origin gates.
  *
  * Why: the LAN review-share server bound `0.0.0.0` unconditionally, with a
  * raw-prefix route allowlist that `/review/%2e%2e/api/...` walked past — every

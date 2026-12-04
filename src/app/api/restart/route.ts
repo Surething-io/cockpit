@@ -1,19 +1,11 @@
-/**
- * /api/restart — restart the server in place, preserving its environment.
- *
- * Exists so `cockpit restart` does not have to rebuild the launch environment
- * from the user's shell. The running server knows its own COCKPIT_TOKEN, PORT
- * and COCKPIT_HOST; handing off through a detached helper carries all of them
- * to the replacement (see src/lib/processHandoff.ts). Restarting from the CLI
- * instead would silently drop a token gate — turning a tunnel-exposed instance
- * into an open one — and require the user to re-supply every flag.
- */
+/** Begin a restart and return the handoff job tracked by /api/update-state. */
 import { Effect } from "effect"
 import { join } from "path"
 import { handler, ok } from "@cockpit/effect-runtime/server"
 import { PermissionError, ValidationError } from "@cockpit/effect-core"
 import { COCKPIT_DIR } from "@cockpit/shared-utils"
 import { spawnHandoff } from "@/lib/processHandoff"
+import { canRestartInPlace, managedInstallRoot, updateJob } from "../../../../bin/update-control.mjs"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -27,29 +19,27 @@ export const POST = handler((req) =>
       return yield* new PermissionError({ action: "restart", resource: "server" })
     }
 
-    // The helper relaunches with `node server.mjs`, which is wrong for dev —
-    // that needs `--import tsx`. Ctrl-C and rerun instead.
-    if (process.env.COCKPIT_ENV === "dev") {
+    const installRoot = process.env.COCKPIT_ROOT
+    // Older CLIs fall back to bare stop/start on non-2xx. A structured
+    // refusal keeps the managed process under its own supervisor.
+    if (installRoot && managedInstallRoot(installRoot)) {
+      return ok({ ok: false, error: "Restart this installation through its service manager." })
+    }
+    if (!installRoot || !canRestartInPlace()) {
       return yield* new ValidationError({
         field: "mode",
-        reason: "restart is not available in dev mode",
+        reason: "restart is not available for this installation",
       })
     }
 
-    const installRoot = process.env.COCKPIT_ROOT
-    if (!installRoot) {
-      return yield* new ValidationError({
-        field: "COCKPIT_ROOT",
-        reason: "install directory is unknown",
-      })
-    }
-
+    const job = updateJob(process.env.COCKPIT_VERSION ?? "unknown", undefined, "restart")
     yield* Effect.tryPromise({
       try: () =>
         spawnHandoff({
           installRoot,
-          fromVersion: process.env.COCKPIT_VERSION ?? "unknown",
+          fromVersion: job.from,
           restartOnly: true,
+          updateId: job.updateId,
         }),
       catch: (e) =>
         new ValidationError({
@@ -71,7 +61,9 @@ export const POST = handler((req) =>
 
     return ok({
       ok: true,
+      ...job,
       pid: process.pid,
+      serverId: process.env.COCKPIT_SERVER_ID,
       logPath: join(COCKPIT_DIR, "logs", "updater.log"),
     })
   })

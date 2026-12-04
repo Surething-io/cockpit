@@ -1,29 +1,20 @@
 /**
- * auth.ts — shared-token access gate (opt-in via `cockpit --token <value>`).
+ * auth.ts — shared access policy for every HTTP request and WebSocket upgrade.
  *
  * Consumed by server.mjs (plain boot): the request / upgrade / share gate. Kept
  * stdlib-only and NOT Effect-wrapped so it imports cleanly into
  * the plain server boot. (Outside the EFFECT.md enforced globs — src/app/api/**
  * + src/lib/effect/** — so plain code is fine here.)
  *
- * Model (KISS):
- *   - Token mode is OFF unless COCKPIT_TOKEN is set (the --token flag sets it) →
- *     when off, everything is open (backward compatible).
- *   - When on, LOCAL requests are exempt; every non-local request must present
- *     the token (cookie / Authorization: Bearer / ?token=).
- *   - Five consecutive wrong tokens block the client IP for ten minutes.
- *
- * "Local" = the TCP peer is loopback AND the request carries no forwarding
- * header. socket.remoteAddress can't be spoofed by a client; the forwarding-
- * header check defeats same-host proxies/tunnels (ngrok / Caddy / nginx) which
- * connect over loopback but relay a remote user — they all set X-Forwarded-For,
- * so a forwarded request never counts as local. The only blind spot is a
- * same-host proxy that strips all forwarding headers (a misconfiguration);
- * that is indistinguishable from genuine localhost and cannot be told apart.
+ * The main listener preserves token-optional deployments. A dedicated
+ * network listener always requires a token. Loopback peers qualify as local
+ * only on the main listener and without proxy forwarding metadata.
  */
-import { timingSafeEqual } from 'crypto';
+import { createHash, timingSafeEqual } from 'crypto';
+import type { IncomingMessage } from 'node:http';
 import { BlockList, isIP, SocketAddress } from 'node:net';
 import { hostname as osHostname } from 'os';
+import { activeAccessToken } from '../../packages/shared/utils/src/remoteAccess.mjs';
 
 export const COOKIE_NAME = 'cockpit_token';
 const QUERY_KEY = 'token';
@@ -34,11 +25,7 @@ const MAX_TRACKED_ADDRESSES = 16_384;
 const AUDIT_SUCCESS_INTERVAL_MS = 15 * 60 * 1_000;
 
 export function tokenEnabled(): boolean {
-  return Boolean(process.env.COCKPIT_TOKEN);
-}
-
-function configuredToken(): string {
-  return process.env.COCKPIT_TOKEN || '';
+  return Boolean(activeAccessToken());
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -117,6 +104,8 @@ export interface AccessInput {
   forwardedFor?: string;
   isWs: boolean;
   isHttps: boolean;
+  /** A connection accepted by the dedicated network address. */
+  direct?: boolean;
 }
 
 export type AccessDecision =
@@ -158,14 +147,35 @@ function normalizeAddress(address: string | undefined): string | undefined {
   return undefined;
 }
 
-function clientAddress(input: AccessInput, proxies: BlockList): string | undefined {
-  const peer = normalizeAddress(input.remoteAddr);
-  if (!peer) return undefined;
-  const isTrusted = (address: string) => proxies.check(address, address.includes(':') ? 'ipv6' : 'ipv4');
-  if (!isLoopbackAddr(peer) && !isTrusted(peer)) return peer;
+interface RequestIdentity {
+  readonly direct: boolean;
+  readonly loopback: boolean;
+  readonly forwarded: boolean;
+  readonly local: boolean;
+}
 
-  // Loopback is implicitly trusted only as the TCP peer. Every other trusted
-  // hop must be configured, and an invalid entry ends the verified chain.
+function requestIdentity(input: Pick<AccessInput, 'remoteAddr' | 'forwarded' | 'direct'>): RequestIdentity {
+  const direct = input.direct === true;
+  const loopback = isLoopbackAddr(input.remoteAddr);
+  const forwarded = Boolean(input.forwarded);
+  return { direct, loopback, forwarded, local: !direct && loopback && !forwarded };
+}
+
+function proxyTrust(config: string) {
+  const proxies = parseTrustedProxies(config);
+  return (address: string) => proxies.check(address, address.includes(':') ? 'ipv6' : 'ipv4');
+}
+
+function clientAddress(
+  input: Pick<AccessInput, 'remoteAddr' | 'forwardedFor'>,
+  identity: RequestIdentity,
+  isTrusted: ReturnType<typeof proxyTrust>,
+) {
+  const peer = normalizeAddress(input.remoteAddr);
+  if (!peer || identity.direct || (!identity.loopback && !isTrusted(peer))) return peer;
+
+  // An invalid entry ends the verified chain. Loopback is implicitly trusted
+  // only as the TCP peer, not as an intermediate hop in X-Forwarded-For.
   const chain = input.forwardedFor?.split(',') ?? [];
   for (let i = chain.length - 1; i >= 0; i--) {
     const address = normalizeAddress(chain[i].trim());
@@ -174,77 +184,97 @@ function clientAddress(input: AccessInput, proxies: BlockList): string | undefin
   return undefined;
 }
 
-export function createAccessGate(
-  trustedProxyConfig = '',
-  audit?: (event: AuthAuditEvent) => void,
-): (input: AccessInput) => AccessDecision {
-  const proxies = parseTrustedProxies(trustedProxyConfig);
-  const attempts = new Map<string, { failures: number; blockedUntil?: number }>();
+type Attempt = { failures: number; lastCookieFailure?: string; blockedUntil?: number };
+type AuditResult = AuthAuditEvent['result'];
+type AccessTransition = {
+  decision: AccessDecision;
+  attempt?: Attempt;
+  audit?: AuditResult;
+};
+
+function evaluateAccess(input: AccessInput, token: string, now: number, previous: Attempt | undefined): AccessTransition {
+  if (previous?.blockedUntil !== undefined && previous.blockedUntil > now) {
+    return {
+      decision: { action: 'blocked', retryAfterSeconds: Math.ceil((previous.blockedUntil - now) / 1_000) },
+      attempt: previous,
+    };
+  }
+  const attempt = previous?.blockedUntil === undefined ? previous : undefined;
+  const cookie = parseCookies(input.cookieHeader)[COOKIE_NAME];
+  const bearer = input.authHeader?.startsWith('Bearer ') ? input.authHeader.slice(7).trim() : undefined;
+  const headerMatches = (cookie && safeEqual(cookie, token)) || (bearer && safeEqual(bearer, token));
+  const query = tokenFromQuery(input.url);
+  if (headerMatches || (query && safeEqual(query, token))) {
+    if (headerMatches || input.isWs) return { decision: { action: 'pass' }, audit: 'authenticated' };
+    return {
+      decision: { action: 'redirect', location: stripTokenParam(input.url), setCookie: makeCookie(token, input.isHttps) },
+      audit: 'login_succeeded',
+    };
+  }
+  // An anonymous visit is normal on the first load. It does not change a streak.
+  if (cookie === undefined && bearer === undefined && query === undefined) return { decision: { action: 'deny' }, attempt };
+  // A browser can carry the same stale cookie on every reload or reconnect
+  // after a token rotation. Count the cookie once until the credential changes.
+  const cookieFailure = cookie !== undefined && bearer === undefined && query === undefined
+    ? createHash('sha256').update(cookie).digest('hex')
+    : undefined;
+  if (cookieFailure !== undefined && cookieFailure === attempt?.lastCookieFailure) {
+    return { decision: { action: 'deny' }, attempt };
+  }
+  const failures = (attempt?.failures ?? 0) + 1;
+  if (failures >= MAX_TOKEN_FAILURES) {
+    return {
+      decision: { action: 'blocked', retryAfterSeconds: BLOCK_DURATION_SECONDS },
+      attempt: { failures, blockedUntil: now + BLOCK_DURATION_SECONDS * 1_000 },
+      audit: 'ip_blocked',
+    };
+  }
+  return { decision: { action: 'deny' }, attempt: { failures, lastCookieFailure: cookieFailure }, audit: 'credential_rejected' };
+}
+
+function remember<K, V>(history: Map<K, V>, key: K, value: V) {
+  history.delete(key);
+  if (history.size >= MAX_TRACKED_ADDRESSES) {
+    const oldest = history.keys().next();
+    if (!oldest.done) history.delete(oldest.value);
+  }
+  history.set(key, value);
+}
+
+function accessPolicy(isTrusted: ReturnType<typeof proxyTrust>, audit?: (event: AuthAuditEvent) => void) {
+  const attempts = new Map<string, Attempt>();
   const recentSuccesses = new Map<string | null, number>();
+  return (input: AccessInput, identity: RequestIdentity, token: string): AccessDecision => {
+    if (!token) return { action: identity.direct ? 'deny' : 'pass' };
+    if (identity.local) return { action: 'pass' };
 
-  return (input) => {
-    const want = configuredToken();
-    if (!want || (!input.forwarded && isLoopbackAddr(input.remoteAddr))) {
-      return { action: 'pass' };
-    }
-
-    const address = clientAddress(input, proxies);
+    const address = clientAddress(input, identity, isTrusted);
     const ip = address ?? null;
-    let attempt = address ? attempts.get(address) : undefined;
+    const previous = address ? attempts.get(address) : undefined;
     const now = Date.now();
-    if (address && attempt?.blockedUntil !== undefined) {
-      if (attempt.blockedUntil > now) {
-        return { action: 'blocked', retryAfterSeconds: Math.ceil((attempt.blockedUntil - now) / 1_000) };
-      }
-      attempts.delete(address);
-      attempt = undefined;
+    const transition = evaluateAccess(input, token, now, previous);
+    if (address && transition.attempt !== previous) {
+      if (transition.attempt) remember(attempts, address, transition.attempt);
+      else attempts.delete(address);
     }
-
-    const cookie = parseCookies(input.cookieHeader)[COOKIE_NAME];
-    const auth = input.authHeader;
-    const bearer = auth?.startsWith('Bearer ') ? auth.slice(7).trim() : undefined;
-    const headerMatches = (cookie && safeEqual(cookie, want)) || (bearer && safeEqual(bearer, want));
-    const query = tokenFromQuery(input.url);
-    if (headerMatches || (query && safeEqual(query, want))) {
-      if (address) attempts.delete(address);
-      const issuesCookie = !headerMatches && !input.isWs;
-      if (audit && (issuesCookie || now - (recentSuccesses.get(ip) ?? -Infinity) >= AUDIT_SUCCESS_INTERVAL_MS)) {
-        audit({ time: new Date(now).toISOString(), ip, result: issuesCookie ? 'login_succeeded' : 'authenticated' });
-        recentSuccesses.delete(ip);
-        if (recentSuccesses.size >= MAX_TRACKED_ADDRESSES) {
-          const oldest = recentSuccesses.keys().next().value;
-          if (oldest !== undefined) recentSuccesses.delete(oldest);
+    if (audit && transition.audit) {
+      const result = transition.audit;
+      if (result === 'authenticated' || result === 'login_succeeded') {
+        if (result === 'login_succeeded' || now - (recentSuccesses.get(ip) ?? -Infinity) >= AUDIT_SUCCESS_INTERVAL_MS) {
+          audit({ time: new Date(now).toISOString(), ip, result });
+          remember(recentSuccesses, ip, now);
         }
-        recentSuccesses.set(ip, now);
-      }
-      if (!issuesCookie) return { action: 'pass' };
-      return {
-        action: 'redirect',
-        location: stripTokenParam(input.url),
-        setCookie: makeCookie(want, input.isHttps),
-      };
-    }
-
-    // An anonymous visit is normal on the first load. It does not change a streak.
-    const suppliedToken = cookie !== undefined || bearer !== undefined || query !== undefined;
-    if (address && suppliedToken) {
-      const failures = (attempt?.failures ?? 0) + 1;
-      const blockedUntil = failures >= MAX_TOKEN_FAILURES ? now + BLOCK_DURATION_SECONDS * 1_000 : undefined;
-      attempts.delete(address);
-      if (attempts.size >= MAX_TRACKED_ADDRESSES) {
-        const oldest = attempts.keys().next().value;
-        if (oldest !== undefined) attempts.delete(oldest);
-      }
-      attempts.set(address, { failures, blockedUntil });
-      if (blockedUntil !== undefined) {
-        audit?.({ time: new Date(now).toISOString(), ip, result: 'ip_blocked' });
-        return { action: 'blocked', retryAfterSeconds: BLOCK_DURATION_SECONDS };
+      } else if (address || result === 'credential_rejected') {
+        audit({ time: new Date(now).toISOString(), ip, result });
       }
     }
-    if (suppliedToken) audit?.({ time: new Date(now).toISOString(), ip, result: 'credential_rejected' });
-
-    return { action: 'deny' };
+    return transition.decision;
   };
+}
+
+export function createAccessGate(trustedProxyConfig = '', audit?: (event: AuthAuditEvent) => void) {
+  const check = accessPolicy(proxyTrust(trustedProxyConfig), audit);
+  return (input: AccessInput): AccessDecision => check(input, requestIdentity(input), activeAccessToken());
 }
 
 // ============================================================================
@@ -263,13 +293,13 @@ export function createAccessGate(
 //      requests; curl, the cockpit CLI and skills never do.
 //
 // Rules (KISS):
-//   - A LOOPBACK peer must address us by a loopback name, this machine's
+//   - A dedicated listener accepts only the Host matching the bound IP.
+//   - On the main listener, a LOOPBACK peer must address us by a loopback name, this machine's
 //     hostname, or COCKPIT_ALLOWED_HOSTS. A forwarding header does NOT exempt
 //     it: the header is client-controlled, and a DNS-rebound page can add it to
 //     a same-origin request. It only defers to the token gate when token mode
 //     is on (checkAccess then makes every forwarded request authenticate, and a
-//     rebound page holds no cookie/bearer for this host). Tunnels without a
-//     token must list their hostname in COCKPIT_ALLOWED_HOSTS.
+//     rebound page holds no cookie/bearer for this host).
 //     Non-loopback peers (LAN with COCKPIT_HOST=0.0.0.0) are not checked here.
 //   - A state-changing request (non GET/HEAD/OPTIONS) or a WebSocket upgrade
 //     that carries an Origin must be same-origin with Host. No Origin → pass.
@@ -282,6 +312,7 @@ export interface OriginGateInput {
   remoteAddr: string | undefined;
   /** Presence of any forwarding header → relayed by a proxy/tunnel. */
   forwarded: string | undefined;
+  directHost?: string;
   isWs: boolean;
 }
 
@@ -330,11 +361,20 @@ function allowedExtraHostnames(): Set<string> {
   return out;
 }
 
-export function checkOriginGate(input: OriginGateInput): OriginGateDecision {
-  if (isLoopbackAddr(input.remoteAddr)) {
+export function checkOriginGate(
+  input: OriginGateInput,
+  {
+    identity = requestIdentity({ ...input, direct: input.directHost !== undefined }),
+    requireToken = tokenEnabled(), allowedHosts = allowedExtraHostnames(),
+  } = {},
+): OriginGateDecision {
+  if (identity.direct) {
+    const host = normalizeAddress(hostnameOfHostHeader(input.host) ?? undefined);
+    if (!host || host !== normalizeAddress(input.directHost)) return { action: 'deny', reason: 'host not allowed' };
+  } else if (identity.loopback) {
     const name = hostnameOfHostHeader(input.host);
-    const hostAllowed = !!name && (isLoopbackHostname(name) || allowedExtraHostnames().has(name));
-    const deferToTokenGate = Boolean(input.forwarded) && tokenEnabled();
+    const hostAllowed = !!name && (isLoopbackHostname(name) || allowedHosts.has(name));
+    const deferToTokenGate = identity.forwarded && requireToken;
     if (!hostAllowed && !deferToTokenGate) {
       return { action: 'deny', reason: 'host not allowed' };
     }
@@ -362,4 +402,55 @@ export function checkOriginGate(input: OriginGateInput): OriginGateDecision {
   }
 
   return { action: 'pass' };
+}
+
+const FORWARDING_HEADERS = [
+  'x-forwarded-for', 'x-real-ip', 'forwarded', 'x-forwarded-proto', 'x-forwarded-host', 'x-forwarded-port',
+];
+
+/** Adapt Node's two request entry points to the same access-policy inputs. */
+function adaptRequest(req: IncomingMessage, direct: boolean, isWs: boolean) {
+  const headers = req.headers;
+  const header = (name: string) => {
+    const value = headers[name];
+    return Array.isArray(value) ? value.join(',') : value;
+  };
+  const forwarded = FORWARDING_HEADERS.some((name) => headers[name] !== undefined);
+  return {
+    method: req.method, url: req.url || '', host: headers.host, origin: headers.origin,
+    remoteAddr: req.socket.remoteAddress, directHost: direct ? req.socket.localAddress : undefined,
+    authHeader: headers.authorization, cookieHeader: headers.cookie, isWs, direct,
+    forwarded: forwarded ? 'forwarded' : undefined,
+    forwardedFor: header('x-forwarded-for'),
+    forwardedHttps: header('x-forwarded-proto')?.split(',')[0].trim() === 'https',
+  };
+}
+
+export function createRequestGate(trustedProxyConfig = '', audit?: (event: AuthAuditEvent) => void) {
+  const isTrusted = proxyTrust(trustedProxyConfig);
+  const check = accessPolicy(isTrusted, audit);
+  const allowedHosts = allowedExtraHostnames();
+  return (req: IncomingMessage, direct: boolean, isWs: boolean) => {
+    const input = adaptRequest(req, direct, isWs);
+    const identity = requestIdentity(input);
+    const token = activeAccessToken();
+    const origin = checkOriginGate(input, { identity, requireToken: Boolean(token), allowedHosts });
+    if (origin.action === 'deny') return { action: 'forbidden' as const, reason: origin.reason };
+
+    const peer = normalizeAddress(input.remoteAddr);
+    const trustedProxy = !identity.direct && !!peer && (identity.loopback || isTrusted(peer));
+    const isHttps = trustedProxy && input.forwardedHttps;
+    const access = check({ ...input, isHttps }, identity, token);
+    if (access.action !== 'pass') return access;
+
+    return {
+      action: 'pass' as const,
+      local: identity.local,
+      authenticatedUpdate: !identity.local && Boolean(token && isHttps && input.origin),
+      remotePeer: isWs && !identity.local ? {
+        address: clientAddress(input, identity, isTrusted) ?? null,
+        transport: identity.direct ? 'direct' as const : trustedProxy && identity.forwarded ? 'proxy' as const : 'network' as const,
+      } : undefined,
+    };
+  };
 }

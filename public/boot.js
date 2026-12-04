@@ -73,38 +73,41 @@
     }
   } catch (_e) {}
 
-  // Clipboard fallback for insecure contexts.
-  // navigator.clipboard is only exposed on https / localhost, so every
-  // writeText() call in the app throws when Cockpit is opened over the LAN at
-  // http://<ip>:<port> — which is exactly how shared review links get opened.
-  // Defining the shim here fixes every call site at once (there are ~50) and
-  // covers future ones, instead of guarding each caller.
-  // Only writeText is provided: nothing reads the clipboard, and the two image
-  // copy paths (ImagePreview / MessageBubble) probe `navigator.clipboard?.write`
-  // and keep their own fallback when it is absent.
-  // ponytail: execCommand path only — it needs the document focused and may be
-  // refused by Safari outside a user-gesture stack. Swap in a real shim only if
-  // a caller ever needs clipboard read or that ceiling is actually hit.
+  // Install the text-only compatibility API for non-secure HTTP pages.
+  // Keep the copy synchronous inside the user's click and reject if the
+  // browser declines it. Always restore the page after the temporary selection.
   try {
     if (!navigator.clipboard) {
       Object.defineProperty(navigator, 'clipboard', {
         value: {
-          writeText: function (text) {
+          writeText: async function (text) {
+            var active = document.activeElement;
+            var selection = window.getSelection();
+            var ranges = [];
+            for (var i = 0; selection && i < selection.rangeCount; i++) {
+              ranges.push(selection.getRangeAt(i).cloneRange());
+            }
+
+            var input = document.createElement('textarea');
+            input.value = text;
+            input.readOnly = true;
+            input.tabIndex = -1;
+            input.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none;font-size:16px';
             try {
-              var ta = document.createElement('textarea');
-              ta.value = text;
-              ta.setAttribute('readonly', '');
-              ta.style.cssText = 'position:fixed;top:-9999px;opacity:0';
-              document.body.appendChild(ta);
-              ta.select();
-              ta.setSelectionRange(0, ta.value.length); // iOS ignores select()
-              var ok = document.execCommand('copy');
-              document.body.removeChild(ta);
-              return ok
-                ? Promise.resolve()
-                : Promise.reject(new Error('copy command was rejected'));
-            } catch (e) {
-              return Promise.reject(e);
+              document.body.appendChild(input);
+              input.focus({ preventScroll: true });
+              input.select();
+              input.setSelectionRange(0, input.value.length);
+              if (!document.execCommand('copy')) throw new Error('Copy command was rejected');
+            } finally {
+              input.remove();
+              if (active && active.isConnected && typeof active.focus === 'function') {
+                active.focus({ preventScroll: true });
+              }
+              if (selection && ranges.length) {
+                selection.removeAllRanges();
+                for (var j = 0; j < ranges.length; j++) selection.addRange(ranges[j]);
+              }
             }
           },
         },

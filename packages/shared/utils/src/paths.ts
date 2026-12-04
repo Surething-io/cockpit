@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto';
 import { existsSync, renameSync } from 'fs';
 import { encodePath } from './encodePath';
 import { expandHomePath } from './homePath';
+import { REMOTE_ACCESS_FILE_NAME } from './remoteAccessFileName.mjs';
 
 // ============================================
 // Directory Constants
@@ -28,6 +29,7 @@ export const PUSH_VAPID_FILE = join(COCKPIT_DIR, 'push-vapid.json');
 export const NOTE_FILE = join(COCKPIT_DIR, 'note.md');
 export const SCHEDULED_TASKS_FILE = join(COCKPIT_DIR, 'scheduled-tasks.json');
 export const SETTINGS_FILE = join(COCKPIT_DIR, 'settings.json');
+export const REMOTE_ACCESS_CREDENTIALS_FILE = join(COCKPIT_DIR, REMOTE_ACCESS_FILE_NAME);
 export const SKILLS_FILE = join(COCKPIT_DIR, 'skills.json');
 export const BOTS_FILE = join(COCKPIT_DIR, 'bot.json');
 // Sessions ticked "can be @-mentioned": addressable as `@<title>` and listed with the Bots.
@@ -105,6 +107,7 @@ export const SECRET_FILES: readonly string[] = [
   GLM_CREDENTIALS_FILE,
   OLLAMA_CONFIG_FILE,
   PUSH_VAPID_FILE,
+  REMOTE_ACCESS_CREDENTIALS_FILE,
 ];
 const SECRET_FILE_SET = new Set(SECRET_FILES);
 const OWNER_ONLY = 0o600;

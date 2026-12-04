@@ -11,8 +11,10 @@
  *   - workspaceClient (this file) — settings / version / note / sessions /
  *     project-settings / fs-dirs / open-vscode / open-cursor / git-worktree
  */
-import { Effect } from "effect"
+import { Effect, Schedule } from "effect"
 import { AppError, forgetInFlight, shareInFlight } from "@cockpit/effect-core"
+import type { IpDirectView } from "../../ipDirect"
+import type { ConnectedDevice } from "../../connectedDevices"
 
 // ─────────────────────────────────────────────────────────
 // HTTP primitives
@@ -69,6 +71,38 @@ export const saveSettings = (
     body: JSON.stringify(body),
   }).pipe(Effect.ensuring(Effect.sync(() => forgetInFlight("/api/settings"))))
 
+export interface RemoteAccessSettings {
+  /** Credential selected for the next launch. */
+  token: string | null
+  /** Credential accepted by this running server and used in phone links. */
+  activeToken: string | null
+  external: boolean
+  pending: boolean
+  canRestart: boolean
+}
+
+export const loadRemoteAccess = () =>
+  httpJson<RemoteAccessSettings | null>("/api/remote-access", { cache: "no-store" })
+
+export const generateRemoteAccessToken = () =>
+  httpJson<RemoteAccessSettings>("/api/remote-access", { method: "POST" })
+
+export const loadConnectedDevices = () =>
+  Effect.suspend(() =>
+    httpJson<{ devices: ConnectedDevice[] }>("/api/remote-access/devices", {
+      cache: "no-store", signal: AbortSignal.timeout(3000),
+    }),
+  ).pipe(Effect.map(({ devices }) => devices))
+
+export const loadIpDirect = () =>
+  Effect.suspend(() =>
+    httpJson<IpDirectView>("/api/ip-direct", { cache: "no-store", signal: AbortSignal.timeout(3000) }),
+  )
+
+export const setIpDirect = (address: string | null) =>
+  address !== null ? httpPostJson<IpDirectView>("/api/ip-direct", { address })
+    : httpJson<IpDirectView>("/api/ip-direct", { method: "DELETE" })
+
 // ─────────────────────────────────────────────────────────
 // /api/mobile-link
 // ─────────────────────────────────────────────────────────
@@ -96,10 +130,52 @@ export const renderQrSvg = (text: string): Effect.Effect<string, AppError> =>
 export interface ServerIdentity {
   buildId?: string | null
   serverId?: string | null
+  pid?: number
 }
 
 export const loadServerIdentity = (): Effect.Effect<ServerIdentity, AppError> =>
-  httpJson("/api/health", { cache: "no-store", signal: AbortSignal.timeout(3000) })
+  Effect.suspend(() => httpJson("/api/health", { cache: "no-store", signal: AbortSignal.timeout(3000) }))
+
+export const restartServer = () =>
+  httpJson<{ ok?: boolean; error?: string; updateId?: string; deadlineAt?: number; pid: number; serverId?: string }>("/api/restart", {
+    method: "POST",
+    signal: AbortSignal.timeout(8000),
+  }).pipe(
+    Effect.flatMap((job) => {
+      if (job.ok === false) return Effect.fail(new AppError({ message: job.error ?? "Restart refused" }))
+      const pending = () => new AppError({ message: "Cockpit has not restarted yet" })
+      const updateId = job.updateId
+      const finished = updateId
+        ? Effect.suspend(() => httpJson<{ state: { phase: string; error?: string } | null }>(
+          `/api/update-state?job=${encodeURIComponent(updateId)}`, { cache: "no-store", signal: AbortSignal.timeout(3000) },
+        )).pipe(
+          Effect.filterOrFail(
+            ({ state }) => state?.phase === "done" || state?.phase === "failed",
+            pending,
+          ),
+          Effect.map(({ state }) => state),
+        )
+        : loadServerIdentity().pipe(
+          Effect.filterOrFail(
+            (server) => job.serverId
+              ? !!server.serverId && server.serverId !== job.serverId
+              : !!server.pid && server.pid !== job.pid,
+            pending,
+          ),
+          Effect.as({ phase: "done", error: undefined }),
+        )
+      const waitMillis = job.deadlineAt === undefined ? 45_000 : Math.max(1_000, job.deadlineAt - Date.now())
+      return finished.pipe(
+        Effect.retry(Schedule.spaced("500 millis")),
+        Effect.timeoutFail({
+          duration: waitMillis,
+          onTimeout: () => new AppError({ message: "Timed out waiting for Cockpit to restart" }),
+        }),
+        Effect.flatMap((state) => state?.phase === "done" ? Effect.void
+          : Effect.fail(new AppError({ message: state?.error ?? "Restart failed" }))),
+      )
+    }),
+  )
 
 export const loadCockpitVersion = (): Effect.Effect<
   {

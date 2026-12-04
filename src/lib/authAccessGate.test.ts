@@ -30,6 +30,16 @@ afterEach(() => {
 });
 
 describe('createAccessGate', () => {
+  it('requires a token on a dedicated network listener even for a local TCP peer', () => {
+    const check = createAccessGate();
+    const local = remote({ remoteAddr: '127.0.0.1' });
+    expect(check(local).action).toBe('pass');
+    expect(check({ ...local, direct: true }).action).toBe('deny');
+    expect(check({ ...local, ...valid, direct: true, isWs: true }).action).toBe('pass');
+    vi.stubEnv('COCKPIT_TOKEN', '');
+    expect(check({ ...local, ...valid, direct: true }).action).toBe('deny');
+  });
+
   it('blocks an IP on its fifth failure across HTTP and WebSocket and unblocks it ten minutes later', () => {
     const check = createAccessGate();
     expect(check(remote(invalid)).action).toBe('deny');
@@ -66,6 +76,31 @@ describe('createAccessGate', () => {
     });
     expect(check(remote({ cookieHeader: 'cockpit_token=test-token' })).action).toBe('pass');
     expect(check(remote({ url: `/?token=${token}`, isWs: true })).action).toBe('pass');
+  });
+
+  it('allows a fresh sign-in after automatic retries with the previous cookie', () => {
+    const audit = vi.fn<(event: AuthAuditEvent) => void>();
+    const check = createAccessGate('', audit);
+    const stale = { cookieHeader: 'cockpit_token=previous-token' };
+    expect(check(remote(stale)).action).toBe('deny');
+    for (let i = 0; i < 10; i++) expect(check(remote({ ...stale, isWs: true })).action).toBe('deny');
+    expect(check(remote({ ...stale, url: `/m?token=${token}` }))).toMatchObject({
+      action: 'redirect',
+      location: '/m',
+      setCookie: expect.stringContaining('cockpit_token=test-token'),
+    });
+    expect(audit.mock.calls.map(([event]) => event.result)).toEqual(['credential_rejected', 'login_succeeded']);
+  });
+
+  it('still enforces a block after distinct cookie failures', () => {
+    const check = createAccessGate();
+    for (let i = 0; i < 4; i++) {
+      expect(check(remote({ cookieHeader: `cockpit_token=wrong-${i}` })).action).toBe('deny');
+    }
+    expect(check(remote({ cookieHeader: 'cockpit_token=wrong-4' }))).toEqual({
+      action: 'blocked', retryAfterSeconds: 600,
+    });
+    expect(check(remote(valid)).action).toBe('blocked');
   });
 
   it('uses the socket IP for direct clients and ignores their claimed forwarded IP', () => {

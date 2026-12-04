@@ -13,6 +13,7 @@ import { acquireInstanceLock } from './instanceLock.mjs';
 export const UPDATE_PROTOCOL = 2;
 export const MANAGED_PACKAGE_PATH = join('lib', 'node_modules', '@surething', 'cockpit');
 export const UPDATE_WAIT_MS = 15 * 60_000;
+const RESTART_WAIT_MS = 70_000;
 
 export function resolveCockpitHome(value = process.env.COCKPIT_HOME) {
   return value ? resolve(value.replace(/^~(?=$|\/)/, homedir())) : join(homedir(), '.cockpit');
@@ -30,6 +31,10 @@ export function managedInstallRoot(installRoot) {
   // is missing. Falling back to global npm in that case is unsafe.
   return basename(releases) === 'releases' && path === join(release, MANAGED_PACKAGE_PATH)
     ? dirname(releases) : undefined;
+}
+
+export function canRestartInPlace(env = process.env) {
+  return env.COCKPIT_ENV !== 'dev' && Boolean(env.COCKPIT_ROOT) && !managedInstallRoot(env.COCKPIT_ROOT);
 }
 
 export function managedControlSocket(root) {
@@ -138,17 +143,18 @@ export function readUpdateState(home, id) {
   try { return JSON.parse(readFileSync(updateStateFile(home, id), 'utf8')); } catch { return null; }
 }
 
-export function updateJob(from, updateId = randomUUID()) {
+export function updateJob(from, updateId = randomUUID(), mode = 'update') {
   const startedAt = Date.now();
-  return { updateId, startedAt, deadlineAt: startedAt + UPDATE_WAIT_MS, from };
+  const wait = mode === 'restart' ? RESTART_WAIT_MS : UPDATE_WAIT_MS;
+  return { updateId, startedAt, deadlineAt: startedAt + wait, from };
 }
 
 export function createUpdateRecord(home, job, onError, publishLatest = true) {
   const previous = readUpdateState(home);
   const prevInstallMs = previous?.installMs || previous?.prevInstallMs || null;
   const directory = jobDirectory(home);
-  const files = publishLatest ? [updatePaths(home).statePath] : [];
-  if (validUpdateId(job.updateId) && job.mode !== 'restart') {
+  const files = publishLatest && job.mode !== 'restart' ? [updatePaths(home).statePath] : [];
+  if (validUpdateId(job.updateId)) {
     try {
       mkdirSync(directory, { recursive: true, mode: 0o700 });
       files.unshift(updateStateFile(home, job.updateId));
@@ -192,13 +198,31 @@ export async function checkUpdateBinaries(root, node = process.execPath) {
   return JSON.parse(stdout);
 }
 
-export async function waitForUpdateHealth(probe, { version, buildId, previousPid, home }, timeout = 28_000) {
+// Check the remote gate as well as liveness. A loopback-only probe would
+// also pass on a server that accidentally lost its credentials.
+export async function authenticatedUpdateHealth(probe, token, headers = {}) {
+  let probeHeaders = headers;
+  if (token) {
+    const forwarded = { 'X-Forwarded-For': '203.0.113.1', ...headers };
+    if ((await probe(forwarded)).status !== 401) return null;
+    probeHeaders = { ...forwarded, Authorization: `Bearer ${token}` };
+  }
+  const result = await probe(probeHeaders);
+  return result.status === 200 ? result.health : null;
+}
+
+export function supportsAccessHandoff(metadata) {
+  return metadata?.cockpitAccessHandoff === 1;
+}
+
+export async function waitForUpdateHealth(probe, { version, buildId, previousPid, pid, home }, timeout = 28_000) {
   const deadline = performance.now() + timeout;
   do {
     const health = await probe().catch(() => null);
     if (health?.app === 'cockpit' && health.version === version
         && (!buildId || health.buildId === buildId)
         && (!home || (typeof health.home === 'string' && canonicalPath(health.home) === canonicalPath(home)))
+        && (!pid || health.pid === pid)
         && (!previousPid || (health.pid && health.pid !== previousPid))) return health;
     await sleep(250);
   } while (performance.now() < deadline);

@@ -16,7 +16,9 @@ import { fromWebSocket } from "@cockpit/effect-runtime/server"
 import { GLOBAL_STATE_FILE } from "@cockpit/shared-utils"
 import { getGlobalSessionsSnapshot } from "@cockpit/feature-agent/server/state/globalState"
 
-const HEARTBEAT_INTERVAL = Schedule.spaced("30 seconds")
+import { DEVICE_HEARTBEAT_MS } from "@cockpit/feature-workspace/server/connectedDevices"
+
+const HEARTBEAT_INTERVAL = Schedule.spaced(DEVICE_HEARTBEAT_MS)
 
 /**
  * Build the snapshot (read state.json, sort, attach previews — shared with the
@@ -87,12 +89,13 @@ const watchStateFile = (
  */
 export const handleGlobalState = (
   conn: WSConnection,
-  limit?: number
+  limit?: number,
+  heartbeat = conn.send({ type: "ping" }),
 ): Effect.Effect<void, WSError | FSError, Scope.Scope> =>
   Effect.gen(function* () {
     // Heartbeat
     yield* Effect.forkScoped(
-      Effect.repeat(conn.send({ type: "ping" }), HEARTBEAT_INTERVAL)
+      Effect.repeat(heartbeat, HEARTBEAT_INTERVAL)
     )
 
     // trigger queue
@@ -127,11 +130,27 @@ export const handleGlobalState = (
  * entire Scope, cleaning up the heartbeat, watcher, fibers, and any pubsub
  * listeners.
  */
-export const runGlobalStateHandler = (ws: WebSocket, limit?: number): void => {
+export const runGlobalStateHandler = (
+  ws: WebSocket,
+  limit?: number,
+  trackDevice?: Effect.Effect<() => void, never, Scope.Scope>,
+): void => {
   const program = Effect.scoped(
     Effect.gen(function* () {
       const conn = yield* fromWebSocket(ws, "global-state")
-      yield* handleGlobalState(conn, limit)
+      let heartbeat
+      if (trackDevice) {
+        const refresh = yield* trackDevice
+        yield* Effect.acquireRelease(
+          Effect.sync(() => ws.on("pong", refresh)),
+          () => Effect.sync(() => { ws.off("pong", refresh) }),
+        )
+        heartbeat = Effect.try({
+          try: () => { if (ws.readyState === ws.OPEN) ws.ping() },
+          catch: (cause) => new WSError({ proto: "global-state", kind: "send", cause }),
+        })
+      }
+      yield* handleGlobalState(conn, limit, heartbeat)
     })
   )
   // Interrupt the fiber on WS close

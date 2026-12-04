@@ -114,7 +114,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://cockpit.example.com/api/health
 2. 点桌面顶栏的二维码图标 **在手机上打开**。手机扫码后进入 `/m`，如果电脑当前有打开的会话，手机会直接进入该会话。
 3. 如果在手机上切到了桌面版，窄屏时可用右下角的 **手机版** 按钮切回去。
 
-通过 `localhost` 或其他回环地址打开时，扫码入口会隐藏。较旧版本也可以在手机浏览器直接打开可达地址下的 `/m`。开启 Token 后，二维码包含共享访问令牌，首次扫码即可登录。请把二维码当作密码保管。
+通过 `localhost` 或其他回环地址打开时，启用 IP 直连后也会显示扫码入口。较旧版本也可以在手机浏览器直接打开可达地址下的 `/m`。开启 Token 后，二维码包含共享访问令牌，首次扫码即可登录。请把二维码当作密码保管。
 
 ## 升级与回滚
 
@@ -125,7 +125,7 @@ sudo systemctl stop opencockpit
 sudo npm install -g @surething/cockpit@latest && sudo systemctl start opencockpit
 ```
 
-升级后检查 `systemctl status`、本机健康端点和外部 HTTPS 登录。需要回滚时，将下面的 `PREVIOUS_VERSION` 替换成之前记下的版本。
+升级后检查 `systemctl status`、本机健康端点和外部 HTTPS 登录。需要回滚时，将下面的 `PREVIOUS_VERSION` 替换成之前记下的版本。 如果目标旧版只从环境变量读取令牌，启动前在服务环境里将同一个令牌配置为 `COCKPIT_TOKEN`。启动后分别验证未登录和已登录的 HTTPS 请求。
 
 ```bash
 sudo systemctl stop opencockpit

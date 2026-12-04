@@ -114,7 +114,7 @@ Five consecutive incorrect tokens from one client IP trigger a ten-minute lockou
 2. Click the **Open on phone** QR icon in the desktop top bar. Scanning opens `/m` and goes straight to the current session if one is open on your computer.
 3. If you switch to Desktop on your phone, use **Mobile** in the bottom-right corner of the narrow desktop layout to switch back.
 
-The QR icon is hidden when Cockpit is opened on `localhost` or another loopback address. With earlier versions, open `/m` directly at the server address on your phone. When token authentication is enabled, the QR code includes the shared access token so the phone can sign in on the first scan. Treat the code like a password.
+On `localhost` and other loopback addresses, the QR icon appears when direct IP access is active. With earlier versions, open `/m` directly at the server address on your phone. When token authentication is enabled, the QR code includes the shared access token so the phone can sign in on the first scan. Treat the code like a password.
 
 ## Upgrade and roll back
 
@@ -125,7 +125,7 @@ sudo systemctl stop opencockpit
 sudo npm install -g @surething/cockpit@latest && sudo systemctl start opencockpit
 ```
 
-Check the systemd status, the local health endpoint, and HTTPS sign-in after upgrading. To roll back, replace `PREVIOUS_VERSION` with the version you recorded.
+Check the systemd status, the local health endpoint, and HTTPS sign-in after upgrading. To roll back, replace `PREVIOUS_VERSION` with the version you recorded. For a rollback to a version that only reads the environment, set the same access token as `COCKPIT_TOKEN` in the service environment before starting that version. Verify the HTTPS endpoint both signed out and signed in.
 
 ```bash
 sudo systemctl stop opencockpit

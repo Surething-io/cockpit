@@ -3,9 +3,9 @@
  *
  * `checkOriginGate` in src/lib/auth.ts is the boundary for every request the
  * server accepts: the Host check (DNS rebinding) and the Origin check (CSRF /
- * cross-site WebSocket). It only protects what is routed through it, so both
- * entry points of the one server in server.mjs must call it before anything
- * else — the HTTP request handler and the WebSocket upgrade handler.
+ * cross-site WebSocket). All Cockpit listeners use a single server factory.
+ * Both entry points in that factory must call the shared request gate first: the HTTP request
+ * handler and the WebSocket upgrade handler.
  *
  * Why: the docs used to name the extra Origin check on /ws/bash in
  * src/lib/wsServer.ts as "the only gate", which pointed future edits at the
@@ -37,18 +37,18 @@ function firstStatement(body: string): string {
 }
 
 describe('OriginGateOnEveryEntry', () => {
-  it('server.mjs creates exactly one HTTP server and registers one upgrade handler', () => {
+  it('server.mjs uses one HTTP server factory and one upgrade handler', () => {
     expect(SERVER.match(/\bcreateServer\(/g) ?? []).toHaveLength(1);
     expect(SERVER.match(/\.on\(\s*['"]upgrade['"]/g) ?? []).toHaveLength(1);
   });
 
-  it('the HTTP request handler calls checkOriginGate first', () => {
+  it('the HTTP request handler calls the shared request gate first', () => {
     const body = blockAfter(SERVER, SERVER.search(/\bcreateServer\(/));
-    expect(firstStatement(body)).toMatch(/auth\.checkOriginGate\(/);
+    expect(firstStatement(body)).toMatch(/gateRequest\(req, direct, false\)/);
   });
 
-  it('the upgrade handler calls checkOriginGate first', () => {
+  it('the upgrade handler calls the shared request gate first', () => {
     const body = blockAfter(SERVER, SERVER.search(/\.on\(\s*['"]upgrade['"]/));
-    expect(firstStatement(body)).toMatch(/auth\.checkOriginGate\(/);
+    expect(firstStatement(body)).toMatch(/gateRequest\(req, direct, true\)/);
   });
 });

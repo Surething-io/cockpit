@@ -7,6 +7,7 @@ import { toast } from '@cockpit/shared-ui';
 import { isMacClient } from '@cockpit/shared-utils';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { Effect, Fiber, Schedule } from 'effect';
+import { RemoteAccessSettings } from './RemoteAccessSettings';
 import {
   loadSettings,
   saveSettings,
@@ -123,9 +124,9 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       />
 
       {/* Modal */}
-      <div className="relative bg-card rounded-lg shadow-lv3 w-full max-w-2xl mx-4 overflow-hidden">
+      <div className="relative flex max-h-[calc(100dvh-2rem)] w-full max-w-2xl flex-col bg-card rounded-lg shadow-lv3 mx-4 overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+        <div className="flex shrink-0 items-center justify-between px-4 py-3 border-b border-border">
           <h2 className="text-sm font-medium text-foreground">{t('settings.title')}</h2>
           <button
             onClick={onClose}
@@ -138,7 +139,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
         </div>
 
         {/* Content */}
-        <div className="p-4 space-y-4">
+        <div className="overflow-y-auto p-4 space-y-4">
           {/* Theme Section */}
           <div>
             <label className="block text-sm font-medium text-foreground mb-2">
@@ -214,7 +215,8 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             </label>
           </div>
 
-          {/* Divider */}
+          <RemoteAccessSettings />
+
           <div className="border-t border-border" />
 
           {/* Extension Section */}

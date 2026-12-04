@@ -70,6 +70,12 @@ describe('checkOriginGate — DNS rebinding (Host)', () => {
   it('does not check Host for non-loopback peers (explicit LAN exposure)', () => {
     expect(checkOriginGate(local({ host: '192.168.1.9:3457', remoteAddr: '192.168.1.20' })).action).toBe('pass');
   });
+
+  it('matches Host against the dedicated network listener even when the peer is not on loopback', () => {
+    const direct = { directHost: '10.20.0.2', remoteAddr: '10.20.0.4' };
+    expect(checkOriginGate(local({ ...direct, host: '10.20.0.2:3457' })).action).toBe('pass');
+    expect(checkOriginGate(local({ ...direct, host: 'evil.example:3457' })).action).toBe('deny');
+  });
 });
 
 describe('checkOriginGate — CSRF (Origin)', () => {

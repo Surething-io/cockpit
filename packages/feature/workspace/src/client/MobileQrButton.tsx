@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { loadMobileLinkToken, renderQrSvg } from './effect/workspaceClient';
 import { buildMobileUrl, isLoopbackHostname } from './mobileLink';
+import { useIpDirectStatus } from './useIpDirectStatus';
 
 interface MobileQrButtonProps {
   cwd?: string;
@@ -20,41 +21,48 @@ type QrState =
 
 /**
  * Top-bar button that shows a QR code for the mobile route (/m), so a phone can
- * open the session being viewed. Hidden when the page was reached through a
- * loopback name: a phone cannot use that address. When token mode is on, the
- * code embeds the token so the phone signs in on the first scan.
+ * open the session being viewed. A desktop opened on loopback uses an active
+ * network listener address. When token mode is on, the phone signs in on first scan.
  */
 export function MobileQrButton({ cwd, sessionId }: MobileQrButtonProps) {
   const { t } = useTranslation();
-  // Decided after mount: the hostname is not known while server rendering.
-  const [remote, setRemote] = useState(false);
+  const [location, setLocation] = useState<{ local: boolean; origin: string }>();
+  const { status } = useIpDirectStatus(location?.local === true);
+  const localToken = status?.activeToken;
+  const origin = location?.local ? (localToken ? status?.url : null) : location?.origin;
   const [open, setOpen] = useState(false);
-  const [qr, setQr] = useState<QrState>({ status: 'loading' });
+  const [renderedQr, setQr] = useState<{ key: string; state: QrState }>();
+  const qrKey = JSON.stringify([origin, cwd, sessionId, localToken]);
+  const qr: QrState = renderedQr?.key === qrKey ? renderedQr.state : { status: 'loading' };
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setRemote(!isLoopbackHostname(window.location.hostname));
+    setLocation({ local: isLoopbackHostname(window.location.hostname), origin: window.location.origin });
   }, []);
+
+  useEffect(() => {
+    if (!origin) setOpen(false);
+  }, [origin]);
 
   // Rebuild the code on every open so it follows the active session.
   useEffect(() => {
-    if (!open) return;
+    if (!open || !origin) return;
     let cancelled = false;
-    setQr({ status: 'loading' });
+    setQr({ key: qrKey, state: { status: 'loading' } });
     const program = Effect.gen(function* () {
-      const token = yield* loadMobileLinkToken();
-      const url = buildMobileUrl(window.location.origin, { cwd, sessionId, token });
+      const token = localToken ?? (yield* loadMobileLinkToken());
+      const url = buildMobileUrl(origin, { cwd, sessionId, token });
       const svg = yield* renderQrSvg(url);
       return { svg, hasToken: token !== null };
     });
     BrowserRuntime.runPromiseExit(program).then((exit) => {
       if (cancelled) return;
-      setQr(exit._tag === 'Success' ? { status: 'ready', ...exit.value } : { status: 'error' });
+      setQr({ key: qrKey, state: exit._tag === 'Success' ? { status: 'ready', ...exit.value } : { status: 'error' } });
     });
     return () => {
       cancelled = true;
     };
-  }, [open, cwd, sessionId]);
+  }, [open, origin, cwd, sessionId, qrKey, localToken]);
 
   useEffect(() => {
     if (!open) return;
@@ -74,7 +82,7 @@ export function MobileQrButton({ cwd, sessionId }: MobileQrButtonProps) {
 
   const toggle = useCallback(() => setOpen((v) => !v), []);
 
-  if (!remote) return null;
+  if (!origin) return null;
 
   return (
     <div className="relative" ref={containerRef}>

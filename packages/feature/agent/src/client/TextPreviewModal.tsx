@@ -3,9 +3,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CodeViewer } from '@cockpit/feature-explorer';
-import { MenuContainerProvider, Portal, toast } from '@cockpit/shared-ui';
+import { MenuContainerProvider, Portal, copyTextToClipboard, toast } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
-import { copyTextToClipboard } from './effect/clipboard';
 
 /** Plain text stays literal, including Markdown syntax and HTML tags. */
 export function TextPreviewModal({ filePath, content, onClose }: {

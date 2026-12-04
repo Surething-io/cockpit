@@ -22,7 +22,14 @@ import { appendFileSync, mkdirSync, openSync, readFileSync, rmSync } from 'fs';
 import { createServer } from 'http';
 import { basename, dirname, join } from 'path';
 import { fileURLToPath } from 'node:url';
-import { acquireLocalUpdate, canonicalPath, checkUpdateBinaries, createUpdateRecord, updateJob, updatePaths, waitForUpdateHealth } from './update-control.mjs';
+import { acquireLocalUpdate, authenticatedUpdateHealth, canonicalPath, checkUpdateBinaries, createUpdateRecord, supportsAccessHandoff, updateJob, updatePaths, waitForUpdateHealth } from './update-control.mjs';
+
+// Consume before starting npm or any other process. Only a compatible
+// replacement receives the private Settings credential.
+const settingsToken = process.env.COCKPIT_HANDOFF_TOKEN;
+delete process.env.COCKPIT_HANDOFF_TOKEN;
+const expectedToken = process.env.COCKPIT_TOKEN || settingsToken;
+
 
 const PKG = '@surething/cockpit';
 const EXIT_WAIT_MS = 30_000;
@@ -47,13 +54,7 @@ const target = arg('to', 'latest');
 // back to a local timer; nothing here treats that as an error.
 const statusPort = Number(arg('status-port', '0')) || 0;
 
-// --restart-only reuses everything here except the install step. A restart has
-// the same hard requirement as an update — the replacement must be launched by
-// a process that is NOT the one being replaced — and, more importantly, it is
-// how the server's environment survives: COCKPIT_TOKEN, PORT and COCKPIT_HOST
-// are inherited down this chain. A CLI-driven stop+start instead rebuilds the
-// environment from whatever shell the user happens to be in, which silently
-// drops the token and leaves the instance open.
+// A restart reuses the same detached handoff without an npm install.
 const restartOnly = process.argv.includes('--restart-only');
 const offline = process.argv.includes('--offline');
 
@@ -72,7 +73,7 @@ function log(line) {
 }
 
 const mode = restartOnly ? 'restart' : 'update';
-const job = { ...updateJob(fromVersion, arg('update-id', undefined) ?? undefined), mode, target, pid: process.pid };
+const job = { ...updateJob(fromVersion, arg('update-id', undefined) ?? undefined, mode), mode, target, pid: process.pid };
 const recordError = (error) => log(`Could not record update status: ${error.message}`);
 let record;
 const writeState = (patch) => record?.write(patch);
@@ -141,13 +142,15 @@ function pidAlive(pid) {
 
 const missingAgentBinaries = () => checkUpdateBinaries(installRoot);
 
-function readInstalledVersion() {
+function readInstalledMetadata() {
   try {
-    return JSON.parse(readFileSync(join(installRoot, 'package.json'), 'utf8')).version;
+    return JSON.parse(readFileSync(join(installRoot, 'package.json'), 'utf8'));
   } catch {
     return null;
   }
 }
+
+const readInstalledVersion = () => readInstalledMetadata()?.version;
 
 /**
  * Run npm and resolve with the outcome.
@@ -227,7 +230,12 @@ async function stopReplacement() {
   if (pidAlive(replacementPid)) throw new Error('The replacement is still running; could not roll back safely');
 }
 
-function startServer() {
+function startServer(version) {
+  const metadata = readInstalledMetadata();
+  if (metadata?.version !== version || (settingsToken && !supportsAccessHandoff(metadata))) {
+    log('Could not start a compatible replacement with the requested version and access configuration');
+    return false;
+  }
   try {
     mkdirSync(join(cockpitHome, 'logs'), { recursive: true });
     const fd = openSync(join(cockpitHome, 'logs', 'server.log'), 'a');
@@ -237,6 +245,7 @@ function startServer() {
         ...process.env,
         COCKPIT_HOME: cockpitHome,
         COCKPIT_UPDATE_PARENT: String(process.pid),
+        ...(settingsToken ? { COCKPIT_HANDOFF_TOKEN: settingsToken } : {}),
         // Inherited env carries the original PORT/token/host. Only the
         // supervision mode and the browser-opening behaviour change: the user
         // is already looking at the page that triggered this.
@@ -360,10 +369,10 @@ async function main() {
   // 2. Bring it back. A restart stops here — no install, no rollback path.
   if (restartOnly) {
     writeState({ mode, phase: 'restarting' });
-    const ok = startServer();
-    writeState({ mode, phase: ok ? 'done' : 'failed', restarted: ok, finishedAt: Date.now() });
-    log(`--- restart ${ok ? 'complete' : 'FAILED'} ---`);
-    await finish(ok ? 0 : 1);
+    const error = await launchAndVerify(fromVersion);
+    writeState({ mode, phase: error ? 'failed' : 'done', restarted: !error, error, finishedAt: Date.now() });
+    log(`--- restart ${error || 'complete'} ---`);
+    await finish(error ? 1 : 0);
     return;
   }
 
@@ -379,14 +388,8 @@ async function main() {
   if (!installed) return rollback('The installed package version is unknown');
   if (!offline) {
     writeState({ phase: 'restarting', installed });
-    if (!startServer()) return rollback('The updated server could not start');
-    try {
-      await verifyServer(installed);
-    } catch (error) {
-      // The spawned process may already hold the package files.
-      await stopReplacement();
-      return rollback(error.message);
-    }
+    const error = await launchAndVerify(installed);
+    if (error) return rollback(error);
   }
   writeState({
     phase: 'done', installed, installMs, restarted: !offline,
@@ -396,22 +399,36 @@ async function main() {
   await finish(0);
 }
 
-async function verifyServer(version) {
-  if (!version) throw new Error('The installed package version is unknown');
+async function launchAndVerify(version) {
+  if (!version || !startServer(version)) {
+    return 'The replacement could not start with a compatible version and access configuration';
+  }
+
   let buildId;
   try { buildId = readFileSync(join(installRoot, '.next-prod', 'BUILD_ID'), 'utf8').trim(); } catch {}
   const host = process.env.COCKPIT_HOST;
   const address = !host || host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host;
   const port = process.env.PORT || process.env.COCKPIT_PORT || 3457;
   const authority = address.includes(':') ? `[${address}]` : address;
-  const token = process.env.COCKPIT_TOKEN;
-  await waitForUpdateHealth(async () => {
+  const probe = async (headers) => {
     const response = await fetch(`http://${authority}:${port}/api/health`, {
-      signal: AbortSignal.timeout(2_000), redirect: 'error',
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      signal: AbortSignal.timeout(2_000), redirect: 'error', headers,
     });
-    return response.ok ? response.json() : null;
-  }, { version, buildId, previousPid: serverPid, home: cockpitHome });
+    if (response.ok) return { status: response.status, health: await response.json() };
+    await response.body?.cancel();
+    return { status: response.status };
+  };
+  try {
+    await waitForUpdateHealth(
+      () => authenticatedUpdateHealth(probe, expectedToken),
+      { version, buildId, pid: replacementPid, previousPid: serverPid, home: cockpitHome },
+    );
+    return null;
+  } catch (error) {
+    // Stop a replacement that never proved it was healthy and authenticated.
+    await stopReplacement();
+    return error.message;
+  }
 }
 
 async function rollback(reason, fixCommand) {
@@ -419,13 +436,14 @@ async function rollback(reason, fixCommand) {
   writeState({ phase: 'rolling-back', error: reason });
   const restored = fromVersion !== 'unknown'
     && (await runNpm(['install', '-g', `${PKG}@${fromVersion}`, '--include=optional'])).ok;
-  const restarted = !offline && startServer();
+  const recoveryError = !offline && restored ? await launchAndVerify(fromVersion) : null;
+  const restarted = restored && !offline && !recoveryError;
   const rolledBack = restored && (offline
     ? readInstalledVersion() === fromVersion && (await missingAgentBinaries().catch(() => ['unknown'])).length === 0
-    : restarted && await verifyServer(fromVersion).then(() => true, () => false));
+    : restarted);
   writeState({
-    phase: 'failed', error: reason, rolledBack, restarted, fixCommand,
-    installed: readInstalledVersion(), finishedAt: Date.now(),
+    phase: 'failed', error: recoveryError ? `${reason}. Recovery: ${recoveryError}` : reason,
+    rolledBack, restarted, fixCommand, installed: readInstalledVersion(), finishedAt: Date.now(),
   });
   await finish(1);
 }
@@ -433,8 +451,17 @@ async function rollback(reason, fixCommand) {
 
 main().catch(async (e) => {
   log(`updater crashed: ${e && e.stack ? e.stack : e}`);
-  // Never leave the user without a server because the updater itself broke.
-  const restarted = !offline && (pidAlive(replacementPid) || (!pidAlive(serverPid) && startServer()));
+  // Only recover an installed original release, using the normal boot and
+  // authentication checks. A failed install may have left a partial package.
+  let restarted = false;
+  if (!offline && !pidAlive(serverPid)) {
+    try {
+      await stopReplacement();
+      if (readInstalledVersion() === fromVersion) restarted = !(await launchAndVerify(fromVersion));
+    } catch (error) {
+      log(`Recovery failed: ${error.message}`);
+    }
+  }
   writeState({ phase: 'failed', error: String(e), restarted, finishedAt: Date.now() });
   await finish(1);
 });

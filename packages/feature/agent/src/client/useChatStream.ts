@@ -30,21 +30,12 @@ import { buildNoticeMessage } from './systemNotice';
 import { useLiveStream } from './useLiveStream';
 import i18n from '@cockpit/shared-i18n';
 import { useWebSocket, toast } from '@cockpit/shared-ui';
+import { browserUuid } from '@cockpit/shared-utils/browserUuid';
 
 // Stable identity for "no background tasks" so clearing never churns the prop and defeats memo.
 // Exported so the viewer path (Chat/MobileChat, fed by useLiveStream) clears to the SAME
 // reference — two "empty" arrays would each defeat MessageList's memo on every run end.
 export const NO_BG_TASKS: BackgroundTaskInfo[] = [];
-
-// Provisional run id the client generates per send so it can subscribe to the run's
-// /ws/session-stream immediately — before the engine reveals its real sessionId.
-function genRunId(): string {
-  try {
-    return crypto.randomUUID();
-  } catch {
-    return `run-${Date.now()}-${Math.floor(Math.random() * 1e9)}`;
-  }
-}
 
 import type { RunMessageUpdate, LiveHistoryRun, HistoryFailure, HistoryMessageUpdate } from './chatHistoryState';
 import { globalStateFeedUrlForPage } from './globalStateFeed';
@@ -815,7 +806,8 @@ export function useChatStream(
       activeRunRef.current = null;
       setActiveRun(null);
       waitingForWriterRef.current = false;
-      const runId = genRunId();
+      // Subscribe with a provisional id before the engine reveals its session id.
+      const runId = browserUuid();
       launchTurnIdRef.current = runId;
       onSendStart?.({ id: runId, startedAt: Date.now() });
       const userMessage: ChatMessage = {
@@ -969,7 +961,7 @@ export function useChatStream(
   const injectMessage = useCallback(
     async (content: string, images: ImageInfo[] | undefined, targetSessionId: string) => {
       setSuggestion(null);
-      const inputId = genRunId();
+      const inputId = browserUuid();
       const startedAt = Date.now();
       const messageImages = images?.map((image) => ({ type: 'base64' as const, media_type: image.media_type, data: image.data }));
       const isPiProvider = engine === 'ollama' || engine === 'deepseek' || engine === 'kimi' || engine === 'glm';

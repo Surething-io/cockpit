@@ -1,3 +1,4 @@
+import { browserUuid } from '@cockpit/shared-utils/browserUuid';
 import { DEFAULT_CLAUDE_MODEL, DEFAULT_CODEX_MODEL } from './AgentModelTraitsPicker';
 import type { ChatEngine, EngineModelId, ClaudeModelId, CodexModelId } from './types';
 
@@ -40,7 +41,7 @@ export function scheduleTarget(s: ScheduleSource) {
     // the task to the session the engine mints. Must NOT be '': an empty id is not a
     // session key in any store, and lookups that build paths from it (a glob in the
     // old codex resolver) can land on an unrelated file.
-    sessionId: s.sessionId ?? crypto.randomUUID(),
+    sessionId: s.sessionId ?? browserUuid(),
     engine,
     ...(model && { model }),
   };

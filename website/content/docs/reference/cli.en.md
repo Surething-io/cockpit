@@ -114,7 +114,7 @@ Equivalent to `npm install -g @surething/cockpit@latest`. See [`cockpit update`]
 | `COCKPIT_PORT` | Server port (same as `--port`); also read by the `cockpit` sub-commands and `/cg` snippets. |
 | `PORT` | Fallback when `COCKPIT_PORT` is unset. |
 | `COCKPIT_HOST` | Bind host. Default `127.0.0.1` (local only); set `0.0.0.0` to expose on the LAN / in a cloud sandbox. |
-| `COCKPIT_TOKEN` | Shared access token (same as `--token`). When set, remote HTTP/WS requests must present it (cookie / `Authorization: Bearer` / `?token=`); loopback requests stay exempt. Unset = no auth (fully open). See [below](#shared-token-access-gate). |
+| `COCKPIT_TOKEN` | Shared access token (same as `--token`). Takes precedence over the token saved in Settings. Direct loopback requests stay exempt. See [below](#shared-token-access-gate). |
 | `COCKPIT_TRUSTED_PROXIES` | Comma-separated IPv4 or IPv6 addresses or CIDR ranges of trusted reverse proxies, for example `10.0.0.5,2001:db8:100::/48`. A proxy connected over loopback is recognized automatically. |
 | `COCKPIT_NO_OPEN` | Don't auto-open the browser on start (same as `--no-open`). |
 | `COCKPIT_LOG_LEVEL` | Server log level. |
@@ -139,6 +139,8 @@ Set `COCKPIT_FORCE=1` to skip the guard (or delete `<data-dir>/server.json` if i
 
 #### Shared-token access gate
 
+Open Cockpit on `127.0.0.1` or `localhost` and go to **Settings → Remote access** to generate, copy, or replace a token. Restart Cockpit to apply it. Later starts reuse the saved token. A token supplied through `--token` or `COCKPIT_TOKEN` takes precedence.
+
 By default Cockpit is **fully open** — anyone who can reach the port can use it. That's fine for a purely local install, but when you expose Cockpit on a LAN or in a cloud sandbox (`COCKPIT_HOST=0.0.0.0`), turn on the shared-token gate:
 
 ```bash
@@ -153,8 +155,8 @@ With a token set:
   - an `Authorization: Bearer <value>` **header** (handy for API / WebSocket clients); or
   - a `?token=<value>` **query param** — on first visit the server sets the cookie and redirects to a clean URL, so the secret doesn't linger in the address bar or history.
 - Tokens are compared in constant time; a wrong or missing token is denied.
-- Five consecutive incorrect tokens from the same client IP block it for ten minutes. HTTP and WebSocket share the counter.
-- Leave `--token` / `COCKPIT_TOKEN` **unset** to keep the old fully-open behaviour (backward compatible).
+- Five consecutive credential failures from the same client IP block it for ten minutes. HTTP and WebSocket share the counter. Repeated requests carrying only the same invalid cookie count as one failure until the credential changes.
+- Without a token from Settings or the launch configuration, Cockpit does not require a token.
 
 Cockpit uses the TCP peer's address for direct connections. For a proxy on loopback or in `COCKPIT_TRUSTED_PROXIES`, it reads `X-Forwarded-For` from right to left until it reaches the first address outside the configured list. Limit the list to proxies you control or trust. Each trusted proxy must overwrite the header with a verified client address or append the address of the peer that connected to it. If the chain yields no usable client address, token authentication still applies and Cockpit records no IP failure.
 

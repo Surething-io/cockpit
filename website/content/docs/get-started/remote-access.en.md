@@ -1,6 +1,14 @@
-Reach Cockpit on your own computer or in Docker from a phone or another computer over a stable HTTPS hostname. Projects, terminals, and agents run on your machine. Keep the machine, Cockpit, and the Cloudflare Tunnel connector running while you need remote access.
+Reach Cockpit on your own computer or in Docker from a phone or another computer. Projects, terminals, and agents run on your machine.
+
+## Connect directly over a VPN or LAN
+
+Connect the computer and phone to the same VPN or local network. On the computer, open `http://127.0.0.1:3457`, go to **Settings → Remote access**, and enable token authentication. If you generate a token in Settings, restart Cockpit to activate it. Under **Direct IP access**, select an interface address your phone can reach, then choose **Enable IP access**. For Tailscale, select your computer's Tailscale IP. Use **Copy open link** or **Show QR code** to open Cockpit on your phone.
+
+Cockpit listens on the selected IP using the same port as the local listener. The browser connects over HTTP. On a VPN, the VPN provides link encryption. This setting works on macOS, Windows, and Linux.
 
 ## Create a Cloudflare Tunnel
+
+If you use Cloudflare Tunnel, keep the connector running while you need remote access.
 
 Add your domain to Cloudflare and choose a dedicated subdomain such as `cockpit.example.com`. In the Cloudflare dashboard, create a remotely managed tunnel using **Cloudflared**. Keep the connector token from the dashboard for the Docker example.
 
@@ -65,7 +73,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://cockpit.example.com/api/health
 ```
 
 1. Open `https://cockpit.example.com/?token=YOUR_ACCESS_TOKEN` in your desktop browser. Cockpit sets a login cookie and removes the token from the URL.
-2. Open a project in the desktop workspace. Click **Open on phone** in the project top bar and scan the QR code. If a session is open, the phone goes straight to it. The QR icon is hidden on `localhost`.
+2. Open a project in the desktop workspace. Click **Open on phone** in the project top bar and scan the QR code. If a session is open, the phone goes straight to it. When you open Cockpit on `localhost`, it uses the active direct IP address for the QR code.
 3. Open a chat on the phone. To test the terminal WebSocket, tap **Desktop** from the mobile session list and open the terminal in the desktop workspace. The QR code includes the shared access token, so treat it like a password.
 
 To require an email-based identity check before the Cockpit token, configure a [Cloudflare Access self-hosted application](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) on the same subdomain. A phone opening the QR link for the first time must also pass Access. Anonymous requests can be redirected or denied by Access before reaching Cockpit.
@@ -73,7 +81,8 @@ To require an email-based identity check before the Cockpit token, configure a [
 ## Stop and troubleshoot
 
 - **502 from Cloudflare**. Check that Cockpit is running and the tunnel origin is `http://127.0.0.1:3457`. In Docker, check `docker compose ps` and the logs of both services.
-- **Pause remote access**. Stop `cloudflared` on your computer, or run `docker compose stop` in Docker. The named volume keeps your projects and sessions. Run `docker compose up -d` to start the containers again.
+- **Disable direct IP access**. Open **Settings → Remote access** on the computer and choose **Disable IP access**. Cockpit closes the selected network listener and removes its link from the toolbar.
+- **Pause the Tunnel**. Stop `cloudflared` on your computer, or run `docker compose stop` in Docker. The named volume keeps your projects and sessions. Run `docker compose up -d` to start the containers again.
 - **Update the Docker setup**. Run `docker compose build --pull --no-cache cockpit`, then `docker compose up -d --force-recreate` to recreate both containers so the connector moves into Cockpit's new network namespace. If you pinned `COCKPIT_VERSION`, change it in `.env` before building. Keep the existing volume and `.env` file.
 
 If you need Cockpit while your computer is off, see [Server Deployment](/en/docs/get-started/server-deployment/).

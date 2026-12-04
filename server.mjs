@@ -10,6 +10,7 @@ import { acquireInstanceLock } from './bin/instanceLock.mjs';
 import { installNativeHost, registerInstance } from './bin/bridgeInstall.mjs';
 import { randomBytes } from 'crypto';
 import { managedInstallRoot, registerLocalUpdatePeer, resolveCockpitHome } from './bin/update-control.mjs';
+import { initializeAccessToken } from './packages/shared/utils/src/remoteAccess.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 process.env.COCKPIT_ROOT = __dirname;
@@ -289,6 +290,8 @@ if (!dev && !managedInstallRoot(__dirname)) {
   process.once('exit', registerLocalUpdatePeer(__dirname));
 }
 
+await initializeAccessToken(cockpitHome);
+
 const app = next({ dev });
 const handle = app.getRequestHandler();
 
@@ -312,9 +315,10 @@ app.prepare().then(async () => {
     const { createAuthAudit } = await import(dev ? './src/lib/authAudit.ts' : './dist/authAudit.mjs');
     audit = createAuthAudit(join(cockpitHome, 'logs', 'auth-audit.log'));
   }
-  const checkAccess = auth.createAccessGate(process.env.COCKPIT_TRUSTED_PROXIES, audit);
+  const gateRequest = auth.createRequestGate(process.env.COCKPIT_TRUSTED_PROXIES, audit);
   // v2 P8: HTTP intercepts (handleTerminalApi / handleBrowserApi) moved to src/lib/httpApi.ts
-  const { handleUpgrade, broadcastToGlobalState } = await import(dev ? './src/lib/wsServer.ts' : './dist/wsServer.mjs');
+  const { handleUpgrade, broadcastToGlobalState, startConnectedDeviceTracking } = await import(dev ? './src/lib/wsServer.ts' : './dist/wsServer.mjs');
+  startConnectedDeviceTracking();
   const httpApi = await import(dev ? './src/lib/httpApi.ts' : './dist/httpApi.mjs');
   const { handleBrowserApi, handleTerminalApi, handleConnectionApi } = httpApi;
   flushRunningSync = httpApi.flushAllRunningSync || null;
@@ -336,30 +340,13 @@ app.prepare().then(async () => {
   });
   await scheduledTaskManager.init();
 
-  // ============================================
-  // Token gate — opt-in via `cockpit --token <value>` (COCKPIT_TOKEN).
-  // Off by default (open). Local callers (loopback peer + no forwarding header)
-  // are exempt, so the CLI / /cg curls / self-probe never need a token.
-  // ============================================
-  const gateInput = (req, isWs) => ({
-    url: req.url || '',
-    remoteAddr: req.socket?.remoteAddress,
-    cookieHeader: req.headers?.cookie,
-    authHeader: req.headers?.authorization,
-    forwardedFor: req.headers?.['x-forwarded-for'],
-    forwarded:
-      req.headers?.['x-forwarded-for'] ||
-      req.headers?.['x-real-ip'] ||
-      req.headers?.['forwarded'],
-    isWs,
-    isHttps:
-      String(req.headers?.['x-forwarded-proto'] || '').split(',')[0].trim() === 'https',
-  });
-
-  // Apply the gate to an HTTP request. Returns true if it wrote a response
-  // (blocked / redirected) and the caller should stop.
-  const applyHttpGate = (req, res) => {
-    const decision = checkAccess(gateInput(req, false));
+  // Translate policy decisions to HTTP responses. A pass reaches the app.
+  const applyHttpGate = (decision, res) => {
+    if (decision.action === 'forbidden') {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end(`403 Forbidden - ${decision.reason}\n`);
+      return true;
+    }
     if (decision.action === 'redirect') {
       res.writeHead(302, { Location: decision.location, 'Set-Cookie': decision.setCookie });
       res.end();
@@ -381,25 +368,10 @@ app.prepare().then(async () => {
     return false;
   };
 
-  // ============================================
-  // Local-admin marker — stamp an internal, client-UNFORGEABLE header telling
-  // the app layer whether this request comes from a trusted LOCAL peer (loopback
-  // socket + no forwarding header), the same "local exempt" notion checkAccess()
-  // uses. Local-only routes (shutdown / restart / update) read it; the app
-  // can't see the TCP peer, so we decide it here.
-  //
-  // We ALWAYS overwrite any inbound x-cockpit-local first: without this a remote
-  // client could send the header and impersonate a local admin.
-  // A separate marker records HTTPS authentication for an opted-in managed
-  // installation. Its updater still checks the configured public origin.
-  // ============================================
-  const LOCAL_HEADER = 'x-cockpit-local';
-  const markLocalRequest = (req) => {
-    const gi = gateInput(req, false);
-    const isLocal = !gi.forwarded && auth.isLoopbackAddr(gi.remoteAddr);
-    req.headers[LOCAL_HEADER] = isLocal ? '1' : '0';
-    req.headers['x-cockpit-authenticated-update'] =
-      !isLocal && auth.tokenEnabled() && gi.isHttps && req.headers.origin ? '1' : '0';
+  // Always replace incoming route markers with the authorized request context.
+  const markRequest = (req, decision) => {
+    req.headers['x-cockpit-local'] = decision.local ? '1' : '0';
+    req.headers['x-cockpit-authenticated-update'] = decision.authenticatedUpdate ? '1' : '0';
   };
 
   // ============================================
@@ -482,75 +454,70 @@ app.prepare().then(async () => {
     };
   };
 
-  // Origin / Host gate (DNS rebinding + CSRF) — main server only, before the
-  // token gate. See checkOriginGate in src/lib/auth.ts.
-  const originGateInput = (req, isWs) => ({
-    method: req.method,
-    host: req.headers?.host,
-    origin: req.headers?.origin,
-    remoteAddr: req.socket?.remoteAddress,
-    forwarded:
-      req.headers?.['x-forwarded-for'] ||
-      req.headers?.['x-real-ip'] ||
-      req.headers?.['forwarded'],
-    isWs,
-  });
+  // Every listener shares this factory. Host, Origin, and token checks run
+  // before app code on both HTTP requests and WebSocket upgrades.
+  function createCockpitServer(direct = false) {
+    const server = createServer(async (req, res) => {
+      const decision = gateRequest(req, direct, false);
+      if (decision.action !== 'pass' && applyHttpGate(decision, res)) return;
+      markRequest(req, decision);
+      if (req.url?.startsWith('/api/')) gzipJsonResponse(req, res);
 
-  const server = createServer(async (req, res) => {
-    const originDecision = auth.checkOriginGate(originGateInput(req, false));
-    if (originDecision.action !== 'pass') {
-      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end(`403 Forbidden - ${originDecision.reason}\n`);
-      return;
-    }
-    if (applyHttpGate(req, res)) return;
-    markLocalRequest(req);
-    if (req.url?.startsWith('/api/')) gzipJsonResponse(req, res);
+      // /api/browser/* must be handled inside the custom server (it shares
+      // BrowserBridge memory with the WS side)
+      if (req.url?.startsWith('/api/browser/') && req.method === 'POST') {
+        const handled = await handleBrowserApi(req, res);
+        if (handled) return;
+      }
+      if (req.url?.startsWith('/api/terminal/') && req.method === 'POST') {
+        const handled = await handleTerminalApi(req, res);
+        if (handled) return;
+      }
+      if (req.url?.startsWith('/api/connection/') && req.method === 'POST') {
+        const handled = await handleConnectionApi(req, res);
+        if (handled) return;
+      }
+      handle(req, res);
+    });
 
-    // /api/browser/* must be handled inside the custom server (it shares
-    // BrowserBridge memory with the WS side)
-    if (req.url?.startsWith('/api/browser/') && req.method === 'POST') {
-      const handled = await handleBrowserApi(req, res);
-      if (handled) return;
-    }
-    if (req.url?.startsWith('/api/terminal/') && req.method === 'POST') {
-      const handled = await handleTerminalApi(req, res);
-      if (handled) return;
-    }
-    if (req.url?.startsWith('/api/connection/') && req.method === 'POST') {
-      const handled = await handleConnectionApi(req, res);
-      if (handled) return;
-    }
-    handle(req, res);
-  });
+    server.on('upgrade', (req, socket, head) => {
+      const decision = gateRequest(req, direct, true);
+      if (decision.action === 'forbidden') {
+        socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      if (decision.action === 'blocked') {
+        socket.end(
+          `HTTP/1.1 429 Too Many Requests\r\nRetry-After: ${decision.retryAfterSeconds}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
+        );
+        return;
+      }
+      if (decision.action !== 'pass') {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+      markRequest(req, decision);
+      if (!handleUpgrade(req, socket, head, decision.remotePeer)) {
+        upgradeHandler(req, socket, head);
+      }
+    });
 
-  server.on('upgrade', (req, socket, head) => {
-    if (auth.checkOriginGate(originGateInput(req, true)).action !== 'pass') {
-      socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
-      socket.destroy();
-      return;
-    }
-    // Cookie / ?token ride the same-origin upgrade → gate WS too.
-    const decision = checkAccess(gateInput(req, true));
-    if (decision.action === 'blocked') {
-      socket.end(
-        `HTTP/1.1 429 Too Many Requests\r\nRetry-After: ${decision.retryAfterSeconds}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`,
-      );
-      return;
-    }
-    if (decision.action !== 'pass') {
-      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-      socket.destroy();
-      return;
-    }
-    if (!handleUpgrade(req, socket, head)) {
-      upgradeHandler(req, socket, head);
-    }
-  });
+    return server;
+  }
 
   // COCKPIT_HOST: defaults to 127.0.0.1 (local-only); set 0.0.0.0 for cloud
   // sandboxes and similar environments
   const host = process.env.COCKPIT_HOST || '127.0.0.1';
+  const { startIpDirect } = await import(dev ? './src/lib/ipDirectRuntime.ts' : './dist/ipDirectRuntime.mjs');
+  const stopIpDirect = await startIpDirect({
+    home: cockpitHome, port, localHost: host, hasToken: auth.tokenEnabled(),
+    createServer: () => createCockpitServer(true),
+  }, broadcastToGlobalState);
+
+  const server = createCockpitServer();
+  server.once('close', () => void stopIpDirect());
   server.listen(port, host, () => {
     const url = `http://localhost:${port}`;
     console.log(`> Ready on ${url}`);

@@ -6,6 +6,7 @@ export default defineConfig({
     httpApi:        'src/lib/httpApi.ts',
     auth:           'src/lib/auth.ts',
     authAudit:      'src/lib/authAudit.ts',
+    ipDirectRuntime: 'src/lib/ipDirectRuntime.ts',
     scheduledTasks: 'packages/feature/agent/src/server/scheduledTasks.ts',
   },
   outDir: 'dist',

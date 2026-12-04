@@ -31,7 +31,7 @@ Cockpit needs Node.js 22.19.0 or later. Check with `node -v`. Upgrade Node, then
 
 **The top bar has no QR icon**
 
-Open the desktop workspace at a domain or private-network address your phone can reach. The icon is hidden on `localhost` and other loopback addresses. If your version predates the QR code, open the server's `/m` URL directly on your phone.
+Open the desktop workspace at a domain or private-network address your phone can reach. The icon also appears on `localhost` and other loopback addresses when direct IP access is active. If your version predates the QR code, open the server's `/m` URL directly on your phone.
 
 **How do I switch back after opening Desktop on my phone?**
 

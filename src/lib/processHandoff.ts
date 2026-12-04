@@ -7,14 +7,9 @@
  * package it runs from). For a restart the reason is different but just as
  * important — it is how the server's ENVIRONMENT survives.
  *
- * COCKPIT_TOKEN, PORT and COCKPIT_HOST are inherited down this chain:
- *
- *     server (env E) -> updater (E) -> replacement server (E + overrides)
- *
- * A CLI-driven stop+start cannot do that: it rebuilds the environment from
- * whatever shell the user is in, so a token-protected instance silently comes
- * back open. Restarting through the running server is what makes
- * `cockpit restart` safe without asking the user to re-supply anything.
+ * Carry the launch environment and the resolved credential for the next
+ * boot. A Settings credential is transferred privately for this handoff,
+ * including across a package update or rollback.
  *
  * Plain module (not Effect): outside EFFECT.md's enforced globs — src/app/api/**
  * and src/lib/effect/** — same as src/lib/auth.ts.
@@ -22,6 +17,7 @@
 import { spawn } from "child_process"
 import { createServer } from "net"
 import { COCKPIT_DIR, sanitizedSpawnEnv } from "@cockpit/shared-utils"
+import { accessSettings } from "@cockpit/shared-utils/remoteAccess"
 import { stageLocalUpdater } from "../../bin/update-control.mjs"
 
 export interface HandoffOptions {
@@ -68,6 +64,7 @@ export function pickFreePort(): Promise<number | undefined> {
  */
 export async function spawnHandoff(opts: HandoffOptions): Promise<number | undefined> {
   const { installRoot, fromVersion, restartOnly, statusPort, updateId } = opts
+  const credential = await accessSettings(COCKPIT_DIR)
   const processState = globalThis as { __cockpitHandedOffPid?: number }
   if (processState.__cockpitHandedOffPid) throw new Error("A Cockpit handoff is already running")
 
@@ -98,6 +95,7 @@ export async function spawnHandoff(opts: HandoffOptions): Promise<number | undef
     // crucially COCKPIT_TOKEN — rides along too.
     env: sanitizedSpawnEnv({
       PORT: process.env.PORT ?? process.env.COCKPIT_PORT,
+      COCKPIT_HANDOFF_TOKEN: credential.external ? undefined : credential.token ?? undefined,
     }),
     detached: true,
     windowsHide: true,

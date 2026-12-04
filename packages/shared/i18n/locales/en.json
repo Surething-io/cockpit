@@ -247,12 +247,6 @@
     "notifyError": "Could not enable notifications",
     "useMobile": "Mobile",
     "newChat": "New chat",
-    "voiceInput": "Voice input",
-    "voiceStop": "Stop voice input",
-    "voiceListening": "Listening…",
-    "voiceDenied": "Microphone access was denied — allow it in the browser settings",
-    "voiceFailed": "Voice input failed: {{reason}}",
-    "voiceUnsupported": "Voice input is not available in this browser — use the microphone on your keyboard",
     "quickInstructionsHint": "Tap to fill the input"
   },
   "sessions": {

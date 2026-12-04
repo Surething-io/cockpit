@@ -13,6 +13,7 @@ import { spawnSync } from 'child_process';
 import { rmSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
+import { acquireLocalUpdate } from '../bin/update-control.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const isWindows = process.platform === 'win32';
@@ -33,6 +34,17 @@ function run(cmd, args, { capture = false } = {}) {
   return capture ? result.stdout : '';
 }
 
+// npm replaces the package directory even while a server has code from it
+// loaded. Use the same install lock as `cockpit update` so the running build
+// cannot be separated from its assets or restart helper.
+const globalModules = run('npm', ['root', '-g'], { capture: true }).trim();
+const install = acquireLocalUpdate(join(globalModules, '@surething', 'cockpit'));
+if (!install.ok) {
+  console.error(`Cannot install Cockpit locally: ${install.reason}`);
+  process.exit(1);
+}
+process.once('exit', install.release);
+
 // `npm run build` starts from a cold cache on its own (prebuild →
 // scripts/clear-build-cache.mjs), so a stale stylesheet cannot ship from here.
 run('npm', ['run', 'build']);
@@ -46,6 +58,7 @@ try {
   run('npm', ['install', '-g', `./${tgz}`]);
 } finally {
   rmSync(join(ROOT, tgz), { force: true });
+  install.release();
 }
 
 // Same version as the package just installed, so the repo's own CLI picks the
@@ -62,4 +75,4 @@ if (process.platform === 'darwin') {
 }
 
 console.log('\n✓ Installed cockpit and the OpenCockpit desktop app from this checkout.');
-console.log('  A running server keeps the old code until `cockpit restart`; a running app until it is reopened.');
+console.log('  Run `cockpit start` to start the server. Reopen the desktop app to load the new version.');

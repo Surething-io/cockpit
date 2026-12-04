@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronRight, Folder, X } from 'lucide-react';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
+import { stripPinMarker } from '../pinnedInstructions';
 import {
   loadGlobalInstructionsConfig,
   loadProjectInstructionsConfig,
@@ -63,7 +64,7 @@ export function MobileQuickInstructionsSheet({ cwd, onInsert, onClose }: MobileQ
     <button
       key={item.id}
       type="button"
-      onClick={() => onInsert(item.text)}
+      onClick={() => onInsert(stripPinMarker(item.text))}
       className={`block w-full border-b border-border/50 px-4 py-3 text-left text-sm active:bg-active ${indent ? 'pl-10' : ''}`}
     >
       <span className="line-clamp-3 whitespace-pre-wrap break-words">{item.text}</span>

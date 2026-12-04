@@ -54,6 +54,7 @@ import { CommentsListModal, useHasComments } from '@cockpit/feature-comments';
 import { stripDecisionContext } from '../shared/decisionContext';
 import { humanUserText } from '../shared/commandPrompt';
 import { useTranslation } from 'react-i18next';
+import { PinnedInstructionsDock } from './PinnedInstructionsDock';
 
 // Migrated from src/components/project/Chat.tsx.
 
@@ -633,6 +634,17 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
     handleSendRef.current = wrappedHandleSend;
   }, [wrappedHandleSend]);
 
+  // Pinned dock "fill, don't send": append to the draft like the popover's insert.
+  const insertPinnedInstruction = useCallback((text: string) => {
+    setDraft((prev) => {
+      const head = prev.replace(/\s+$/, '');
+      return head ? `${head}\n${text}` : text;
+    });
+  }, []);
+  const sendPinnedInstruction = useCallback((text: string) => {
+    void wrappedHandleSend(text);
+  }, [wrappedHandleSend]);
+
   // ESC key listener: stop generation when hovering the chat area. Tabs are symmetric —
   // works whether THIS tab is the originator (isLoading) or a viewer of a run that's live
   // elsewhere (liveRunning). handleStop hits /api/chat/stop, which aborts the detached run
@@ -944,7 +956,9 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
           </div>
         )}
 
-        {/* Messages */}
+        {/* Messages. The wrapper only anchors the pinned-instructions dock
+            to the message area's bottom-left; layout is unchanged. */}
+        <div className="relative flex-1 min-h-0 flex flex-col">
         {isLoadingHistory ? (
           <div className="flex-1 flex items-center justify-center">
             <span className="text-muted-foreground">{t('sessions.loadingHistory')}</span>
@@ -981,6 +995,13 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
             onShowUserMessages={handleShowUserMessages}
           />
         )}
+        <PinnedInstructionsDock
+          cwd={initialCwd}
+          disabled={(isLoading || liveRunning) && !acceptsMidRunInput}
+          onSend={sendPinnedInstruction}
+          onInsert={insertPinnedInstruction}
+        />
+        </div>
 
         {/* Token Usage Display */}
         {tokenUsage && <TokenUsageBar tokenUsage={tokenUsage} rateLimitInfo={rateLimitInfo} onOpenContext={openContextInspector} contextWindow={currentContextWindow} />}
@@ -1004,6 +1025,7 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
               // Claude and Pi accept mid-run input; other engines keep the composer locked.
               disabled={(isLoading || liveRunning) && !acceptsMidRunInput}
               running={isLoading || liveRunning}
+              onStop={handleStop}
               cwd={initialCwd}
               engine={engine}
               onShowGitStatus={onShowGitStatus}

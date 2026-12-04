@@ -66,3 +66,20 @@ curl -sS --fail-with-body --get "{{BASE_URL}}/api/sessions/status" \
 
 3. Report `status` — `running`, `done` (the last turn finished normally), `failed` (the engine recorded an error) or `incomplete` (stopped, interrupted or never finished; the user can open it and continue) — summarize `lastReply`, and give the `link`.
    `lastReply` is cut to 4000 characters; when `lastReplyTruncated` is true and you need all of it, repeat the call with `--data-urlencode "full=1"`.
+
+## 4. When the user asks to stop it
+
+Only stop a delegated session when the user asks for it — never on your own because it looks slow or stuck.
+
+1. Find the receipt as in §3 step 1 — you need its `sessionId`
+2. Stop it:
+
+```bash
+curl -sS --fail-with-body -X POST "{{BASE_URL}}/api/chat/stop" \
+  -H "Content-Type: application/json" \
+  -d '{"sessionId": "<sessionId>"}'
+```
+
+3. `{"ok": true}` means the running turn was aborted; `{"ok": false}` means nothing was running under that id (it had already finished). Either way, confirm with the §3 status call — a stopped turn reports `incomplete` — and tell the user, with the `link`, that they can open the session and continue it.
+
+Stopping only ends the current turn; the session and its transcript stay.

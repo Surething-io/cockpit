@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef, memo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, memo } from 'react';
 import { createPortal } from 'react-dom';
 import type { KeyboardEvent as ReactKeyboardEvent, DragEvent as ReactDragEvent, RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,6 +25,7 @@ import {
   type InstructionGroup,
 } from './effect/agentClient';
 import { QuickInstructionsManager } from './QuickInstructionsManager';
+import { notifyInstructionsChanged, withoutPinned } from './pinnedInstructions';
 
 type Scope = 'global' | 'project';
 
@@ -1182,6 +1183,9 @@ export function QuickInstructionsPopover({ cwd, anchorRef, onClose, onSelect, on
       return false;
     }
     if (exit.value?.instructions) setLocal(exit.value.instructions);
+    // Pins live in the text (`*` prefix), so any save may add or drop one —
+    // tell the pinned docks to re-read.
+    notifyInstructionsChanged();
     return true;
   }, [cwd]);
 
@@ -1197,6 +1201,12 @@ export function QuickInstructionsPopover({ cwd, anchorRef, onClose, onSelect, on
     onInsert(instruction);
   }, [onClose, onInsert]);
 
+  // Pinned (`*`) instructions live in the chat's dock, so the menu leaves them
+  // out. Safe only because the menu's sections never write (management={false}):
+  // every edit goes through the manager, which gets the FULL trees below.
+  const globalMenuNodes = useMemo(() => withoutPinned(globalNodes), [globalNodes]);
+  const projectMenuNodes = useMemo(() => withoutPinned(projectNodes), [projectNodes]);
+
   const saveManagedInstructions = useCallback(async (nodes: InstructionNode[]) => {
     if (!managerScope) return false;
     return saveInstructions(managerScope, nodes);
@@ -1207,7 +1217,7 @@ export function QuickInstructionsPopover({ cwd, anchorRef, onClose, onSelect, on
       <div ref={popoverRef} className="absolute bottom-full left-0 mb-2 w-80 max-w-[calc(100vw-1.5rem)] bg-popover border border-border rounded-lg shadow-lv2 z-50 max-h-[70vh] overflow-y-auto">
         <InstructionSection
           label={t('chat.globalInstructions')}
-          nodes={globalNodes}
+          nodes={globalMenuNodes}
           scope="global"
           openGroupId={flyout?.scope === 'global' ? flyout.groupId : null}
           flyoutPosition={flyout?.scope === 'global' ? flyout.position : null}
@@ -1225,7 +1235,7 @@ export function QuickInstructionsPopover({ cwd, anchorRef, onClose, onSelect, on
             <div className="border-t border-border" />
             <InstructionSection
               label={t('chat.projectInstructions')}
-              nodes={projectNodes}
+              nodes={projectMenuNodes}
               scope="project"
               openGroupId={flyout?.scope === 'project' ? flyout.groupId : null}
               flyoutPosition={flyout?.scope === 'project' ? flyout.position : null}

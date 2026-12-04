@@ -3,11 +3,12 @@
 import { useState, useLayoutEffect, useRef, KeyboardEvent, ClipboardEvent, useCallback, useMemo, memo } from 'react';
 import type { ImageInfo, ChatEngine } from './types';
 import { useTranslation } from 'react-i18next';
-import { TextCursorInput } from 'lucide-react';
+import { Square, TextCursorInput } from 'lucide-react';
 import { ImagePreview } from '@cockpit/shared-ui';
 import { QuickInstructionsPopover } from './QuickInstructionsPopover';
 import { useCommandAutocomplete, CommandAutocompleteMenu, type CommandInfo } from './commandAutocomplete';
 import { CommandTextarea } from './CommandTextarea';
+import { stripPinMarker } from './pinnedInstructions';
 
 // Migrated from src/components/project/ChatInput.tsx.
 
@@ -18,6 +19,8 @@ interface ChatInputProps {
   disabled?: boolean;
   /** A run is live but takes messages: Enter sends into it (see Chat's handleSend). */
   running?: boolean;
+  /** Stops the live run; shown as a button right of the textarea while `running`. */
+  onStop?: () => void;
   cwd?: string;
   engine?: ChatEngine;
   onShowGitStatus?: () => void;
@@ -43,7 +46,7 @@ interface ChatInputProps {
   sessionId?: string;
 }
 
-export const ChatInput = memo(function ChatInput({ onSend, disabled, running, cwd, engine: _engine, onShowGitStatus, onShowComments, hasComments, onOpenNote, draft, setDraft, draftImages, setDraftImages, suggestion, sessionId }: ChatInputProps) {
+export const ChatInput = memo(function ChatInput({ onSend, disabled, running, onStop, cwd, engine: _engine, onShowGitStatus, onShowComments, hasComments, onOpenNote, draft, setDraft, draftImages, setDraftImages, suggestion, sessionId }: ChatInputProps) {
   const { t } = useTranslation();
   const localInput = useState('');
   const localImages = useState<ImageInfo[]>([]);
@@ -119,14 +122,16 @@ export const ChatInput = memo(function ChatInput({ onSend, disabled, running, cw
   // for the same reason handleSend is — the stream can't accept it yet.
   const handleQuickInstruction = useCallback((instruction: string) => {
     if (disabled) return;
-    onSend(instruction);
+    // The `*` pin marker is filing, not content — never sent.
+    onSend(stripPinMarker(instruction));
   }, [disabled, onSend]);
 
   // "Fill the box, don't send." APPENDS rather than replaces — the use case is
   // stacking a canned instruction onto something half-typed, and a silent overwrite
   // would eat that. NOT gated on `disabled`: this issues no request, and queueing
   // up the next message while a reply streams is exactly when it is wanted.
-  const handleInsertQuickInstruction = useCallback((instruction: string) => {
+  const handleInsertQuickInstruction = useCallback((raw: string) => {
+    const instruction = stripPinMarker(raw);
     setInput((prev) => {
       // trimEnd first, THEN test: a box holding only whitespace is "empty" here,
       // and testing `prev` raw would prefix the instruction with a stray newline.
@@ -312,6 +317,18 @@ export const ChatInput = memo(function ChatInput({ onSend, disabled, running, cw
           colorClassName="bg-card text-foreground"
           className="resize-none focus:outline-none focus:ring-2 focus:ring-ring"
         />
+
+        {/* Stop button - the clickable twin of ESC, only while a run is live */}
+        {running && onStop && (
+          <button
+            onClick={onStop}
+            className="p-2 text-red-11 hover:bg-red-500/10 active:bg-red-500/20 active:scale-95 rounded-lg transition-all"
+            title={t('chat.stopRun')}
+            aria-label={t('chat.stopRun')}
+          >
+            <Square className="w-5 h-5" fill="currentColor" />
+          </button>
+        )}
       </div>
 
     </div>

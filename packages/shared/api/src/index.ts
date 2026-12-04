@@ -38,6 +38,7 @@ export {
 } from './htmlAppsClient';
 
 export { notifySkillsChanged, onSkillsChanged } from './skillsBus';
+export { notifyInstructionsChanged, onInstructionsChanged } from './instructionsBus';
 export {
   loadSkillsList,
   loadBuiltinSkills,

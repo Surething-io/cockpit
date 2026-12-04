@@ -67,7 +67,7 @@ export function MobileQuickInstructionsSheet({ cwd, onInsert, onClose }: MobileQ
       onClick={() => onInsert(stripPinMarker(item.text))}
       className={`block w-full border-b border-border/50 px-4 py-3 text-left text-sm active:bg-active ${indent ? 'pl-10' : ''}`}
     >
-      <span className="line-clamp-3 whitespace-pre-wrap break-words">{item.text}</span>
+      <span className="line-clamp-3 whitespace-pre-wrap break-words">{stripPinMarker(item.text)}</span>
     </button>
   );
 

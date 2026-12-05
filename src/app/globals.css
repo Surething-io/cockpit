@@ -2,6 +2,13 @@
 @import "@xterm/xterm/css/xterm.css";
 @import "../../public/html-lib/mono-font.css";
 
+/* Touch screens (no hover). Tailwind gates hover: behind (hover: hover), so
+   anything revealed only by hover never appears on a phone or tablet. Every
+   hover-only reveal states its touch behaviour with this variant — shown
+   (touch:opacity-100, touch:flex) or kept hidden (touch:opacity-0); enforced
+   by packages/shared/ui/src/touchReveal.test.ts. */
+@custom-variant touch (@media (hover: none));
+
 /* Stop compositor-level scroll chaining from propagating across frames to the parent frame */
 html, body {
   overscroll-behavior: none;

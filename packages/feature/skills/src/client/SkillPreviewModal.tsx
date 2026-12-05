@@ -34,7 +34,7 @@ export function SkillPreviewModal({ skillId, onClose }: SkillPreviewModalProps) 
     <div className="fixed inset-0 z-[70] flex items-center justify-center">
       <div className="absolute inset-0 bg-scrim" onClick={onClose} />
 
-      <div className="relative bg-card rounded-lg shadow-lv3 w-full max-w-[70%] h-[90vh] mx-4 flex flex-col overflow-hidden">
+      <div className="relative bg-card rounded-lg shadow-lv3 w-full max-w-[70%] h-[90dvh] mx-4 flex flex-col overflow-hidden">
         <SkillPreviewPane
           skillId={skillId}
           onClose={onClose}

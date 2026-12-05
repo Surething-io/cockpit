@@ -86,7 +86,7 @@ function ImageModal({ image, onClose }: { image: ImageInfo; onClose: () => void 
       <img
         src={image.preview}
         alt={t('imagePreview.previewImage')}
-        className="max-w-[90vw] max-h-[90vh] object-contain"
+        className="max-w-[90vw] max-h-[90dvh] object-contain"
         onClick={(e) => e.stopPropagation()}
       />
     </div>
@@ -122,7 +122,7 @@ export function ImagePreview({ images, onRemove, disabled: _disabled }: ImagePre
                   e.stopPropagation();
                   onRemove(image.id);
                 }}
-                className="absolute top-0 right-0 w-5 h-5 bg-black/60 hover:bg-black/80 text-white text-xs flex items-center justify-center rounded-bl-lg opacity-0 group-hover:opacity-100 transition-opacity"
+                className="absolute top-0 right-0 w-5 h-5 bg-black/60 hover:bg-black/80 text-white text-xs flex items-center justify-center rounded-bl-lg opacity-0 group-hover:opacity-100 touch:opacity-100 transition-opacity"
                 title={t('imagePreview.deleteImage')}
               >
                 ✕

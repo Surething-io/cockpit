@@ -68,6 +68,8 @@ export { TocSidebar, extractToc, type TocItem } from './TocSidebar';
 export { useWebSocket, onWsReconnect } from './useWebSocket';
 export { useViMode } from './useViMode';
 export { usePageVisible } from './usePageVisible';
+export { useLocalFlag, readLocalFlag, writeLocalFlag, subscribeLocalFlag } from './localFlag';
+export { useLayoutMode, useTouchScreen, isCompactViewport, COMPACT_MAX_WIDTH, COMPACT_QUERY, TOUCH_QUERY, type LayoutMode } from './layoutMode';
 export { useEscToClose, blurActiveElement } from './useEscToClose';
 
 // Swipeable layout primitives (translateX-based 3-panel layout)

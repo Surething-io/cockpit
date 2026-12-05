@@ -841,7 +841,7 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
     // stack is covered without threading a prop through each layer.
     <TaskStoreContext.Provider value={taskStore}>
     {drainingSubscriptions}
-    <div className={`flex ${hideHeader && hideSidebar ? 'h-full' : 'h-screen'} bg-card`}>
+    <div className={`flex ${hideHeader && hideSidebar ? 'h-full' : 'h-dvh'} bg-card`}>
       {/* Main Content */}
       <div
         id="chat-screen"

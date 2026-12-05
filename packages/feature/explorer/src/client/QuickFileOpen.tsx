@@ -248,9 +248,9 @@ export function QuickFileOpen({ files, fileIndex, recentFiles, onSelectFile, onC
 
   return (
     <Portal>
-    <div className="fixed inset-0 z-[300] flex items-start justify-center pt-[15vh]" onClick={onClose}>
+    <div className="fixed inset-0 z-[300] flex items-start justify-center pt-[15dvh]" onClick={onClose}>
       <div
-        className="w-[680px] max-h-[60vh] bg-card border border-border rounded-lg shadow-lv3 overflow-hidden flex flex-col"
+        className="w-[680px] max-h-[60dvh] bg-card border border-border rounded-lg shadow-lv3 overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Search input */}

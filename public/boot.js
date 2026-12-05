@@ -1,10 +1,11 @@
 // Runs from the initial HTML stream before hydration (see BootstrapScripts).
-// Five jobs:
+// Six jobs:
 //   1. Redirect narrow viewports to the mobile route /m (before first paint).
 //   2. Apply the persisted theme class to <html> before first paint to avoid FOUC.
 //   3. Install a clipboard fallback when the page is not a secure context.
 //   4. Unregister any leftover Service Workers from the PWA era (PWA has been removed).
 //   5. Tell the OpenCockpit desktop app the theme setting, for its title bar.
+//   6. Stop iOS from zooming the page in when an input gets focus.
 (function () {
   // Mobile redirect — runs first and bails out the rest on redirect.
   // Signal is VIEWPORT WIDTH (not User-Agent): it's what actually decides whether the
@@ -49,6 +50,21 @@
     }
     document.documentElement.classList.add(resolved);
   } catch (e) {}
+
+  // iOS zooms in on a focused input under 16px (ours are 14px by design) and
+  // the desktop layout stays zoomed — panels off by a fraction, the composer
+  // partly off screen. Raising font sizes instead would misalign the composer,
+  // which draws its text on a layer behind the textarea. maximum-scale=1 stops
+  // the auto-zoom; iOS ignores it for pinch-zoom since iOS 10, so users can
+  // still zoom. iOS only: Android never auto-zooms on focus but WOULD lose
+  // pinch-zoom. iPadOS reports a Mac user agent; touch points give it away.
+  try {
+    var ua = navigator.userAgent || '';
+    if (/iP(hone|od|ad)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) {
+      var viewport = document.querySelector('meta[name="viewport"]');
+      if (viewport && !/maximum-scale/.test(viewport.content)) viewport.content += ', maximum-scale=1';
+    }
+  } catch (_e) {}
 
   // Desktop app (desktop/): the window keeps its native title bar, whose
   // light/dark look follows the theme setting here (System / Light / Dark),

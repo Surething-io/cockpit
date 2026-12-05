@@ -49,7 +49,7 @@ export function ResizableSidebar({ children, defaultWidth = 288 }: { children: R
         onPointerUp={onPointerEnd}
         onPointerCancel={onPointerEnd}
         onLostPointerCapture={onPointerEnd}
-        className="w-[5px] flex-shrink-0 relative cursor-col-resize group"
+        className="w-[5px] flex-shrink-0 relative cursor-col-resize group touch:hidden"
       >
         <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-px bg-border group-hover:bg-brand transition-colors" />
       </div>

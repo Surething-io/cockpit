@@ -163,7 +163,7 @@ export function AskQuestionViewerModal({ toolCalls, onClose }: AskQuestionViewer
       onClick={onClose}
     >
       <div
-        className="bg-card rounded-lg shadow-lv3 w-full max-w-6xl h-[90vh] flex flex-col overflow-hidden"
+        className="bg-card rounded-lg shadow-lv3 w-full max-w-6xl h-[90dvh] flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

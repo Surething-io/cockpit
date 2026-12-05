@@ -142,7 +142,7 @@ export const ENGINE_SETUP_TONE = 'text-rose-600 dark:text-rose-400';
  * fixed here — the pickers used to disagree on z-index (1000 vs 9999) and shadow.
  */
 export const ENGINE_MENU_CLASS =
-  'fixed z-[9999] max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-popover py-2 shadow-lv2';
+  'fixed z-[9999] max-h-[70dvh] overflow-y-auto rounded-lg border border-border bg-popover py-2 shadow-lv2';
 
 /**
  * Keep an open picker menu inside the viewport horizontally. Every picker anchors its

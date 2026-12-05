@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useLayoutEffect, useRef, KeyboardEvent, ClipboardEvent, useCallback, useMemo, memo } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, KeyboardEvent, ClipboardEvent, useCallback, useMemo, memo } from 'react';
 import type { ImageInfo, ChatEngine } from './types';
 import { useTranslation } from 'react-i18next';
 import { Square, TextCursorInput } from 'lucide-react';
@@ -77,6 +77,23 @@ export const ChatInput = memo(function ChatInput({ onSend, disabled, running, on
   useLayoutEffect(() => {
     adjustTextareaHeight();
   }, [input, adjustTextareaHeight]);
+
+  // ...and when its width changes. The height follows the wrapped text, and
+  // the wrap follows the width: measured while the pane was narrow (first
+  // layout, sidebar open, a rotated phone) the empty box kept a 3-6 line
+  // height after it widened, because nothing re-measured until the user typed.
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea || typeof ResizeObserver === 'undefined') return;
+    let width = textarea.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (textarea.clientWidth === width) return; // our own height change, not a re-wrap
+      width = textarea.clientWidth;
+      adjustTextareaHeight();
+    });
+    observer.observe(textarea);
+    return () => observer.disconnect();
+  }, [adjustTextareaHeight]);
 
   // Client-side commands that perform a UI action instead of expanding to a prompt.
   // `/plan` toggles plan mode (consumed in Chat.wrappedHandleSend) — only on claude engines.

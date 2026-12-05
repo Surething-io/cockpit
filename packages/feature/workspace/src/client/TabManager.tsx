@@ -16,7 +16,8 @@ import {
   type ViewType,
   type OverscrollState,
 } from '@cockpit/shared-ui';
-import { PanelPortalProvider } from '@cockpit/shared-ui';
+import { UseMobileButton } from './UseMobileButton';
+import { PanelPortalProvider, useLayoutMode } from '@cockpit/shared-ui';
 import { useTabState } from './useTabState';
 import { TabManagerTopBar } from './TabManagerTopBar';
 import { TabBar } from './TabBar';
@@ -152,7 +153,7 @@ function PaneShell({
             // `focus-within` replaces the per-button `focus-visible` for the
             // same reason — opacity-0 keeps them in the tab order, and a Tab
             // into either one must bring the pair into view.
-            <div className="flex items-center gap-0.5 opacity-0 pointer-events-none transition-opacity focus-within:opacity-100 focus-within:pointer-events-auto group-hover/pane:opacity-100 group-hover/pane:pointer-events-auto">
+            <div className="flex items-center gap-0.5 opacity-0 pointer-events-none transition-opacity focus-within:opacity-100 focus-within:pointer-events-auto group-hover/pane:opacity-100 touch:opacity-100 touch:pointer-events-auto group-hover/pane:pointer-events-auto">
               <button
                 type="button"
                 onClick={() => onToggleMaximize(at)}
@@ -321,9 +322,11 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
   // A diff column and a second chat pane are the same right half of the panel,
   // so they are mutually exclusive — derived in paneLayout, enforced nowhere.
   const diffOpen = fileDiffRequest !== null;
+  // A phone-width window shows one chat; the split comes back when it widens.
+  const compact = useLayoutMode() === 'compact';
   const layout = useMemo(
-    () => paneLayout(paneTabIds, activePane, activeTabId, diffOpen),
-    [paneTabIds, activePane, activeTabId, diffOpen],
+    () => paneLayout(paneTabIds, activePane, activeTabId, diffOpen, compact),
+    [paneTabIds, activePane, activeTabId, diffOpen, compact],
   );
   // Forced chat refresh signal: bumped when a SWITCH_SESSION jump targets a session whose
   // tab already exists. Activating an already-active tab produces no isActive rising edge
@@ -750,6 +753,8 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
   // pane that gets it keeps one element identity between unrelated renders.
   const layoutCornerTabId = maximizedTab ?? layout.panes[layout.panes.length - 1];
   const layoutToggle = useMemo(() => {
+    // No split to toggle into in a compact window (see paneLayout).
+    if (compact) return null;
     const label = layout.split ? t('chat.singlePane') : t('chat.splitPane');
     return (
       <button
@@ -767,7 +772,7 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
         </svg>
       </button>
     );
-  }, [layout.split, handleToggleLayout, t]);
+  }, [compact, layout.split, handleToggleLayout, t]);
 
   // Message "view all file changes": open the diff column and assert the agent
   // panel, which is where that column lives. Re-firing with a new message just
@@ -810,7 +815,7 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
   return (
     <ChatProvider>
     <SwipeableViewContainer activeView={activeView} onViewChange={handleViewChange} onOverscroll={handleOverscroll}>
-    <div className="flex h-screen bg-card">
+    <div className="flex h-dvh bg-card">
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top bar - always visible */}
@@ -918,7 +923,7 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
                           onPlanModeChange={updateTabPlanMode}
                           noHistory={tab.noHistory}
                           onNoHistoryChange={updateTabNoHistory}
-                          isActive={isChatSurfaceActive(tab.id, paneTabIds, activeView === 'agent', pageVisible)}
+                          isActive={isChatSurfaceActive(tab.id, layout.activeTabs, activeView === 'agent', pageVisible)}
                           isVisible={isChatSurfaceActive(tab.id, layout.panes, activeView === 'agent' && !diffFullscreen, pageVisible) && (!maximizedTab || maximizedTab === tab.id)}
                           isFocused={tab.id === activeTabId}
                           refreshSignal={sessionRefresh}
@@ -1095,7 +1100,7 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
                     onPlanModeChange={updateTabPlanMode}
                     noHistory={tab.noHistory}
                     onNoHistoryChange={updateTabNoHistory}
-                    isActive={isChatSurfaceActive(tab.id, paneTabIds, true, pageVisible)}
+                    isActive={isChatSurfaceActive(tab.id, layout.activeTabs, true, pageVisible)}
                     isVisible={isChatSurfaceActive(tab.id, layout.panes, !diffFullscreen, pageVisible) && (!maximizedTab || maximizedTab === tab.id)}
                     isFocused={tab.id === activeTabId}
                     refreshSignal={sessionRefresh}
@@ -1147,6 +1152,9 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
 
     </div>
     </SwipeableViewContainer>
+    {/* Back to the phone UI: a floating bubble, outside the swipeable panels so
+        their transform cannot carry it (narrow window or touch screen only). */}
+    <UseMobileButton />
     </ChatProvider>
   );
 }

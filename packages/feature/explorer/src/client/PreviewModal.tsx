@@ -251,7 +251,7 @@ export function PreviewModal({ title, content, toolName, result, sidebar, onClos
       onClick={onClose}
     >
       <div
-        className={`bg-card shadow-lv3 w-full ${modalWidth} h-full md:h-[90vh] rounded-none md:rounded-lg flex flex-col transition-all`}
+        className={`bg-card shadow-lv3 w-full ${modalWidth} h-full md:h-[90dvh] rounded-none md:rounded-lg flex flex-col transition-all`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

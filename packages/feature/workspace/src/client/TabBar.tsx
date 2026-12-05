@@ -5,9 +5,9 @@ import React, { useState, useRef, useEffect, useCallback, useLayoutEffect } from
 import { TabInfo } from './useTabState';
 import { SessionNumberChip, sessionNumberRing, sessionNumberWash, type SessionNumberStatus } from '@cockpit/shared-ui';
 import { SessionTitle, COLUMN_HEADER_ROW, EngineBadge, EngineIcon, ENGINE_IDS, ENGINE_LABELS, ScheduleTaskPopover, type EngineAccentId, type ScheduleTaskParams } from '@cockpit/feature-agent';
-import { Portal, usePanelPortalTarget } from '@cockpit/shared-ui';
+import { Portal, usePanelPortalTarget, useLocalFlag } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
-import { AlarmClock, BrushCleaning, History, Plus, Star } from 'lucide-react';
+import { AlarmClock, BrushCleaning, History, PanelLeftClose, PanelLeftOpen, Plus, Star } from 'lucide-react';
 
 // ============================================
 // Session number: circular shape pairs with the project number while keeping
@@ -220,6 +220,10 @@ interface TabBarProps {
 // two left columns line up by default.
 const LIST_WIDTH_MIN = 320;
 const LIST_WIDTH_MAX = LIST_WIDTH_MIN * 1.5;
+// Folded: a rail one session number wide (TabNumberIcon + row padding).
+const COLLAPSED_WIDTH = 44;
+/** Browser-local: whether the column is folded to its number rail. */
+const TAB_LIST_COLLAPSED = 'cockpit:tab-list-collapsed';
 
 /**
  * The open sessions of this project as a resizable column on the left of the
@@ -260,6 +264,11 @@ export function TabBar({
   const { t } = useTranslation();
   // Dragged width, not persisted — same transient policy as the Explorer tree.
   const [width, setWidth] = useState(LIST_WIDTH_MIN);
+  // Folded to a rail of session numbers, so a narrow window gives the chat the
+  // width; switching sessions still works from the rail. Kept in this browser
+  // and shared by every open project (useLocalFlag).
+  const [collapsed, setCollapsed] = useLocalFlag(TAB_LIST_COLLAPSED);
+  const toggleCollapsed = useCallback(() => setCollapsed(!collapsed), [collapsed, setCollapsed]);
   const resizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const panelTarget = usePanelPortalTarget();
@@ -298,23 +307,34 @@ export function TabBar({
   }, []);
 
   return (
-    <div ref={listRef} className="relative flex-shrink-0 h-full flex flex-col border-r border-border bg-card" style={{ width }}>
+    <div ref={listRef} className="relative flex-shrink-0 h-full flex flex-col border-r border-border bg-card" style={{ width: collapsed ? COLLAPSED_WIDTH : width }}>
       {/* Divider — 5px hit area centred on the right border, drag to resize */}
-      <div
+      {!collapsed && <div
         onPointerDown={handleResizeStart}
         onPointerMove={handleResizeMove}
         onPointerUp={handleResizeEnd}
         onPointerCancel={handleResizeEnd}
-        className="absolute inset-y-0 -right-[3px] w-[5px] z-10 cursor-col-resize group"
+        className="absolute inset-y-0 -right-[3px] w-[5px] z-10 cursor-col-resize group touch:hidden"
       >
         <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-px group-hover:bg-brand transition-colors" />
-      </div>
+      </div>}
       {/* Action row — layout controls only; the actions that ADD rows sit at the
           end of the list below, where the new row will land. Same declared
           height as the chat column's header beside it, so the two bottom
           borders form one line (see columnHeaderRow.ts). The inner wrapper
           keeps this row's tighter gap instead of the shared one. */}
-      <div className={`${COLUMN_HEADER_ROW} px-2`}>
+      <div className={`${COLUMN_HEADER_ROW} ${collapsed ? 'justify-center' : 'px-2'}`}>
+        {collapsed ? (
+          <button
+            onClick={toggleCollapsed}
+            className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-hover rounded transition-colors"
+            title={t('tabBar.expandList')}
+            aria-label={t('tabBar.expandList')}
+            aria-expanded={false}
+          >
+            <PanelLeftOpen className="w-4 h-4" />
+          </button>
+        ) : (
         <div className="flex-1 min-w-0 flex items-center gap-0.5">
           {/* Column title, so the bar is not just two icons floating right. */}
           <span className="pl-1 text-sm font-medium text-foreground truncate">
@@ -341,11 +361,21 @@ export function TabBar({
               </button>
             </>
           )}
+          <button
+            onClick={toggleCollapsed}
+            className={`${onCloseAllTabs ? '' : 'ml-auto '}flex-shrink-0 p-1.5 text-muted-foreground hover:text-foreground hover:bg-hover rounded transition-colors`}
+            title={t('tabBar.collapseList')}
+            aria-label={t('tabBar.collapseList')}
+            aria-expanded
+          >
+            <PanelLeftClose className="w-4 h-4" />
+          </button>
         </div>
+        )}
       </div>
 
       {/* Open sessions */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-1.5 space-y-0.5">
+      <div className={`flex-1 min-h-0 overflow-y-auto ${collapsed ? 'p-1' : 'p-1.5'} space-y-0.5`}>
         {/* Cached labels arrive with the restored rows; refresh never hides them. */}
         {tabs.map((tab, index) => {
           const isActive = tab.id === selectedTabId;
@@ -356,6 +386,32 @@ export function TabBar({
             : unreadTabs.has(tab.id) && !isActive
               ? 'unread'
               : 'normal';
+          if (collapsed) {
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => onSwitchTab(tab.id)}
+                data-tooltip={tab.title}
+                aria-label={tab.title}
+                aria-current={isActive ? 'true' : undefined}
+                className={`flex w-full items-center justify-center py-1.5 rounded-md transition-colors ${
+                  isActive ? 'bg-brand/10' : isVisible ? 'bg-secondary/60' : 'hover:bg-hover'
+                }`}
+              >
+                <span className="h-4 w-4">
+                  <TabNumberIcon
+                    number={index + 1}
+                    status={status}
+                    statusLabel={status === 'loading' ? t('sessions.running') : status === 'unread' ? t('sessions.done') : undefined}
+                    isActive={isActive}
+                    pinned={pinned}
+                    bot={tab.bot}
+                  />
+                </span>
+              </button>
+            );
+          }
           return (
             <div
               key={tab.id}
@@ -396,7 +452,7 @@ export function TabBar({
               {onTogglePin && tab.sessionId && (
                 <button
                   onClick={(e) => { e.stopPropagation(); onTogglePin(tab.id); }}
-                  className={`hidden group-hover:flex group-focus-within:flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-muted ${pinned ? 'text-amber-9' : 'text-muted-foreground hover:text-amber-9'}`}
+                  className={`hidden group-hover:flex touch:flex group-focus-within:flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-muted ${pinned ? 'text-amber-9' : 'text-muted-foreground hover:text-amber-9'}`}
                   data-tooltip={t(pinned ? 'sessions.removeFavorite' : 'sessions.addFavorite')}
                   aria-label={t(pinned ? 'sessions.removeFavorite' : 'sessions.addFavorite')}
                   aria-pressed={pinned}
@@ -410,7 +466,7 @@ export function TabBar({
                   // this click would toggle it — that reopened it.
                   onMouseDown={(e) => e.stopPropagation()}
                   onClick={(e) => { e.stopPropagation(); toggleScheduler(tab.id, e.currentTarget.closest('[draggable]') as HTMLElement); }}
-                  className={`${scheduling?.tabId === tab.id ? 'flex text-brand bg-brand/10' : 'hidden group-hover:flex group-focus-within:flex text-muted-foreground hover:text-foreground hover:bg-muted'} h-5 w-5 shrink-0 items-center justify-center rounded`}
+                  className={`${scheduling?.tabId === tab.id ? 'flex text-brand bg-brand/10' : 'hidden group-hover:flex touch:flex group-focus-within:flex text-muted-foreground hover:text-foreground hover:bg-muted'} h-5 w-5 shrink-0 items-center justify-center rounded`}
                   data-tooltip={t('chat.scheduledTasks')}
                   aria-label={t('chat.scheduledTasks')}
                 >
@@ -422,7 +478,7 @@ export function TabBar({
               {/* Engine and close share one trailing slot. Status belongs to the
                   session number, so engine identity stays visible. */}
               <span className="relative h-4 w-4 shrink-0">
-                <span className="absolute inset-0 inline-flex items-center justify-center transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
+                <span className="absolute inset-0 inline-flex items-center justify-center transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 touch:opacity-0">
                   <EngineBadge engine={tab.engine} size="sm" />
                 </span>
                 <button
@@ -430,7 +486,7 @@ export function TabBar({
                     e.stopPropagation();
                     onCloseTab(tab.id);
                   }}
-                  className="absolute inset-0 flex items-center justify-center rounded opacity-0 transition-opacity hover:bg-muted group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  className="absolute inset-0 flex items-center justify-center rounded opacity-0 transition-opacity hover:bg-muted group-hover:opacity-100 touch:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                   data-tooltip={t('tabBar.closeTab')}
                   aria-label={t('tabBar.closeTab')}
                 >
@@ -446,7 +502,7 @@ export function TabBar({
             a project is open). Right under the last row, so it follows the list
             and the new session appears where the button was. Clock, not a chat
             bubble — every row here is a conversation already. */}
-        <div className="flex items-center justify-center gap-1 pt-1">
+        <div className={`flex items-center justify-center gap-1 pt-1 ${collapsed ? 'flex-col' : ''}`}>
           <NewTabButton onNewTab={onNewTab} onNewCodexTab={onNewCodexTab} onNewGrokTab={onNewGrokTab} onNewKimiTab={onNewKimiTab} onNewGlmTab={onNewGlmTab} onNewOllamaTab={onNewOllamaTab} onNewDeepseekTab={onNewDeepseekTab} />
           {onOpenProjectSessions && (
             <button

@@ -295,7 +295,7 @@ function CopyCodeButton({ code }: { code: string }) {
       onClick={handleClick}
       title={copied ? 'Copied' : 'Copy'}
       aria-label="Copy code"
-      className="absolute top-2 right-2 p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-foreground/10 opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"
+      className="absolute top-2 right-2 p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-foreground/10 opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100 touch:opacity-100 transition-opacity"
     >
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         {copied ? (

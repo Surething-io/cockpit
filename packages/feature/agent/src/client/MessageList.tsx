@@ -1268,7 +1268,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
                     }`}
                   />
                 </button>
-                <div className="pointer-events-none absolute right-8 top-1/2 hidden w-72 -translate-y-1/2 rounded-xl border border-border bg-card px-3 py-2.5 text-left shadow-lv2 group-hover:block group-focus-within:block">
+                <div className="pointer-events-none absolute right-8 top-1/2 hidden w-72 -translate-y-1/2 rounded-xl border border-border bg-card px-3 py-2.5 text-left shadow-lv2 group-hover:block touch:hidden group-focus-within:block">
                   <div className="line-clamp-4 text-sm leading-5 text-foreground">
                     {preview}
                   </div>

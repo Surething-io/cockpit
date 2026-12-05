@@ -142,7 +142,7 @@ function SessionToastCard({
         REPLACES the opaque `bg-popover` and makes the whole toast see-through
         (the sidebar menu underneath bleeds right through it).
       */}
-      <div className="pointer-events-none absolute inset-0 rounded-lg bg-hover opacity-0 group-hover:opacity-100 transition-opacity" />
+      <div className="pointer-events-none absolute inset-0 rounded-lg bg-hover opacity-0 group-hover:opacity-100 touch:opacity-0 transition-opacity" />
       <div className="relative flex items-start gap-2">
         {/* Completion icon */}
         <svg className="w-4 h-4 text-green-9 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">

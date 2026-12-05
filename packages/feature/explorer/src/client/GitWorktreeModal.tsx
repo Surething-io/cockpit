@@ -270,7 +270,7 @@ export function GitWorktreeModal({
       onClick={onClose}
     >
       <div
-        className="bg-card rounded-lg shadow-lv3 w-[480px] max-h-[80vh] flex flex-col"
+        className="bg-card rounded-lg shadow-lv3 w-[480px] max-h-[80dvh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -327,7 +327,7 @@ export function GitWorktreeModal({
                         )}
                       </div>
                       {/* Action buttons */}
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 touch:opacity-100 transition-opacity">
                         {/* Lock/unlock (non-current only) */}
                         {!isCurrent && (
                           <>

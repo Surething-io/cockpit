@@ -147,7 +147,7 @@ function ImageModal({ image, onClose }: ImageModalProps) {
       <img
         src={src}
         alt={t('chat.imagePreview')}
-        className="max-w-[90vw] max-h-[90vh] object-contain"
+        className="max-w-[90vw] max-h-[90dvh] object-contain"
         onClick={(e) => e.stopPropagation()}
       />
     </div>
@@ -227,7 +227,7 @@ function ImageFilePreviewModal({ filePath, cwd, sessionId, onClose }: { filePath
           key={`${source}:${attempt}`}
           src={src}
           alt={filePath.split('/').pop()}
-          className="max-w-[90vw] max-h-[90vh] object-contain"
+          className="max-w-[90vw] max-h-[90dvh] object-contain"
           onClick={(e) => e.stopPropagation()}
           onError={() => {
             if (source === 'file' && sessionSrc) setSource('session');
@@ -987,7 +987,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
               onClick={() => setShowEventDetail(false)}
             >
               <div
-                className="bg-card shadow-lv3 w-full max-w-4xl max-h-[80vh] rounded-lg flex flex-col overflow-hidden"
+                className="bg-card shadow-lv3 w-full max-w-4xl max-h-[80dvh] rounded-lg flex flex-col overflow-hidden"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex items-center justify-between px-4 py-2 border-b border-border flex-shrink-0">
@@ -1417,7 +1417,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
             phone UI (/m) could never reach copy / fork / delete at all. */}
         {(timeStr || message.content || canFork || canDeleteTurn) && (
           <div
-            className={`flex items-center gap-1 mt-0.5 px-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity ${
+            className={`flex items-center gap-1 mt-0.5 px-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 touch:opacity-100 transition-opacity ${
               isUser ? 'flex-row-reverse' : ''
             }`}
           >

@@ -1,6 +1,7 @@
 'use client';
 
 import { useTranslation } from 'react-i18next';
+import { UseMobileButton } from './UseMobileButton';
 
 /**
  * Shown when no project is open yet.
@@ -21,7 +22,10 @@ export function EmptyState({ onBrowseProjects }: EmptyStateProps) {
   const { t } = useTranslation();
 
   return (
-    <div className="flex-1 flex flex-col items-center justify-center gap-5 bg-card">
+    <div className="relative flex-1 flex flex-col items-center justify-center gap-5 bg-card">
+      {/* No project is open, so no project page carries the way back to the
+          phone UI: this view offers the same floating bubble itself. */}
+      <UseMobileButton />
       <svg
         className="w-14 h-14 text-muted-foreground/40"
         fill="none"

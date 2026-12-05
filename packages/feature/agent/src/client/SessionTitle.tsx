@@ -157,7 +157,7 @@ export function SessionTitle({ cwd, sessionId, title, titleRevision, initialTitl
 
   return <>
     <span className="truncate min-w-0" data-tooltip={display}>{display}</span>
-    {editable && cwd && sessionId && <button type="button" className="shrink-0 p-0.5 rounded text-muted-foreground opacity-0 pointer-events-none group-hover/session-title:opacity-100 group-hover/session-title:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto hover:text-foreground hover:bg-hover transition-opacity" aria-label={t('sessions.editTitle')} onClick={(e) => { e.stopPropagation(); setValue(display); setOpen(true); }} onDoubleClick={(e) => e.stopPropagation()}><Pencil className="w-3 h-3" /></button>}
+    {editable && cwd && sessionId && <button type="button" className="shrink-0 p-0.5 rounded text-muted-foreground opacity-0 pointer-events-none group-hover/session-title:opacity-100 touch:opacity-100 touch:pointer-events-auto group-hover/session-title:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto hover:text-foreground hover:bg-hover transition-opacity" aria-label={t('sessions.editTitle')} onClick={(e) => { e.stopPropagation(); setValue(display); setOpen(true); }} onDoubleClick={(e) => e.stopPropagation()}><Pencil className="w-3 h-3" /></button>}
     {open && createPortal(<div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/40 p-4" onClick={(e) => {
       e.stopPropagation();
       // A click on the backdrop itself (not inside the dialog) dismisses it, like Escape —

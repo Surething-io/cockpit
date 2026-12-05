@@ -41,7 +41,7 @@ export function TextPreviewModal({ filePath, content, onClose }: {
       >
         <div
           ref={setContainer}
-          className="bg-card shadow-lv3 w-full h-full rounded-none md:max-w-[90%] md:h-[90vh] md:rounded-lg flex flex-col relative overflow-hidden"
+          className="bg-card shadow-lv3 w-full h-full rounded-none md:max-w-[90%] md:h-[90dvh] md:rounded-lg flex flex-col relative overflow-hidden"
           onClick={(event) => event.stopPropagation()}
         >
           <div className="flex items-center justify-between gap-3 px-4 py-2 border-b border-border flex-shrink-0">

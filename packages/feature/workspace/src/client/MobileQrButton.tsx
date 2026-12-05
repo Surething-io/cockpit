@@ -5,7 +5,7 @@ import { Copy, QrCode } from 'lucide-react';
 import { Effect } from 'effect';
 import { useTranslation } from 'react-i18next';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
-import { copyTextToClipboard, toast } from '@cockpit/shared-ui';
+import { copyTextToClipboard, toast, useLayoutMode, useTouchScreen } from '@cockpit/shared-ui';
 import { loadMobileLinkToken, renderQrSvg } from './effect/workspaceClient';
 import { buildMobileUrl, isLoopbackHostname } from './mobileLink';
 import { useIpDirectStatus, useTailscaleStatus } from './useRemoteAccessStatus';
@@ -27,6 +27,12 @@ type QrState =
  */
 export function MobileQrButton({ cwd, sessionId }: MobileQrButtonProps) {
   const { t } = useTranslation();
+  // Already on the phone (a narrow window or a touch screen showing the desktop
+  // UI): a code to scan with a phone is pointless there; UseMobileButton is the
+  // way to /m instead.
+  const compact = useLayoutMode() === 'compact';
+  const touch = useTouchScreen();
+  const onPhone = compact || touch;
   const [location, setLocation] = useState<{ local: boolean; origin: string }>();
   const { status } = useIpDirectStatus(location?.local === true);
   const { status: tailscale } = useTailscaleStatus(location?.local === true);
@@ -89,7 +95,7 @@ export function MobileQrButton({ cwd, sessionId }: MobileQrButtonProps) {
     toast(t(exit._tag === 'Success' ? 'toast.linkCopied' : 'common.copyFailed'));
   }, [t]);
 
-  if (!origin) return null;
+  if (!origin || onPhone) return null;
 
   return (
     <div className="relative" ref={containerRef}>

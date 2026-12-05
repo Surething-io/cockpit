@@ -141,7 +141,7 @@ export function WorkflowRunModal({ cwd, sessionId, runId, isRunning, onClose }: 
         onClick={onClose}
       >
         <div
-          className="bg-card rounded-lg shadow-lv3 w-full max-w-[90%] h-[90vh] flex flex-col"
+          className="bg-card rounded-lg shadow-lv3 w-full max-w-[90%] h-[90dvh] flex flex-col"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Header */}

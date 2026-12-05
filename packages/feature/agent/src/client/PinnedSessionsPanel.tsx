@@ -244,7 +244,7 @@ export function PinnedSessionsPanel({
               bot={info?.bot}
             />
             {/* Hover action buttons */}
-            <div className="flex-shrink-0 hidden group-hover:flex items-center gap-0.5">
+            <div className="flex-shrink-0 hidden group-hover:flex touch:flex items-center gap-0.5">
                 {/* Unfavorite */}
                 <button
                   onClick={(e) => { e.stopPropagation(); onUnpin(session.sessionId); }}

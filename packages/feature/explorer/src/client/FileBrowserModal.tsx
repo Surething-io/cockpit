@@ -1617,7 +1617,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                                   e.stopPropagation();
                                   gitStatus.handleUnstageFiles(files.map(f => f.path));
                                 }}
-                                className="hidden group-hover:block p-0.5 text-amber-11 hover:text-amber-10 hover:bg-amber-9/10 dark:hover:bg-amber-9/20 rounded transition-colors"
+                                className="hidden group-hover:block touch:block p-0.5 text-amber-11 hover:text-amber-10 hover:bg-amber-9/10 dark:hover:bg-amber-9/20 rounded transition-colors"
                                 title={t('fileBrowser.unstageNFiles', { count: files.length })}
                               >
                                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1632,7 +1632,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                                 e.stopPropagation();
                                 gitStatus.handleUnstage(node.path);
                               }}
-                              className="hidden group-hover:block p-0.5 text-amber-11 hover:text-amber-10 hover:bg-amber-9/10 dark:hover:bg-amber-9/20 rounded transition-colors"
+                              className="hidden group-hover:block touch:block p-0.5 text-amber-11 hover:text-amber-10 hover:bg-amber-9/10 dark:hover:bg-amber-9/20 rounded transition-colors"
                               title={t('fileBrowser.unstageFile')}
                             >
                               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1692,7 +1692,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                             if (files.length === 0) return null;
                             const fileObjects = files.map(f => f.file as GitFileStatus).filter(Boolean);
                             return (
-                              <div className="hidden group-hover:flex items-center gap-0.5">
+                              <div className="hidden group-hover:flex touch:flex items-center gap-0.5">
                                 <button
                                   onClick={(e) => {
                                     e.stopPropagation();
@@ -1722,7 +1722,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                           }
                           if (!node.file) return null;
                           return (
-                            <div className="hidden group-hover:flex items-center gap-0.5">
+                            <div className="hidden group-hover:flex touch:flex items-center gap-0.5">
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -1868,7 +1868,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
             onPointerMove={handleTreeResizeMove}
             onPointerUp={handleTreeResizeEnd}
             onPointerCancel={handleTreeResizeEnd}
-            className="w-[5px] flex-shrink-0 relative cursor-col-resize group"
+            className="w-[5px] flex-shrink-0 relative cursor-col-resize group touch:hidden"
           >
             <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-px bg-border group-hover:bg-brand transition-colors" />
           </div>

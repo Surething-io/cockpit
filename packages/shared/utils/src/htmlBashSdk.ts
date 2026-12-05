@@ -617,7 +617,7 @@ const SDK_SOURCE = `
     auditPanel = document.createElement('div');
     // z-index one below the dock, so the panel can never bury its own toggle.
     auditPanel.style.cssText = 'position:fixed;z-index:2147483646;width:380px;' +
-      'max-width:calc(100vw - 76px);max-height:60vh;display:none;flex-direction:column;' +
+      'max-width:calc(100vw - 76px);max-height:60dvh;display:none;flex-direction:column;' +
       'background:var(--cpk-bg);color:var(--cpk-fg);border:1px solid var(--cpk-bd);' +
       'border-radius:10px;box-shadow:var(--cpk-shadow);overflow:hidden;' +
       'font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif';

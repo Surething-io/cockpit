@@ -326,7 +326,7 @@ const rowClass = (isDragging: boolean, isDragOver: boolean) =>
   } ${isDragOver ? 'border-t-2 border-brand' : ''}`;
 
 const iconButtonClass =
-  'p-1 text-muted-foreground hover:text-foreground rounded opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0';
+  'p-1 text-muted-foreground hover:text-foreground rounded opacity-0 group-hover:opacity-100 touch:opacity-100 transition-opacity flex-shrink-0';
 
 /** One instruction row. Used at root and inside a flyout — same markup, same handlers. */
 const InstructionRow = memo(function InstructionRow({
@@ -368,7 +368,7 @@ const InstructionRow = memo(function InstructionRow({
       onDragEnd={management ? onDragEnd : undefined}
       className={rowClass(isDragging, isDragOver)}
     >
-      {management && <GripVertical className="w-3 h-3 flex-shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity cursor-grab" />}
+      {management && <GripVertical className="w-3 h-3 flex-shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 touch:opacity-0 transition-opacity cursor-grab" />}
       {/* Tooltip wraps only this button, not the whole row. TooltipProvider
           resolves it by walking UP the parent chain, so hosting it on the row
           would make hovering the icon buttons below surface the instruction tooltip
@@ -482,7 +482,7 @@ const GroupRow = memo(function GroupRow({
       onMouseLeave={() => { if (!isDragActive) onHoverClose(); }}
       className={`${rowClass(isDragging, isDragOver)} ${isOpen ? 'bg-hover' : ''}`}
     >
-      {management && <GripVertical className="w-3 h-3 flex-shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity cursor-grab" />}
+      {management && <GripVertical className="w-3 h-3 flex-shrink-0 text-muted-foreground opacity-0 group-hover:opacity-100 touch:opacity-0 transition-opacity cursor-grab" />}
       <button
         type="button"
         onClick={() => { const r = rect(); if (r) onToggle(group.id, r); }}
@@ -1205,7 +1205,7 @@ export function QuickInstructionsPopover({ cwd, anchorRef, onClose, onSelect, on
 
   return (
     <>
-      <div ref={popoverRef} className="absolute bottom-full left-0 mb-2 w-80 max-w-[calc(100vw-1.5rem)] bg-popover border border-border rounded-lg shadow-lv2 z-50 max-h-[70vh] overflow-y-auto">
+      <div ref={popoverRef} className="absolute bottom-full left-0 mb-2 w-80 max-w-[calc(100vw-1.5rem)] bg-popover border border-border rounded-lg shadow-lv2 z-50 max-h-[70dvh] overflow-y-auto">
         <InstructionSection
           label={t('chat.globalInstructions')}
           nodes={globalNodes}

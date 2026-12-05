@@ -695,6 +695,8 @@
     "placeholderRunning": "生成中... 回车即发送，会在当前回复的下一步插入（ESC 停止）",
     "stopRun": "停止生成（ESC）",
     "pinnedInstructions": "置顶指令",
+    "hidePinnedInstructions": "收起置顶指令",
+    "showPinnedInstructions": "展开 {{count}} 条置顶指令",
     "imageSizeLimit": "图片大小超过限制（最大 5MB），当前大小: {{size}}MB",
     "viewGitChanges": "查看 Git 变更",
     "viewAllComments": "查看所有评论",
@@ -1351,6 +1353,8 @@
   "tabBar": {
     "closeTab": "关闭会话",
     "closeAll": "关闭所有会话",
+    "collapseList": "收起会话列表",
+    "expandList": "展开会话列表",
     "newTab": "新会话"
   },
   "tabManagerTopBar": {

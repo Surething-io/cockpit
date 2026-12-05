@@ -1,40 +1,42 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Smartphone } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-
-// Same breakpoint boot.js uses to send narrow viewports to /m.
-const NARROW_QUERY = '(max-width: 767px)';
+import { useLayoutMode, useTouchScreen } from '@cockpit/shared-ui';
 
 /**
- * Way back to the mobile route for a narrow window showing the desktop
- * workspace — reached through /m's "Desktop" action, which also stops boot.js
- * from redirecting here. Landing on /m clears that choice (see boot.js).
- * The current query carries cwd + sessionId, which /m opens directly.
+ * Way back to the phone UI from the desktop workspace — which a phone reaches
+ * through /m's "Desktop" action (that also stops boot.js from redirecting
+ * here; landing on /m clears the choice again, see boot.js).
+ *
+ * A floating bubble in the top-right corner, mounted at the root of the
+ * project page (TabManager) — so it is there wherever the desktop UI is, inside
+ * the workspace shell and on a /project page opened on its own (a session
+ * link) — and by the empty workspace when no project is open. Outside the
+ * swipeable panels on purpose: they move by `transform`, which would make a
+ * `position: fixed` child scroll with a panel instead of staying in the corner.
+ * Offered on a narrow window or any touch screen — a foldable or a tablet is
+ * often wider than the compact breakpoint. It lands on the /m session list
+ * (not the open session: the list is where a phone starts) and navigates the
+ * whole window, not just this project's iframe.
  */
 export function UseMobileButton() {
   const { t } = useTranslation();
-  const [narrow, setNarrow] = useState(false);
+  const compact = useLayoutMode() === 'compact';
+  const touch = useTouchScreen();
+  if (!compact && !touch) return null;
 
-  useEffect(() => {
-    const mql = window.matchMedia(NARROW_QUERY);
-    const sync = () => setNarrow(mql.matches);
-    sync();
-    mql.addEventListener('change', sync);
-    return () => mql.removeEventListener('change', sync);
-  }, []);
-
-  if (!narrow) return null;
-
+  const open = () => (window.top ?? window).location.assign('/m');
   return (
     <button
       type="button"
-      onClick={() => window.location.assign('/m' + window.location.search)}
-      className="fixed bottom-4 right-4 z-40 flex items-center gap-1.5 rounded-full border border-border bg-popover px-3 py-2 text-sm text-foreground shadow-lv2 active:bg-active"
+      onClick={open}
+      title={t('mobile.useMobile')}
+      aria-label={t('mobile.useMobile')}
+      className="fixed right-2 top-[max(0.5rem,env(safe-area-inset-top))] z-50 flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card/90 text-brand shadow-lv2 backdrop-blur transition-colors hover:bg-hover active:bg-active"
     >
-      <Smartphone className="h-4 w-4" />
-      {t('mobile.useMobile')}
+      <Smartphone className="h-5 w-5" />
     </button>
   );
 }

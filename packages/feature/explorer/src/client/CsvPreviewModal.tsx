@@ -35,7 +35,7 @@ export function CsvPreviewModal({ filePath, content, onClose, zClassName = 'z-50
         onClick={onClose}
       >
         <div
-          className="bg-card shadow-lv3 w-full h-full rounded-none md:max-w-[90%] md:h-[90vh] md:rounded-lg flex flex-col relative overflow-hidden"
+          className="bg-card shadow-lv3 w-full h-full rounded-none md:max-w-[90%] md:h-[90dvh] md:rounded-lg flex flex-col relative overflow-hidden"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-center justify-between gap-3 px-4 py-2 border-b border-border flex-shrink-0">

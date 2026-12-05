@@ -76,7 +76,7 @@ export function TodoViewerModal({ toolCall, onClose }: TodoViewerModalProps) {
         </div>
 
         {/* Todo list */}
-        <div className="px-4 py-3 space-y-1 max-h-[60vh] overflow-y-auto">
+        <div className="px-4 py-3 space-y-1 max-h-[60dvh] overflow-y-auto">
           {todos.map((todo, i) => (
             <div
               key={i}

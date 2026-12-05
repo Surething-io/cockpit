@@ -222,7 +222,7 @@ export function DirectoryPane({ endpoint, id, entryFile, title, actions, onClose
               onPointerMove={onResizeMove}
               onPointerUp={onResizeEnd}
               onPointerCancel={onResizeEnd}
-              className="w-[5px] flex-shrink-0 relative cursor-col-resize group"
+              className="w-[5px] flex-shrink-0 relative cursor-col-resize group touch:hidden"
             >
               <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-px bg-border group-hover:bg-brand transition-colors" />
             </div>

@@ -42,7 +42,7 @@ export function MdPreviewModal({ filePath, content, cwd, onClose, zClassName = '
       >
         <div
           ref={setContainer}
-          className="bg-card shadow-lv3 w-full h-full rounded-none md:max-w-[90%] md:h-[90vh] md:rounded-lg flex flex-col relative"
+          className="bg-card shadow-lv3 w-full h-full rounded-none md:max-w-[90%] md:h-[90dvh] md:rounded-lg flex flex-col relative"
           onClick={(e) => e.stopPropagation()}
         >
           <MenuContainerProvider container={container}>

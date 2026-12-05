@@ -147,7 +147,7 @@ export function QuickCommandsPopover({ cwd, show, onClose, onExecute, onAddPlugi
 
   return (
     <>
-      <div ref={ref} className="absolute bottom-full left-0 mb-2 w-72 bg-popover border border-border rounded-lg shadow-lv2 z-50 max-h-[70vh] overflow-y-auto">
+      <div ref={ref} className="absolute bottom-full left-0 mb-2 w-72 bg-popover border border-border rounded-lg shadow-lv2 z-50 max-h-[70dvh] overflow-y-auto">
         <CommandSection
           label={t('console.globalCommands')}
           commands={globalCommands}

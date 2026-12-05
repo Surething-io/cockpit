@@ -304,7 +304,7 @@ export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, o
         <span className="text-sm font-medium">{isEdit ? t('scheduledTasks.editTask') : t('scheduledTasks.createTask')}</span>
       </div>
 
-      <div className="p-4 space-y-4 max-h-[min(52rem,calc(100vh-3rem))] overflow-y-auto">
+      <div className="p-4 space-y-4 max-h-[min(52rem,calc(100dvh-3rem))] overflow-y-auto">
         {/* Task source — message or file, never both */}
         <div>
           <div className="flex gap-1 mb-1.5">

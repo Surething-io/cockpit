@@ -38,6 +38,15 @@ export interface PaneLayout {
   split: boolean;
   /** flex `order` for the diff column: past every pane, so it is always last. */
   diffOrder: number;
+  /**
+   * Chats that keep their live role (Chat `isActive`: it reports "cannot take a
+   * message" to ChatContext, routes external messages, navigates). A diff only
+   * covers the split for a while, so both chats stay active — `paneTabIds`
+   * itself, as before. A compact window has room for one chat: the hidden one
+   * must not keep the shown one from sending. The SAME array as `paneTabIds`
+   * unless compact, for the same memo reason as `panes`.
+   */
+  activeTabs: readonly string[];
 }
 
 /**
@@ -61,14 +70,19 @@ export function paneLayout(
   activePane: number,
   activeTabId: string,
   diffOpen: boolean,
+  // A phone-width window (useLayoutMode) has room for one chat. Like the diff
+  // column, it hides the split by derivation, so widening the window restores it.
+  compact = false,
 ): PaneLayout {
-  const panes = diffOpen ? [activeTabId] : paneTabIds;
+  const single = diffOpen || compact;
+  const panes = single ? [diffOpen ? activeTabId : paneTabIds[activePane] ?? activeTabId] : paneTabIds;
   return {
     panes,
-    activePane: diffOpen ? 0 : activePane,
+    activePane: single ? 0 : activePane,
     row: panes.length > 1 || diffOpen,
     split: panes.length > 1,
     diffOrder: panes.length,
+    activeTabs: compact ? panes : paneTabIds,
   };
 }
 

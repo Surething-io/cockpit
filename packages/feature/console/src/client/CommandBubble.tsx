@@ -657,7 +657,7 @@ export const CommandBubble = memo(function CommandBubble({
               )}
               {!isRunning && onRerun && (
                 <div
-                  className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                  className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 touch:opacity-100 transition-opacity cursor-pointer"
                   onClick={(e) => { e.stopPropagation(); onRerun(); }}
                 >
                   {/* The inverted-overlay token, not the repo's one stray

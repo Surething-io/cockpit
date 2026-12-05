@@ -656,7 +656,7 @@ export function TokenStatsModal({ isOpen, onClose }: TokenStatsModalProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <div className="absolute inset-0 bg-scrim" onClick={onClose} />
-      <div className="relative bg-card rounded-xl shadow-lv3 w-full max-w-4xl mx-4 max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="relative bg-card rounded-xl shadow-lv3 w-full max-w-4xl mx-4 max-h-[90dvh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-3 border-b border-border flex-shrink-0">
           <div className="flex items-center gap-3">

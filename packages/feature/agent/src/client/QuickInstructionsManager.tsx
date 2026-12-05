@@ -51,7 +51,7 @@ export function QuickInstructionsManager({
           role="dialog"
           aria-modal="true"
           aria-label={title}
-          className="w-full max-w-4xl max-h-[90vh] bg-card border border-border rounded-xl shadow-lv3 flex flex-col"
+          className="w-full max-w-4xl max-h-[90dvh] bg-card border border-border rounded-xl shadow-lv3 flex flex-col"
         >
           <header className="flex items-center justify-between px-4 py-3 border-b border-border">
             <div>
@@ -80,7 +80,7 @@ export function QuickInstructionsManager({
               placeholder={t('chat.quickInstructionsMarkdownPlaceholder')}
               rows={24}
               spellCheck={false}
-              className="w-full h-[60vh] min-h-80 max-h-[70vh] resize-y overflow-x-auto whitespace-pre px-3 py-2 text-sm font-mono leading-6 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:border-brand"
+              className="w-full h-[60dvh] min-h-80 max-h-[70dvh] resize-y overflow-x-auto whitespace-pre px-3 py-2 text-sm font-mono leading-6 bg-background border border-border rounded-lg text-foreground focus:outline-none focus:border-brand"
             />
           </div>
 

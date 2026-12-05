@@ -75,7 +75,7 @@ export function AliasManager({ onClose, onSave }: AliasManagerProps) {
 
   return (
     <div className="absolute inset-0 bg-scrim flex items-center justify-center z-50">
-      <div className="bg-background border border-border rounded-lg shadow-lv3 w-full max-w-2xl max-h-[80vh] flex flex-col m-4">
+      <div className="bg-background border border-border rounded-lg shadow-lv3 w-full max-w-2xl max-h-[80dvh] flex flex-col m-4">
         {/* Title bar */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-border">
           <div>
@@ -128,7 +128,7 @@ export function AliasManager({ onClose, onSave }: AliasManagerProps) {
                   </div>
                   <button
                     onClick={() => handleDelete(alias)}
-                    className="p-2 rounded-lg text-destructive hover:bg-destructive/10 transition-colors opacity-0 group-hover:opacity-100"
+                    className="p-2 rounded-lg text-destructive hover:bg-destructive/10 transition-colors opacity-0 group-hover:opacity-100 touch:opacity-100"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>

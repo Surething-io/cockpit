@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { TabInfo } from './useTabState';
-import { ViewSwitcherBar } from '@cockpit/shared-ui';
+import { ViewSwitcherBar, useLayoutMode, useTouchScreen } from '@cockpit/shared-ui';
 import { toast } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
 import { publishTopic } from '@cockpit/effect-react';
@@ -227,6 +227,11 @@ export function TabManagerTopBar({
   onBranchSwitched,
 }: TabManagerTopBarProps) {
   const { t } = useTranslation();
+  // On a phone (narrow window or touch screen) the desktop-only actions go:
+  // VS Code / Cursor open on the server machine, not on the phone in hand.
+  const compact = useLayoutMode() === 'compact';
+  const touch = useTouchScreen();
+  const onPhone = compact || touch;
   // Null (button hidden) until the tab has a session id. `engine` may still be
   // undefined here — a tab reopened from the session list resolves it one
   // round-trip later; buildResumeCommand reads that as claude, same as the rest
@@ -319,7 +324,8 @@ export function TabManagerTopBar({
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
             </svg>
           </button>
-          {/* Open in VS Code button */}
+          {/* Open in VS Code / Cursor — desktop editors, so not on a phone */}
+          {!onPhone && <>
           <button
             onClick={() => {
               if (activeTab?.cwd) {
@@ -333,7 +339,6 @@ export function TabManagerTopBar({
           >
             <VisualStudioCodeIcon className="w-4 h-4" />
           </button>
-          {/* Open in Cursor button */}
           <button
             onClick={() => {
               if (activeTab?.cwd) {
@@ -347,6 +352,7 @@ export function TabManagerTopBar({
           >
             <CursorIcon className="w-4 h-4" />
           </button>
+          </>}
           {/* Copy resume command button — engine-specific, see buildResumeCommand */}
           {resumeCommand && (
             <button

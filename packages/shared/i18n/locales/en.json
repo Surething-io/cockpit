@@ -699,6 +699,8 @@
     "placeholderRunning": "Generating... Enter sends now: it joins the current reply at its next step (ESC to stop)",
     "stopRun": "Stop generating (ESC)",
     "pinnedInstructions": "Pinned instructions",
+    "hidePinnedInstructions": "Hide pinned instructions",
+    "showPinnedInstructions": "Show {{count}} pinned instructions",
     "imageSizeLimit": "Image size exceeds limit (max 5MB), current: {{size}}MB",
     "viewGitChanges": "View Git changes",
     "viewAllComments": "View all comments",
@@ -1355,6 +1357,8 @@
   "tabBar": {
     "closeTab": "Close session",
     "closeAll": "Close all sessions",
+    "collapseList": "Collapse session list",
+    "expandList": "Expand session list",
     "newTab": "New session"
   },
   "tabManagerTopBar": {

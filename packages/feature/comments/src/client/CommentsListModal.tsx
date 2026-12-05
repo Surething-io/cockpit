@@ -223,7 +223,7 @@ export function CommentsListModal({ isOpen, onClose, cwd, onNavigateToComment }:
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl max-h-[80vh] bg-card border border-border rounded-lg shadow-lv3 flex flex-col overflow-hidden"
+        className="w-full max-w-2xl max-h-[80dvh] bg-card border border-border rounded-lg shadow-lv3 flex flex-col overflow-hidden"
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
@@ -324,7 +324,7 @@ export function CommentsListModal({ isOpen, onClose, cwd, onNavigateToComment }:
                               handleCopySingle(comment);
                             }}
                             disabled={copyingId === comment.id}
-                            className="p-1 rounded opacity-0 group-hover:opacity-100 hover:bg-hover text-muted-foreground transition-opacity disabled:opacity-50"
+                            className="p-1 rounded opacity-0 group-hover:opacity-100 touch:opacity-100 hover:bg-hover text-muted-foreground transition-opacity disabled:opacity-50"
                             title={t('common.copy')}
                           >
                             {copyingId === comment.id ? (
@@ -340,7 +340,7 @@ export function CommentsListModal({ isOpen, onClose, cwd, onNavigateToComment }:
                               e.stopPropagation();
                               handleDelete(comment.id);
                             }}
-                            className="p-1 rounded opacity-0 group-hover:opacity-100 hover:bg-hover text-muted-foreground hover:text-red-9 transition-opacity"
+                            className="p-1 rounded opacity-0 group-hover:opacity-100 touch:opacity-100 hover:bg-hover text-muted-foreground hover:text-red-9 transition-opacity"
                             title={t('common.delete')}
                           >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

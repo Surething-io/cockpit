@@ -418,7 +418,7 @@ export function StatusDiffPane({
                       cwd={cwd}
                       path={filePath}
                       className="flex items-center justify-center"
-                      imgClassName="max-w-full max-h-[60vh] object-contain"
+                      imgClassName="max-w-full max-h-[60dvh] object-contain"
                       alt={filePath}
                     />
                   )

@@ -294,7 +294,7 @@ export function RunningTerminalsPanel({ collapsed, currentCwd, projectOrder, onF
             <button
               onClick={(e) => { e.stopPropagation(); setConfirmStopId(term.commandId); }}
               onDoubleClick={(e) => e.stopPropagation()}
-              className="flex-shrink-0 p-0.5 rounded text-muted-foreground hover:text-destructive hover:bg-muted opacity-0 group-hover:opacity-100 transition-opacity"
+              className="flex-shrink-0 p-0.5 rounded text-muted-foreground hover:text-destructive hover:bg-muted opacity-0 group-hover:opacity-100 touch:opacity-100 transition-opacity"
               title={t('runningTerminals.stop')}
               aria-label={t('runningTerminals.stop')}
             >

@@ -10,7 +10,7 @@
  * BOTH layers are portaled to <body> and positioned `fixed`, for two reasons
  * that are both hard blockers rather than preferences:
  *
- *  1. The popover is `max-h-[70vh] overflow-y-auto`. A submenu rendered inside
+ *  1. The popover is `max-h-[70dvh] overflow-y-auto`. A submenu rendered inside
  *     it would be clipped horizontally as well — `overflow-y: auto` forces the
  *     computed `overflow-x` to `auto`, so a child cannot visually escape.
  *  2. SwipeableViewContainer's viewport is `overflow-hidden` at panel width. A

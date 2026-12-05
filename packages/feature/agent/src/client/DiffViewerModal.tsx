@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Effect } from 'effect';
 import { useEffectQuery } from '@cockpit/effect-react';
-import { Portal, blurActiveElement, ChangeClassChip, MenuContainerProvider, ResizableSidebar } from '@cockpit/shared-ui';
+import { Portal, blurActiveElement, ChangeClassChip, MenuContainerProvider, ResizableSidebar, isCompactViewport } from '@cockpit/shared-ui';
 import { classifyPath, classifyFiles, type ChangeClass } from '@cockpit/shared-utils';
 import { relativeToRoot } from '@cockpit/shared-utils/pathWithin';
 import { COLUMN_HEADER_ROW } from './columnHeaderRow';
@@ -618,7 +618,7 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
   // Collapsible left side (commit list + file tree) — defaults open on
   // desktop, collapsed on narrow screens.
   const [showLeft, setShowLeft] = useState(
-    () => typeof window === 'undefined' || window.innerWidth >= 768,
+    () => !isCompactViewport(),
   );
   // 精简/全文 — pane-local, defaults to compact (same as StatusDiffPane).
   const [density, setDensity] = useState<'compact' | 'full'>('compact');
@@ -1093,7 +1093,7 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
                           if (!node.isDirectory && node.file) {
                             setSelectedFilePath((node.file as CallFile).path);
                             // On narrow screens, collapse after picking so the diff gets full width.
-                            if (typeof window !== 'undefined' && window.innerWidth < 768) setShowLeft(false);
+                            if (isCompactViewport()) setShowLeft(false);
                           }
                         }}
                         cwd={cwd || ''}

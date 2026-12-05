@@ -11,7 +11,6 @@ import { TokenStatsModal } from '@cockpit/feature-agent';
 import { NoteModal } from './NoteModal';
 import { SkillsModal } from '@cockpit/feature-skills';
 import { BotsModal } from './BotsModal';
-import { UseMobileButton } from './UseMobileButton';
 import { SessionCompleteToastContainer, showSessionCompleteToast } from '@cockpit/feature-agent';
 import { useEffectQuery } from '@cockpit/effect-react';
 import { browserUuid } from '@cockpit/shared-utils/browserUuid';
@@ -680,7 +679,7 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
   // Wait for initial load to complete
   if (!isLoaded) {
     return (
-      <div className="h-screen flex items-center justify-center bg-card">
+      <div className="h-dvh flex items-center justify-center bg-card">
         <div className="flex items-center gap-2 text-muted-foreground">
           <svg className="animate-spin h-5 w-5" fill="none" viewBox="0 0 24 24">
             <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
@@ -693,7 +692,7 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
   }
 
   return (
-    <div className="h-screen flex bg-background overflow-hidden">
+    <div className="h-dvh flex bg-background overflow-hidden">
       {/* Left project list */}
       <ProjectSidebar
         projects={projects}
@@ -828,7 +827,6 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
       <SessionCompleteToastContainer onNavigate={handleSwitchProject} />
 
       {/* Narrow window: way back to the mobile route */}
-      <UseMobileButton />
     </div>
   );
 }

@@ -1,6 +1,46 @@
 import { describe, it, expect } from 'vitest';
 import { paneLayout, paneClass, maximizedTabId, isChatSurfaceActive } from './paneLayout';
 
+describe('paneLayout — a compact (phone-width) window shows one pane', () => {
+  // Two chats side by side do not fit a narrow window. Like the diff column,
+  // compact HIDES the split by derivation: paneTabIds is untouched, so widening
+  // the window brings the user's split back by itself.
+  it('shows only the focused pane, and says it is not split', () => {
+    const paneTabIds = ['a', 'b'];
+    const l = paneLayout(paneTabIds, 1, 'b', false, true);
+    expect(l.panes).toEqual(['b']);
+    expect(l.activePane).toBe(0);
+    expect(l.split).toBe(false);
+    expect(l.row).toBe(false);
+    expect(paneTabIds).toEqual(['a', 'b']);
+  });
+
+  it('returns the split unchanged once the window is regular again', () => {
+    const paneTabIds = ['a', 'b'];
+    expect(paneLayout(paneTabIds, 1, 'b', false, false).panes).toBe(paneTabIds);
+  });
+
+  it('only the shown chat stays active — a hidden one must not hold the busy flag', () => {
+    // Chat reports "cannot take a message" (ChatContext) while it is active; a
+    // chat compact hid must not keep the one on screen from sending.
+    expect(paneLayout(['a', 'b'], 1, 'b', false, true).activeTabs).toEqual(['b']);
+    // A diff open as well changes nothing: still one chat on screen.
+    expect(paneLayout(['a', 'b'], 1, 'b', true, true).activeTabs).toEqual(['b']);
+  });
+
+  it('a diff only covers the split for a while: both chats stay active, as before', () => {
+    const paneTabIds = ['a', 'b'];
+    expect(paneLayout(paneTabIds, 1, 'b', true, false).activeTabs).toBe(paneTabIds);
+    expect(paneLayout(paneTabIds, 1, 'b', false, false).activeTabs).toBe(paneTabIds);
+  });
+
+  it('a diff in a compact window still sits beside the one pane', () => {
+    const l = paneLayout(['a', 'b'], 0, 'a', true, true);
+    expect(l.panes).toEqual(['a']);
+    expect(l.row).toBe(true);
+  });
+});
+
 describe('paneLayout — the diff column and the split are one right half', () => {
   it('is a pass-through when no diff is open', () => {
     const paneTabIds = ['a', 'b'];

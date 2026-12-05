@@ -493,7 +493,7 @@ export function HtmlAppsModal({
 
                 A faint brand border over the stock depth shadow is enough —
                 the backdrop already separates the window from the page. */}
-            <div className="bg-card shadow-lv3 border border-brand/30 w-full h-full md:max-w-[90%] md:h-[90vh] md:rounded-lg flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
+            <div className="bg-card shadow-lv3 border border-brand/30 w-full h-full md:max-w-[90%] md:h-[90dvh] md:rounded-lg flex flex-col overflow-hidden" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between gap-3 px-4 py-2 border-b border-border flex-shrink-0">
                 {/* Same icon treatment as the minimised dock pill, so an app
                     looks the same collapsed and expanded. */}

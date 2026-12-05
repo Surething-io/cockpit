@@ -208,7 +208,7 @@ export function NoteModal({ isOpen, onClose, projectCwd, currentCwd, projectOrde
     ],
     editorProps: {
       attributes: {
-        class: 'tiptap-editor focus:outline-none min-h-[60vh] px-6 py-4',
+        class: 'tiptap-editor focus:outline-none min-h-[60dvh] px-6 py-4',
       },
       // ProseMirror's default text/plain serializer joins blocks with '\n\n',
       // so copying to a plain-text target gains a blank line between blocks and

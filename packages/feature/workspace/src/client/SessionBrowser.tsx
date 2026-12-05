@@ -15,10 +15,11 @@ import { SessionTitle, EngineBadge, SessionNumberBadge, type SessionListItem } f
 
 // The picker is one column of names, so the full-width board would be mostly
 // empty space; it gets its own compact shell, never wider than the board (so
-// it keeps clear of the sidebar the same way). Written out in full: Tailwind
-// only sees literal class names.
+// it keeps clear of the sidebar the same way), with the same narrow floor as
+// the shared shells (modalShell.ts) — without it a phone got a 0px picker.
+// Written out in full: Tailwind only sees literal class names.
 const FOLDER_PICKER_SHELL_CLASS =
-  'relative w-full max-w-[min(42rem,calc((100vw_-_28rem)*0.9))] h-[min(70vh,36rem)] mx-4 bg-card rounded-lg shadow-lv3 flex flex-col overflow-hidden';
+  'relative w-full max-w-[min(42rem,max(calc((100vw_-_28rem)*0.9),min(100vw_-_2rem,30rem)))] h-[min(70dvh,36rem)] mx-4 bg-card rounded-lg shadow-lv3 flex flex-col overflow-hidden';
 
 /** Rows come straight from /api/sessions/projects/[encodedPath]. */
 type SessionInfo = SessionListItem;

@@ -98,7 +98,7 @@
   ],
   "scripts": {
     "predev": "node scripts/copy-tree-sitter-wasms.mjs && node scripts/copy-pdfjs-worker.mjs && node scripts/build-html-lib.mjs",
-    "dev": "COCKPIT_ENV=dev node --import tsx server.mjs",
+    "dev": "node --import tsx scripts/dev.mjs",
     "prepublishOnly": "npm run check-agents && npm run build && npm run build:server && rm -rf .next-prod/cache",
     "prebuild": "node scripts/clear-build-cache.mjs && node scripts/copy-tree-sitter-wasms.mjs && node scripts/copy-pdfjs-worker.mjs && node scripts/build-html-lib.mjs",
     "build": "next build --webpack",

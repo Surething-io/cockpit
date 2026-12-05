@@ -66,6 +66,27 @@ describe('session title API and projections', () => {
     } finally { source.mockRestore(); lookup.mockRestore(); }
   });
 
+  it('reads titles across projects in one request, each exactly as its own project batch would', async () => {
+    // A phone's session list spans many projects; one request per project was
+    // the queue in front of the history read the user is waiting for.
+    const other = join(root, 'other-project');
+    const ids = ['cross-a', 'cross-b'];
+    for (const id of ids) {
+      const file = join(root, `${id}.jsonl`);
+      writeFileSync(file, JSON.stringify({ type: 'user', sessionId: id, cwd: root, message: { role: 'user', content: `Subject ${id}` } }) + '\n');
+      sessions.set(id, file);
+    }
+    const pairs = [{ cwd: root, sessionId: ids[0] }, { cwd: other, sessionId: ids[1] }];
+    const cross = (await (await titlePOST(request({ sessions: pairs }))).json()).titles;
+    const own = [];
+    for (const { cwd, sessionId } of pairs) own.push((await (await titlePOST(request({ cwd, sessionIds: [sessionId] }))).json()).titles[0]);
+    expect(cross).toEqual(own);
+    expect(cross.map((t: { cwd: string }) => t.cwd)).toEqual([root, other]);
+    for (const bad of [{ sessions: 'x' }, { sessions: [{ cwd: root }] }, { sessions: pairs, sessionIds: ids }, { sessions: pairs, cwd: root }]) {
+      expect((await titlePOST(request(bad))).status).toBe(400);
+    }
+  });
+
   it('serves persisted titles without transcript IO, refreshes and broadcasts only changes, and keeps cache on failure', async () => {
     const sessionId = 'cached-title-api';
     const file = join(root, `${sessionId}.jsonl`);

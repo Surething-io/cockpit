@@ -2,9 +2,40 @@ import { Effect } from 'effect';
 import { AppError } from '@cockpit/effect-core';
 import type { SessionTitleChange, SessionTitlesResponse } from '../../shared/sessionTitle';
 import { acceptSessionTitles, titleKey, titleSnapshot } from '../sessionTitleState';
+import { createBatchLoader } from './batchLoader';
 
-/** Read a session's title, or save a patch: a rename (`customTitle`, null restores the
- *  default) and/or the "can be @-mentioned" flag. */
+/**
+ * Read one session's title. Reads issued together share a single cross-project
+ * batch request (see batchLoader.ts): a list of N sessions is one request, not N. The server refreshes and broadcasts each title exactly as a
+ * single read does.
+ */
+const titleReads = createBatchLoader<{ cwd: string; sessionId: string }, SessionTitleChange>({
+  // One group: the server takes a cross-project batch, and a list of recent
+  // sessions spans many projects (one request per project still queued).
+  group: () => '',
+  id: (key) => titleKey(key.cwd, key.sessionId),
+  maxBatch: 50,
+  load: (keys) => Effect.tryPromise({
+    try: async (signal) => {
+      const response = await fetch('/api/session-title', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+        body: JSON.stringify({ sessions: keys }),
+      });
+      if (!response.ok) throw new Error(`Cannot read session titles (HTTP ${response.status})`);
+      const { titles } = await response.json() as SessionTitlesResponse;
+      return new Map(titles.map((title) => [titleKey(title.cwd, title.sessionId), title]));
+    },
+    catch: (cause) => new AppError({ message: 'Session title batch failed', cause }),
+  }),
+});
+
+export const readSessionTitle = (cwd: string, sessionId: string) => titleReads({ cwd, sessionId }).pipe(
+  Effect.flatMap((title) => title ? Effect.succeed(title) : Effect.fail(new AppError({ message: `No title for session ${sessionId}` }))),
+);
+
+/** Read a session's title with its edit metadata (`mentionable`), or save a patch: a
+ *  rename (`customTitle`, null restores the default) and/or the "can be @-mentioned"
+ *  flag. Plain title reads go through `readSessionTitle`, which batches. */
 export const requestSessionTitle = (
   cwd: string,
   sessionId: string,

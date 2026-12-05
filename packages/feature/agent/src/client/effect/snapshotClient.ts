@@ -7,6 +7,7 @@
  */
 import { Effect } from "effect"
 import { AppError } from "@cockpit/effect-core"
+import { createBatchLoader } from "./batchLoader"
 
 // ─────────────────────────────────────────────────────────
 // Response shapes (mirror @cockpit/effect-services snapshot types)
@@ -86,6 +87,41 @@ export const loadSnapshotsByToolIds = (
       sessionKey ? `&sessionKey=${encodeURIComponent(sessionKey)}` : ""
     }`
   ).pipe(Effect.map((r) => r.commits ?? []))
+
+/**
+ * Snapshot commits for a message's tool calls, batched across messages.
+ *
+ * Every visible message bubble with tool calls asks whether it changed files
+ * (useMessageSnapshotChanges). One request per bubble was the N+1 that filled
+ * a phone's connections when a session opened; lookups issued together are now
+ * one request per (cwd, dispatch) — see batchLoader.ts. Commits carry their
+ * `toolId`, which is how each bubble gets back exactly its own.
+ */
+const snapshotReads = createBatchLoader<{ cwd: string; sessionKey?: string; toolId: string }, SnapshotCommitDto[]>({
+  group: (key) => `${key.cwd}\0${key.sessionKey ?? ''}`,
+  id: (key) => key.toolId,
+  // toolIds travel in the query string; keep the URL well under common limits.
+  maxBatch: 80,
+  load: (keys) => loadSnapshotsByToolIds(keys[0].cwd, keys.map((key) => key.toolId), keys[0].sessionKey).pipe(
+    Effect.map((commits) => {
+      const byTool = new Map<string, SnapshotCommitDto[]>();
+      for (const commit of commits) {
+        if (!commit.toolId) continue;
+        byTool.set(commit.toolId, [...(byTool.get(commit.toolId) ?? []), commit]);
+      }
+      return byTool;
+    }),
+  ),
+});
+
+export const loadSnapshotsForMessage = (
+  cwd: string,
+  toolIds: ReadonlyArray<string>,
+  sessionKey?: string,
+): Effect.Effect<SnapshotCommitDto[], AppError> =>
+  Effect.forEach(toolIds, (toolId) => snapshotReads({ cwd, sessionKey, toolId }), { concurrency: 'unbounded' }).pipe(
+    Effect.map((perTool) => perTool.flatMap((commits) => commits ?? [])),
+  )
 
 export const loadSnapshotDiff = (
   cwd: string,

@@ -84,13 +84,15 @@ let holdBefore = false;
 let holdJump = false;
 let jumpReleases: (() => void)[] = [];
 let beforeReleases: (() => void)[] = [];
-let completionLimit: number | undefined = 10;
+// Reconcile page size. Always a page: unbounded history reads no longer exist.
+let completionLimit = 10;
 let notModified = false;
 let validationStable = true;
 let emptyResponse = false;
 // The source is mid-write (a run is live): pages come back `stable: false`.
 let unstableResponse = false;
 let legacyResponse = false;
+const unboundedReads: string[] = [];
 let releases: (() => void)[] = [];
 
 globalThis.fetch = async (_url, options) => {
@@ -105,6 +107,12 @@ globalThis.fetch = async (_url, options) => {
   if (String(_url).includes('/user-messages')) return { ok: true, json: async () => readWindow({}, true) } as Response;
   const body = options?.body ? JSON.parse(String(options.body)) as Record<string, number | string> : {};
   requests.push(body);
+  // A history read must be bounded to a page: an unbounded one downloads the whole
+  // transcript (MBs for a long session) on every reconcile. Recorded across all
+  // scenarios and asserted once at the end, so ANY path that issues one is caught.
+  if (options?.body && body.limit === undefined && body.beforeTurnIndex === undefined && body.fromTurnIndex === undefined) {
+    unboundedReads.push(`${document.body.dataset.scenario}: ${JSON.stringify(body)}`);
+  }
   requestSignals.push(options?.signal);
   let data: object;
   if (!options?.body) data = { messages: fixture.full.messages };
@@ -133,7 +141,7 @@ function Harness() {
     return list.current?.scrollToMessage(id) ?? false;
   }, []);
   const [sessionId, setSessionId] = React.useState<string | null>(hydrateSession ? null : sid);
-  const history = useChatHistory(sessionId, { cwd: '/isolated-history-test', initialSessionId: loadOnMount ? sid : undefined, onSessionId: setSessionId, reconcileLimit: completionLimit ?? null });
+  const history = useChatHistory(sessionId, { cwd: '/isolated-history-test', initialSessionId: loadOnMount ? sid : undefined, onSessionId: setSessionId, reconcileLimit: completionLimit });
   const stream = useChatStream(history.messages, history.setRunMessages, {
     sessionId: provisionalKeys ? sessionId : sid, cwd: '/isolated-history-test', engine: fixture.engine,
     onSessionId: provisionalKeys ? setSessionId : onSessionId, onFetchTitle: onSessionId, onSendStart: history.onSenderStart, onRunAccepted: history.onRunAccepted, onSendFailure: history.onSendFailure, onInputRejected: history.onInputRejected,
@@ -666,9 +674,8 @@ async function main() {
     await refresh(); await more();
     assertCanonical();
   });
-  for (const mode of ['changed', 'unchanged', 'mobile']) await run(`cache-hydration-${mode}`, async () => {
+  for (const mode of ['changed', 'unchanged']) await run(`cache-hydration-${mode}`, async () => {
     hydrateSession = true;
-    completionLimit = mode === 'mobile' ? undefined : 10;
     const name = `cache-hydration-${mode}`;
     await mount(name, fixtures.ordinary20);
     await act(() => root!.unmount()); root = undefined;
@@ -1132,7 +1139,7 @@ async function main() {
     check(current.messages.some((m) => m.content === 'Q20'), 'Empty incremental read must not hide the next unpersisted run');
     check(current.messages.some((m) => m.content === 'A19'), 'Prior disk history must remain visible');
   });
-  for (const mode of ['jump', 'page', 'full'] as const) await run(`unchanged-refresh-${mode}`, async () => {
+  for (const mode of ['jump', 'page'] as const) await run(`unchanged-refresh-${mode}`, async () => {
     await mount(`unchanged-refresh-${mode}`); notModified = true;
     const fetchBefore = globalThis.fetch;
     let release = () => {};
@@ -1148,8 +1155,8 @@ async function main() {
     };
     try {
       let pending: Promise<unknown> = Promise.resolve();
-      if (mode !== 'full') await act(async () => { pending = mode === 'jump' ? current.ensureTurnLoaded(0) : current.loadMoreHistory(); });
-      await act(async () => current.loadHistoryByCwdAndSessionId('/isolated-history-test', sid, true, mode === 'full' ? undefined : 10, undefined, true));
+      await act(async () => { pending = mode === 'jump' ? current.ensureTurnLoaded(0) : current.loadMoreHistory(); });
+      await act(async () => current.loadHistoryByCwdAndSessionId('/isolated-history-test', sid, true, 10, undefined, true));
       await act(async () => { release(); await pending; });
       check(allAnswers(20) && !current.hasMoreHistory, 'Unchanged file fingerprint must not suppress an unloaded range');
     } finally { globalThis.fetch = fetchBefore; }
@@ -1517,16 +1524,15 @@ async function main() {
     check(current.messages.filter((m) => m.content === 'Q5').length === 1, 'A stale before-page must not duplicate the jump window');
     check(current.hasMoreHistory, 'Jump start must remain 5 after the stale response');
   });
-  for (const mobile of [false, true]) await run(mobile ? 'mobile-full-completion' : 'protected-fingerprint-completion', async () => {
-    holdInitial = true; completionLimit = mobile ? undefined : 10;
-    await mount(`completion-${mobile}`, fixtures.ordinary20);
+  await run('protected-fingerprint-completion', async () => {
+    holdInitial = true;
+    await mount('completion-false', fixtures.ordinary20);
     await act(async () => deliverSessionMessage(snapshot()));
     await act(async () => releases.forEach((release) => release())); holdInitial = false; notModified = true;
     await act(async () => deliverSessionMessage({ type: 'run-event', message: { type: 'result', result: 'A19', subtype: 'success' } }));
     await finishRun();
     check(!requests.at(-1)?.ifFingerprint, 'Completion must read unapplied canonical content');
     check(current.messages.some((m) => m.content === 'A19') && !current.messages.some((m) => m.id.startsWith('live-')), 'Completion must converge to persisted IDs');
-    if (mobile) check(allAnswers(20), 'No-limit completion must apply the full response');
   });
   await run('duplicate-page-call', async () => {
     await mount('duplicate-page-call'); const count = requests.length;
@@ -1553,17 +1559,6 @@ async function main() {
     check(requests.at(-1)?.beforeTurnIndex === 19, 'Autonomous rounds must not replace the disk paging boundary');
     check(current.messages.filter((m) => m.content === 'A18').length === 1, 'Autonomous round 18 must appear once');
   });
-  await run('full-get', async () => {
-    await mount('full-get'); await act(async () => current.loadHistoryByCwdAndSessionId('/isolated-history-test', sid, false, undefined, undefined, true));
-    check(allAnswers(20) && !current.hasMoreHistory, 'Legacy full GET must apply every task');
-  });
-  await run('live-full-get', async () => {
-    await mount('live-full-get'); await act(async () => deliverSessionMessage(snapshot()));
-    await act(async () => current.loadHistoryByCwdAndSessionId('/isolated-history-test', sid, false, undefined, undefined, true));
-    check(current.messages.some((m) => m.content === 'Q0'), 'Full GET must apply the complete prior prefix');
-    check(current.messages.some((m) => m.id.startsWith('live-')), 'Full GET must preserve the current live task');
-    check(current.messages.filter((m) => m.content === 'Q19').length === 1, 'Full GET must not duplicate the current task');
-  });
   await run('completion-before-old-response', async () => {
     holdInitial = true; await mount('completion-before-old-response', fixtures.ordinary20);
     await act(async () => deliverSessionMessage(snapshot())); holdInitial = false;
@@ -1577,13 +1572,6 @@ async function main() {
     fixture = fixtures.steering35; await refresh(); holdBefore = false;
     await act(async () => { beforeReleases.forEach((release) => release()); await pending; });
     check(allAnswers(35) && !current.hasMoreHistory && !current.isLoadingMore, 'A superseding read must satisfy the requested range and release paging');
-  });
-  await run('full-get-supersedes-page', async () => {
-    await mount('full-get-supersedes-page'); holdBefore = true;
-    let pending: Promise<unknown> = Promise.resolve(); await act(async () => { pending = current.loadMoreHistory(); });
-    await act(async () => current.loadHistoryByCwdAndSessionId('/isolated-history-test', sid, false, undefined, undefined, true)); holdBefore = false;
-    await act(async () => { beforeReleases.forEach((release) => release()); await pending; });
-    check(allAnswers(20) && !current.hasMoreHistory && !current.isLoadingMore, 'A full GET must release superseded paging and ignore its stale response');
   });
   await run('originator-paging', async () => {
     await mount('originator-paging');
@@ -1657,6 +1645,9 @@ async function main() {
     emptyResponse = false; notModified = false; validationStable = true; fixture = fixtures.ordinary21;
     await act(async () => deliverSessionMessage({ type: 'run-idle' }));
     check(requests.length === reads + 1 && current.messages.some(row => row.content === 'Q20'), 'A new idle observation must permit the final read');
+  });
+  await run('every-history-read-is-bounded', async () => {
+    check(unboundedReads.length === 0, `History reads without a page bound: ${unboundedReads.slice(0, 3).join(' | ')}`);
   });
   document.getElementById('result')!.textContent = JSON.stringify(results);
 }

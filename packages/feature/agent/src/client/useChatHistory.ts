@@ -98,8 +98,12 @@ interface UseChatHistoryOptions {
   /** Automatic disk reads run only while this conversation is visible. */
   enabled?: boolean;
   liveRunning?: boolean;
-  /** null keeps the mobile full-history reconciliation contract. */
-  reconcileLimit?: number | null;
+  /**
+   * Turns re-read when reconciling a revisited or just-finished conversation.
+   * Always a page: there is no unbounded read — on a long session that was the
+   * whole transcript (MBs) on every reconcile. Older turns page in on demand.
+   */
+  reconcileLimit?: number;
   cwd?: string;
   initialSessionId?: string;
   onSessionId: (sid: string) => void;
@@ -141,8 +145,9 @@ interface UseChatHistoryReturn {
   loadHistoryByCwdAndSessionId: (
     cwd: string,
     sid: string,
-    incremental?: boolean,
-    limit?: number,
+    incremental: boolean,
+    // Required: every history read is bounded to a page (see reconcileLimit).
+    limit: number,
     beforeTurnIndex?: number,
     // Bypass the incremental throttle — used by explicit user jumps
     // (scheduled-tasks panel / recent / pinned sessions), which must always
@@ -319,8 +324,8 @@ export function useChatHistory(
   const loadHistoryByCwdAndSessionId = useCallback(async (
     cwdPath: string,
     sid: string,
-    incremental = false,
-    limit?: number,
+    incremental: boolean,
+    limit: number,
     beforeTurnIndex?: number,
     force = false
   ) => {
@@ -422,16 +427,15 @@ export function useChatHistory(
       // an unvalidated target boundary to unrelated background reads.
       // Reload the committed window too: late tool results can change earlier
       // rendered turns. A fixed tail alone cannot refresh those loaded rows.
-      if (incremental && limit !== undefined && beforeTurnIndex === undefined) {
+      if (incremental && beforeTurnIndex === undefined) {
         const starts = [historyRef.current.diskCursor?.index, requestedPage?.start, ...historyRef.current.runs.filter((run) => reconciles.includes(run.id)).map((run) => run.start)].filter((value): value is number => value !== undefined);
         if (starts.length > 0) requestBody.fromTurnIndex = Math.min(...starts);
         if (requestBody.fromTurnIndex === historyRef.current.diskCursor?.index) requestBody.expectedStartProof = historyRef.current.diskCursor?.proof;
       }
       // File equality says nothing about a range we have not loaded yet.
       const viewStart = historyRef.current.startTurnIndex;
-      const expandsWindow = beforeTurnIndex !== undefined || (limit === undefined
-        ? viewStart !== 0
-        : typeof requestBody.fromTurnIndex === 'number' && (viewStart === undefined || requestBody.fromTurnIndex < viewStart));
+      const expandsWindow = beforeTurnIndex !== undefined
+        || (typeof requestBody.fromTurnIndex === 'number' && (viewStart === undefined || requestBody.fromTurnIndex < viewStart));
       if (incremental && !expandsWindow && fingerprintRef.current && historyRef.current.runs.length === 0) {
         requestBody.ifFingerprint = fingerprintRef.current;
       } else if (cached?.fingerprint && historyRef.current.runs.length === 0) {
@@ -497,7 +501,7 @@ export function useChatHistory(
     // A first read still supplies the preceding disk history while live replay
     // owns the current run. Only revisits defer their ordinary refresh to it.
     if (initialized && (liveRunning || runs.some((run) => run.phase !== 'released'))) return;
-    void loadHistoryByCwdAndSessionId(cwd, sid, initialized, initialized ? reconcileLimit ?? undefined : TURNS_PER_PAGE);
+    void loadHistoryByCwdAndSessionId(cwd, sid, initialized, initialized ? reconcileLimit : TURNS_PER_PAGE);
   }, [enabled, settledReadId, cwd, initialSessionId, liveRunning, pendingReconciliation, reconcileLimit, loadHistoryByCwdAndSessionId]);
 
   useEffect(() => {
@@ -509,7 +513,7 @@ export function useChatHistory(
     // failed response. A newly observed release is independent work and can be
     // read while another send is pending; the reducer preserves that live run.
     if (previous?.demand === demand && (pendingAdmission || previous.requestId === requestIdRef.current)) return;
-    void loadHistoryByCwdAndSessionId(cwd, displayedSessionId, true, reconcileLimit ?? undefined, undefined, true);
+    void loadHistoryByCwdAndSessionId(cwd, displayedSessionId, true, reconcileLimit, undefined, true);
     lastReconcileRef.current = { demand, requestId: requestIdRef.current };
   }, [enabled, pendingReconciliation, pendingAdmission, settledReadId, cwd, displayedSessionId, reconcileLimit, loadHistoryByCwdAndSessionId]);
 

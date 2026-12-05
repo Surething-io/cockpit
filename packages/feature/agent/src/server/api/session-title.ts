@@ -18,8 +18,29 @@ const refreshTitle = (cwd: string, sessionId: string, store: { sessionPath: stri
   return change;
 });
 
+/** One title read, refreshed and broadcast exactly as a single read is; null when unreadable. */
+const readTitle = (cwd: string, sessionId: string) => Effect.gen(function* () {
+  const store = yield* Effect.tryPromise({ try: () => resolveSessionPath(cwd, sessionId), catch: (cause) => new AppError({ message: 'Cannot resolve session', cause }) });
+  if (!store) return null;
+  return yield* refreshTitle(cwd, sessionId, store);
+}).pipe(Effect.catchAll((error) => Effect.logWarning('Cannot read session title in batch', { sessionId, error }).pipe(Effect.as(null))));
+
 export const POST = handler((req) => Effect.gen(function* () {
-  const body = (yield* parseJsonRaw(req)) as { cwd?: unknown; sessionId?: unknown; sessionIds?: unknown; customTitle?: unknown; mentionable?: unknown; cachedOnly?: unknown };
+  const body = (yield* parseJsonRaw(req)) as { cwd?: unknown; sessionId?: unknown; sessionIds?: unknown; sessions?: unknown; customTitle?: unknown; mentionable?: unknown; cachedOnly?: unknown };
+  // Cross-project batch: `sessions: [{ cwd, sessionId }]`. A list of recent
+  // sessions spans many projects; one request per project queued ahead of the
+  // history read on a phone link. Each title is read as its own batch reads it.
+  if (Object.hasOwn(body, 'sessions')) {
+    const pairs = body.sessions;
+    if (!Array.isArray(pairs) || pairs.some((p) => !p || typeof p.cwd !== 'string' || !p.cwd || typeof p.sessionId !== 'string' || !p.sessionId)
+      || ['cwd', 'sessionId', 'sessionIds', 'customTitle', 'mentionable', 'cachedOnly'].some((field) => Object.hasOwn(body, field))) {
+      return yield* Effect.fail(new ValidationError({ field: 'sessions', reason: 'expected an array of { cwd, sessionId } and no other fields' }));
+    }
+    const unique = [...new Map((pairs as { cwd: string; sessionId: string }[]).map((p) => [`${p.cwd}\0${p.sessionId}`, p])).values()];
+    const titles = yield* Effect.forEach(unique, ({ cwd, sessionId }) => readTitle(cwd, sessionId), { concurrency: 4 });
+    const response: SessionTitlesResponse = { titles: titles.filter((title) => title !== null) };
+    return ok(response);
+  }
   if (typeof body.cwd !== 'string' || !body.cwd) {
     return yield* Effect.fail(new ValidationError({ field: 'cwd', reason: 'cwd is required' }));
   }
@@ -37,11 +58,7 @@ export const POST = handler((req) => Effect.gen(function* () {
       const response: SessionTitlesResponse = { titles: yield* readCachedSessionTitles(cwd, ids) };
       return ok(response);
     }
-    const titles = yield* Effect.forEach(ids, (sessionId) => Effect.gen(function* () {
-      const store = yield* Effect.tryPromise({ try: () => resolveSessionPath(cwd, sessionId), catch: (cause) => new AppError({ message: 'Cannot resolve session', cause }) });
-      if (!store) return null;
-      return yield* refreshTitle(cwd, sessionId, store);
-    }).pipe(Effect.catchAll((error) => Effect.logWarning('Cannot read session title in batch', { sessionId, error }).pipe(Effect.as(null)))), { concurrency: 4 });
+    const titles = yield* Effect.forEach(ids, (sessionId) => readTitle(cwd, sessionId), { concurrency: 4 });
     const response: SessionTitlesResponse = { titles: titles.filter((title) => title !== null) };
     return ok(response);
   }

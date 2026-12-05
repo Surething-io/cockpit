@@ -10,6 +10,7 @@ import { usePinnedSessions } from '../usePinnedSessions';
 import { usePushSubscription } from '../usePushSubscription';
 import { sortSessionsForDisplay } from '../sessionOrder';
 import type { GlobalSession } from '../GlobalSessionMonitor';
+import { mobileSessionPath } from './mobileRoute';
 
 // What the list needs to open a session — satisfied by both a recent
 // GlobalSession and a pinned session.
@@ -124,10 +125,10 @@ export function MobileSessionList({ onOpen, onUseDesktop, sessions, now }: Mobil
             <Empty text={t('sessions.noSessions')} />
           ) : (
             orderedSessions.map((session) => (
-              <button
+              <SessionRowLink
                 key={`${session.cwd}-${session.sessionId}`}
-                onClick={() => onOpen({ cwd: session.cwd, sessionId: session.sessionId, title: session.title })}
-                className="flex w-full items-start gap-3 border-b border-border/50 px-4 py-3.5 text-left active:bg-active"
+                session={{ cwd: session.cwd, sessionId: session.sessionId, title: session.title }}
+                onOpen={onOpen}
               >
                 {/* The dot is the ONLY status mark here — /m has no session-number
                     badge to hand it to, so unlike the desktop lists it keeps its
@@ -159,28 +160,59 @@ export function MobileSessionList({ onOpen, onUseDesktop, sessions, now }: Mobil
                     <div className="mt-0.5 truncate text-xs text-muted-foreground">{session.lastUserMessage}</div>
                   )}
                 </div>
-              </button>
+              </SessionRowLink>
             ))
           )
         ) : pinnedSessions.length === 0 ? (
           <Empty text={t('sessions.noFavorites')} />
         ) : (
           pinnedSessions.map((p) => (
-            <button
+            <SessionRowLink
               key={`${p.cwd}-${p.sessionId}`}
-              onClick={() => onOpen({ cwd: p.cwd, sessionId: p.sessionId, title: p.title })}
-              className="flex w-full items-start gap-3 border-b border-border/50 px-4 py-3.5 text-left active:bg-active"
+              session={{ cwd: p.cwd, sessionId: p.sessionId, title: p.title }}
+              onOpen={onOpen}
             >
               <Pin className="mt-0.5 h-4 w-4 flex-shrink-0 text-brand" />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-medium"><SessionTitle editable={false} cwd={p.cwd} sessionId={p.sessionId} title={p.title || projectName(p.cwd)} /></div>
                 <div className="truncate text-xs text-muted-foreground">{projectName(p.cwd)}</div>
               </div>
-            </button>
+            </SessionRowLink>
           ))
         )}
       </div>
     </div>
+  );
+}
+
+/**
+ * One session row: a real link to the session's /m deep link.
+ *
+ * The list paints from server-rendered HTML a second or more before the page's
+ * JS can handle a tap, and a tap on a plain button in that window is lost —
+ * the user taps again and the open "feels slow". As a link, a tap that early
+ * navigates to the deep link, which MobileApp opens directly. Once hydrated, a
+ * plain tap is taken over for the in-page slide; modified clicks (new tab,
+ * copy link) keep the browser's behaviour.
+ */
+function SessionRowLink({ session, onOpen, children }: {
+  session: OpenableSession;
+  onOpen: (session: OpenableSession) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <a
+      href={mobileSessionPath(session.cwd, session.sessionId)}
+      data-session-row
+      onClick={(e) => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        onOpen(session);
+      }}
+      className="flex w-full items-start gap-3 border-b border-border/50 px-4 py-3.5 text-left text-inherit no-underline active:bg-active"
+    >
+      {children}
+    </a>
   );
 }
 

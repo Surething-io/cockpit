@@ -8,7 +8,7 @@ import { Effect } from 'effect';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { forgetSessionBots, notifyBotsChanged } from '@cockpit/shared-api';
 import { onWsReconnect, sessionNumberClass, useWebSocket } from '@cockpit/shared-ui';
-import { requestSessionTitle, suggestSessionTitle } from './effect/sessionTitlesClient';
+import { readSessionTitle, requestSessionTitle, suggestSessionTitle } from './effect/sessionTitlesClient';
 import { acceptSessionTitle, effectiveTitle, serverTitleSnapshot, subscribeTitles, titleSnapshot, trackTitle, trackedTitles } from './sessionTitleState';
 import { titleNameProblem, type SessionTitleChange, type TitleNameProblem } from '../shared/sessionTitle';
 import { globalStateFeedUrlForPage } from './globalStateFeed';
@@ -32,8 +32,9 @@ export function SessionTitlesBridge() {
   const [url] = useState(globalStateFeedUrlForPage);
   useWebSocket({ url, onMessage });
   useEffect(() => onWsReconnect(() => {
+    // One batch per project, however many titles are on screen.
     for (const { cwd, sessionId } of trackedTitles()) {
-      BrowserRuntime.runFork(requestSessionTitle(cwd, sessionId).pipe(
+      BrowserRuntime.runFork(readSessionTitle(cwd, sessionId).pipe(
         Effect.tap((info) => Effect.sync(() => acceptSessionTitle(info))),
         Effect.catchAll((error) => Effect.logWarning('Cannot refresh session title', error)),
       ));
@@ -78,7 +79,9 @@ export function SessionTitle({ cwd, sessionId, title, titleRevision, initialTitl
     if (!cwd || !sessionId) return;
     const untrack = trackTitle(cwd, sessionId);
     let active = true;
-    if (!initialTitleReady) BrowserRuntime.runFork(requestSessionTitle(cwd, sessionId).pipe(
+    // Every row of a list asks here; readSessionTitle folds a list's reads into one
+    // request per project (it used to be one request per row).
+    if (!initialTitleReady) BrowserRuntime.runFork(readSessionTitle(cwd, sessionId).pipe(
       Effect.tap((info) => Effect.sync(() => { if (active) acceptSessionTitle(info); })),
       Effect.catchAll((cause) => Effect.logWarning('Cannot read session title', cause)),
     ));

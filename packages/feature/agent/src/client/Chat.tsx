@@ -15,7 +15,7 @@ import {
   deleteSessionTurn,
   loadSessionContextSummary,
 } from './effect/agentClient';
-import { requestSessionTitle } from './effect/sessionTitlesClient';
+import { readSessionTitle } from './effect/sessionTitlesClient';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
 import { ChatHeader } from './ChatHeader';
@@ -218,7 +218,7 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
   const fetchSessionTitle = useCallback(async (sid: string) => {
     if (!initialCwd) return;
     const exit = await BrowserRuntime.runPromiseExit(
-      requestSessionTitle(initialCwd, sid)
+      readSessionTitle(initialCwd, sid)
     );
     if (exit._tag === 'Success' && exit.value && typeof exit.value.title === 'string') {
       if (typeof exit.value.titleRevision === 'number') acceptSessionTitle({ ...exit.value, cwd: initialCwd, sessionId: sid } as SessionTitleChange);

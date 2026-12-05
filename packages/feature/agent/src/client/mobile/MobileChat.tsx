@@ -7,7 +7,7 @@ import { ChevronLeft, History, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { loadSessionEngineState, saveSessionEngineState, loadOllamaDefaultModel } from '../effect';
-import { requestSessionTitle } from '../effect/sessionTitlesClient';
+import { readSessionTitle } from '../effect/sessionTitlesClient';
 import { acceptSessionTitle, effectiveTitle, titleSnapshot } from '../sessionTitleState';
 import type { SessionTitleChange } from '../../shared/sessionTitle';
 import { useChatHistory } from '../useChatHistory';
@@ -112,7 +112,7 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
 
   // Mirrors Chat.fetchSessionTitle: a new chat learns its title after the first turn.
   const fetchSessionTitle = useCallback(async (sid: string) => {
-    const exit = await BrowserRuntime.runPromiseExit(requestSessionTitle(cwd, sid));
+    const exit = await BrowserRuntime.runPromiseExit(readSessionTitle(cwd, sid));
     if (exit._tag === 'Success' && exit.value && typeof exit.value.title === 'string') {
       if (typeof exit.value.titleRevision === 'number') acceptSessionTitle({ ...exit.value, cwd, sessionId: sid } as SessionTitleChange);
       setTitle(effectiveTitle(titleSnapshot(), cwd, sid, exit.value.title, exit.value.titleRevision as number | undefined));
@@ -152,7 +152,6 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
   } = useChatHistory(sessionId, {
     enabled: isActive,
     liveRunning,
-    reconcileLimit: null,
     cwd,
     initialSessionId,
     onSessionId: setSessionId,
@@ -326,7 +325,7 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
 
       {/* Messages */}
       {isLoadingHistory ? (
-        <div className="flex flex-1 items-center justify-center text-muted-foreground">…</div>
+        <div data-history-loading className="flex flex-1 items-center justify-center text-muted-foreground">…</div>
       ) : (
         <MessageList
           ref={messageListRef}

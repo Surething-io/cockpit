@@ -197,6 +197,15 @@ The `v*` tag push triggers `.github/workflows/publish.yml` which:
 
 - **Purely local application**: All API request latency is under 10ms
 - **No API caching needed**: Local requests are fast enough that caching provides negligible performance gains while introducing data consistency issues
+- **Except `/m` (the phone UI)**: it reaches the server over a phone link
+  (LAN, tunnel), where each request costs a round trip and the browser holds
+  only six connections per host. A per-row fetch (N+1), an unbounded history
+  read or a tap lost before hydration is invisible at the desk and costs
+  hundreds of ms there. List rows ask through `createBatchLoader`
+  (`agent/src/client/effect/batchLoader.ts`); history reads always carry a page
+  bound. Measure `/m` changes with `node scripts/perf/mobile-open.mjs`
+  (headless Chrome, throttled CPU + mobile network; run it against a
+  production build — see its header)
 
 ## Claude Code Usage Guidelines
 

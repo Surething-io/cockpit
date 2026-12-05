@@ -1410,10 +1410,14 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
             while invisible (`opacity-0`, not unmounted), and that is the point —
             an overlay would appear on hover on top of the next message's first
             line. The time row above the bubble was already paying most of this
-            height, so the net cost is a few pixels. */}
+            height, so the net cost is a few pixels.
+
+            Touch screens have no hover (Tailwind v4 gates `hover:` behind
+            `(hover: hover)`), so there the row is always shown — otherwise the
+            phone UI (/m) could never reach copy / fork / delete at all. */}
         {(timeStr || message.content || canFork || canDeleteTurn) && (
           <div
-            className={`flex items-center gap-1 mt-0.5 px-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity ${
+            className={`flex items-center gap-1 mt-0.5 px-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity ${
               isUser ? 'flex-row-reverse' : ''
             }`}
           >

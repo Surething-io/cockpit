@@ -6,7 +6,14 @@ import { headers } from "next/headers";
 import { Effect } from "effect";
 import { SETTINGS_FILE, readJsonFile } from "@cockpit/shared-utils";
 import "./globals.css";
-import { BootstrapScripts, Providers } from "@cockpit/feature-workspace";
+// Import each client component by its own file, never through the package
+// barrel. A server component that touches a barrel makes Next put EVERY
+// "use client" module that barrel re-exports into this layout's client entry —
+// and the root layout ships with every route. Through the barrel, /m (the phone
+// UI) downloaded the whole desktop workspace: xterm, tiptap, tree-sitter,
+// katex, ~5MB of JS it never runs. Same rule for page.tsx and project/page.tsx.
+import { BootstrapScripts } from "@cockpit/feature-workspace/app/BootstrapScripts";
+import { Providers } from "@cockpit/feature-workspace/app/Providers";
 
 // BootstrapScripts inserts boot.js into the initial HTML stream so it executes
 // before hydration without creating script elements during client renders.

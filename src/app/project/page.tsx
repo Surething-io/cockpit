@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
-import { TabManager } from '@cockpit/feature-workspace';
+// Per-file import, not the barrel: see the note in layout.tsx.
+import { TabManager } from '@cockpit/feature-workspace/app/TabManager';
 
 // Disable static pre-rendering; use dynamic rendering (fixes SSR hooks issues)
 export const dynamic = 'force-dynamic';

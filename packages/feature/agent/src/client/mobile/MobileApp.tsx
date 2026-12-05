@@ -44,6 +44,7 @@ const sessionKey = (cwd: string, sessionId: string) => `${cwd}-${sessionId}`;
 const CHAT_MARKER = 'cockpitMobileChat';
 // Fraction of page width a drag must pass to commit the page switch on release.
 const COMMIT_FRACTION = 0.25;
+const TRACK_TRANSITION = 'transform 220ms ease-out';
 
 export function MobileApp({ initialCwd, initialSessionId, initialSessions }: MobileAppProps) {
   // The session loaded into the chat page. Both pages stay mounted, so swiping
@@ -56,16 +57,18 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
   );
   // Which page is settled on-screen (false = list, true = chat).
   const [showChat, setShowChat] = useState(Boolean(initialCwd && initialSessionId));
-  // Live finger-drag offset in px (0 when settled). Drives the track transform.
-  const [dragOffset, setDragOffset] = useState(0);
-  // True while a horizontal drag is in progress → disables the snap transition so
-  // the track follows the finger 1:1.
-  const [dragging, setDragging] = useState(false);
   const [pageWidth, setPageWidth] = useState(0);
 
   const { sessions: globalSessions, now: globalNow } = useGlobalSessions(initialSessions);
   const pushedRef = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  // The 2-page track. A finger drag moves it by writing its transform directly,
+  // never through React state: a state update per touchmove re-rendered the
+  // whole app — open chat transcript included — on every frame of the pan,
+  // which is what made the swipe stutter. React only renders the settled
+  // position; the drag handlers restore that position (plus the transition)
+  // themselves when the finger lifts.
+  const trackRef = useRef<HTMLDivElement>(null);
   // Mirror reactive values into refs so the imperative (non-passive) touch
   // listeners always read fresh state without re-binding on every change.
   const showChatRef = useRef(showChat);
@@ -179,7 +182,6 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
         setShowChat(false);
         pushedRef.current = false;
       }
-      setDragOffset(0);
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -201,6 +203,7 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
   // actually suppresses the browser's horizontal back-gesture + scroll chaining.
   useEffect(() => {
     const el = containerRef.current;
+    const track = trackRef.current;
     if (!el) return;
     let startX = 0;
     let startY = 0;
@@ -220,8 +223,9 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
         if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
         // Lock axis on first decisive move. Vertical → let the page scroll natively.
         dir = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
-        if (dir === 'h') setDragging(true);
-        else return;
+        if (dir !== 'h') return;
+        // Follow the finger 1:1 — no snap transition while dragging.
+        if (track) track.style.transition = 'none';
       }
       e.preventDefault();
       const W = pageWidthRef.current || el.clientWidth;
@@ -236,19 +240,29 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
         if (off < 0) off = 0;
         if (off > W) off = W;
       }
-      setDragOffset(off);
+      if (track) track.style.transform = `translateX(${(showChatRef.current ? -W : 0) + off}px)`;
     };
     const onEnd = (e: TouchEvent) => {
       if (dir !== 'h') { dir = '?'; return; }
-      setDragging(false);
-      setDragOffset(0);
       const W = pageWidthRef.current || el.clientWidth;
       const dx = (e.changedTouches[0]?.clientX ?? startX) - startX;
       const threshold = W * COMMIT_FRACTION;
+      let toChat = showChatRef.current;
       if (!showChatRef.current) {
-        if (dx < -threshold && activeRef.current) enterChat();
+        if (dx < -threshold && activeRef.current) toChat = true;
       } else if (dx > threshold) {
-        exitChat();
+        toChat = false;
+      }
+      // Animate from where the finger left the track to the settled page. Set
+      // here rather than left to the re-render: a cancelled swipe changes no
+      // state, so React would never rewrite the dragged transform.
+      if (track) {
+        track.style.transition = TRACK_TRANSITION;
+        track.style.transform = `translateX(${toChat ? -W : 0}px)`;
+      }
+      if (toChat !== showChatRef.current) {
+        if (toChat) enterChat();
+        else exitChat();
       }
       dir = '?';
     };
@@ -281,12 +295,12 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
     return () => el.removeEventListener('scroll', onScroll);
   }, []);
 
-  // Track transform: settle at page 0 (list) or -pageWidth (chat), plus live drag.
+  // Track transform: settle at page 0 (list) or -pageWidth (chat). The live drag
+  // offset never passes through here (see trackRef).
   // The container uses overflow-clip (NOT hidden) — a clipped box is not a scroll
   // container, so scrollIntoView can never inject a phantom scrollLeft that would
   // shift the track.
-  const base = showChat ? -pageWidth : 0;
-  const tx = base + dragOffset;
+  const tx = showChat ? -pageWidth : 0;
 
   return (
     <div
@@ -295,6 +309,7 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
       style={{ overscrollBehaviorX: 'none', touchAction: 'pan-y' }}
     >
       <div
+        ref={trackRef}
         className="flex h-full"
         style={{
           width: '200%',
@@ -303,7 +318,7 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
             : showChat
               ? 'translateX(-50%)'
               : 'translateX(0)',
-          transition: dragging ? 'none' : 'transform 220ms ease-out',
+          transition: TRACK_TRANSITION,
           willChange: 'transform',
         }}
       >

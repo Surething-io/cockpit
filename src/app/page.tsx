@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
-import { Workspace } from '@cockpit/feature-workspace';
+// Per-file import, not the barrel: see the note in layout.tsx.
+import { Workspace } from '@cockpit/feature-workspace/app/Workspace';
 
 // Disable static pre-rendering; use dynamic rendering
 export const dynamic = 'force-dynamic';

@@ -4,6 +4,7 @@
   "private": true,
   "exports": {
     ".":          "./src/client/index.ts",
+    "./app/*":    "./src/client/*.tsx",
     "./server":   "./src/server/index.ts",
     "./server/*": "./src/server/*.ts"
   },

@@ -5,13 +5,11 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import { remarkAlert } from 'remark-github-blockquote-alert';
 import rehypeRaw from 'rehype-raw';
-import rehypeKatex from 'rehype-katex';
-import 'katex/dist/katex.min.css';
 import 'remark-github-blockquote-alert/alert.css';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark, oneLight } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { memo, useEffect, useMemo, useRef, useState, ComponentPropsWithoutRef, RefObject } from 'react';
-import type { PluggableList } from 'unified';
+import type { Pluggable, PluggableList } from 'unified';
+import type { SyntaxHighlighterProps } from 'react-syntax-highlighter';
 import type { ExtraProps } from 'react-markdown';
 // Deep subpath, NOT the '@cockpit/shared-utils' barrel: the barrel re-exports
 // paths.ts (node fs/os/path), and this module is bundled into the browser-only
@@ -26,6 +24,23 @@ import { normalizeMathDelimiters, remarkMathGuard } from './markdownMath';
 import { remarkCjk } from './markdownCjk';
 import { remarkSessionLinks, SESSION_LINK_ATTR } from './markdownSessionLinks';
 import { SessionLinkChip } from './SessionLinkChip';
+import { createLazyModule, useLazyModule } from './lazyModule';
+
+// The two heaviest renderer dependencies load on first need, not with the page
+// (see lazyModule.ts): the all-languages Prism build on the first code block,
+// KaTeX on the first message containing a `$`. Until then code blocks render as
+// plain monospace text in the same box and math stays as its source text.
+// The slot holds a render function rather than the component itself, so the
+// element type JSX sees is always the module-level Prism, never a value read
+// from a hook during render.
+type RenderHighlight = (props: SyntaxHighlighterProps) => React.ReactElement;
+const prismModule = createLazyModule<RenderHighlight>(() =>
+  import('react-syntax-highlighter/dist/esm/prism').then(({ default: Prism }) => {
+    const renderHighlight: RenderHighlight = (props) => <Prism {...props} />;
+    return renderHighlight;
+  }),
+);
+const katexModule = createLazyModule<Pluggable>(() => import('./markdownKatex').then((m) => m.default));
 
 // Stable reference — avoid recreating on every render.
 // `remarkMathGuard` runs after `remarkMath` and demotes its false positives
@@ -34,8 +49,12 @@ import { SessionLinkChip } from './SessionLinkChip';
 // `remarkSessionLinks` turns bare `/project?…` session links into chips.
 const REMARK_PLUGINS = [...remarkFrontmatterTable, remarkGfm, ...remarkCjk, remarkMath, remarkMathGuard, remarkAlert, remarkSessionLinks];
 const REMARK_PLUGINS_NO_MATH = [...remarkFrontmatterTable, remarkGfm, ...remarkCjk, remarkAlert, remarkSessionLinks];
-const REHYPE_PLUGINS_BASE = [rehypeRaw, rehypeKatex];
-const REHYPE_PLUGINS_NO_MATH = [rehypeRaw];
+const REHYPE_PLUGINS_NO_MATH: PluggableList = [rehypeRaw];
+let rehypePluginsWithMath: PluggableList | undefined;
+function rehypePluginsFor(katex: Pluggable | undefined): PluggableList {
+  if (!katex) return REHYPE_PLUGINS_NO_MATH;
+  return (rehypePluginsWithMath ??= [rehypeRaw, katex]);
+}
 
 interface MarkdownRendererProps {
   content: string;
@@ -276,7 +295,7 @@ function CopyCodeButton({ code }: { code: string }) {
       onClick={handleClick}
       title={copied ? 'Copied' : 'Copy'}
       aria-label="Copy code"
-      className="absolute top-2 right-2 p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-foreground/10 opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100 transition-opacity"
+      className="absolute top-2 right-2 p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-foreground/10 opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity"
     >
       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         {copied ? (
@@ -293,6 +312,59 @@ function CopyCodeButton({ code }: { code: string }) {
 }
 
 // Extract Markdown component config to avoid redefining on each render
+const HIGHLIGHT_CUSTOM_STYLE = { margin: 0, borderRadius: '0.375rem', fontSize: '0.92em', fontFamily: 'inherit' } as const;
+
+/**
+ * A fenced code block: Prism-highlighted once the highlighter chunk is loaded,
+ * plain text in the same theme box before that. Both forms stamp
+ * `data-source-start/end` on every line, which comment anchoring and
+ * source-line scrolling read.
+ */
+function CodeBlockHighlighter({ code, language, isDark, codeStartLine }: { code: string; language: string; isDark: boolean; codeStartLine: number }) {
+  const renderHighlight = useLazyModule(prismModule, true);
+  const theme = isDark ? oneDark : oneLight;
+  const codeClassName = `language-${language}`;
+
+  if (!renderHighlight) {
+    const lines = code.split('\n');
+    return (
+      <div className="md-figure" style={{ ...theme['pre[class*="language-"]'], ...HIGHLIGHT_CUSTOM_STYLE }}>
+        <code className={codeClassName} style={{ ...theme['code[class*="language-"]'], fontFamily: 'inherit' }}>
+          {lines.map((line, i) => (
+            <span key={i} data-source-start={codeStartLine + i} data-source-end={codeStartLine + i} style={{ display: 'block' }}>
+              {line}
+              {i < lines.length - 1 ? '\n' : null}
+            </span>
+          ))}
+        </code>
+      </div>
+    );
+  }
+
+  // lineNumber param in lineProps is always false when showLineNumbers=false (library bug),
+  // use a closure counter to track line numbers manually
+  let lineCounter = 0;
+  return renderHighlight({
+    style: theme,
+    language,
+    PreTag: 'div',
+    className: 'md-figure',
+    customStyle: HIGHLIGHT_CUSTOM_STYLE,
+    codeTagProps: { className: codeClassName, style: { fontFamily: 'inherit' } },
+    wrapLines: true,
+    lineProps: () => {
+      const sourceLine = codeStartLine + lineCounter;
+      lineCounter++;
+      return {
+        'data-source-start': sourceLine,
+        'data-source-end': sourceLine,
+        style: { display: 'block' },
+      } as React.HTMLProps<HTMLElement>;
+    },
+    children: code,
+  });
+}
+
 function createMarkdownComponents(
   isDark: boolean,
   onLinkClick: ((href: string) => boolean) | undefined,
@@ -342,9 +414,6 @@ function createMarkdownComponents(
       // The ``` fences each occupy one line, so actual code starts at start+1
       const preSourceStart = Number((props as Record<string, unknown>)['data-source-start']) || 0;
       const codeStartLine = preSourceStart ? preSourceStart + 1 : 0;
-      // lineNumber param in lineProps is always false when showLineNumbers=false (library bug),
-      // use a closure counter to track line numbers manually
-      let lineCounter = 0;
 
       // The margin lives on the wrapper so the copy button's `top` is measured
       // from the block's visible edge, not from above its top margin.
@@ -352,26 +421,7 @@ function createMarkdownComponents(
       // otherwise replace the CJK/Latin 2:1 font used by file previews.
       return (
         <div className="group/code relative font-mono" style={{ margin: '1.35em 0' }}>
-          <SyntaxHighlighter
-            style={isDark ? oneDark : oneLight}
-            language={language}
-            PreTag="div"
-            className="md-figure"
-            customStyle={{ margin: 0, borderRadius: '0.375rem', fontSize: '0.92em', fontFamily: 'inherit' }}
-            codeTagProps={{ className: `language-${language}`, style: { fontFamily: 'inherit' } }}
-            wrapLines
-            lineProps={() => {
-              const sourceLine = codeStartLine + lineCounter;
-              lineCounter++;
-              return {
-                'data-source-start': sourceLine,
-                'data-source-end': sourceLine,
-                style: { display: 'block' },
-              } as React.HTMLProps<HTMLElement>;
-            }}
-          >
-            {code}
-          </SyntaxHighlighter>
+          <CodeBlockHighlighter code={code} language={language} isDark={isDark} codeStartLine={codeStartLine} />
           <CopyCodeButton code={code} />
         </div>
       );
@@ -479,8 +529,15 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ content, isUser
     [isDark, onLinkClick, basePath],
   );
 
-  const remarkPlugins = enableMath ? REMARK_PLUGINS : REMARK_PLUGINS_NO_MATH;
-  const rehypePluginsBase = enableMath ? REHYPE_PLUGINS_BASE : REHYPE_PLUGINS_NO_MATH;
+  // Math needs KaTeX, which loads the first time some content could hold a
+  // formula: a `$`, or a `\(` / `\[` that normalizeMathDelimiters turns into one.
+  // Until it arrives the whole math pipeline stays off, so formulas show as
+  // their source text rather than as half-parsed math nodes.
+  const mayHaveMath = enableMath && !isUser && (content.includes('$') || content.includes('\\(') || content.includes('\\['));
+  const katex = useLazyModule(katexModule, mayHaveMath);
+  const mathReady = enableMath && katex !== undefined;
+  const remarkPlugins = mathReady ? REMARK_PLUGINS : REMARK_PLUGINS_NO_MATH;
+  const rehypePluginsBase = rehypePluginsFor(mathReady ? katex : undefined);
 
   // After streaming or for historical messages, detect and pre-process ASCII art
   const processedContent = useMemo(() => {

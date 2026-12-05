@@ -19,6 +19,7 @@ import {
 
 const PACKAGE = '@surething/cockpit';
 const REGISTRY = 'https://registry.npmjs.org';
+const NPM_ARCHIVE_TIMEOUT_MS = 180_000;
 const NPM_INSTALL_TIMEOUT_MS = 420_000;
 const RUNTIME_KEYS = [
   'dependencies', 'optionalDependencies', 'peerDependencies', 'peerDependenciesMeta',
@@ -210,7 +211,7 @@ export async function createManagedUpdater(env = process.env, { fetch: fetchImpl
     });
     if (cached) return cache;
     const archive = join(staging, 'cockpit.tgz');
-    const response = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(45_000) });
+    const response = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(NPM_ARCHIVE_TIMEOUT_MS) });
     if (!response.ok || !response.body) {
       await response.body?.cancel();
       throw new Error(`npm download failed (HTTP ${response.status})`);

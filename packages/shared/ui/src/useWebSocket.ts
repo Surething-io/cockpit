@@ -9,6 +9,8 @@ interface UseWebSocketOptions {
   onMessage: (data: unknown) => void;
   /** Called once the subscription can receive messages, including reconnects. */
   onOpen?: () => void;
+  /** Reconnect on foreground to obtain a fresh snapshot from replayable feeds. */
+  reconnectOnResume?: boolean;
   /** Whether enabled, defaults to true */
   enabled?: boolean;
 }
@@ -21,9 +23,12 @@ interface SharedConnection {
   ws: WebSocket | null;
   listeners: Set<Listener>;
   openListeners: Set<() => void>;
+  resumeListeners: Set<Listener>;
   retryCount: number;
   retryTimer: ReturnType<typeof setTimeout> | null;
   connect: () => void;
+  disconnect: () => void;
+  handleVisibility: () => void;
   destroy: () => void;
 }
 
@@ -59,6 +64,7 @@ function getOrCreateConnection(url: string): SharedConnection {
     ws: null,
     listeners: new Set(),
     openListeners: new Set(),
+    resumeListeners: new Set(),
     retryCount: 0,
     retryTimer: null,
 
@@ -66,8 +72,10 @@ function getOrCreateConnection(url: string): SharedConnection {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const wsUrl = `${protocol}//${window.location.host}${url}`;
       const ws = new WebSocket(wsUrl);
+      conn.ws = ws;
 
       ws.onopen = () => {
+        if (conn.ws !== ws) return;
         // A non-zero retryCount means this open follows at least one close, so
         // it is a reconnect rather than the initial connect for this URL.
         const isReconnect = conn.retryCount > 0;
@@ -93,6 +101,7 @@ function getOrCreateConnection(url: string): SharedConnection {
       };
 
       ws.onmessage = (e) => {
+        if (conn.ws !== ws) return;
         let msg: unknown;
         try {
           msg = JSON.parse(e.data);
@@ -118,23 +127,38 @@ function getOrCreateConnection(url: string): SharedConnection {
       };
 
       ws.onclose = () => {
-        if (conn.listeners.size === 0) return; // No subscribers left, skip reconnect
+        if (conn.ws !== ws || conn.listeners.size === 0) return;
+        conn.ws = null;
         const delay = wsReconnectDelayMs(conn.retryCount);
         conn.retryCount++;
-        conn.retryTimer = setTimeout(() => conn.connect(), delay);
+        conn.retryTimer = setTimeout(() => {
+          conn.retryTimer = null;
+          conn.connect();
+        }, delay);
       };
 
       ws.onerror = () => {
         // onclose will fire immediately after
       };
+    },
 
-      conn.ws = ws;
+    disconnect() {
+      if (conn.retryTimer !== null) clearTimeout(conn.retryTimer);
+      conn.retryTimer = null;
+      const ws = conn.ws;
+      conn.ws = null;
+      ws?.close();
+    },
+
+    handleVisibility() {
+      if (document.visibilityState !== 'visible') return;
+      // A suspended page can resume with a stale socket that still reports OPEN.
+      conn.disconnect();
+      conn.connect();
     },
 
     destroy() {
-      if (conn.retryTimer) clearTimeout(conn.retryTimer);
-      if (conn.ws) conn.ws.close();
-      conn.ws = null;
+      conn.disconnect();
       connections.delete(url);
     },
   };
@@ -150,7 +174,7 @@ function getOrCreateConnection(url: string): SharedConnection {
  * WebSocket hook wrapping connection, auto-reconnect (exponential backoff), and heartbeat handling.
  * Multiple calls with the same URL share a single WebSocket connection.
  */
-export function useWebSocket({ url, onMessage, onOpen, enabled = true }: UseWebSocketOptions): void {
+export function useWebSocket({ url, onMessage, onOpen, reconnectOnResume = false, enabled = true }: UseWebSocketOptions): void {
   const onMessageRef = useRef(onMessage);
   const onOpenRef = useRef(onOpen);
   useEffect(() => { onMessageRef.current = onMessage; });
@@ -164,14 +188,21 @@ export function useWebSocket({ url, onMessage, onOpen, enabled = true }: UseWebS
     const conn = getOrCreateConnection(url);
     conn.listeners.add(listener);
     conn.openListeners.add(openListener);
+    if (reconnectOnResume) {
+      conn.resumeListeners.add(listener);
+      if (conn.resumeListeners.size === 1) document.addEventListener('visibilitychange', conn.handleVisibility);
+    }
     if (conn.ws?.readyState === WebSocket.OPEN) openListener();
 
     return () => {
       conn.listeners.delete(listener);
       conn.openListeners.delete(openListener);
+      if (conn.resumeListeners.delete(listener) && conn.resumeListeners.size === 0) {
+        document.removeEventListener('visibilitychange', conn.handleVisibility);
+      }
       if (conn.listeners.size === 0) {
         conn.destroy();
       }
     };
-  }, [url, enabled]);
+  }, [url, enabled, reconnectOnResume]);
 }

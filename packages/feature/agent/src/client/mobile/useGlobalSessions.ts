@@ -29,7 +29,7 @@ export function useGlobalSessions(initialSessions?: GlobalSession[]) {
   // this list is the main way back into a session. Must match page.tsx's SSR limit,
   // or the first frame would shrink the list it painted. Shared with the title
   // bridge on this page (one socket) — see globalStateFeed.ts.
-  useWebSocket({ url: MOBILE_GLOBAL_STATE_FEED_URL, onMessage: handleMessage });
+  useWebSocket({ url: MOBILE_GLOBAL_STATE_FEED_URL, onMessage: handleMessage, reconnectOnResume: true });
 
   return { sessions, now };
 }

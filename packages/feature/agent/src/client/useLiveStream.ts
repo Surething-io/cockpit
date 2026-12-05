@@ -422,6 +422,7 @@ export function useLiveStream(
   useWebSocket({
     url: sessionId ? `/ws/session-stream?sessionId=${encodeURIComponent(sessionId)}&subscriber=${encodeURIComponent(subscriptionId)}` : '/ws/session-stream',
     enabled: enabled && !!sessionId,
+    reconnectOnResume: true,
     onMessage: (data) => {
       // One transport frame contains recovery and current ownership, so React commits
       // the current run's indicators rather than an intermediate archived failure.

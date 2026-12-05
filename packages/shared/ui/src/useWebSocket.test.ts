@@ -34,6 +34,12 @@ afterEach(() => {
 function setup() {
   vi.stubGlobal('window', { location: { protocol: 'http:', host: 'localhost' } });
   vi.stubGlobal('WebSocket', Socket);
+  const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  vi.stubGlobal('document', page);
+  return (visibilityState: 'visible' | 'hidden') => {
+    page.visibilityState = visibilityState;
+    page.dispatchEvent(new Event('visibilitychange'));
+  };
 }
 
 describe('WebSocket subscription readiness', () => {
@@ -68,5 +74,53 @@ describe('WebSocket subscription readiness', () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
     Socket.instances[1].open();
     expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+
+  it('requests a fresh session snapshot on foreground even when the old socket still looks open', () => {
+    const setVisibility = setup();
+    vi.useFakeTimers();
+    const onMessage = vi.fn();
+    const otherSubscriber = vi.fn();
+    useWebSocket({ url: '/ws/session-stream', onMessage, reconnectOnResume: true });
+    useWebSocket({ url: '/ws/session-stream', onMessage: otherSubscriber, reconnectOnResume: true });
+    useWebSocket({ url: '/ws/watch', onMessage: vi.fn() });
+    const [original, unrelated] = Socket.instances;
+    original.open();
+    unrelated.open();
+
+    setVisibility('hidden');
+    expect(Socket.instances).toHaveLength(2);
+    setVisibility('visible');
+    expect(Socket.instances).toHaveLength(3);
+    expect(unrelated.readyState).toBe(Socket.OPEN);
+    expect(original.readyState).toBe(3);
+    original.onmessage?.({ data: JSON.stringify({ type: 'run-event' }) });
+    original.onclose?.();
+    vi.runOnlyPendingTimers();
+    expect(Socket.instances).toHaveLength(3);
+
+    const snapshot = { type: 'run-snapshot', status: 'idle', writerActive: false };
+    Socket.instances[2].open();
+    Socket.instances[2].onmessage?.({ data: JSON.stringify(snapshot) });
+    expect(onMessage.mock.calls).toEqual([[snapshot]]);
+    expect(otherSubscriber.mock.calls).toEqual([[snapshot]]);
+  });
+
+  it('replaces a queued retry on foreground and unsubscribes after the last interested listener', () => {
+    const setVisibility = setup();
+    vi.useFakeTimers();
+    useWebSocket({ url: '/ws/session-stream', onMessage: vi.fn() });
+    useWebSocket({ url: '/ws/session-stream', onMessage: vi.fn(), reconnectOnResume: true });
+    setVisibility('hidden');
+    Socket.instances[0].close();
+    setVisibility('visible');
+    expect(Socket.instances).toHaveLength(2);
+    vi.runOnlyPendingTimers();
+    expect(Socket.instances).toHaveLength(2);
+
+    effects.cleanups.pop()!();
+    setVisibility('hidden');
+    setVisibility('visible');
+    expect(Socket.instances).toHaveLength(2);
   });
 });

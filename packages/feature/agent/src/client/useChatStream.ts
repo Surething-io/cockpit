@@ -658,6 +658,7 @@ export function useChatStream(
       ? `/ws/session-stream?sessionId=${encodeURIComponent(activeRun.runKey)}&subscriber=${encodeURIComponent(subscriptionId)}`
       : '/ws/session-stream',
     enabled: !!activeRun,
+    reconnectOnResume: true,
     onMessage: (data) => {
       // Any message (snapshot / event / ping) proves the socket connected → cancel the watchdog.
       wsAliveRef.current = true;

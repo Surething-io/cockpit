@@ -12,11 +12,15 @@ const mode = params.get('mode')!;
 const session = params.get('session')!;
 const request = globalThis.fetch.bind(globalThis);
 const wire: unknown[] = [];
+let dropMessages = false;
 const NativeSocket = globalThis.WebSocket;
 globalThis.WebSocket = class extends NativeSocket {
   constructor(url: string | URL, protocols?: string | string[]) {
     super(url, protocols);
-    this.addEventListener('message', (event) => wire.push(JSON.parse(String(event.data))));
+    this.addEventListener('message', (event) => {
+      wire.push(JSON.parse(String(event.data)));
+      if (dropMessages) event.stopImmediatePropagation();
+    });
   }
 };
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -24,6 +28,7 @@ const clock = Date.now;
 if (mode === 'sender-clock-skew') Date.now = () => clock() + 60000;
 let current!: ReturnType<typeof useChatHistory>;
 let sender!: ReturnType<typeof useChatStream>;
+let viewerRunning = false;
 let idleSeen = false;
 let jump: Awaited<ReturnType<typeof current.ensureTurnLoaded>> | undefined;
 let setViewerEnabled!: (enabled: boolean) => void;
@@ -38,6 +43,7 @@ function App() {
   });
   useLiveStream(history.loadedSessionId || sid, history.setRunMessages, viewerEnabled && !stream.isLoading && !!sid, 'grok', {
     onSnapshotStart: history.onLiveSnapshotStart, onRunEnd: history.onLiveRunEnd, onRecoveryDeleted: history.onRecoveryDeleted,
+    onRunningChange: (running) => { viewerRunning = running; },
     onWriterIdle: (id) => {
       history.onWriterIdle(id);
       if (!idleSeen) { idleSeen = true; void request('/idle-seen'); }
@@ -128,6 +134,27 @@ void (async () => {
         stats: await (await request('/stats')).json() };
       document.getElementById('result')!.textContent = JSON.stringify(evidence);
       return;
+    } else if (mode.endsWith('-resume')) {
+      const sending = mode === 'sender-resume';
+      await until(() => !!current?.loadedSessionId);
+      if (sending) await sender.handleSend('New prompt');
+      const running = () => sending ? sender.isLoading : viewerRunning;
+      await until(() => running() && current.messages.some((row) => row.content === (sending ? 'Streaming answer' : 'A partial')));
+
+      // Simulate losing frames while backgrounded without receiving a socket close.
+      dropMessages = true;
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      const response = await request('/finish-a');
+      if (!response.ok) throw new Error(await response.text());
+      await until(() => wire.some((frame) => (frame as { message?: { type?: string } }).message?.type === 'run-settled'));
+      if (!running()) throw new Error('The old socket delivered the completion to the UI');
+
+      dropMessages = false;
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      await until(() => !running() && current.messages.some((row) => row.content === 'A final'));
+      if (current.messages.filter((row) => row.content === 'A final').length !== 1) throw new Error('Resume duplicated the completed answer');
     } else if (mode.startsWith('sender')) {
       await until(() => !!current?.loadedSessionId);
       await sender.handleSend('New prompt');

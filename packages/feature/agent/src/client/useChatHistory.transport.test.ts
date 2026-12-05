@@ -125,7 +125,12 @@ describe.skipIf(!browser)('history ownership through real HTTP and WebSocket bou
         }
         if (req.url === '/finish-a') {
           await appendFile(path, row('assistant', 'answer-a', 'A final'));
-          hub.markRunIdle(session); hub.releaseRun(session);
+          if (mode === 'sender-resume') {
+            finish.open();
+            if (!await hub.waitForWriter(session, 5000)) throw new Error('Sender writer did not release');
+          } else {
+            hub.markRunIdle(session); hub.releaseRun(session);
+          }
           res.end('ok'); return;
         }
         if (req.url === '/advance') {
@@ -224,7 +229,7 @@ describe.skipIf(!browser)('history ownership through real HTTP and WebSocket bou
       await appendFile(path, row('user', 'cold-user', 'Cold prompt'));
       hub.markRunIdle(session);
     } else {
-      if (mode.startsWith('reentry') || mode === 'rejection-drain' || (mode.startsWith('failure') && !mode.endsWith('sender'))) {
+      if (mode.startsWith('reentry') || mode === 'viewer-resume' || mode === 'rejection-drain' || (mode.startsWith('failure') && !mode.endsWith('sender'))) {
         expect(hub.startRun(session, cwd, 'Input A', 'run-a', 'grok')).toBe(true);
         await appendFile(path, row('user', 'input-a', 'Input A'));
         hub.appendRun(session, { type: 'system', subtype: 'init', session_id: session });
@@ -241,7 +246,10 @@ describe.skipIf(!browser)('history ownership through real HTTP and WebSocket bou
       const result = JSON.parse(output.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
       expect(result.error, JSON.stringify(result)).toBeUndefined();
       expect(result.stats.failures).toEqual([]);
-      if (scenario.startsWith('sender-reconnect-successor')) {
+      if (scenario.endsWith('-resume')) {
+        expect(result.stats.snapshot.status).toBe('idle');
+        expect(result.messages.filter((text: string) => text === 'A final')).toHaveLength(1);
+      } else if (scenario.startsWith('sender-reconnect-successor')) {
         expect(result.isLoading).toBe(false);
         expect(result.messages).toContain('B final');
       } else if (scenario.startsWith('failure')) {
@@ -306,7 +314,7 @@ describe.skipIf(!browser)('history ownership through real HTTP and WebSocket bou
   };
 
   // Cover the browser's 45-second budget plus process and writer teardown.
-  it.for(['sender-reconnect-successor-shared', 'sender-reconnect-successor', 'sender-reconnect-successor-draining', 'sender-reconnect-successor-completed', 'sender-delayed', 'sender-clock-skew', 'sender-legacy-response', 'cold-page-first', 'cold-idle-first',
+  it.for(['sender-resume', 'viewer-resume', 'sender-reconnect-successor-shared', 'sender-reconnect-successor', 'sender-reconnect-successor-draining', 'sender-reconnect-successor-completed', 'sender-delayed', 'sender-clock-skew', 'sender-legacy-response', 'cold-page-first', 'cold-idle-first',
     'failure-event', 'failure-snapshot', 'failure-sender', 'failure-persisted',
     'failure-output-sender', 'failure-output-snapshot', 'rejection-drain',
     'reentry-failed', 'reentry-terminal', 'reentry-draining', 'reentry-running', 'reentry-pending', 'reentry-accepted',

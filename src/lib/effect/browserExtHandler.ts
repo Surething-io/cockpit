@@ -6,9 +6,11 @@
  * per-boot token — is checked in src/lib/wsServer.ts before this runs.
  *
  * Protocol (extension → server, relayed verbatim by the host):
- *  - { type: "hello", version, browser, protocol }
+ *  - { type: "hello", version, browser, protocol, fingerprint? } — fingerprint: of the
+ *    code the browser runs (chrome-extension/fingerprint.js); may arrive twice
  *  - { type: "tabs", tabs: [{ fullId, chromeTabId, url, title, allowed, active, projectCwd, origin }] }
- *  - { type: "result", reqId, ok, data?, error?, code? }
+ *  - { type: "result", reqId, ok, data?, error?, code?, notes? }  — notes: strings
+ *    the CLI prints to stderr beside the data (e.g. the tab is in the background)
  * Server → extension: { type: "cmd" | "open-tab" | "close-tab" | "reload" | "tabs-request", reqId, ... },
  * plus { type: "instance-info", cli } and { type: "tab-ids", cli, ids: { fullId: shortId }, reroll: fullId[] }.
  */
@@ -37,10 +39,12 @@ interface ExtMsg {
   data?: unknown
   error?: unknown
   code?: unknown
+  notes?: unknown
   tabs?: unknown
   browser?: unknown
   version?: unknown
   protocol?: unknown
+  fingerprint?: unknown
 }
 
 export const handleBrowserExt = (
@@ -82,6 +86,7 @@ export const handleBrowserExt = (
                   msg.data,
                   typeof msg.error === "string" ? msg.error : undefined,
                   typeof msg.code === "string" ? msg.code : undefined,
+                  msg.notes,
                 )
               }
               return Effect.void

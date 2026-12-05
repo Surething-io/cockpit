@@ -9,6 +9,7 @@
  * resolved through the shared pending-request map in BrowserBridge.
  */
 import { WebSocket } from 'ws';
+import { diskExtensionFingerprint, extensionDir } from '../../extensionCode';
 
 export interface ExtensionConnection {
   id: string;
@@ -19,6 +20,8 @@ export interface ExtensionConnection {
   browser?: string;
   version?: string;
   protocol?: number;
+  /** chrome-extension/fingerprint.js over the code this browser is running. */
+  fingerprint?: string;
 }
 
 // Pinned to globalThis for the same reason as BrowserBridge's registry: a
@@ -43,13 +46,46 @@ export function unregisterExtension(id: string): void {
 
 export function setExtensionHello(
   id: string,
-  hello: { browser?: unknown; version?: unknown; protocol?: unknown },
+  hello: { browser?: unknown; version?: unknown; protocol?: unknown; fingerprint?: unknown },
 ): void {
   const c = conns.get(id);
   if (!c) return;
   if (typeof hello.browser === 'string') c.browser = hello.browser;
   if (typeof hello.version === 'string') c.version = hello.version;
   if (typeof hello.protocol === 'number') c.protocol = hello.protocol;
+  if (typeof hello.fingerprint === 'string') c.fingerprint = hello.fingerprint;
+}
+
+// ── Is the browser running the extension code on disk? ───────────────────
+//
+// Chrome keeps running an unpacked extension's old code until it is reloaded,
+// so after an update (or while developing it) the commands it knows lag the
+// CLI's, and failures read as "Unknown action". Compare fingerprints and say so.
+
+let expectedSource: () => Promise<string | null> = () => diskExtensionFingerprint();
+
+/** Tests only: where the expected fingerprint comes from (null → the disk). */
+export function setExpectedFingerprintSource(fn: (() => Promise<string | null>) | null): void {
+  expectedSource = fn ?? (() => diskExtensionFingerprint());
+}
+
+/**
+ * Why `extId` may not behave like the code on disk, for the caller to read
+ * beside a result or after an error — or null when it runs that code, or the
+ * disk side cannot be fingerprinted (nothing to compare against).
+ * An extension that sends no fingerprint predates them, so it is stale too.
+ */
+export async function staleExtensionNote(extId: string | undefined): Promise<string | null> {
+  const c = extId ? conns.get(extId) : undefined;
+  if (!c) return null;
+  const expected = await expectedSource();
+  if (!expected || c.fingerprint === expected) return null;
+  return (
+    `The OpenCockpit Bridge extension running in ${c.browser || 'this browser'} is older than its code on disk ` +
+    `(${extensionDir()}): Chrome keeps running the old code until the extension is reloaded, so newer ` +
+    `commands may be missing or behave differently. Reload it: Settings → Browser extension → Reload, ` +
+    `or chrome://extensions → OpenCockpit Bridge → ↻.`
+  );
 }
 
 function isOpen(c: ExtensionConnection | undefined): c is ExtensionConnection {

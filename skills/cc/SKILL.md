@@ -105,6 +105,9 @@ user:
 In a background tab Chrome cannot deliver real input into a cross-origin
 iframe or turn the wheel; those fall back to DOM events and the output says
 so. Run `cockpit browser <id> show` first when real input matters there.
+Chrome also does not render a background tab, so pages that load more as you
+scroll may not: `scroll`, `evaluate` and `wait` then print a `note:` on stderr
+saying so. Take it as "nothing may have happened" and `show` the tab first.
 
 Any bubble id the user shows you works directly, even if that bubble is asleep
 or its badge is grey: the command wakes and registers it (its project must be

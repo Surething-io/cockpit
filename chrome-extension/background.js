@@ -42,6 +42,8 @@ import {
 } from './debugger-session.js';
 import * as tools from './tab-tools.js';
 import { mainWorldEval, cdpEvaluateVia } from './evaluate.js';
+import { UNKNOWN_ACTION, actionInfo, actionNavigates, backgroundNotes } from './actions.js';
+import { fingerprint, recordsFingerprint } from './fingerprint.js';
 
 const NATIVE_HOST = 'com.opencockpit.bridge';
 const PROTOCOL = 1;
@@ -54,6 +56,27 @@ const GROUP_TITLE = 'Cockpit';
 const LOG = '[OpenCockpit Bridge]';
 
 const VERSION = chrome.runtime.getManifest().version;
+
+// Fingerprint of the code this worker runs, sent in every `hello` so a server
+// can tell when Chrome is running older code than the folder holds. Taken when
+// Chrome (re)loads the extension — the one moment the files are known to be
+// the running code: an unpacked extension's worker keeps running from Chrome's
+// cache until it is reloaded, while fetch() reads the folder as it is now.
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (!recordsFingerprint(reason)) return;
+  fingerprint((name) => fetch(chrome.runtime.getURL(name)).then((r) => r.arrayBuffer()))
+    .then((fp) => chrome.storage.local.set({ codeFingerprint: fp }))
+    .catch(() => chrome.storage.local.remove('codeFingerprint'))
+    .then(() => { for (const id of instances.keys()) sendHello(id); });
+});
+
+async function sendHello(id) {
+  const { codeFingerprint } = await chrome.storage.local.get('codeFingerprint').catch(() => ({}));
+  sendToInstance(id, {
+    type: 'hello', protocol: PROTOCOL, version: VERSION, browser: browserName(),
+    ...(codeFingerprint ? { fingerprint: codeFingerprint } : {}),
+  });
+}
 
 // ============================================================================
 // Native host connection
@@ -132,7 +155,7 @@ function onNativeMessage(message) {
     persistState();
     chrome.storage.session.set({ serverCount: instances.size }).catch(() => {});
     for (const id of added) {
-      sendToInstance(id, { type: 'hello', protocol: PROTOCOL, version: VERSION, browser: browserName() });
+      sendHello(id);
       ready.then(() => sendTabsTo(id));
     }
     refreshActionTitle();
@@ -764,19 +787,23 @@ class TargetNotFound extends Error {
 async function handleServerMessage(inst, msg) {
   await ready;
   const reply = (payload) => sendToInstance(inst.id, { type: 'result', reqId: msg.reqId, ...payload });
-  const run = async (fn) => {
+  const run = async (fn, notes = []) => {
     try {
-      reply({ ok: true, data: await fn() });
+      const data = await fn();
+      reply(notes.length ? { ok: true, data, notes } : { ok: true, data });
     } catch (e) {
-      reply({ ok: false, error: e?.message || String(e), code: e?.code });
+      // Notes matter most here: a wait that timed out in an unrendered tab.
+      reply({ ok: false, error: e?.message || String(e), code: e?.code, ...(notes.length ? { notes } : {}) });
     }
   };
 
   switch (msg.type) {
-    case 'cmd':
+    case 'cmd': {
       // Leave a little of the caller's timeout for the reply to travel back.
+      const notes = [];
       return run(() => runCommand(inst, msg.target || {}, msg.action, msg.params || {},
-        (Number(msg.timeout) || 15000) - 2000));
+        (Number(msg.timeout) || 15000) - 2000, notes), notes);
+    }
     case 'open-tab':
       return run(() => openTab(inst, msg));
     case 'close-tab':
@@ -867,8 +894,6 @@ async function resolveTarget(inst, target) {
   throw new Error(`Unknown target kind "${target.kind}"`);
 }
 
-const NAVIGATING_ACTIONS = new Set(['navigate', 'reload', 'back', 'forward']);
-
 const SITE_ACCESS_HINT =
   'OpenCockpit Bridge needs access to all sites, and Chrome currently withholds it.\n' +
   '  Fix: click the OpenCockpit icon → "Grant access to all sites",\n' +
@@ -910,7 +935,7 @@ async function runCore(tabId, frameId, action, params) {
     throw new Error(`Cannot run in this page (${e.message}). Chrome blocks extensions on chrome:// pages, the Web Store and other extensions' pages.`);
   }
   // These unload the document they run in; losing the reply is the expected outcome.
-  const navigates = NAVIGATING_ACTIONS.has(action) || (action === 'reset' && params.reload);
+  const navigates = actionNavigates(action, params);
   let res;
   try {
     [res] = await chrome.scripting.executeScript({
@@ -937,10 +962,13 @@ async function runCore(tabId, frameId, action, params) {
   return result.data;
 }
 
-/** Tab actions that only reveal what `cockpit browser tabs` already lists, or just focus the tab. */
-const NO_APPROVAL_ACTIONS = new Set(['url', 'title', 'show', 'release', 'debug_state']);
-
-async function runCommand(inst, rawTarget, action, params, waitMs) {
+/**
+ * Every per-action decision below is read from the catalog in actions.js.
+ * `notes` collects what the caller should know beside the result (printed to
+ * stderr by the CLI, never mixed into the data).
+ */
+async function runCommand(inst, rawTarget, action, params, waitMs, notes = []) {
+  const info = actionInfo(action) || UNKNOWN_ACTION;
   const t = await resolveTarget(inst, rawTarget);
   if (action === 'release') {
     // Hand control back: the tab goes grey and the next command asks again.
@@ -951,7 +979,7 @@ async function runCommand(inst, rawTarget, action, params, waitMs) {
     broadcastTabs();
     return { released: was };
   }
-  if (!['release', 'debug_state', 'show', 'url', 'title'].includes(action) && !(await hasSiteAccess())) {
+  if (info.entersPage && !(await hasSiteAccess())) {
     throw new Error(SITE_ACCESS_HINT);
   }
   // A tab's URL and title are already public via `cockpit browser tabs`; read
@@ -959,7 +987,7 @@ async function runCommand(inst, rawTarget, action, params, waitMs) {
   if (t.kind === 'tab' && (action === 'url' || action === 'title')) {
     return action === 'url' ? tabUrl(t.tab) : (t.tab.title || '');
   }
-  if (t.kind === 'tab' && !NO_APPROVAL_ACTIONS.has(action)) {
+  if (t.kind === 'tab' && info.entersPage) {
     await requireApproval(t.tab, waitMs);
   }
   if (action === 'debug_state') {
@@ -979,31 +1007,52 @@ async function runCommand(inst, rawTarget, action, params, waitMs) {
     };
   }
 
-  if (t.kind === 'tab') return runTabCommand(t, action, params);
+  if (t.kind === 'tab') {
+    if (!info.needsRendering) return runTabCommand(t, action, params, info);
+    // Read whether Chrome renders the tab now — t.tab is from before the
+    // approval prompt, which brings the tab to the front — and again once the
+    // command is over, since the user may switch away while it runs. Hidden at
+    // either point is enough for the result to be misleading.
+    const before = await renderState(t.tabId);
+    try {
+      return await runTabCommand(t, action, params, info);
+    } finally {
+      const after = await renderState(t.tabId);
+      // A tab that is gone has nothing to say about rendering.
+      if (before && after) {
+        notes.push(...backgroundNotes(action, {
+          kind: 'tab',
+          active: before.active && after.active,
+          minimized: before.minimized || after.minimized,
+        }));
+      }
+    }
+  }
 
+  if (info.tabOnly) {
+    throw new Error(`${action} applies to tabs only — a bubble is sized and run by the Cockpit console`);
+  }
   switch (action) {
     case 'screenshot':
       if (params.full || params.ref || params.selector) throw new Error('screenshot --full / of one element applies to tabs; a bubble is captured as shown');
       return screenshot(t, params);
     case 'evaluate':
       return evaluate(t, params);
-    case 'viewport':
-    case 'emulate':
-    case 'dialog':
-    case 'upload':
-    case 'drag':
-    case 'coverage':
-      throw new Error(`${action} applies to tabs only — a bubble is sized and run by the Cockpit console`);
   }
   return runCore(t.tabId, t.frameId, action, params);
 }
 
-/** Actions that answer or reconfigure the tab rather than act in its page. */
-const DIALOG_SAFE_ACTIONS = new Set(['dialog', 'viewport', 'emulate', 'theme', 'show', 'screenshot', 'coverage']);
+/** Whether Chrome is showing a tab right now (selected, window not minimized); null once it is gone. */
+async function renderState(tabId) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab) return null;
+  const win = await chrome.windows.get(tab.windowId).catch(() => null);
+  return { active: !!tab.active, minimized: win?.state === 'minimized' };
+}
 
-async function runTabCommand(t, action, params) {
+async function runTabCommand(t, action, params, info) {
   const known = sessions.get(t.tabId)?.dialog;
-  if (known && !DIALOG_SAFE_ACTIONS.has(action)) throw tools.dialogError(known);
+  if (known && !info.dialogSafe) throw tools.dialogError(known);
   const useDom = params.dom === true;
   delete params.dom;
 

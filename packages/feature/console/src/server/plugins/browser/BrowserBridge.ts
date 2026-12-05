@@ -24,6 +24,7 @@ import {
   getExtension,
   listExtensions,
   sendToExtension,
+  staleExtensionNote,
   NO_EXTENSION_HINT,
 } from './ExtensionBridge';
 
@@ -251,6 +252,8 @@ interface PendingRequest {
   resolve: (data: unknown) => void;
   reject: (err: Error) => void;
   timer: ReturnType<typeof setTimeout>;
+  /** Receives the responder's notes (said beside the data, never inside it). */
+  notes?: string[];
 }
 
 /** Error carrying the extension's machine-readable code (e.g. TARGET_NOT_FOUND). */
@@ -266,7 +269,7 @@ const pendingRequests = g_browser.__cockpitBrowserPending ?? (g_browser.__cockpi
 /**
  * Create a pending request and wait for the response.
  */
-export function createPendingRequest(reqId: string, timeout: number): Promise<unknown> {
+export function createPendingRequest(reqId: string, timeout: number, notes?: string[]): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       pendingRequests.delete(reqId);
@@ -277,14 +280,16 @@ export function createPendingRequest(reqId: string, timeout: number): Promise<un
       reject(new Error(`Timeout after ${timeout}ms`));
     }, timeout);
 
-    pendingRequests.set(reqId, { resolve, reject, timer });
+    pendingRequests.set(reqId, { resolve, reject, timer, notes });
   });
 }
 
 /**
  * Response arrived; resolve the corresponding pending request.
  */
-export function resolvePendingRequest(reqId: string, ok: boolean, data: unknown, error?: string, code?: string): void {
+export function resolvePendingRequest(
+  reqId: string, ok: boolean, data: unknown, error?: string, code?: string, notes?: unknown,
+): void {
   const pending = pendingRequests.get(reqId);
   if (!pending) {
     // Still update inflight bookkeeping even if the pending was already removed
@@ -297,6 +302,10 @@ export function resolvePendingRequest(reqId: string, ok: boolean, data: unknown,
   pendingRequests.delete(reqId);
   recordCommandResolved(reqId, ok);
 
+  // Notes reach the caller whatever the outcome — they often explain a failure.
+  if (pending.notes && Array.isArray(notes)) {
+    pending.notes.push(...notes.filter((n): n is string => typeof n === 'string'));
+  }
   if (ok) {
     pending.resolve(data);
   } else {
@@ -339,9 +348,10 @@ function request(
   msg: Record<string, unknown>,
   timeout: number,
   track?: ReqMeta,
+  notes?: string[],
 ): Promise<unknown> {
   const reqId = newReqId();
-  const pending = createPendingRequest(reqId, timeout);
+  const pending = createPendingRequest(reqId, timeout, notes);
   if (track) reqIdMeta.set(reqId, track);
   if (!send({ ...msg, reqId })) {
     resolvePendingRequest(reqId, false, undefined, 'connection closed before the request could be sent');
@@ -373,19 +383,43 @@ export function extensionRequest(
   msg: Record<string, unknown>,
   timeout: number,
   track?: ReqMeta,
+  notes?: string[],
 ): Promise<unknown> {
-  return request((m) => sendToExtension(extId, m), msg, timeout, track);
+  return request((m) => sendToExtension(extId, m), msg, timeout, track, notes);
+}
+
+/**
+ * Run one command on extension `extId`; if that extension is not running the
+ * code on disk, say so — as a note beside a result, or appended to an error,
+ * where it explains an "Unknown action" from an extension that predates it.
+ */
+async function withStaleNote<T>(extId: string | undefined, notes: string[] | undefined, run: () => Promise<T>): Promise<T> {
+  try {
+    const data = await run();
+    const stale = await staleExtensionNote(extId);
+    if (stale) notes?.push(stale);
+    return data;
+  } catch (err) {
+    const stale = await staleExtensionNote(extId);
+    if (stale && err instanceof Error && (err as BrowserCommandError).code !== 'TARGET_NOT_FOUND') {
+      err.message = `${err.message}\n${stale}`;
+    }
+    throw err;
+  }
 }
 
 /**
  * Execute one `cockpit browser <id> <action>` against a registered target.
  * Throws BrowserCommandError / Error (incl. "Timeout after …") on failure.
+ * `notes`, when given, receives what the extension said beside the result
+ * (e.g. that the tab is in the background) — the result itself is untouched.
  */
 export async function dispatchBrowserCommand(
   shortId: string,
   action: string,
   params: Record<string, unknown>,
   timeout: number,
+  notes?: string[],
 ): Promise<unknown> {
   const entry = registry.get(shortId);
   if (!entry) throw new BrowserCommandError(`Browser "${shortId}" not found`, 'NOT_REGISTERED');
@@ -397,9 +431,9 @@ export async function dispatchBrowserCommand(
     }
     // `timeout` lets the extension bound how long it waits for the user to
     // approve a not-yet-allowed site.
-    return extensionRequest(entry.extId!, {
+    return withStaleNote(entry.extId, notes, () => extensionRequest(entry.extId!, {
       type: 'cmd', target: { kind: 'tab', fullId: entry.fullId }, action, params, timeout,
-    }, timeout, track);
+    }, timeout, track, notes));
   }
 
   // Bubble: make sure the iframe is awake and loaded before the extension looks for it.
@@ -413,9 +447,9 @@ export async function dispatchBrowserCommand(
     let lastErr: unknown = null;
     for (const ext of exts) {
       try {
-        const data = await extensionRequest(ext.id, {
+        const data = await withStaleNote(ext.id, notes, () => extensionRequest(ext.id, {
           type: 'cmd', target: { kind: 'bubble', bubbleId: entry.fullId }, action, params: p,
-        }, timeout, track);
+        }, timeout, track, notes));
         entry.lastExtId = ext.id;
         return data;
       } catch (err) {

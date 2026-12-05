@@ -753,18 +753,25 @@ export async function handleBrowserApi(
   // For --deep, rewrite the action so the extension picks up `health_deep`.
   const wsAction = action === "health" ? "health_deep" : action
 
+  // What the extension said beside the result (e.g. the tab is in the
+  // background) goes out with success and failure alike; the CLI prints it on
+  // stderr.
+  const notes: string[] = []
+  const reply = (status: number, body: Record<string, unknown>) =>
+    sendJson(status, notes.length ? { ...body, notes } : body)
+
   try {
-    const data = await dispatchBrowserCommand(id, wsAction, cmdParams, timeout)
-    sendJson(200, { ok: true, data })
+    const data = await dispatchBrowserCommand(id, wsAction, cmdParams, timeout, notes)
+    reply(200, { ok: true, data })
   } catch (err) {
     // Timeout / browser error. Wrap with diagnostic guidance.
     const msg = (err as Error).message
     const code = (err as { code?: string }).code
     if (code === "NO_EXTENSION") {
-      sendJson(503, { ok: false, error: msg === NO_EXTENSION_HINT ? msg : `${msg}\n${NO_EXTENSION_HINT}` })
+      reply(503, { ok: false, error: msg === NO_EXTENSION_HINT ? msg : `${msg}\n${NO_EXTENSION_HINT}` })
     } else if (/timeout/i.test(msg)) {
       const h = getBrowserHealth(id)
-      sendJson(504, {
+      reply(504, {
         ok: false,
         error:
           `${msg} (action "${action}").\n` +
@@ -778,7 +785,7 @@ export async function handleBrowserApi(
           `  Consider a service-level test if driven by an async LLM/agent flow.`,
       })
     } else {
-      sendJson(code === "TARGET_NOT_FOUND" ? 404 : 502, { ok: false, error: msg })
+      reply(code === "TARGET_NOT_FOUND" ? 404 : 502, { ok: false, error: msg })
     }
   }
   return true

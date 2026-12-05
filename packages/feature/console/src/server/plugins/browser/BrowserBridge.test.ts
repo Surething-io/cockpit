@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { WebSocket } from 'ws';
 import { toShortId } from '@cockpit/shared-utils';
 import {
@@ -12,12 +12,14 @@ import {
   unregisterBrowser,
   unregisterBubbleSocket,
 } from './BrowserBridge';
-import { registerExtension, unregisterExtension } from './ExtensionBridge';
+import {
+  registerExtension, setExpectedFingerprintSource, setExtensionHello, unregisterExtension,
+} from './ExtensionBridge';
 
 type Msg = Record<string, unknown> & { reqId?: string; type?: string };
 
 /** A fake `ws` socket whose replies are produced by `respond`. */
-function fakeSocket(respond: (msg: Msg) => { ok: boolean; data?: unknown; error?: string; code?: string } | null) {
+function fakeSocket(respond: (msg: Msg) => { ok: boolean; data?: unknown; error?: string; code?: string; notes?: string[] } | null) {
   const sent: Msg[] = [];
   const ws = {
     readyState: 1, // WebSocket.OPEN
@@ -25,7 +27,7 @@ function fakeSocket(respond: (msg: Msg) => { ok: boolean; data?: unknown; error?
       const msg = JSON.parse(raw) as Msg;
       sent.push(msg);
       const r = respond(msg);
-      if (r && msg.reqId) queueMicrotask(() => resolvePendingRequest(msg.reqId!, r.ok, r.data, r.error, r.code));
+      if (r && msg.reqId) queueMicrotask(() => resolvePendingRequest(msg.reqId!, r.ok, r.data, r.error, r.code, r.notes));
     },
   };
   return { ws: ws as unknown as WebSocket, sent };
@@ -33,6 +35,9 @@ function fakeSocket(respond: (msg: Msg) => { ok: boolean; data?: unknown; error?
 
 const cleanups: Array<() => void> = [];
 afterEach(() => { while (cleanups.length) cleanups.pop()!(); });
+// Nothing on disk to compare a fake extension's code against, unless a test
+// says otherwise — the real chrome-extension/ folder must not leak in.
+beforeEach(() => setExpectedFingerprintSource(async () => null));
 
 function addExtension(respond: Parameters<typeof fakeSocket>[0]) {
   const sock = fakeSocket(respond);
@@ -107,6 +112,31 @@ describe('tab targets', () => {
     expect(ext.sent.at(-1)).toMatchObject({ type: 'cmd', action: 'title', target: { kind: 'tab', fullId: 'tab-c' }, timeout: 1000 });
     expect(getBrowserHealth(toShortId('tab-c'))).toMatchObject({ found: true, kind: 'tab', lastSuccessAction: 'title' });
   });
+
+  it('hands the extension\'s notes to the caller beside the data, never inside it', async () => {
+    const ext = addExtension((m) => (m.type === 'cmd' ? { ok: true, data: { y: 1 }, notes: ['in the background'] } : null));
+    syncExtensionTabs(ext.id, [{ fullId: 'tab-n' }]);
+    const notes: string[] = [];
+    await expect(dispatchBrowserCommand(toShortId('tab-n'), 'scroll', {}, 1000, notes)).resolves.toEqual({ y: 1 });
+    expect(notes).toEqual(['in the background']);
+  });
+
+  it('hands notes over on a failure too — a timed-out wait in a background tab needs them most', async () => {
+    const ext = addExtension((m) => (m.type === 'cmd' ? { ok: false, error: 'wait timed out', notes: ['in the background'] } : null));
+    syncExtensionTabs(ext.id, [{ fullId: 'tab-f' }]);
+    const notes: string[] = [];
+    await expect(dispatchBrowserCommand(toShortId('tab-f'), 'wait', {}, 1000, notes)).rejects.toThrow('wait timed out');
+    expect(notes).toEqual(['in the background']);
+  });
+
+  it('collects no notes when the extension sends none, and the argument stays optional', async () => {
+    const ext = addExtension((m) => (m.type === 'cmd' ? { ok: true, data: 2 } : null));
+    syncExtensionTabs(ext.id, [{ fullId: 'tab-m' }]);
+    const notes: string[] = [];
+    await expect(dispatchBrowserCommand(toShortId('tab-m'), 'evaluate', {}, 1000, notes)).resolves.toBe(2);
+    expect(notes).toEqual([]);
+    await expect(dispatchBrowserCommand(toShortId('tab-m'), 'evaluate', {}, 1000)).resolves.toBe(2);
+  });
 });
 
 describe('bubble targets', () => {
@@ -159,5 +189,52 @@ describe('bubble targets', () => {
     expect(listBrowsers().some((b) => b.fullId === 'bubble-5')).toBe(true);
     unregisterBubbleSocket('bubble-5', second.ws);
     expect(listBrowsers().some((b) => b.fullId === 'bubble-5')).toBe(false);
+  });
+});
+
+describe('an extension running other code than the one on disk', () => {
+  // Chrome keeps running an unpacked extension's old code until it is
+  // reloaded, so after an update the commands it knows can lag the CLI's.
+  function tabOn(fingerprint: string | undefined, respond: Parameters<typeof fakeSocket>[0], fullId: string) {
+    setExpectedFingerprintSource(async () => 'fp-disk');
+    const ext = addExtension(respond);
+    setExtensionHello(ext.id, { browser: 'Chrome', version: '2.0.0', protocol: 1, fingerprint });
+    syncExtensionTabs(ext.id, [{ fullId }]);
+    return toShortId(fullId);
+  }
+
+  it('says nothing when the running code is the code on disk', async () => {
+    const id = tabOn('fp-disk', (m) => (m.type === 'cmd' ? { ok: true, data: 1 } : null), 'tab-same');
+    const notes: string[] = [];
+    await expect(dispatchBrowserCommand(id, 'title', {}, 1000, notes)).resolves.toBe(1);
+    expect(notes).toEqual([]);
+  });
+
+  it('notes a successful command run by stale code, and how to reload it', async () => {
+    const id = tabOn('fp-old', (m) => (m.type === 'cmd' ? { ok: true, data: 1 } : null), 'tab-old');
+    const notes: string[] = [];
+    await expect(dispatchBrowserCommand(id, 'title', {}, 1000, notes)).resolves.toBe(1);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatch(/reload/i);
+  });
+
+  it('adds the reload hint to a failed command run by stale code', async () => {
+    const id = tabOn('fp-old', (m) => (m.type === 'cmd' ? { ok: false, error: 'Unknown action "harvest".' } : null), 'tab-old2');
+    await expect(dispatchBrowserCommand(id, 'harvest', {}, 1000)).rejects.toThrow(/Unknown action "harvest"[\s\S]*reload/i);
+  });
+
+  it('treats an extension that sends no fingerprint as stale (it predates them)', async () => {
+    const id = tabOn(undefined, (m) => (m.type === 'cmd' ? { ok: true, data: 1 } : null), 'tab-nofp');
+    const notes: string[] = [];
+    await dispatchBrowserCommand(id, 'title', {}, 1000, notes);
+    expect(notes).toHaveLength(1);
+  });
+
+  it('says nothing when the code on disk cannot be fingerprinted', async () => {
+    const id = tabOn('fp-old', (m) => (m.type === 'cmd' ? { ok: true, data: 1 } : null), 'tab-nodisk');
+    setExpectedFingerprintSource(async () => null);
+    const notes: string[] = [];
+    await dispatchBrowserCommand(id, 'title', {}, 1000, notes);
+    expect(notes).toEqual([]);
   });
 });

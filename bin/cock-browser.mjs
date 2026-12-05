@@ -584,13 +584,23 @@ async function run() {
 
     const data = await response.json();
 
+    // Notes are said beside the result or the error (e.g. the tab is in the
+    // background), on stderr, so whoever parses stdout gets the data alone.
+    const printNotes = () => {
+      for (const note of Array.isArray(data.notes) ? data.notes : []) {
+        if (typeof note === 'string') console.error(`note: ${note.replaceAll('<id>', id)}`);
+      }
+    };
+
     if (!data.ok) {
       console.error(data.error || 'Unknown error');
       if (data.debug) console.error('Debug:', JSON.stringify(data.debug, null, 2));
+      printNotes();
       process.exit(1);
     }
 
     const resolved = data.data;
+    printNotes();
 
     // Post-`type` verification — `type` via CDP dispatchKeyEvent silently no-ops
     // on React-controlled / contenteditable inputs (tiptap, ProseMirror, Lexical,

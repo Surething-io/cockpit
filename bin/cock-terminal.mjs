@@ -20,9 +20,7 @@
  * window fell partly outside the live buffer.
  */
 
-import { readFileSync } from 'fs';
-import { join, resolve } from 'path';
-import { homedir } from 'os';
+import { serverPort } from './cockpitHome.mjs';
 
 const args = process.argv.slice(2);
 
@@ -30,19 +28,7 @@ const args = process.argv.slice(2);
 /* Bootstrap                                                                 */
 /* ───────────────────────────────────────────────────────────────────────── */
 
-function readServerPort() {
-  try {
-    // COCKPIT_HOME-aware: must match where the server wrote server.json (server.mjs).
-    const dir = process.env.COCKPIT_HOME
-      ? resolve(process.env.COCKPIT_HOME.replace(/^~(?=$|\/)/, homedir()))
-      : join(homedir(), '.cockpit');
-    return JSON.parse(readFileSync(join(dir, 'server.json'), 'utf8')).port;
-  } catch {
-    return null;
-  }
-}
-
-const port = process.env.COCKPIT_PORT || readServerPort() || 3457;
+const port = serverPort();
 const baseUrl = `http://localhost:${port}`;
 
 async function post(path, body, timeoutMs = 10000) {

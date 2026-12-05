@@ -2,7 +2,9 @@
  * chrome.debugger sessions, one per tab, shared by the service worker and the
  * CDP tools (tab-tools.js).
  *
- * A session attaches on demand and detaches IDLE_DETACH_MS after its last use:
+ * A session attaches on demand and detaches IDLE_DETACH_MS after its last
+ * command settles — never while one is in flight (an evaluate can await a slow
+ * Promise for longer than the idle window):
  * Chrome shows its "is debugging this browser" bar on every tab while attached,
  * so let go soon after a burst of commands (long enough that a burst shares one
  * attach instead of flashing the bar per command). It stays attached while
@@ -28,7 +30,7 @@ export function session(tabId) {
   let s = sessions.get(tabId);
   if (!s) {
     s = {
-      attached: false, attaching: null, idleTimer: null,
+      attached: false, attaching: null, idleTimer: null, inFlight: 0,
       capture: null, overrides: {}, coverage: null, dialog: null, dialogWaiters: [],
     };
     sessions.set(tabId, s);
@@ -114,7 +116,7 @@ export function touch(tabId) {
   if (!s) return;
   clearTimeout(s.idleTimer);
   notifySessions();
-  if (s.capture || s.coverage || s.dialog || hasOverrides(s)) return;
+  if (s.inFlight > 0 || s.capture || s.coverage || s.dialog || hasOverrides(s)) return;
   s.idleTimer = setTimeout(() => detach(tabId), IDLE_DETACH_MS);
 }
 
@@ -140,10 +142,16 @@ export async function detach(tabId) {
 }
 
 export async function cdp(tabId, method, params) {
-  await attach(tabId);
+  // Counted from before the attach, so a timer armed by an earlier command
+  // cannot detach the session under this one.
+  const s = session(tabId);
+  s.inFlight += 1;
+  clearTimeout(s.idleTimer);
   try {
+    await attach(tabId);
     return await chrome.debugger.sendCommand({ tabId }, method, params);
   } finally {
+    s.inFlight -= 1;
     touch(tabId);
   }
 }

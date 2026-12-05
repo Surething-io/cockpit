@@ -41,6 +41,7 @@ import {
   onSessionsChanged, debuggingTabs, notifySessions,
 } from './debugger-session.js';
 import * as tools from './tab-tools.js';
+import { mainWorldEval, cdpEvaluateVia } from './evaluate.js';
 
 const NATIVE_HOST = 'com.opencockpit.bridge';
 const PROTOCOL = 1;
@@ -986,8 +987,6 @@ async function runCommand(inst, rawTarget, action, params, waitMs) {
       return screenshot(t, params);
     case 'evaluate':
       return evaluate(t, params);
-    case 'evaluate_chunk':
-      return { error: 'evaluate results are no longer chunked; re-run evaluate' };
     case 'viewport':
     case 'emulate':
     case 'dialog':
@@ -1022,8 +1021,6 @@ async function runTabCommand(t, action, params) {
       return screenshot(t, params);
     case 'evaluate':
       return tools.watchDialogs(t.tabId, evaluate({ ...t, frameId: tools.targetFrame(params) }, params));
-    case 'evaluate_chunk':
-      return { error: 'evaluate results are no longer chunked; re-run evaluate' };
     case 'click':
     case 'type':
     case 'key':
@@ -1111,23 +1108,7 @@ async function cropDataUrl(dataUrl, b) {
 
 // ── Evaluate ────────────────────────────────────────────────────────────
 
-/** Runs in the page's MAIN world. Mirrors CDP replMode closely enough. */
-async function mainWorldEval(code) {
-  try {
-    const result = (0, eval)(code);
-    return { ok: true, data: result instanceof Promise ? await result : result };
-  } catch (e1) {
-    if (e1 instanceof EvalError || /unsafe-eval|Content Security Policy/i.test(String(e1 && e1.message))) {
-      return { ok: false, csp: true, error: String(e1 && e1.message) };
-    }
-    try {
-      const AF = Object.getPrototypeOf(async function () {}).constructor;
-      return { ok: true, data: await new AF(code)() };
-    } catch {
-      return { ok: false, error: (e1 && e1.message) || String(e1) };
-    }
-  }
-}
+// mainWorldEval / cdpEvaluateVia and their shared contract live in evaluate.js.
 
 async function evaluate(t, { js, allFrames }) {
   if (typeof js !== 'string' || !js) throw new Error('evaluate requires --js');
@@ -1153,22 +1134,8 @@ async function evaluate(t, { js, allFrames }) {
 
 /** CSP blocked eval in the page — fall back to CDP, which is not bound by page CSP. */
 async function cdpEvaluate(t, js) {
-  let contextId;
-  if (t.kind === 'bubble') {
-    contextId = await mainWorldContextForBubble(t);
-  }
-  const res = await cdp(t.tabId, 'Runtime.evaluate', {
-    expression: js,
-    contextId,
-    awaitPromise: true,
-    returnByValue: true,
-    replMode: true,
-    userGesture: true,
-  });
-  if (res.exceptionDetails) {
-    throw new Error(res.exceptionDetails.exception?.description || res.exceptionDetails.text || 'Evaluation failed');
-  }
-  return res.result?.value;
+  const contextId = t.kind === 'bubble' ? await mainWorldContextForBubble(t) : undefined;
+  return cdpEvaluateVia((method, params) => cdp(t.tabId, method, params), js, contextId);
 }
 
 async function mainWorldContextForBubble(t) {

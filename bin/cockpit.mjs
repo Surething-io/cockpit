@@ -83,11 +83,6 @@ if (tokenIdx !== -1 && process.argv[tokenIdx + 1] && !process.argv[tokenIdx + 1]
   process.argv.splice(tokenIdx, 2);
 }
 
-// Default prod port
-if (!process.env.COCKPIT_PORT) {
-  process.env.COCKPIT_PORT = '3457';
-}
-
 // Subcommand routing
 
 // Flush stdout/stderr before exit. process.exit() does NOT wait for
@@ -196,6 +191,14 @@ if (arg && !arg.startsWith('-') && !knownCommands.has(arg)) {
     mkdirSync(projectDir, { recursive: true });
     console.log(`Created ${projectDir}`);
   }
+}
+
+// Default prod port — for starting the server only. Set here, after the
+// subcommand routing above, so `cockpit browser` & co. still find an
+// instance isolated with COCKPIT_HOME through its server.json
+// (bin/cockpitHome.mjs serverPort) instead of being pinned to 3457.
+if (!process.env.COCKPIT_PORT) {
+  process.env.COCKPIT_PORT = '3457';
 }
 
 // ============================================

@@ -19,13 +19,14 @@
  *   2  argument / usage / 4xx server error
  *   3  Cockpit server not reachable on COCKPIT_PORT (default 3457)
  */
-import { argv, cwd, exit, stderr, stdin, stdout, env } from 'node:process';
+import { argv, cwd, exit, stderr, stdin, stdout } from 'node:process';
+import { serverPort } from './cockpitHome.mjs';
 
 // The CLI always talks to the co-located server over loopback — same contract
 // as /cg's agent curls. We deliberately do NOT honor COCKPIT_HOST here: pointing
 // the CLI at a remote/public host would go through the auth gate, and the only
 // real consumer is the server running on this machine.
-const PORT = env.COCKPIT_PORT || env.PORT || '3457';
+const PORT = serverPort();
 const BASE = `http://localhost:${PORT}`;
 
 const SUBCMDS = [

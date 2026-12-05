@@ -64,12 +64,13 @@ interface BrowserEntry {
   debugging?: boolean;
 }
 
-// Registries pinned to globalThis. wsServer is currently the only caller (so
-// today there is just one module realm), but the moment any Next.js API route
-// imports from this file via `@/lib/bubbles/browser/BrowserBridge`, the webpack
-// bundler will instantiate a second copy and shortId routing would split
-// across two Maps — registerBrowser writes to one, dispatchBrowserCommand
-// reads from the other, and commands silently miss. Defending pre-emptively.
+// Registries pinned to globalThis. Today both callers — the WS handlers
+// (src/lib/wsServer.ts) and the /api/browser intercepts (src/lib/httpApi.ts) —
+// are loaded by server.mjs into one module realm. If this module is ever also
+// reached through a Next.js route bundle, that bundle gets its own copy of it,
+// and without the pin shortId routing would split across two Maps:
+// registerBrowser writes to one, dispatchBrowserCommand reads the other, and
+// commands silently miss.
 const g_browser = globalThis as unknown as {
   __cockpitBrowserRegistry?: Map<string, BrowserEntry>;
   __cockpitBrowserFullIdToShort?: Map<string, string>;

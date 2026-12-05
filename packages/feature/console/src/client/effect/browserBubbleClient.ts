@@ -1,5 +1,9 @@
 /**
- * Browser-bubble client IO — Effect wrappers over /api/browser/*.
+ * Opening a web URL from the UI as a real Chrome tab (POST /api/browser/open).
+ * Web pages no longer open in bubbles; bubbles only host local HTML apps and
+ * files. Other /api/browser callers from the UI: bubble unregister in
+ * ./pluginDisconnect.ts, the extension list / reload in
+ * packages/feature/workspace/src/client/effect/workspaceClient.ts.
  */
 import { Effect } from "effect"
 import { AppError } from "@cockpit/effect-core"

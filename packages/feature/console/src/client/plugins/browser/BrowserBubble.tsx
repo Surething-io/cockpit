@@ -153,7 +153,10 @@ export function BrowserBubble({
     }
   }, []);
 
-  // Browser automation bridge (CLI → WS → postMessage → content script)
+  // Registers this bubble so `cockpit browser <shortId>` can address it. The
+  // commands themselves run in the OpenCockpit Bridge extension, which finds
+  // the iframe by its name (bubbleFrameName); this socket only answers the
+  // server's coordination requests (wake the iframe, frame a screenshot).
   // WS connects on demand: connect when clicking the shortId badge, disconnect on sleep
   const iframeReady = !!readyUrl && !isSleeping && !isLoading;
   const { shortId, connected: bridgeConnected, connect: bridgeConnect, disconnect: bridgeDisconnect } = useBrowserBridge(id, iframeRef, iframeReady, projectCwd, tabId);

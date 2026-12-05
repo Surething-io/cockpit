@@ -4,12 +4,29 @@
 // there is no reason for the .mjs side to hold two copies of it.
 //
 // The updater and all plain-JS entry points use the same path resolution.
+import { readFileSync } from 'fs';
 import { join } from 'path';
 import { resolveCockpitHome } from './update-control.mjs';
 
 export const COCKPIT_HOME_DIR = resolveCockpitHome();
 
 export const SERVER_JSON_PATH = join(COCKPIT_HOME_DIR, 'server.json');
+
+/**
+ * Port of the server a CLI client should talk to: COCKPIT_PORT (set by the
+ * server for everything it spawns) > the port the server that owns this data
+ * dir recorded in server.json > 3457. Every `cockpit <subcommand>` client
+ * resolves it here, so an isolated instance (COCKPIT_HOME) is found the same
+ * way by all of them.
+ */
+export function serverPort() {
+  if (process.env.COCKPIT_PORT) return process.env.COCKPIT_PORT;
+  try {
+    const { port } = JSON.parse(readFileSync(SERVER_JSON_PATH, 'utf8'));
+    if (port) return port;
+  } catch {}
+  return 3457;
+}
 export const LOG_DIR = join(COCKPIT_HOME_DIR, 'logs');
 
 /**

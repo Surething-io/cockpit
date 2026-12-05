@@ -15,25 +15,12 @@
  * By default only alive bubbles (running terminal / connected browser)
  * are returned. Pass `--all` to include stale entries.
  */
-import { readFileSync } from 'fs';
-import { join, resolve } from 'path';
-import { homedir } from 'os';
+import { resolve } from 'path';
+import { serverPort } from './cockpitHome.mjs';
 
 const argv = process.argv.slice(2);
 
-function readServerPort() {
-  try {
-    // COCKPIT_HOME-aware: must match where the server wrote server.json (server.mjs).
-    const dir = process.env.COCKPIT_HOME
-      ? resolve(process.env.COCKPIT_HOME.replace(/^~(?=$|\/)/, homedir()))
-      : join(homedir(), '.cockpit');
-    return JSON.parse(readFileSync(join(dir, 'server.json'), 'utf8')).port;
-  } catch {
-    return null;
-  }
-}
-
-const port = process.env.COCKPIT_PORT || readServerPort() || 3457;
+const port = serverPort();
 const baseUrl = `http://localhost:${port}`;
 
 const { stdout, stderr, exit } = process;

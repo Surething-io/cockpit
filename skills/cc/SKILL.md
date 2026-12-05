@@ -1,6 +1,6 @@
 ---
 name: cc
-description: "Drive the running Cockpit server through the `cockpit` CLI — open and control browser bubbles, observe terminals, query the codegraph."
+description: "Drive the running Cockpit server through the `cockpit` CLI — open and control Chrome tabs and console bubbles, observe terminals, query the codegraph."
 ---
 
 Enter Cockpit CLI operation mode.

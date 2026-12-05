@@ -80,8 +80,10 @@ export const HELP_WHEN_NOT_TO_USE =
   work and time out (~15s default). Run \`wait --extension-ready\` between
   acts and asserts; if it stays hung, pivot to a service-level test.
 
-- Multi-tab / popup OAuth flows: each browser bubble tracks one tab. Open
-  the secondary tab in its own bubble or stub the OAuth handshake.`;
+- Multi-tab / popup OAuth flows: the popup is its own Chrome tab with its
+  own id. Find it with \`cockpit browser tabs\` and drive it by that id
+  (it may first need allowing in the toolbar popup), or stub the OAuth
+  handshake.`;
 
 export const HELP_INTERACTION_BY_SELECTOR = (idForExamples) =>
 `Interaction by selector (preferred — refs go stale on re-render):

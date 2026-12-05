@@ -3,7 +3,7 @@
 /**
  * cockpit browser <id> <action> [args...]
  *
- * CLI entry point: parse arguments, send commands to browser bubble via HTTP API, print results.
+ * CLI entry point: parse arguments, send commands to a Chrome tab or console bubble via HTTP API, print results.
  *
  * Usage examples:
  *   cockpit browser abcd snapshot
@@ -19,6 +19,7 @@
  *   cockpit browser abcd list   (list all connected browsers)
  */
 
+import { serverPort } from './cockpitHome.mjs';
 import {
   TIMEOUT_MSG,
   CONNECT_REFUSED_MSG,
@@ -423,21 +424,7 @@ if (params['form-selector']) { params.formSelector = params['form-selector']; de
 if (params['skip-verify']) { params.skipVerify = true; delete params['skip-verify']; }
 if (params['no-verify']) { params.skipVerify = true; delete params['no-verify']; }
 
-// Port: env COCKPIT_PORT > <COCKPIT_HOME|~/.cockpit>/server.json > default 3457
-let port = process.env.COCKPIT_PORT || 3457;
-if (!process.env.COCKPIT_PORT) {
-  try {
-    const { readFileSync } = await import('fs');
-    const { join, resolve } = await import('path');
-    const { homedir } = await import('os');
-    // COCKPIT_HOME-aware: must match where the server wrote server.json (server.mjs).
-    const dir = process.env.COCKPIT_HOME
-      ? resolve(process.env.COCKPIT_HOME.replace(/^~(?=$|\/)/, homedir()))
-      : join(homedir(), '.cockpit');
-    const serverJson = JSON.parse(readFileSync(join(dir, 'server.json'), 'utf8'));
-    if (serverJson.port) port = serverJson.port;
-  } catch {}
-}
+const port = serverPort();
 delete params.port;
 const baseUrl = `http://localhost:${port}`;
 // `open` blocks server-side until the bubble registers (--wait-ms); the HTTP
@@ -482,68 +469,6 @@ async function fetchBrowserInfo(shortId) {
   } catch {
     return { url: '', title: '' };
   }
-}
-
-// Chunked evaluate result resolver
-//
-// Chrome extension runtime messaging has an implicit ~8 KiB structured-clone
-// truncation point at the sendResponse boundary. To keep large evaluate
-// results from being silently cut off, the extension side stashes any result
-// >6 KiB in a Map on the page window and returns a
-// { __cockpit_chunked: true, token, totalBytes, isString } descriptor.
-// Whenever we see that descriptor here, we pull the full payload back via
-// the evaluate_chunk action — fully transparent to formatOutput above.
-async function fetchOneChunk(baseUrl, id, token, offset, cmdTimeout) {
-  const resp = await fetch(`${baseUrl}/api/browser/evaluate_chunk`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      id,
-      params: { token, offset, size: 5000 },
-      timeout: Math.max(5000, Math.min(cmdTimeout, 15000)),
-    }),
-    signal: AbortSignal.timeout(20000),
-  });
-  const j = await resp.json();
-  if (!j.ok) throw new Error(`evaluate_chunk HTTP failed: ${j.error || 'unknown'}`);
-  const r = j.data;
-  if (!r || r.error) throw new Error(`evaluate_chunk error: ${r?.error || 'empty response'}`);
-  return r; // { chunk, done, nextOffset, totalBytes, isString }
-}
-
-async function resolveChunkedDescriptor(baseUrl, id, descriptor, cmdTimeout) {
-  const { token, totalBytes, isString } = descriptor;
-  const parts = [];
-  let offset = 0;
-  let iterations = 0;
-  while (offset < totalBytes) {
-    if (++iterations > 2000) throw new Error('evaluate chunking: too many iterations (>2000)');
-    const r = await fetchOneChunk(baseUrl, id, token, offset, cmdTimeout);
-    parts.push(r.chunk);
-    offset = r.nextOffset;
-    if (r.done) break;
-  }
-  const full = parts.join('');
-  if (isString) return full;
-  try {
-    return JSON.parse(full);
-  } catch (err) {
-    throw new Error(`evaluate chunking: concatenated payload is not valid JSON (${err.message}); raw length=${full.length}`);
-  }
-}
-
-async function autoResolveChunked(baseUrl, id, data, cmdTimeout) {
-  if (data && typeof data === 'object') {
-    if (data.__cockpit_chunked === true && typeof data.token === 'string') {
-      return await resolveChunkedDescriptor(baseUrl, id, data, cmdTimeout);
-    }
-    // With allFrames=true the aggregate may be an array, and each element
-    // may be independently chunked
-    if (Array.isArray(data)) {
-      return Promise.all(data.map(item => autoResolveChunked(baseUrl, id, item, cmdTimeout)));
-    }
-  }
-  return data;
 }
 
 // Send request
@@ -665,10 +590,7 @@ async function run() {
       process.exit(1);
     }
 
-    // Bridge 1.x extensions stashed large evaluate results and returned a
-    // chunked descriptor; 2.x returns results whole. Keep resolving the
-    // descriptor so a not-yet-updated extension still works.
-    const resolved = await autoResolveChunked(baseUrl, id, data.data, timeout);
+    const resolved = data.data;
 
     // Post-`type` verification — `type` via CDP dispatchKeyEvent silently no-ops
     // on React-controlled / contenteditable inputs (tiptap, ProseMirror, Lexical,
@@ -809,7 +731,7 @@ async function formatOutput(action, data) {
     // value" from "something broke". Write a concrete hint to stderr so the
     // Bash tool's empty-stdout annotation surfaces it alongside the
     // "(exit 0 — empty stdout)" note instead of guessing causes.
-    if (action === 'evaluate' || action === 'evaluate_chunk') {
+    if (action === 'evaluate') {
       process.stderr.write(
         `(evaluate returned ${data === null ? 'null' : 'undefined'} — nothing to print.\n` +
         ` Common causes:\n` +
@@ -967,7 +889,7 @@ async function formatOutput(action, data) {
       }
       // Server-side bridge health snapshot.
       if (!data.found) {
-        console.log(`browser "${id}" not registered (no bubble open?)`);
+        console.log(`browser "${id}" not registered (no tab or bubble with that id — see "cockpit browser tabs")`);
         process.exit(2);
       }
       console.log(

@@ -39,7 +39,7 @@ import type { ChatEngine, LiveOutputTokens, BackgroundTaskInfo } from '../types'
 // Mobile chat surface for /m. Reuses the proven streaming orchestration from
 // Chat.tsx (history + stream + live viewer) but with a touch-only shell: a back
 // bar (with a new-chat menu), the engine's model/trait pickers, the shared
-// MessageList renderer, and the minimal MobileChatInput.
+// MessageList renderer, and MobileChatInput with shared command autocomplete.
 //
 // Per-session engine + model choices live in the project's session.json — the same
 // maps the desktop tab system persists — so the phone sends on what the desk chose
@@ -363,6 +363,8 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
       {/* Composer */}
       <MobileChatInput
         cwd={cwd}
+        sessionId={liveSessionId ?? initialSessionId}
+        isActive={isActive}
         onSend={onSend}
         onStop={handleStop}
         isRunning={isRunning}

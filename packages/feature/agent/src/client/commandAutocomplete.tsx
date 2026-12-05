@@ -21,14 +21,12 @@ import { COMMAND_CHIP_BASE_CLASS } from './CommandTextarea';
 // ============================================
 // Shared line-led `/`, `/@`, and `@` autocomplete for plain <textarea> hosts.
 //
-// Extracted from ChatInput so the scheduled-task composer can offer the same
-// menu. Both hosts feed the SAME command+skill list, so adding a builtin or a
-// skill can no longer show up in one composer and silently miss the other.
+// Desktop chat, mobile chat, and scheduled tasks use the same registry and menu.
 //
 // Not to be confused with SlashCommandMenu.tsx — that one drives a TipTap
 // editor (markdown block formatting) and shares nothing with this.
 //
-// Scope note: selection only splices `/<verb> ` back into the text. Expansion
+// Selection only inserts the picked token and a space into the text. Expansion
 // happens server-side in resolveCommandPrompt, which is on the dispatch path
 // for typed chat messages AND for scheduled tasks alike — which is why this is
 // meaningful in the scheduler, not just decoration.
@@ -70,6 +68,10 @@ interface UseCommandAutocompleteOptions {
   /** Called with the spliced text when a command is picked. */
   onChange: (next: string) => void;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
+  /** Mobile starts loading only after the first focus, off the session-open path. */
+  registryEnabled?: boolean;
+  /** Whether the composer can currently show its suggestions. */
+  menuEnabled?: boolean;
   /**
    * Host-only entries merged ahead of the server list — e.g. ChatInput's
    * `/plan`, which is intercepted client-side in Chat.tsx and therefore must
@@ -127,9 +129,10 @@ export interface CommandRegistryState {
  * current on the skills / Bots buses. Feeds the autocomplete menu and, through matchLine,
  * the command highlighting in the composer and in task previews.
  */
-export function useCommandRegistry({ extraCommands, selfSessionId }: {
+export function useCommandRegistry({ extraCommands, selfSessionId, enabled = true }: {
   extraCommands?: CommandInfo[];
   selfSessionId?: string;
+  enabled?: boolean;
 } = {}): CommandRegistryState {
   const [commands, setCommands] = useState<CommandInfo[]>([]);
   const [skills, setSkills] = useState<CommandInfo[]>([]);
@@ -139,6 +142,7 @@ export function useCommandRegistry({ extraCommands, selfSessionId }: {
   // Load command list (builtin only; project/global `.claude/commands/*.md`
   // sourcing was retired with Claude Code's commands convention)
   useEffect(() => {
+    if (!enabled) return;
     BrowserRuntime.runPromiseExit(loadSlashCommands<CommandInfo>()).then((exit) => {
       if (exit._tag === 'Success') {
         setCommands(exit.value as CommandInfo[]);
@@ -146,7 +150,7 @@ export function useCommandRegistry({ extraCommands, selfSessionId }: {
         console.error('Failed to load commands:', exit.cause);
       }
     });
-  }, []);
+  }, [enabled]);
 
   // Load skills (separate endpoint, globally-configured, ~/.cockpit/skills.json)
   const loadSkills = useCallback(async () => {
@@ -171,10 +175,11 @@ export function useCommandRegistry({ extraCommands, selfSessionId }: {
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     loadSkills();
     // Re-load when SkillsModal notifies the skills list changed
     return onSkillsChanged(loadSkills);
-  }, [loadSkills]);
+  }, [enabled, loadSkills]);
 
   // Same rule as session Bots below: refreshes overlap, only the latest may land, or a
   // read that started before a change and finished after it would put back the old list.
@@ -192,9 +197,10 @@ export function useCommandRegistry({ extraCommands, selfSessionId }: {
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     void refreshBots();
     return onBotsChanged(refreshBots);
-  }, [refreshBots]);
+  }, [enabled, refreshBots]);
 
   // Session Bots (sessions ticked "can be @-mentioned") are named by their CURRENT title,
   // which can change on any rename anywhere — so they are read up front (a highlighted
@@ -225,9 +231,10 @@ export function useCommandRegistry({ extraCommands, selfSessionId }: {
     }
   }, []);
   useEffect(() => {
+    if (!enabled) return;
     void refreshSessionBots();
     return onBotsChanged(refreshSessionBots);
-  }, [refreshSessionBots]);
+  }, [enabled, refreshSessionBots]);
 
   const matchLine = useMemo<LineMatcher>(() => {
     const skillNames = new Set([...(extraCommands ?? []), ...commands, ...skills].map((c) => c.name.slice(1)));
@@ -248,8 +255,12 @@ export function useCommandAutocomplete({
   textareaRef,
   extraCommands,
   selfSessionId,
+  registryEnabled = true,
+  menuEnabled = true,
 }: UseCommandAutocompleteOptions): CommandAutocomplete {
-  const { commands, skills, bots, sessionBots, refreshSessionBots, matchLine } = useCommandRegistry({ extraCommands, selfSessionId });
+  const { commands, skills, bots, sessionBots, refreshSessionBots, matchLine } = useCommandRegistry({
+    extraCommands, selfSessionId, enabled: registryEnabled,
+  });
   const [caret, setCaret] = useState(value.length);
   const [selectedIndex, setSelectedIndex] = useState(0);
   // Start dismissed when the host opens with pre-filled text (editing an
@@ -284,7 +295,7 @@ export function useCommandAutocomplete({
     return at ? { marker: '@', verb: null, text: at[1] } : null;
   }, [activeLine.text]);
 
-  const atMenu = commandQuery?.marker === '@';
+  const atMenu = registryEnabled && menuEnabled && commandQuery?.marker === '@';
   useEffect(() => {
     if (atMenu) void refreshSessionBots();
   }, [atMenu, refreshSessionBots]);
@@ -310,7 +321,8 @@ export function useCommandAutocomplete({
     return [...(extraCommands ?? []).filter(match), ...commands.filter(match), ...skills.filter(match)];
   }, [commandQuery, extraCommands, commands, skills, bots, sessionBots, selfSessionId]);
 
-  const isOpen = !dismissed && !!commandQuery && items.length > 0;
+  const isOpen = menuEnabled && !dismissed && !!commandQuery && items.length > 0;
+  const activeIndex = selectedIndex < items.length ? selectedIndex : 0;
 
   // Reset selected index and dismiss state when the text changes
   const prevValueRef = useRef(value);
@@ -325,12 +337,12 @@ export function useCommandAutocomplete({
   // Scroll selected item into view
   useLayoutEffect(() => {
     if (isOpen && listRef.current) {
-      const selectedItem = listRef.current.children[selectedIndex] as HTMLElement;
+      const selectedItem = listRef.current.children[activeIndex] as HTMLElement;
       if (selectedItem) {
         selectedItem.scrollIntoView({ block: 'nearest' });
       }
     }
-  }, [selectedIndex, isOpen]);
+  }, [activeIndex, isOpen]);
 
   const trackCaret = useCallback((el: HTMLTextAreaElement) => {
     setCaret(el.selectionStart ?? 0);
@@ -346,12 +358,10 @@ export function useCommandAutocomplete({
     const pos = before.length + insert.length;
     onChange(before + insert + after);
     setCaret(pos);
+    // Keep focus inside the tap handler so mobile browsers can keep the keyboard open.
+    textareaRef.current?.focus({ preventScroll: true });
     requestAnimationFrame(() => {
-      const ta = textareaRef.current;
-      if (ta) {
-        ta.focus();
-        ta.setSelectionRange(pos, pos);
-      }
+      textareaRef.current?.setSelectionRange(pos, pos);
     });
   }, [value, activeLine, commandQuery, onChange, textareaRef]);
 
@@ -367,17 +377,17 @@ export function useCommandAutocomplete({
 
     if (e.key === 'ArrowDown') {
       consume();
-      setSelectedIndex((prev) => (prev + 1) % items.length);
+      setSelectedIndex((activeIndex + 1) % items.length);
       return true;
     }
     if (e.key === 'ArrowUp') {
       consume();
-      setSelectedIndex((prev) => (prev - 1 + items.length) % items.length);
+      setSelectedIndex((activeIndex - 1 + items.length) % items.length);
       return true;
     }
     if (e.key === 'Enter' || e.key === 'Tab') {
       consume();
-      selectCommand(items[selectedIndex]);
+      selectCommand(items[activeIndex]);
       return true;
     }
     if (e.key === 'Escape') {
@@ -388,12 +398,12 @@ export function useCommandAutocomplete({
       return true;
     }
     return false;
-  }, [isOpen, items, selectedIndex, selectCommand]);
+  }, [isOpen, items, activeIndex, selectCommand]);
 
   return {
     isOpen,
     items,
-    selectedIndex,
+    selectedIndex: activeIndex,
     marker: commandQuery?.marker ?? '/',
     listRef,
     selectCommand,
@@ -475,17 +485,20 @@ export function CommandAutocompleteMenu({ ac, className = '' }: CommandAutocompl
                 Bots
               </div>
             )}
-            <div
+            <button
+              type="button"
+              tabIndex={-1}
+              onMouseDown={(e) => e.preventDefault()}
               onClick={() => selectCommand(cmd)}
-              className={`px-4 py-2 cursor-pointer ${
+              className={`block w-full px-4 py-2 text-left cursor-pointer pointer-coarse:min-h-11 ${
                 index === selectedIndex
                   ? 'bg-brand/10'
                   : 'hover:bg-hover'
               }`}
             >
-              <div className="flex items-center gap-3">
+              <span className="flex items-center gap-3">
                 {/* The same chip the line shows once picked: in the composer and in the sent message. */}
-                <span className={`${COMMAND_CHIP_BASE_CLASS} shrink-0 text-sm`}>
+                <span className={`${COMMAND_CHIP_BASE_CLASS} max-w-[65%] shrink-0 truncate text-sm`}>
                   {marker + cmd.name.slice(1)}
                 </span>
                 <span className="flex-1 text-sm text-muted-foreground truncate">
@@ -502,17 +515,17 @@ export function CommandAutocompleteMenu({ ac, className = '' }: CommandAutocompl
                     : cmd.description}
                 </span>
                 <span
-                  className={`text-xs px-1.5 py-0.5 rounded ${getSourceColor(cmd.source)}`}
+                  className={`shrink-0 text-xs px-1.5 py-0.5 rounded ${getSourceColor(cmd.source)}`}
                 >
                   {getSourceLabel(cmd.source)}
                 </span>
-              </div>
+              </span>
               {cmd.source === 'skill' && cmd.argumentHint && (
-                <div className="font-mono text-xs text-muted-foreground mt-0.5 pl-0 truncate">
+                <span className="mt-0.5 block truncate font-mono text-xs text-muted-foreground">
                   {cmd.argumentHint}
-                </div>
+                </span>
               )}
-            </div>
+            </button>
           </div>
         );
       })}

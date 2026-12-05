@@ -221,10 +221,11 @@ export const ChatInput = memo(function ChatInput({ onSend, disabled, running, on
     <div className="bg-card relative">
       <ImagePreview images={images} onRemove={handleRemoveImage} disabled={disabled} />
 
-      {/* Command candidate list */}
+      {/* Command candidate list. z-20 lifts it over the pinned-instructions
+          dock (z-10), which floats over the bottom of the message area. */}
       <CommandAutocompleteMenu
         ac={commandAutocomplete}
-        className="absolute bottom-full left-0 right-0 mx-4 mb-2 max-h-64"
+        className="absolute bottom-full left-0 right-0 z-20 mx-4 mb-2 max-h-64"
       />
 
       <div className="flex gap-2 items-end p-4">

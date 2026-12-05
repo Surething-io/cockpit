@@ -88,6 +88,8 @@ let completionLimit: number | undefined = 10;
 let notModified = false;
 let validationStable = true;
 let emptyResponse = false;
+// The source is mid-write (a run is live): pages come back `stable: false`.
+let unstableResponse = false;
 let legacyResponse = false;
 let releases: (() => void)[] = [];
 
@@ -111,7 +113,7 @@ globalThis.fetch = async (_url, options) => {
   else {
     const source = { sessionId: sid, engine: fixture.engine, fingerprint: `${sid}-${fixture.version}` };
     const page = await readWindow(body);
-    data = { ...page, stable: true, ...source };
+    data = { ...page, stable: !unstableResponse, ...source };
     if (legacyResponse) delete (data as Partial<HistoryPage>).startTurnIndex;
   }
   const response = { ok: !failRead, json: async () => data } as Response;
@@ -216,7 +218,7 @@ async function run(name: string, test: () => Promise<void>) {
   realList = false; realModal = false; selections = []; holdSend = false; sendRelease = undefined;
   navigationActive = true; scrolls = [];
   holdJump = false; jumpReleases = [];
-  holdInitial = holdBefore = notModified = emptyResponse = legacyResponse = false;
+  holdInitial = holdBefore = notModified = emptyResponse = unstableResponse = legacyResponse = false;
   validationStable = true;
   beforeReleases = [];
   completionLimit = 10;
@@ -1445,6 +1447,21 @@ async function main() {
     await mount('cached-not-modified'); await more();
     check(requests.some((request) => request.ifFingerprint), 'Expected a first-page cache hit');
     check(requests.at(-1)?.beforeTurnIndex === 10 && allAnswers(20), 'Cached pagination must retain the server cursor');
+  });
+  // Opening a running session again must not wait on the network: its last
+  // page paints at once. But a page read mid-write proves nothing about the
+  // file, so it is display-only — re-entry always reads the source in full.
+  await run('cached-busy-page-paints-then-reads', async () => {
+    unstableResponse = true;
+    await mount('cached-busy-page', fixtures.ordinary20);
+    await act(() => root!.unmount()); root = undefined;
+    holdInitial = true; notModified = true;
+    await mount('cached-busy-page', fixtures.ordinary21);
+    check(current.messages.some((m) => m.content === 'A19'), "A busy session's last page must paint from the cache before the read resolves");
+    check(requests.length > 0 && requests.every((request) => !('ifFingerprint' in request)), 'A busy page must never validate: re-entry reads the source in full');
+    holdInitial = false;
+    await act(async () => releases.forEach((release) => release()));
+    check(current.messages.some((m) => m.content === 'A20'), 'The fresh read must replace the cached busy page');
   });
   await run('empty-incremental', async () => {
     await mount('empty-incremental'); emptyResponse = true; await refresh(); emptyResponse = false; await more();

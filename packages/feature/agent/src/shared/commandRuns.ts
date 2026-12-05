@@ -1,3 +1,5 @@
+import { resultFacts } from './resultFacts';
+
 /**
  * The outcome of a shell command tool call, across engines. Pure.
  *
@@ -6,7 +8,8 @@
  *   - Claude: `is_error` + the result text STARTS with `Exit code N`
  *   - Pi:     `is_error` + the result text ENDS with `Command exited with code N`
  * The two text forms are fixed markers the runtimes write themselves, not a
- * guess from command output. Anything else that failed (timeout, interrupt,
+ * guess from command output; they are read in shared/resultFacts.ts, which also
+ * covers history previews whose text was trimmed. Anything else that failed (timeout, interrupt,
  * permission denied) carries no marker and stays `unknown` — never "failed".
  */
 
@@ -40,19 +43,14 @@ export function commandText(tc: CommandToolCall): string {
   return '';
 }
 
-const CLAUDE_EXIT = /^Exit code (\d+)/;
-const PI_EXIT = /Command exited with code (\d+)\s*$/;
-
 export function resolveExit(tc: CommandToolCall): RunOutcome {
   if (tc.isLoading) return { kind: 'running' };
   const bg = tc.task?.status;
   if (bg === 'running' || bg === 'pending') return { kind: 'running' };
-  if (typeof tc.exitCode === 'number') return { kind: 'exit', code: tc.exitCode };
+  // A structured engine code, the server's read of a trimmed history result, or
+  // the marker in a complete text — resultFacts decides which.
+  const { exitCode } = resultFacts(tc);
+  if (typeof exitCode === 'number') return { kind: 'exit', code: exitCode };
   if (tc.isError === false) return { kind: 'exit', code: 0 };
-  if (tc.isError === true) {
-    const text = tc.result ?? '';
-    const m = CLAUDE_EXIT.exec(text) ?? PI_EXIT.exec(text);
-    return m ? { kind: 'exit', code: Number(m[1]) } : { kind: 'unknown' };
-  }
   return { kind: 'unknown' };
 }

@@ -7,6 +7,8 @@ import { SubagentTranscriptModal } from './SubagentTranscriptModal';
 import { WorkflowRunModal } from './WorkflowRunModal';
 import type { ToolCallInfo } from './types';
 import { useLiveTask } from './taskStore';
+import { useFullToolResult } from './fullToolResult';
+import { resultFacts } from '../shared/resultFacts';
 // Tech debt: PreviewModal is a heavy main-shell component (depends on
 // DiffView/CodeViewer/MarkdownRenderer/...). Pulling it cleanly would mean
 // migrating its 11+ deps in lockstep. Allowed by MODULES.md as transitional
@@ -50,13 +52,6 @@ const TOOL_ICONS: Record<string, string> = {
   Skill: '🛠️',
 };
 
-// Extract the workflow run id (wf_xxx) from a Workflow tool call result. The
-// launch text carries `Transcript dir: .../subagents/workflows/wf_<id>` even
-// for background runs, so the id is available as soon as the call returns.
-function parseWorkflowRunId(result?: string): string | null {
-  if (!result) return null;
-  return result.match(/subagents\/workflows\/(wf_[A-Za-z0-9_-]+)/)?.[1] ?? null;
-}
 
 function isPatchChange(value: unknown): value is { path?: unknown; kind?: unknown } {
   return typeof value === 'object' && value !== null;
@@ -150,13 +145,15 @@ interface ToolCallDetailsModalProps {
   calls: ToolCallInfo[];
   initialIndex: number;
   cwd?: string;
+  sessionId?: string | null;
   onClose: () => void;
 }
 
-function ToolCallDetailsModal({ calls, initialIndex, cwd, onClose }: ToolCallDetailsModalProps) {
+function ToolCallDetailsModal({ calls, initialIndex, cwd, sessionId, onClose }: ToolCallDetailsModalProps) {
   const [selected, setSelected] = useState(initialIndex);
   // Calls only ever get appended while the modal is open, but clamp anyway.
   const call = calls[Math.min(selected, calls.length - 1)];
+  const result = useFullToolResult(call, cwd, sessionId, true);
   if (!call) return null;
   const { displayPath } = describeToolCall(call, cwd);
 
@@ -196,9 +193,7 @@ function ToolCallDetailsModal({ calls, initialIndex, cwd, onClose }: ToolCallDet
       title={`${call.name}${displayPath ? ` ${displayPath}` : ''}`}
       content={JSON.stringify(call.input, null, 2)}
       // Omitted while running, so the input gets the whole content area.
-      result={!call.isLoading && call.result
-        ? (typeof call.result === 'string' ? call.result : JSON.stringify(call.result, null, 2))
-        : undefined}
+      result={!call.isLoading ? result : undefined}
       toolName={call.name}
       sidebar={sidebar}
       onClose={onClose}
@@ -238,6 +233,8 @@ export function ToolCallModal({ toolCall, cwd, sessionId, disableOverlays = fals
     () => expandedRow === rowToken,
     () => false,
   );
+  // Full text only once expanded: collapsed rows never pay for it.
+  const inlineResult = useFullToolResult(toolCall, cwd, sessionId, expanded);
   const [showDetails, setShowDetails] = useState(false);
   const [showSubagent, setShowSubagent] = useState(false);
   const [showWorkflow, setShowWorkflow] = useState(false);
@@ -245,7 +242,9 @@ export function ToolCallModal({ toolCall, cwd, sessionId, disableOverlays = fals
   const isAgentTool = toolCall.name === 'Agent' || toolCall.name === 'Task';
   const isSubagentCall = (isAgentTool || toolCall.name === 'subagent') && !!cwd && !!sessionId;
   const isWorkflow = toolCall.name === 'Workflow';
-  const workflowRunId = isWorkflow ? parseWorkflowRunId(toolCall.result) : null;
+  // The run id the launch text names (`Transcript dir: …/subagents/workflows/wf_<id>`),
+  // via resultFacts so a trimmed history result still yields it.
+  const workflowRunId = isWorkflow ? resultFacts(toolCall).workflowRunId ?? null : null;
   // Workflow drill-in needs the run id plus the session coordinates to locate
   // the journal under `<sessionId>/workflows/`.
   const isWorkflowCall = isWorkflow && !!workflowRunId && !!cwd && !!sessionId;
@@ -417,9 +416,7 @@ export function ToolCallModal({ toolCall, cwd, sessionId, disableOverlays = fals
               instead of leaving the expanded body empty. */}
           <div className="px-3 py-2">
             <pre className="text-xs bg-accent p-2 rounded overflow-x-auto max-h-60 overflow-y-auto text-foreground">
-              {toolCall.result
-                ? (typeof toolCall.result === 'string' ? toolCall.result : JSON.stringify(toolCall.result, null, 2))
-                : JSON.stringify(toolCall.input, null, 2)}
+              {inlineResult ?? JSON.stringify(toolCall.input, null, 2)}
             </pre>
           </div>
 
@@ -445,6 +442,7 @@ export function ToolCallModal({ toolCall, cwd, sessionId, disableOverlays = fals
           calls={siblings && siblings[index] === toolCall ? siblings : [toolCall]}
           initialIndex={siblings && siblings[index] === toolCall ? index : 0}
           cwd={cwd}
+          sessionId={sessionId}
           onClose={closeDetails}
         />
       )}

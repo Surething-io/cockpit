@@ -12,12 +12,22 @@ export interface ToolCallInfo {
   name: string;
   input: Record<string, unknown>;
   result?: string;
+  /**
+   * Set when `result` is only a preview: history pages trim long results
+   * (server compactToolResults) and this is the original's length. Read the full
+   * text through useFullToolResult, never `result` directly, wherever it is shown.
+   */
+  resultLength?: number;
   isLoading?: boolean;
   /** The tool reported failure (tool_result `is_error`). Absent when the engine did not say. */
   isError?: boolean;
-  /** Numeric exit code when the engine reports one structurally (Codex, Grok). For Claude /
-   *  Pi it lives in the result text — see shared/commandRuns.ts resolveExit. */
+  /** Numeric exit code when the engine reports one structurally (Codex, Grok), or — on a
+   *  trimmed history result — the one the server read off the full text. For a complete
+   *  Claude / Pi result it lives in the text. Read through shared/resultFacts.ts. */
   exitCode?: number;
+  /** Workflow tool: the run id (`wf_…`), set by the server on a trimmed history result.
+   *  Read through shared/resultFacts.ts, never by matching `result`. */
+  workflowRunId?: string;
   // Skill body loaded by this call (e.g. the Skill tool). Folded into the tool
   // call's expanded view instead of appearing as a separate user bubble.
   skillContent?: string;

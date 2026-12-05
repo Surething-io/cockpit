@@ -57,9 +57,16 @@ const INCREMENTAL_THROTTLE_MS = 5_000;
 // dozen bytes); otherwise the full payload comes back and refreshes the
 // cache. Module-level Map: lives as long as the SPA, no persistence (a page
 // reload starts empty).
+//
+// A page read while the session is being written (`stable: false`, i.e. a
+// run is live) is cached too, but WITHOUT a fingerprint: it only paints, and
+// re-entry always reads the source in full. Content equality proves nothing
+// about a file whose writer has not finished, so such a page must never answer
+// a validation — yet leaving it out of the cache meant every re-entry into a
+// running session (the one you keep switching back to) waited on the network.
 // ============================================
 const FIRST_PAGE_CACHE_MAX = 20;
-const firstPageCache = new Map<string, { data: SessionPageData; fingerprint: string }>();
+const firstPageCache = new Map<string, { data: SessionPageData; fingerprint?: string }>();
 
 // Shape of a /api/session-by-path response (fields the client consumes).
 interface SessionPageData extends Partial<SessionTitleInfo> {
@@ -427,7 +434,7 @@ export function useChatHistory(
         : typeof requestBody.fromTurnIndex === 'number' && (viewStart === undefined || requestBody.fromTurnIndex < viewStart));
       if (incremental && !expandsWindow && fingerprintRef.current && historyRef.current.runs.length === 0) {
         requestBody.ifFingerprint = fingerprintRef.current;
-      } else if (cached && historyRef.current.runs.length === 0) {
+      } else if (cached?.fingerprint && historyRef.current.runs.length === 0) {
         requestBody.ifFingerprint = cached.fingerprint;
       }
 
@@ -450,9 +457,12 @@ export function useChatHistory(
         if (pendingPageRef.current === requestedPage) pendingPageRef.current = undefined;
 
         // Refresh the first-page cache (LRU: re-insert, evict oldest over cap)
-        if (cacheable && data.fingerprint && data.messages && data.stable !== false) {
+        // A busy page is display-only (no fingerprint, see above); an empty busy
+        // read is an incomplete source, not a transcript, and is never cached.
+        const stable = data.stable !== false;
+        if (cacheable && data.messages && (stable ? data.fingerprint : data.messages.length > 0)) {
           firstPageCache.delete(cacheKey);
-          firstPageCache.set(cacheKey, { data, fingerprint: data.fingerprint });
+          firstPageCache.set(cacheKey, { data, fingerprint: stable ? data.fingerprint : undefined });
           if (firstPageCache.size > FIRST_PAGE_CACHE_MAX) {
             const oldest = firstPageCache.keys().next().value;
             if (oldest !== undefined) firstPageCache.delete(oldest);

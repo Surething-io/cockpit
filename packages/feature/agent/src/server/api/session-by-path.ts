@@ -27,6 +27,7 @@ import {
   parseCodexTranscriptFile,
   parseTranscriptFile,
 } from './session/transcriptParsers';
+import { compactToolResults } from './session/compactToolResults';
 import { historyWindowOf } from '../../server/historyWindow';
 import { memoParsedHistory } from '../../server/parsedHistoryCache';
 import { historyReadMarker, isSessionBusy } from '../../server/sessionRunHub';
@@ -67,6 +68,12 @@ interface SessionByPathBody {
   expectedBeforeProof?: string;
   expectedStartProof?: string;
   target?: HistoryReference;
+  /**
+   * Return the FULL result of this tool call of the main session. History pages
+   * carry only previews of long results (compactToolResults); the expanded tool
+   * row and the details modal fetch the rest through this.
+   */
+  resultOf?: string;
 }
 
 // Subagent meta sidecar (agent-<id>.meta.json next to agent-<id>.jsonl)
@@ -426,6 +433,37 @@ export const POST = handler((req) =>
       return ok({ workflow, fingerprint: journalFingerprint });
     }
 
+    // The one parse every main-session read goes through: memoized per file
+    // identity, so a page read and a later resultOf hit the same parse.
+    // Pi resolves its visible branch through the session manager, so its content
+    // is not pinned by file identity alone: never memoized.
+    const memoKey = isPiSessionPath(sessionPath) ? null : `${engine}\0${sessionPath}`;
+    const parseHistory = (view: Parameters<Parameters<typeof readLogicalTranscript>[2]>[0]) =>
+      memoParsedHistory(memoKey, `${view.fingerprint}\0${view.coordinateEpoch}`, view.size, view.coordinateEpoch, async () => {
+        const source = await Effect.runPromise(view.source);
+        return engine === 'codex' ? parseCodexTranscriptFile(source) : parseTranscriptFile(source);
+      });
+
+    if (body.resultOf !== undefined) {
+      const callId = body.resultOf;
+      if (typeof callId !== 'string' || !callId || callId.length > 200) {
+        return yield* Effect.fail(new ValidationError({ field: 'resultOf', reason: 'invalid' }));
+      }
+      const result = yield* readLogicalTranscript(sessionPath, engine, (view) => Effect.tryPromise({
+        try: async () => {
+          const { parsed } = await parseHistory(view);
+          for (const message of parsed.messages) {
+            const call = message.toolCalls?.find((tc) => tc.id === callId);
+            if (call) return { found: true as const, result: call.result };
+          }
+          return { found: false as const };
+        },
+        catch: (cause) => new AppError({ message: 'parseTranscriptFile failed', cause }),
+      }));
+      if (!result.found) return yield* Effect.fail(new NotFoundError({ resource: 'toolCall', id: callId }));
+      return ok({ result: result.result });
+    }
+
     const metadata = yield* readSessionTitle(cwd, sessionId, '', titleStore(engine));
     const readMarker = historyReadMarker(sessionId);
     const wasBusy = isSessionBusy(sessionId);
@@ -433,15 +471,9 @@ export const POST = handler((req) =>
       const fingerprint = `${view.fingerprint}:title-${metadata.titleRevision}`;
       if (ifFingerprint && ifFingerprint === fingerprint) return { notModified: true as const, fingerprint };
       const page = { limit, beforeTurnIndex, fromTurnIndex, expectedBeforeProof: body.expectedBeforeProof, expectedStartProof: body.expectedStartProof, target: body.target, coordinateEpoch: view.coordinateEpoch };
-      // Pi resolves its visible branch through the session manager, so its content
-      // is not pinned by file identity alone: never memoized.
-      const memoKey = isPiSessionPath(sessionPath) ? null : `${engine}\0${sessionPath}`;
       const parsed = yield* Effect.tryPromise({
         try: async () => {
-          const memo = await memoParsedHistory(memoKey, `${view.fingerprint}\0${view.coordinateEpoch}`, view.size, view.coordinateEpoch, async () => {
-            const source = await Effect.runPromise(view.source);
-            return engine === 'codex' ? parseCodexTranscriptFile(source) : parseTranscriptFile(source);
-          });
+          const memo = await parseHistory(view);
           return { ...memo.parsed, ...historyWindowOf(memo.projection, page) };
         },
         catch: (cause) => new AppError({ message: 'parseTranscriptFile failed', cause }),
@@ -458,7 +490,8 @@ export const POST = handler((req) =>
     // rendered user bubbles.
     const { totalTurns, hasMore, startTurnIndex } = parseResult;
     return ok({
-      messages,
+      // Long tool results go out as previews; see compactToolResults.
+      messages: compactToolResults(messages),
       sessionId,
       ...metadata,
       defaultTitle: metadata.defaultTitle || title,

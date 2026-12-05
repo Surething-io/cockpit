@@ -302,7 +302,7 @@ export function applyStreamEvent(
   if (ev.type === 'tool_progress' && ev.tool_call_id) {
     const text = ev.progress_text ?? '';
     return messages.map((message) => message.toolCalls?.some((tool) => tool.id === ev.tool_call_id && tool.isLoading)
-      ? { ...message, toolCalls: message.toolCalls.map((tool) => tool.id === ev.tool_call_id ? { ...tool, result: text } : tool) }
+      ? { ...message, toolCalls: message.toolCalls.map((tool) => tool.id === ev.tool_call_id ? { ...tool, result: text, resultLength: undefined } : tool) }
       : message);
   }
 
@@ -325,7 +325,7 @@ export function applyStreamEvent(
         };
         out = out.map((m) =>
           m.toolCalls?.some((tc) => tc.id === tid)
-            ? { ...m, toolCalls: m.toolCalls.map((tc) => (tc.id === tid ? { ...tc, result, isLoading: false, ...outcome } : tc)) }
+            ? { ...m, toolCalls: m.toolCalls.map((tc) => (tc.id === tid ? { ...tc, result, resultLength: undefined, isLoading: false, ...outcome } : tc)) }
             : m
         );
       }

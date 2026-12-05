@@ -38,6 +38,7 @@ import { OllamaModelPicker } from './OllamaModelPicker';
 import { GrokModelTraitsPicker } from './GrokModelTraitsPicker';
 import { EngineConfigPicker } from './EngineConfigPicker';
 import { PiThinkingPicker } from './PiThinkingPicker';
+import { OptionToggle } from './OptionToggle';
 import { usePiThinking } from './usePiThinking';
 import {
   AgentModelTraitsPicker,
@@ -811,28 +812,14 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
      ollama / deepseek), rather than a copy per row — adding an engine here means adding a
      mount point, so keep `supportsNoHistory` and the mount points in step. */
   const independentTaskToggle = supportsNoHistory ? (
-    <label
-      className="flex items-center gap-2 text-xs cursor-pointer select-none"
-      data-tooltip={t('chat.noHistoryDesc', { defaultValue: 'each prompt is independent' })}
-    >
-      <input
-        type="checkbox"
-        data-testid="nohistory-toggle"
-        checked={noHistory}
-        onChange={(e) => setNoHistory(e.target.checked)}
-        className="peer sr-only"
-      />
-      <span
-        aria-hidden="true"
-        className="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full bg-muted-foreground/30 transition-colors peer-checked:bg-brand peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-ring"
-      >
-        <span className={`h-3 w-3 rounded-full bg-white shadow-sm transition-transform ${noHistory ? 'translate-x-3.5' : 'translate-x-0.5'}`} />
-      </span>
-      <span className="flex items-center gap-1.5 text-foreground">
-        <MessageSquareOff className="w-3.5 h-3.5" />
-        {t('chat.noHistory', { defaultValue: 'No history context' })}
-      </span>
-    </label>
+    <OptionToggle
+      testId="nohistory-toggle"
+      icon={MessageSquareOff}
+      label={t('chat.noHistory', { defaultValue: 'No history context' })}
+      description={t('chat.noHistoryDesc', { defaultValue: 'each prompt is independent' })}
+      checked={noHistory}
+      onChange={setNoHistory}
+    />
   ) : null;
 
   return (
@@ -884,28 +871,14 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
             {/* Plan mode: read-only exploration → produces a plan without editing.
                 Plan-only — uncheck and resend to actually implement. */}
             {isClaudeEngine && (
-              <label
-                className="flex items-center gap-2 text-xs cursor-pointer select-none"
-                data-tooltip={t('chat.planModeDesc', { defaultValue: 'read-only · plan first, no edits' })}
-              >
-                <input
-                  type="checkbox"
-                  data-testid="planmode-toggle"
-                  checked={planMode}
-                  onChange={(e) => setPlanMode(e.target.checked)}
-                  className="peer sr-only"
-                />
-                <span
-                  aria-hidden="true"
-                  className="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full bg-muted-foreground/30 transition-colors peer-checked:bg-brand peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-ring"
-                >
-                  <span className={`h-3 w-3 rounded-full bg-white shadow-sm transition-transform ${planMode ? 'translate-x-3.5' : 'translate-x-0.5'}`} />
-                </span>
-                <span className="flex items-center gap-1.5 text-foreground">
-                  <ClipboardList className="w-3.5 h-3.5" />
-                  {t('chat.planMode', { defaultValue: 'Plan mode' })}
-                </span>
-              </label>
+              <OptionToggle
+                testId="planmode-toggle"
+                icon={ClipboardList}
+                label={t('chat.planMode', { defaultValue: 'Plan mode' })}
+                description={t('chat.planModeDesc', { defaultValue: 'read-only · plan first, no edits' })}
+                checked={planMode}
+                onChange={setPlanMode}
+              />
             )}
             {independentTaskToggle}
           </div>

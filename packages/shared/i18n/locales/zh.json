@@ -1079,6 +1079,21 @@
       "copyFailed": "无法复制打开链接",
       "tokenWarning": "链接和二维码包含访问令牌，请仅分享给信任的人。"
     },
+    "tailscaleServe": {
+      "title": "Tailscale DNS",
+      "active": "监听中",
+      "enable": "开启 Tailscale DNS",
+      "disable": "关闭 Tailscale DNS",
+      "token": "请先生成令牌并重启 Cockpit，再开启 Tailscale DNS。",
+      "notInstalled": "这台电脑上未找到 Tailscale。",
+      "install": "安装 Tailscale",
+      "notConnected": "请打开 Tailscale，登录并连接到你的 Tailnet 后重试。",
+      "httpsUnavailable": "请在 Tailscale 的 DNS 设置中启用 MagicDNS 和 HTTPS 证书，再重试。",
+      "permission": "运行 Cockpit 的用户需要拥有管理 Tailscale Serve 的权限。",
+      "portsInUse": "这台电脑的 Tailscale Serve 已占用可用的 HTTPS 端口。",
+      "error": "Tailscale Serve 启动失败或已停止，请检查 Tailscale 后重试。",
+      "changeFailed": "无法更新 Tailscale DNS 设置。"
+    },
     "theme": "主题",
     "themeLight": "浅色",
     "themeDark": "深色",
@@ -1350,7 +1365,8 @@
     "openOnPhone": "在手机上打开",
     "phoneQrHint": "用手机扫码打开 Cockpit",
     "phoneQrSessionHint": "用手机扫码打开当前会话",
-    "phoneQrTokenWarning": "二维码包含访问令牌，请勿外传",
+    "phoneQrCopyLink": "复制链接",
+    "phoneQrTokenWarning": "链接和二维码包含访问令牌，请勿外传",
     "phoneQrFailed": "二维码生成失败"
   },
   "hoverTooltip": {

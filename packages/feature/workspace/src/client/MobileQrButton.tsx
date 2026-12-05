@@ -1,13 +1,14 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { QrCode } from 'lucide-react';
+import { Copy, QrCode } from 'lucide-react';
 import { Effect } from 'effect';
 import { useTranslation } from 'react-i18next';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
+import { copyTextToClipboard, toast } from '@cockpit/shared-ui';
 import { loadMobileLinkToken, renderQrSvg } from './effect/workspaceClient';
 import { buildMobileUrl, isLoopbackHostname } from './mobileLink';
-import { useIpDirectStatus } from './useIpDirectStatus';
+import { useIpDirectStatus, useTailscaleStatus } from './useRemoteAccessStatus';
 
 interface MobileQrButtonProps {
   cwd?: string;
@@ -16,7 +17,7 @@ interface MobileQrButtonProps {
 
 type QrState =
   | { status: 'loading' }
-  | { status: 'ready'; svg: string; hasToken: boolean }
+  | { status: 'ready'; url: string; svg: string; hasToken: boolean }
   | { status: 'error' };
 
 /**
@@ -28,8 +29,10 @@ export function MobileQrButton({ cwd, sessionId }: MobileQrButtonProps) {
   const { t } = useTranslation();
   const [location, setLocation] = useState<{ local: boolean; origin: string }>();
   const { status } = useIpDirectStatus(location?.local === true);
-  const localToken = status?.activeToken;
-  const origin = location?.local ? (localToken ? status?.url : null) : location?.origin;
+  const { status: tailscale } = useTailscaleStatus(location?.local === true);
+  const localEndpoint = tailscale?.url && tailscale.activeToken ? tailscale : status;
+  const localToken = localEndpoint?.activeToken;
+  const origin = location?.local ? (localToken ? localEndpoint?.url : null) : location?.origin;
   const [open, setOpen] = useState(false);
   const [renderedQr, setQr] = useState<{ key: string; state: QrState }>();
   const qrKey = JSON.stringify([origin, cwd, sessionId, localToken]);
@@ -53,7 +56,7 @@ export function MobileQrButton({ cwd, sessionId }: MobileQrButtonProps) {
       const token = localToken ?? (yield* loadMobileLinkToken());
       const url = buildMobileUrl(origin, { cwd, sessionId, token });
       const svg = yield* renderQrSvg(url);
-      return { svg, hasToken: token !== null };
+      return { url, svg, hasToken: token !== null };
     });
     BrowserRuntime.runPromiseExit(program).then((exit) => {
       if (cancelled) return;
@@ -81,6 +84,10 @@ export function MobileQrButton({ cwd, sessionId }: MobileQrButtonProps) {
   }, [open]);
 
   const toggle = useCallback(() => setOpen((v) => !v), []);
+  const copyLink = useCallback(async (url: string) => {
+    const exit = await BrowserRuntime.runPromiseExit(copyTextToClipboard(url));
+    toast(t(exit._tag === 'Success' ? 'toast.linkCopied' : 'common.copyFailed'));
+  }, [t]);
 
   if (!origin) return null;
 
@@ -112,6 +119,16 @@ export function MobileQrButton({ cwd, sessionId }: MobileQrButtonProps) {
           <p className="mt-2 text-xs text-foreground text-center">
             {cwd && sessionId ? t('tabManagerTopBar.phoneQrSessionHint') : t('tabManagerTopBar.phoneQrHint')}
           </p>
+          {qr.status === 'ready' && (
+            <button
+              type="button"
+              onClick={() => void copyLink(qr.url)}
+              className="mx-auto mt-2 flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs text-foreground hover:bg-hover"
+            >
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('tabManagerTopBar.phoneQrCopyLink')}
+            </button>
+          )}
           {qr.status === 'ready' && qr.hasToken && (
             <p className="mt-1 text-xs text-muted-foreground text-center">
               {t('tabManagerTopBar.phoneQrTokenWarning')}

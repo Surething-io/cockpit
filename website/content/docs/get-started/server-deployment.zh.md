@@ -1,6 +1,6 @@
-在 Ubuntu 服务器上安装 OpenCockpit，用 systemd 开机自启，再通过 SSH 隧道、内网或 HTTPS 域名访问。项目文件、终端和 Agent 进程都在服务器上运行。
+在 Ubuntu 服务器上用 systemd 常驻运行 OpenCockpit，通过 Tailscale 访问。项目文件、终端和 Agent 进程都在服务器上运行。
 
-如果 Cockpit 跑在自己的电脑或本地 Docker 里，见 [本机远程访问](/zh/docs/get-started/remote-access/)。
+如果 Cockpit 跑在自己的电脑上，见 [本机远程访问](/zh/docs/get-started/remote-access/)。
 
 ## 安装
 
@@ -23,6 +23,23 @@ sudo -u opencockpit -H node -v
 
 在这个账户下完成所用 Agent 的登录或配置，并把项目放在该账户可访问的目录。会话、设置和凭据默认保存在 `/home/opencockpit/.cockpit`。共享 Token 的持有者可以使用该账户的终端并访问同一套项目和会话。 [AI 引擎](/zh/docs/agent/engines/)
 
+## 接入 Tailscale
+
+按官方说明在服务器上安装 Tailscale，运行以下命令并完成登录。管理员电脑和手机加入同一个 Tailnet。 [在 Linux 上安装 Tailscale](https://tailscale.com/docs/install/linux)
+
+```bash
+sudo tailscale up
+tailscale ip -4
+```
+
+在 Tailscale 的 DNS 设置中启用 MagicDNS 和 HTTPS 证书，然后授权 Cockpit 服务账户管理本机 `tailscaled`。 [HTTPS 证书](https://tailscale.com/docs/how-to/set-up-https-certificates) · [Tailscale CLI](https://tailscale.com/docs/reference/tailscale-cli#set)
+
+```bash
+sudo tailscale set --operator=opencockpit
+```
+
+在 Tailnet 访问策略中，允许需要使用 Cockpit 的设备访问服务器所选入口的 TCP 端口。HTTPS 端口以部署后查询的地址为准，IP 直连使用 `3457`。Cockpit 的主监听地址保持为 `127.0.0.1:3457`。 [Tailscale 访问控制](https://tailscale.com/docs/features/access-control)
+
 ## 配置 systemd
 
 创建仅管理员可读的环境文件。下面的命令只在文件不存在时生成 Token。
@@ -38,13 +55,26 @@ sudo sh -ec '
 '
 ```
 
+在首次启动前，为服务账户保存 Tailscale DNS 开启状态。以下命令只在配置文件不存在时写入。如果服务设置了 `COCKPIT_HOME`，将 `config_dir` 指向同一个目录。
+
+```bash
+sudo -u opencockpit -H sh -ec '
+  umask 077
+  config_dir="$HOME/.cockpit"
+  mkdir -p "$config_dir"
+  if [ ! -e "$config_dir/tailscale-dns.json" ]; then
+    printf "%s\n" "{\"enabled\":true}" > "$config_dir/tailscale-dns.json"
+  fi
+'
+```
+
 用 `sudoedit /etc/systemd/system/opencockpit.service` 创建服务文件。把 `ExecStart` 里的路径替换成 `command -v cockpit` 返回的系统级绝对路径。
 
 ```ini
 [Unit]
 Description=OpenCockpit
-After=network-online.target
-Wants=network-online.target
+After=network-online.target tailscaled.service
+Wants=network-online.target tailscaled.service
 
 [Service]
 User=opencockpit
@@ -58,7 +88,7 @@ Restart=on-failure
 WantedBy=multi-user.target
 ```
 
-启动服务并检查本机健康端点。
+启动服务并检查本机健康端点。Cockpit 首次启动和以后重启时都会读取已保存的设置，加载访问令牌后自动开启 Tailscale DNS。
 
 ```bash
 sudo systemctl daemon-reload
@@ -67,54 +97,40 @@ sudo systemctl status opencockpit
 curl -fsS http://127.0.0.1:3457/api/health
 ```
 
-用 `sudo journalctl -u opencockpit -n 100 --no-pager` 查看服务日志。
-
-## 私有访问
-
-如果只需要从自己的电脑访问，在电脑上建立 SSH 隧道，然后打开 `http://localhost:3457`。保持 SSH 连接打开。
+在服务器上查询已启动的 HTTPS 地址。若显示 `starting`，稍等片刻再查询。服务日志可通过 `sudo journalctl -u opencockpit -n 100 --no-pager` 查看。
 
 ```bash
-ssh -N -L 127.0.0.1:3457:127.0.0.1:3457 admin@server.example.com
+node --input-type=module -e '
+  const response = await fetch("http://127.0.0.1:3457/api/tailscale-serve");
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const { url, state } = await response.json();
+  console.log(url ?? state);
+'
 ```
 
-把用户名和主机名替换成你的 SSH 登录地址。这个入口由 SSH 登录授权，Cockpit 收到的是本机回环请求。如果只通过内网或 VPN 提供浏览器访问，可在该网络内设置 HTTPS 反代，并把访问范围限制在内网或 VPN。
+此部署由 `/etc/opencockpit/access.env` 管理 `COCKPIT_TOKEN`，它优先于 Cockpit 设置里保存的令牌。更换时用 `sudoedit` 更新这个文件，再运行 `sudo systemctl restart opencockpit`。远程设备需要用新令牌重新登录。使用下文的受管更新器时，两个服务都要加载同一个新令牌。
 
-## 公网 HTTPS
+### 可选：通过 SSH 隧道管理设置
 
-Cockpit 继续监听 `127.0.0.1:3457`。把域名的 A 记录指向服务器，有可用的公网 IPv6 时也可配置 AAAA 记录。允许公网访问反代的 TCP 80 和 443，保持 3457 为本机端口。
-
-下面用 [Caddy 的 Ubuntu 软件包](https://caddyserver.com/docs/install#debian-ubuntu-raspbian) 举例。安装后，在 `/etc/caddy/Caddyfile` 加入站点，把示例域名换成自己的域名。
-
-```caddyfile
-cockpit.example.com {
-    reverse_proxy 127.0.0.1:3457
-}
-```
+需要在浏览器里查看在线设备、配置 Tailscale IP 直连或查看二维码时，可以从管理员电脑建立端口转发。用有 SSH 权限的账号和服务器的 Tailscale IP 替换示例值，并确认服务器允许本地端口转发。 [通过 Tailscale 访问 SSH](https://tailscale.com/docs/reference/ssh-over-tailscale)
 
 ```bash
-sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-sudo systemctl reload caddy
+ssh -N -L 127.0.0.1:13457:127.0.0.1:3457 admin@100.101.102.103
 ```
 
-当域名和端口可达时，Caddy 会自动签发并续期证书，转发 WebSocket，并设置转发头。 [Caddy 自动 HTTPS](https://caddyserver.com/docs/automatic-https) · [Caddy 反代](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)
-
-使用现有 HAProxy、Nginx 或其他反代时，保留原始 `Host`，转发 WebSocket，设置 `X-Forwarded-Proto: https`，并用经过验证的来源地址覆盖 `X-Forwarded-For`，或把连接来源追加到末尾。和 Cockpit 同机的反代由回环连接自动识别。异机或多层反代按需配置可信代理地址。 [可信代理与 Host 校验](/zh/docs/reference/cli/#共享令牌访问网关)
-
-从另一台设备验证 HTTPS 入口。下面的无凭据请求应返回 `401`。随后在管理员终端读取 `/etc/opencockpit/access.env` 里的 Token，首次在浏览器打开 `https://cockpit.example.com/?token=你的令牌`。验证通过后，Cockpit 会写入登录 Cookie，并从地址栏移除 Token。若启用了反代访问日志，避免记录 `token` 查询参数、Cookie 和认证头。
-
-```bash
-curl -sS -o /dev/null -w '%{http_code}\n' https://cockpit.example.com/api/health
-```
-
-同一来源 IP 连续输错 5 次会被封禁 10 分钟，封禁期间返回 `429`，HTTP 和 WebSocket 共用计数。检查登录后能打开页面，再打开一个会话或终端确认实时连接正常。
+保持 SSH 连接，在浏览器打开 `http://127.0.0.1:13457`，进入 **设置 → 远程访问**。要开启 Tailscale IP 直连，选择 `tailscale ip -4` 显示的服务器地址并点 **开启 IP 直连**。
 
 ## 手机访问
 
-1. 在电脑上用手机也能访问的域名或内网地址打开 Cockpit。
-2. 点桌面顶栏的二维码图标 **在手机上打开**。手机扫码后进入 `/m`，如果电脑当前有打开的会话，手机会直接进入该会话。
-3. 如果在手机上切到了桌面版，窄屏时可用右下角的 **手机版** 按钮切回去。
+在另一台已加入 Tailnet 的设备上，用部署后查到的地址或设置中显示的地址检查 `/api/health`。以下以 HTTPS 域名为例，把地址替换成你的实际地址并保留端口。未登录时应返回 `401`。
 
-通过 `localhost` 或其他回环地址打开时，启用 IP 直连后也会显示扫码入口。较旧版本也可以在手机浏览器直接打开可达地址下的 `/m`。开启 Token 后，二维码包含共享访问令牌，首次扫码即可登录。请把二维码当作密码保管。
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' https://cockpit.example-tailnet.ts.net/api/health
+```
+
+首次登录时，在浏览器打开 `https://实际域名/?token=你的访问令牌`，有端口时一并带上。令牌来自服务的 `/etc/opencockpit/access.env`。登录后打开会话确认实时输出可用。在电脑浏览器通过同一个 Tailscale 地址登录后，项目顶栏的 **在手机上打开** 可以直接分享当前会话。 [手机客户端和扫码说明](/zh/docs/get-started/remote-access/#手机扫码与在线设备)
+
+迁移已有部署时，先验证 Tailscale 入口，再停用旧入口，并用一台未连接 Tailnet 的设备检查旧地址是否已无法访问。
 
 ## 升级与回滚
 
@@ -125,7 +141,7 @@ sudo systemctl stop opencockpit
 sudo npm install -g @surething/cockpit@latest && sudo systemctl start opencockpit
 ```
 
-升级后检查 `systemctl status`、本机健康端点和外部 HTTPS 登录。需要回滚时，将下面的 `PREVIOUS_VERSION` 替换成之前记下的版本。 如果目标旧版只从环境变量读取令牌，启动前在服务环境里将同一个令牌配置为 `COCKPIT_TOKEN`。启动后分别验证未登录和已登录的 HTTPS 请求。
+升级后检查 `systemctl status`、本机健康端点和 Tailscale 入口的登录。需要回滚时，将下面的 `PREVIOUS_VERSION` 替换成之前记下的版本，并沿用服务的 `/etc/opencockpit/access.env`。启动后分别验证 Tailscale 入口的未登录和已登录请求。
 
 ```bash
 sudo systemctl stop opencockpit
@@ -158,32 +174,12 @@ npm install -g --prefix "$release" --include=optional @surething/cockpit@latest 
 固定目录。更新服务的 `ExecStart` 设为
 `/绝对路径/node /绝对路径/managed-npm-updater.mjs`。升级更新器时同时替换这三个
 文件，再重启更新服务。两个服务使用相同的 `COCKPIT_TOKEN` 和绝对
-`COCKPIT_HOME`，更新器的 `COCKPIT_UPDATE_ORIGIN` 填公网 HTTPS 源地址。
+`COCKPIT_HOME`。更新器的 `COCKPIT_UPDATE_ORIGIN` 填部署后查到的 Tailscale HTTPS 源地址，格式为 `https://域名`，有端口时一并填写。
 更新器默认使用 `ExecStart` 中的 Node 和同目录下的 npm，可通过
 `COCKPIT_NODE` 指定其他 Node 路径。
 
-新版 Cockpit 使用安装目录里的私有 Unix 套接字提交更新任务，网页走常规的
-Cockpit HTTPS 反代。通过 SSH 执行 `current/bin/cockpit update` 也会使用
-同一更新服务，即使 Cockpit 本身已停止。
+从 Tailscale HTTPS 入口登录后可在网页发起更新。Cockpit 使用安装目录里的私有 Unix 套接字提交任务。通过 Tailnet 内的 SSH 执行 `current/bin/cockpit update` 也会使用同一更新服务，即使 Cockpit 本身已停止。
 
-已有受管安装先升级更新服务。迁移期可保留下面的 HAProxy 规则，旧版页面
-可继续通过 `127.0.0.1:3459` 更新。保留 `Host`、`Origin` 和认证凭据，
-将 `X-Forwarded-Proto` 设置为 `https`，并用单个已验证的客户端地址设置
-`X-Forwarded-For`。
-
-```haproxy
-    use_backend cockpit_npm_updater if METH_POST { path -m str /api/update }
-```
-
-为更新器后端单独设置等待时间。
-
-```haproxy
-backend cockpit_npm_updater
-    timeout server 8m
-    server updater 127.0.0.1:3459
-```
-
-依赖安装最多等待 7 分钟，代理等待 8 分钟，给下载和校验正式包预留时间。
 更新器为 npm 的用户配置和全局配置使用不同路径，并优先使用已有的依赖缓存。
 更新日志位于服务账户的 `~/.cockpit/logs/updater.log`，或 `COCKPIT_HOME` 下
 的对应路径。

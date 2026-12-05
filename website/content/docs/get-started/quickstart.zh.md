@@ -72,9 +72,9 @@ cockpit app install
 
 ### 在手机上打开
 
-在电脑上用手机也能访问的域名或内网地址打开 Cockpit，点击顶栏二维码图标 **在手机上打开**。扫码会打开手机版，电脑上已有打开的会话时会直达该会话。通过 `localhost` 打开时，启用 IP 直连后也会显示二维码入口。启用 Token 验证后，二维码包含访问令牌，请按密码保管。
+让电脑和手机加入同一个 Tailnet。在 Cockpit 中开启 **Tailscale DNS** 或 Tailscale **IP 直连**后，点击项目顶栏的 **在手机上打开**。扫码会打开手机版，电脑上有正在打开的会话时会直达该会话。二维码包含访问令牌，请按密码保管。
 
-要用手机访问正在本机或 Docker 运行的 Cockpit，见 [本机远程访问](/zh/docs/get-started/remote-access/)。如果想把 Cockpit 常驻在服务器上，见 [服务端部署](/zh/docs/get-started/server-deployment/)。
+要用手机访问电脑上运行的 Cockpit，见 [本机远程访问](/zh/docs/get-started/remote-access/)。如果想把 Cockpit 常驻在服务器上，见 [服务端部署](/zh/docs/get-started/server-deployment/)。
 
 ## 开始聊天
 

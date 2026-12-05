@@ -124,7 +124,7 @@ cockpit update
 | `COCKPIT_SNAPSHOT_KEEP_DAYS` | [工具快照](/zh/docs/agent/snapshots/)保留天数。默认 `7`。 |
 | `COCKPIT_SNAPSHOT_REPO_TTL_DAYS` | 项目多少天不活跃后整个快照仓库被移除。默认 `30`。 |
 | `COCKPIT_SNAPSHOT_MAX_FILE_KB` | 快照跟踪的单文件大小上限(KB)。默认 `2048`(2 MB)。 |
-| `COCKPIT_ALLOWED_HOSTS` | 逗号分隔的额外 host 名(不带协议、不带端口),经 loopback 到达的请求可以在 `Host` 头里使用 —— 例如未开令牌的隧道的公网域名。见下文「Host 与 Origin 校验」。 |
+| `COCKPIT_ALLOWED_HOSTS` | 逗号分隔的额外主机名，不带协议或端口。经回环到达的请求可在 `Host` 头中使用这些名称。见下文「Host 与 Origin 校验」。 |
 | `COCKPIT_DELEGATE_MAX` | 同时运行的委派会话([`/dl`](/zh/docs/agent/skills/))上限。默认 `10`,必须 ≥ 1。超出的请求直接拒绝。 |
 
 #### 数据目录与起第二个实例
@@ -168,13 +168,7 @@ cockpit --token 你的密钥        # 或:COCKPIT_TOKEN=你的密钥 cockpit
 （同一 IP 每 15 分钟最多一次），凭据无效记为 `credential_rejected`，
 触发封禁记为 `ip_blocked`。日志达到 10 MiB 时轮转，保留一份归档。
 
-在网络上共享时与 `COCKPIT_HOST=0.0.0.0` 搭配:
-
-```bash
-COCKPIT_HOST=0.0.0.0 cockpit --token 你的密钥
-```
-
-如果要在 Linux 服务器上常驻运行或通过公网域名访问，见 [服务端部署](/zh/docs/get-started/server-deployment/) 的 systemd、HTTPS 和手机连接步骤。
+通过 Tailscale 访问的步骤见[本机远程访问](/zh/docs/get-started/remote-access/)。如需在 Linux 上用 systemd 常驻运行，见[服务端部署](/zh/docs/get-started/server-deployment/)。
 
 #### Host 与 Origin 校验
 
@@ -183,17 +177,7 @@ COCKPIT_HOST=0.0.0.0 cockpit --token 你的密钥
 - **经 loopback 到达的请求,必须用允许的 host 名访问 Cockpit:** `localhost`(或 `*.localhost`)、`127.x.x.x` / `::1` 地址、本机主机名(及 `<主机名>.local`)、`COCKPIT_HOST` 设为具体地址时的该值,或 `COCKPIT_ALLOWED_HOSTS` 里列出的名字。来自其他机器的请求(局域网,`COCKPIT_HOST=0.0.0.0`)不做 host 校验。
 - **写操作请求(`GET` / `HEAD` / `OPTIONS` 以外)和 WebSocket 升级,若带 `Origin` 头,必须与 `Host` 同源。** 浏览器发这类请求总会带 `Origin`;`curl`、CLI、skill 不带,不受影响。
 
-**隧道(ngrok、cloudflared 等)—— 行为变更。** 隧道客户端跑在同一台机器上,经 loopback 连进来,而 `Host` 是隧道的公网域名,所以这类请求现在会被拒绝,除非:
-
-- 把该域名加进 `COCKPIT_ALLOWED_HOSTS`;或
-- 开启令牌 —— 令牌模式下,带转发头(`X-Forwarded-For`、`X-Real-IP` 或 `Forwarded`)的请求交给令牌网关处理,由它要求令牌。
-
-```bash
-COCKPIT_ALLOWED_HOSTS=my-box.ngrok.app cockpit     # 不开令牌:拿到 URL 的人都能进
-cockpit --token 你的密钥                            # 令牌模式:隧道需转发 X-Forwarded-For
-```
-
-保留隧道原始的 `Host` 头。若被改写成 `localhost`,浏览器的 `Origin` 就对不上,POST 和 WebSocket 会被 403。
+开启令牌时，经回环代理收到的请求如果带有 `X-Forwarded-For` 等转发头，会交给令牌网关处理。POST 和 WebSocket 升级请求仍要求浏览器的 `Origin` 与原始 `Host` 同源。
 
 ## cockpit browser
 

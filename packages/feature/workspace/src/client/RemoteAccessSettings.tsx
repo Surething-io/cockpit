@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { copyTextToClipboard, toast } from '@cockpit/shared-ui';
 import { IpDirectSettings } from './IpDirectSettings';
+import { TailscaleServeSettings } from './TailscaleServeSettings';
 import { ConnectedDevices } from './ConnectedDevices';
 import {
   generateRemoteAccessToken,
@@ -105,6 +106,7 @@ export function RemoteAccessSettings() {
               )}
             </section>
             <IpDirectSettings buttonClass={buttonClass} primaryButtonClass={primaryButtonClass} />
+            <TailscaleServeSettings buttonClass={buttonClass} primaryButtonClass={primaryButtonClass} />
             <ConnectedDevices />
           </div>
         </>

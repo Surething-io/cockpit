@@ -7,6 +7,7 @@ export default defineConfig({
     auth:           'src/lib/auth.ts',
     authAudit:      'src/lib/authAudit.ts',
     ipDirectRuntime: 'src/lib/ipDirectRuntime.ts',
+    tailscaleServeRuntime: 'src/lib/tailscaleServeRuntime.ts',
     scheduledTasks: 'packages/feature/agent/src/server/scheduledTasks.ts',
   },
   outDir: 'dist',

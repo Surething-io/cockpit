@@ -456,9 +456,9 @@ app.prepare().then(async () => {
 
   // Every listener shares this factory. Host, Origin, and token checks run
   // before app code on both HTTP requests and WebSocket upgrades.
-  function createCockpitServer(direct = false) {
+  function createCockpitServer(direct = false, tailnetProxy = false) {
     const server = createServer(async (req, res) => {
-      const decision = gateRequest(req, direct, false);
+      const decision = gateRequest(req, direct, false, tailnetProxy);
       if (decision.action !== 'pass' && applyHttpGate(decision, res)) return;
       markRequest(req, decision);
       if (req.url?.startsWith('/api/')) gzipJsonResponse(req, res);
@@ -481,7 +481,7 @@ app.prepare().then(async () => {
     });
 
     server.on('upgrade', (req, socket, head) => {
-      const decision = gateRequest(req, direct, true);
+      const decision = gateRequest(req, direct, true, tailnetProxy);
       if (decision.action === 'forbidden') {
         socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
         socket.destroy();
@@ -515,9 +515,15 @@ app.prepare().then(async () => {
     home: cockpitHome, port, localHost: host, hasToken: auth.tokenEnabled(),
     createServer: () => createCockpitServer(true),
   }, broadcastToGlobalState);
+  const { startTailscaleServe } = await import(dev ? './src/lib/tailscaleServeRuntime.ts' : './dist/tailscaleServeRuntime.mjs');
+  const stopTailscaleServe = await startTailscaleServe({
+    home: cockpitHome, root: __dirname, port, hasToken: auth.tokenEnabled(),
+    createServer: () => createCockpitServer(false, true),
+  }, broadcastToGlobalState);
 
   const server = createCockpitServer();
   server.once('close', () => void stopIpDirect());
+  server.once('close', () => void stopTailscaleServe());
   server.listen(port, host, () => {
     const url = `http://localhost:${port}`;
     console.log(`> Ready on ${url}`);

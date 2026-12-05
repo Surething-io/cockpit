@@ -1083,6 +1083,21 @@
       "copyFailed": "Could not copy the open link",
       "tokenWarning": "The link and QR code include your access token. Share them only with people you trust."
     },
+    "tailscaleServe": {
+      "title": "Tailscale DNS",
+      "active": "Listening",
+      "enable": "Enable Tailscale DNS",
+      "disable": "Disable Tailscale DNS",
+      "token": "Generate a token and restart Cockpit before enabling Tailscale DNS.",
+      "notInstalled": "Tailscale was not found on this computer.",
+      "install": "Install Tailscale",
+      "notConnected": "Open Tailscale, sign in, and connect this computer to your tailnet. Then try again.",
+      "httpsUnavailable": "Enable MagicDNS and HTTPS Certificates in your Tailscale DNS settings, then try again.",
+      "permission": "The user running Cockpit needs permission to manage Tailscale Serve.",
+      "portsInUse": "Tailscale Serve already uses the available HTTPS ports on this computer.",
+      "error": "Tailscale Serve could not start or has stopped. Check Tailscale and try again.",
+      "changeFailed": "Could not update Tailscale DNS settings."
+    },
     "theme": "Theme",
     "themeLight": "Light",
     "themeDark": "Dark",
@@ -1354,7 +1369,8 @@
     "openOnPhone": "Open on phone",
     "phoneQrHint": "Scan with your phone to open Cockpit",
     "phoneQrSessionHint": "Scan with your phone to open this session",
-    "phoneQrTokenWarning": "This code contains your access token. Don't share it.",
+    "phoneQrCopyLink": "Copy link",
+    "phoneQrTokenWarning": "The link and QR code contain your access token. Don't share them.",
     "phoneQrFailed": "Could not generate the QR code"
   },
   "hoverTooltip": {

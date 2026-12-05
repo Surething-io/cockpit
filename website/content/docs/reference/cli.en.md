@@ -122,7 +122,7 @@ Equivalent to `npm install -g @surething/cockpit@latest`. See [`cockpit update`]
 | `COCKPIT_SNAPSHOT_KEEP_DAYS` | How many days of [tool-call snapshots](/en/docs/agent/snapshots/) to keep. Default `7`. |
 | `COCKPIT_SNAPSHOT_REPO_TTL_DAYS` | Days of inactivity before a project's whole snapshot repo is removed. Default `30`. |
 | `COCKPIT_SNAPSHOT_MAX_FILE_KB` | Per-file size cap for snapshot tracking, in KB. Default `2048` (2 MB). |
-| `COCKPIT_ALLOWED_HOSTS` | Comma-separated extra host names (no scheme, no port) that requests arriving over loopback may use in their `Host` header — e.g. the public hostname of a token-less tunnel. See *Host and Origin check* below. |
+| `COCKPIT_ALLOWED_HOSTS` | Comma-separated extra host names (no scheme, no port) that requests arriving over loopback may use in their `Host` header. See *Host and Origin check* below. |
 | `COCKPIT_DELEGATE_MAX` | Max delegated sessions ([`/dl`](/en/docs/agent/skills/)) running at once. Default `10`; must be ≥ 1. Requests past the cap are rejected. |
 
 #### Data directory & running a second instance
@@ -167,13 +167,7 @@ credential on another request is `authenticated` (at most once per IP every
 15 minutes), a rejected credential is `credential_rejected`, and the start
 of a block is `ip_blocked`. The file rotates at 10 MiB with one archive.
 
-Pair it with `COCKPIT_HOST=0.0.0.0` when sharing over the network:
-
-```bash
-COCKPIT_HOST=0.0.0.0 cockpit --token my-secret-value
-```
-
-To run Cockpit as a Linux system service or expose it through a public domain, see [Server Deployment](/en/docs/get-started/server-deployment/) for systemd, HTTPS, and phone access.
+For access over Tailscale, see [Remote Access from Your Computer](/en/docs/get-started/remote-access/) or [Server Deployment](/en/docs/get-started/server-deployment/) for a systemd service.
 
 #### Host and Origin check
 
@@ -182,17 +176,7 @@ Independent of the token, every HTTP request and WebSocket upgrade first passes 
 - **Requests arriving over loopback must address Cockpit by an allowed host name:** `localhost` (or `*.localhost`), a `127.x.x.x` / `::1` address, this machine's hostname (and `<hostname>.local`), the `COCKPIT_HOST` value when it is a specific address, or a name in `COCKPIT_ALLOWED_HOSTS`. Requests from other machines (LAN, with `COCKPIT_HOST=0.0.0.0`) are not host-checked.
 - **State-changing requests (anything but `GET` / `HEAD` / `OPTIONS`) and WebSocket upgrades that carry an `Origin` header must be same-origin with `Host`.** Browsers always send `Origin` on these; `curl`, the CLI and skills don't, so they're unaffected.
 
-**Tunnels (ngrok, cloudflared, …) — behaviour change.** A tunnel agent on the same machine connects over loopback while `Host` carries the tunnel's public hostname, so its requests are now rejected unless you either:
-
-- list that hostname in `COCKPIT_ALLOWED_HOSTS`, or
-- run with a token — in token mode, requests carrying a forwarding header (`X-Forwarded-For`, `X-Real-IP` or `Forwarded`) are left to the token gate, which then requires the token.
-
-```bash
-COCKPIT_ALLOWED_HOSTS=my-box.ngrok.app cockpit     # no token: anyone with the URL gets in
-cockpit --token my-secret-value                    # token mode: the tunnel must forward X-Forwarded-For
-```
-
-Keep the tunnel's original `Host` header. If it is rewritten to `localhost`, the browser's `Origin` no longer matches and POSTs and WebSockets get 403.
+For requests received through a loopback proxy, token mode sends requests with forwarding headers such as `X-Forwarded-For` to the token gate. The browser's `Origin` must still match the original `Host` for POSTs and WebSocket upgrades.
 
 ## cockpit browser
 

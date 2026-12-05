@@ -44,11 +44,11 @@ describe('OriginGateOnEveryEntry', () => {
 
   it('the HTTP request handler calls the shared request gate first', () => {
     const body = blockAfter(SERVER, SERVER.search(/\bcreateServer\(/));
-    expect(firstStatement(body)).toMatch(/gateRequest\(req, direct, false\)/);
+    expect(firstStatement(body)).toMatch(/gateRequest\(req, direct, false, tailnetProxy\)/);
   });
 
   it('the upgrade handler calls the shared request gate first', () => {
     const body = blockAfter(SERVER, SERVER.search(/\.on\(\s*['"]upgrade['"]/));
-    expect(firstStatement(body)).toMatch(/gateRequest\(req, direct, true\)/);
+    expect(firstStatement(body)).toMatch(/gateRequest\(req, direct, true, tailnetProxy\)/);
   });
 });

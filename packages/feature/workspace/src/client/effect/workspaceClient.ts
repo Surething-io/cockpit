@@ -14,6 +14,7 @@
 import { Effect, Schedule } from "effect"
 import { AppError, forgetInFlight, shareInFlight } from "@cockpit/effect-core"
 import type { IpDirectView } from "../../ipDirect"
+import type { TailscaleServeView } from "../../tailscaleServe"
 import type { ConnectedDevice } from "../../connectedDevices"
 
 // ─────────────────────────────────────────────────────────
@@ -102,6 +103,12 @@ export const loadIpDirect = () =>
 export const setIpDirect = (address: string | null) =>
   address !== null ? httpPostJson<IpDirectView>("/api/ip-direct", { address })
     : httpJson<IpDirectView>("/api/ip-direct", { method: "DELETE" })
+
+export const loadTailscaleServe = () =>
+  Effect.suspend(() => httpJson<TailscaleServeView>("/api/tailscale-serve", { cache: "no-store", signal: AbortSignal.timeout(3000) }))
+
+export const setTailscaleServe = (enabled: boolean) =>
+  httpJson<TailscaleServeView>("/api/tailscale-serve", { method: enabled ? "POST" : "DELETE" })
 
 // ─────────────────────────────────────────────────────────
 // /api/mobile-link

@@ -430,10 +430,15 @@ export function createRequestGate(trustedProxyConfig = '', audit?: (event: AuthA
   const isTrusted = proxyTrust(trustedProxyConfig);
   const check = accessPolicy(isTrusted, audit);
   const allowedHosts = allowedExtraHostnames();
-  return (req: IncomingMessage, direct: boolean, isWs: boolean) => {
+  return (req: IncomingMessage, direct: boolean, isWs: boolean, tailnetProxy = false) => {
     const input = adaptRequest(req, direct, isWs);
     const identity = requestIdentity(input);
     const token = activeAccessToken();
+    // Serve is a dedicated loopback HTTPS proxy. Treat every request as remote
+    // and fail closed even if the token is missing or Funnel is enabled externally.
+    if (tailnetProxy && (!token || !identity.loopback || !input.forwardedHttps || req.headers['tailscale-funnel-request'] !== undefined)) {
+      return { action: 'forbidden' as const, reason: 'requires private Tailscale HTTPS and an active token' };
+    }
     const origin = checkOriginGate(input, { identity, requireToken: Boolean(token), allowedHosts });
     if (origin.action === 'deny') return { action: 'forbidden' as const, reason: origin.reason };
 

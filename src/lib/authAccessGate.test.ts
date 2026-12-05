@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAccessGate, type AccessInput, type AuthAuditEvent } from './auth';
+import type { IncomingMessage } from 'node:http';
+import { createAccessGate, createRequestGate, type AccessInput, type AuthAuditEvent } from './auth';
 
 const token = 'test-token';
 const valid = { authHeader: `Bearer ${token}` };
@@ -27,6 +28,26 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+});
+
+it('keeps the Tailscale listener private and token-protected for HTTP and WebSocket', () => {
+  const check = createRequestGate();
+  const request = (headers: IncomingMessage['headers']) => ({
+    url: '/', method: 'POST', headers, socket: { remoteAddress: '127.0.0.1' },
+  } as IncomingMessage);
+  const host = 'cockpit.example.ts.net';
+  const proxy = { host, 'x-forwarded-proto': 'https', 'x-forwarded-for': '100.64.0.2' };
+  for (const isWs of [false, true]) {
+    expect(check(request({ host: '127.0.0.1:3457' }), false, isWs).action).toBe('pass');
+    expect(check(request(proxy), false, isWs, true).action).toBe('deny');
+    const allowed = { ...proxy, authorization: valid.authHeader, origin: `https://${host}` };
+    expect(check(request(allowed), false, isWs, true)).toMatchObject({ action: 'pass', local: false });
+    expect(check(request({ host, authorization: valid.authHeader }), false, isWs, true).action).toBe('forbidden');
+    expect(check(request({ ...allowed, 'tailscale-funnel-request': '?1' }), false, isWs, true).action).toBe('forbidden');
+    expect(check(request({ ...allowed, origin: 'https://unrelated.test' }), false, isWs, true).action).toBe('forbidden');
+  }
+  vi.stubEnv('COCKPIT_TOKEN', '');
+  expect(check(request(proxy), false, false, true).action).toBe('forbidden');
 });
 
 describe('createAccessGate', () => {

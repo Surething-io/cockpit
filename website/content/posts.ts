@@ -1809,14 +1809,14 @@ Cockpit 现在会在**每次碰文件的工具调用之后**给项目拍快照�
 
 > Install it **once** on the machine where the code lives. Every teammate opens a browser and gets a seat.
 
-No per-laptop installs. No "works on my machine". One box, the whole team flying together.
+Install Cockpit once on the dev box. Teammates join the same Tailscale network and open Cockpit in a browser.
 
 ## Why a shared dev box?
 
 - **The code already lives there.** Many teams keep a beefy dev box (or cloud VM) where repos are cloned, databases run, and services are wired up. Cockpit sits next to the code instead of dragging the code to each laptop.
 - **One environment, zero drift.** Node version, \`claude\` CLI login, Ollama models, DB credentials — configured once, shared by everyone.
 - **Shared horsepower.** A single GPU box serves everyone's local **Ollama** tabs. Laptops stay cool.
-- **Any device is a seat.** A browser is the only client — that includes your phone on the same VPN.
+- **Any device is a seat.** Open Cockpit in a browser on a computer or phone connected to your tailnet.
 
 ## Set up the server
 
@@ -1824,17 +1824,16 @@ The whole setup is four steps:
 
 1. Install Node.js 22.19+ and Cockpit system-wide, so a service user can run it.
 2. Run it as a systemd service that listens on \`127.0.0.1:3457\` only, with a random \`COCKPIT_TOKEN\` in a root-readable environment file.
-3. Put an HTTPS reverse proxy in front (Caddy gets and renews the certificate for you), or keep it on your LAN / VPN, or reach it through an SSH tunnel.
+3. Connect the server and your teammates' devices to the same tailnet. Enable Tailscale DNS in Cockpit for a private HTTPS address.
 4. Hand teammates the address and the token. They sign in once with \`?token=…\`; Cockpit sets a login cookie and strips the token from the URL.
 
 \`\`\`bash
 sudo npm install -g @surething/cockpit      # Node.js 22.19+
 # systemd: Environment=COCKPIT_HOST=127.0.0.1, EnvironmentFile with COCKPIT_TOKEN,
 #          ExecStart=/usr/local/bin/cockpit --port 3457 --no-open
-# Caddy:   cockpit.example.com { reverse_proxy 127.0.0.1:3457 }
 \`\`\`
 
-[Server Deployment](/en/docs/get-started/server-deployment/) has every command: the service user, the token file, the unit, Caddy or your own proxy, health checks, and upgrades. For a shared dev box, restrict access to your LAN or VPN.
+[Server Deployment](/en/docs/get-started/server-deployment/) covers the service account, token, systemd unit, Tailscale access, health checks, and upgrades.
 
 ## Give every teammate a seat
 
@@ -1852,7 +1851,7 @@ OpenCockpit's multi-seat model is **trust-based**, like SSH access to a shared b
 
 - The token gates *entry*; it is **not per-user accounts**. Anyone with the token sees the same projects and sessions.
 - Treat it like you treat shell access: fine for a team that already shares the dev box, wrong for strangers.
-- Keep it on a **LAN or VPN** (Tailscale / WireGuard work great). Don't put the port naked on the public internet.
+- Restrict Cockpit access to the teammates who need it through your Tailscale policy.
 
 If your team already SSHes into the same machine, Cockpit adds seats to that machine — it doesn't change your security model.
 
@@ -1864,8 +1863,8 @@ Yes — that's the point. Each browser is an independent client; sessions run se
 **Same repo, two agents?**
 Use git worktrees (managed in the Explorer). Each agent gets its own checkout; branches merge like normal git.
 
-**Does it work over Tailscale / WireGuard?**
-Yes. It's plain HTTP + WebSocket on one port (default \`3457\`, \`--port\` to change).
+**How do teammates connect over Tailscale?**
+Use the private HTTPS domain from **Tailscale DNS**, or enable **IP direct access** on the server's Tailscale IPv4 address.
 
 **Can I use it from a phone?**
 Yes. Open the team's address on your phone or scan the top-bar QR code to open the mobile view. See [phone access](/en/docs/get-started/server-deployment/#open-on-your-phone).
@@ -1886,14 +1885,14 @@ One \`npm i -g\` on one box, and the whole team flies together. If you try it, [
 
 > 在代码所在的机器上**装一次**。每个队友打开浏览器，就有一个席位。
 
-不用每台笔记本都装，没有"在我机器上是好的"。一台机器，全队一起飞。
+在开发机上装一次 Cockpit。队友加入同一个 Tailnet 后，用浏览器访问。
 
 ## 为什么是共享开发机？
 
 - **代码本来就在那**。很多团队有一台配置好的开发机（或云上 VM）：仓库克隆好了、数据库跑着、服务连着。Cockpit 装在代码旁边，而不是把代码拖到每台笔记本上。
 - **一套环境，零漂移**。Node 版本、\`claude\` CLI 登录、Ollama 模型、数据库凭据 —— 配一次，全队共享。
 - **算力共享**。一台 GPU 机器承载所有人的 **Ollama** tab，笔记本保持凉快。
-- **任何设备都是一个席位**。客户端只需要浏览器 —— 包括同一 VPN 里的手机。
+- **任何设备都是一个席位**。已经加入 Tailnet 的电脑和手机，都可以用浏览器访问。
 
 ## 部署服务
 
@@ -1901,17 +1900,16 @@ One \`npm i -g\` on one box, and the whole team flies together. If you try it, [
 
 1. 系统级安装 Node.js 22.19+ 和 Cockpit，让服务用户能运行它。
 2. 用 systemd 运行，只监听 \`127.0.0.1:3457\`，随机生成的 \`COCKPIT_TOKEN\` 放在只有 root 能读的环境文件里。
-3. 前面加一层 HTTPS 反代（Caddy 会自动申请和续期证书），或者只在内网 / VPN 里访问，或者走 SSH 隧道。
+3. 让服务器和队友的设备加入同一个 Tailnet，再在 Cockpit 中打开 Tailscale DNS，取得私有 HTTPS 地址。
 4. 把地址和令牌发给队友。他们用 \`?token=…\` 登录一次，Cockpit 写入登录 Cookie，并从地址栏去掉令牌。
 
 \`\`\`bash
 sudo npm install -g @surething/cockpit      # Node.js 22.19+
 # systemd：Environment=COCKPIT_HOST=127.0.0.1，EnvironmentFile 里放 COCKPIT_TOKEN，
 #          ExecStart=/usr/local/bin/cockpit --port 3457 --no-open
-# Caddy：  cockpit.example.com { reverse_proxy 127.0.0.1:3457 }
 \`\`\`
 
-每一条命令都在 [服务端部署](/zh/docs/get-started/server-deployment/) 里：服务用户、令牌文件、systemd 单元、Caddy 或自有反代、健康检查和升级。共享开发机可以把访问范围限制在团队的内网或 VPN。
+服务账户、令牌、systemd 服务、Tailscale 访问、健康检查和升级的步骤见[服务端部署](/zh/docs/get-started/server-deployment/)。
 
 ## 给每个队友一个席位
 
@@ -1929,7 +1927,7 @@ OpenCockpit 的多席位模型是**基于信任的**，就像共享机器的 SSH
 
 - 令牌管的是*进门*，**不是按用户隔离的账号体系**。持有令牌的人看到同样的项目和会话。
 - 把它当 shell 权限对待：适合本来就共用开发机的团队，不适合陌生人。
-- 保持在**局域网或 VPN** 内（Tailscale / WireGuard 都很合适）。不要把端口裸暴露在公网。
+- 用 Tailnet 的访问策略把 Cockpit 开放给确实需要使用的队友。
 
 如果你的团队本来就 SSH 到同一台机器，Cockpit 只是给这台机器加了席位 —— 不改变你的安全模型。
 
@@ -1941,8 +1939,8 @@ OpenCockpit 的多席位模型是**基于信任的**，就像共享机器的 SSH
 **同一个仓库、两个 Agent？**
 用 git worktree（Explorer 里可视化管理）。每个 Agent 有自己的检出，分支按正常 git 流程合并。
 
-**过 Tailscale / WireGuard 能用吗？**
-能。就是单端口的 HTTP + WebSocket（默认 \`3457\`，\`--port\` 可改）。
+**队友怎么通过 Tailscale 访问？**
+用 **Tailscale DNS** 提供的私有 HTTPS 域名，或者在服务器的 Tailscale IPv4 地址上开启 **IP 直连**。
 
 **手机能用吗？**
 能。用手机打开团队地址，或扫电脑顶栏的二维码进入手机版。见 [手机访问](/zh/docs/get-started/server-deployment/#手机访问)。

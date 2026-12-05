@@ -31,7 +31,9 @@ export function MobileChatInput({ cwd, onSend, onStop, isRunning, disabled }: Mo
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+    // scrollHeight excludes borders, but the assigned height includes them.
+    const borderHeight = el.offsetHeight - el.clientHeight;
+    el.style.height = `${Math.min(el.scrollHeight + borderHeight, 140)}px`;
   }, [input]);
 
   const submit = useCallback(() => {

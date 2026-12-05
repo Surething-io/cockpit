@@ -26,6 +26,13 @@
  *
  * Pinned to globalThis: the WS server realm and the Next route realm must not
  * each grow their own copy (same rationale as transcriptIndexLive).
+ *
+ * Resume: a running session's file changes with every line written, so its
+ * stamp moves on almost every read. A parse may hand back a `resume` (see
+ * incrementalTranscript.ts); the next version of the same key AND coordinate
+ * epoch receives it, so it reads only what was appended. A new epoch (topology
+ * change, managed rewrite) or a failed parse starts over. The resume lives in
+ * the slot, under the same slot and byte budget as the parse itself.
  */
 import type { ChatMessage } from './api/session/transcriptParsers';
 import { historyProjection, type HistoryProjection } from './historyWindow';
@@ -40,8 +47,11 @@ export interface ParsedHistory<T> {
 
 interface Slot {
   stamp: string;
+  epoch: string;
   bytes: number;
   promise: Promise<ParsedHistory<unknown>>;
+  /** Set once the parse resolves, if it returned one. */
+  resume?: unknown;
 }
 
 const shared = globalThis as unknown as { __cockpitParsedHistory?: Map<string, Slot> };
@@ -61,24 +71,36 @@ function evict(): void {
 /**
  * Parse once per (path, stamp). `key: null` bypasses the memo entirely, for
  * sources whose content is not determined by their file identity.
+ *
+ * `parse` receives the previous version's resume (or undefined) and may return
+ * one for the next version — see the header.
  */
 export function memoParsedHistory<T extends { messages: ChatMessage[] }>(
   key: string | null,
   stamp: string,
   bytes: number,
   coordinateEpoch: string,
-  parse: () => Promise<T>,
+  parse: (resume: unknown) => Promise<{ parsed: T; resume?: unknown }>,
 ): Promise<ParsedHistory<T>> {
-  const build = () => parse().then((parsed) => ({ parsed, projection: historyProjection(parsed.messages, coordinateEpoch) }));
-  if (key === null) return build();
+  const project = (parsed: T) => ({ parsed, projection: historyProjection(parsed.messages, coordinateEpoch) });
+  if (key === null) return parse(undefined).then(({ parsed }) => project(parsed));
   const hit = slots.get(key);
   if (hit && hit.stamp === stamp) {
     slots.delete(key);
     slots.set(key, hit);
     return hit.promise as Promise<ParsedHistory<T>>;
   }
-  const promise = build();
-  const slot: Slot = { stamp, bytes, promise };
+  // Resume from the version this one replaces, once it has finished — never
+  // from a failed parse or across epochs.
+  const prior = hit && hit.epoch === coordinateEpoch
+    ? hit.promise.then(() => hit.resume, () => undefined)
+    : Promise.resolve(undefined);
+  const slot = { stamp, epoch: coordinateEpoch, bytes } as Slot;
+  const promise = prior.then((resume: unknown) => parse(resume)).then((result: { parsed: T; resume?: unknown }) => {
+    slot.resume = result.resume;
+    return project(result.parsed);
+  });
+  slot.promise = promise;
   slots.delete(key);
   slots.set(key, slot);
   promise.then(() => {

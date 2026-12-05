@@ -29,7 +29,7 @@ import {
 } from './session/transcriptParsers';
 import { compactToolResults } from './session/compactToolResults';
 import { historyWindowOf } from '../../server/historyWindow';
-import { memoParsedHistory } from '../../server/parsedHistoryCache';
+import { readParsedHistory } from '../readParsedHistory';
 import { historyReadMarker, isSessionBusy } from '../../server/sessionRunHub';
 import type { HistoryReference } from '../../shared/historyReference';
 import { readLogicalTranscript } from '../../effect/logicalTranscript';
@@ -433,16 +433,9 @@ export const POST = handler((req) =>
       return ok({ workflow, fingerprint: journalFingerprint });
     }
 
-    // The one parse every main-session read goes through: memoized per file
-    // identity, so a page read and a later resultOf hit the same parse.
-    // Pi resolves its visible branch through the session manager, so its content
-    // is not pinned by file identity alone: never memoized.
-    const memoKey = isPiSessionPath(sessionPath) ? null : `${engine}\0${sessionPath}`;
+    // A page read and a later resultOf share one parse (readParsedHistory.ts).
     const parseHistory = (view: Parameters<Parameters<typeof readLogicalTranscript>[2]>[0]) =>
-      memoParsedHistory(memoKey, `${view.fingerprint}\0${view.coordinateEpoch}`, view.size, view.coordinateEpoch, async () => {
-        const source = await Effect.runPromise(view.source);
-        return engine === 'codex' ? parseCodexTranscriptFile(source) : parseTranscriptFile(source);
-      });
+      readParsedHistory(view, sessionPath, engine);
 
     if (body.resultOf !== undefined) {
       const callId = body.resultOf;

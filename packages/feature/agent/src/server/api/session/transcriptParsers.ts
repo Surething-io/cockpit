@@ -13,7 +13,7 @@
 // (skill bodies, task notifications, tool_result tails), and fork.ts once cut a
 // 21-turn conversation into 58 by guessing.
 import * as fs from 'fs';
-import { createHash } from 'node:crypto';
+import { createHash, type Hash } from 'node:crypto';
 import { Effect } from 'effect';
 import { historyReferences } from '../../historyWindow';
 import { isPiSessionPath } from '@cockpit/shared-utils';
@@ -179,7 +179,11 @@ const HEAD_BYTES = 32;
  * ASCII prefixes) and lets a caller drop a line before it is decoded at all.
  */
 async function* transcriptLines(source: TranscriptSource, skip?: (head: string) => boolean): AsyncGenerator<string> {
-  if (typeof source !== 'string') {
+  if (typeof source === 'string') {
+    for await (const { line } of transcriptLinesFrom(source, 0, skip)) if (line !== null) yield line;
+    return;
+  }
+  {
     const { text } = source;
     let start = 0;
     while (start < text.length) {
@@ -191,26 +195,41 @@ async function* transcriptLines(source: TranscriptSource, skip?: (head: string) 
     }
     return;
   }
-  const emit = (buffer: Buffer, start: number, end: number): string | null => {
-    if (end > start && buffer[end - 1] === CARRIAGE_RETURN) end--;
-    if (skip?.(buffer.toString('latin1', start, Math.min(end, start + HEAD_BYTES)))) return null;
-    return buffer.toString('utf8', start, end);
+}
+
+/**
+ * The lines of a transcript FILE from byte `start` on — the one splitter both
+ * the whole-file parse and the incremental reader (incrementalTranscript.ts)
+ * use, so they cannot disagree about where a line ends.
+ *
+ * Each complete line comes with `end`, the byte offset just past its `\n`; the
+ * unterminated last line, if any, comes last with `end: null` (it may still be
+ * being written). A line `skip` drops is reported with `line: null`, so a
+ * caller can still count and advance past it.
+ */
+export async function* transcriptLinesFrom(
+  path: string, start: number, skip?: (head: string) => boolean,
+): AsyncGenerator<{ line: string | null; end: number | null }> {
+  const emit = (buffer: Buffer, from: number, to: number): string | null => {
+    if (to > from && buffer[to - 1] === CARRIAGE_RETURN) to--;
+    if (skip?.(buffer.toString('latin1', from, Math.min(to, from + HEAD_BYTES)))) return null;
+    return buffer.toString('utf8', from, to);
   };
   let rest: Buffer | null = null;
-  for await (const chunk of fs.createReadStream(source, { highWaterMark: 1024 * 1024 })) {
+  // File offset of buffer[0].
+  let base = start;
+  for await (const chunk of fs.createReadStream(path, { start, highWaterMark: 1024 * 1024 })) {
     const buffer: Buffer = rest ? Buffer.concat([rest, chunk as Buffer]) : chunk as Buffer;
-    let start = 0;
-    for (let end = buffer.indexOf(NEWLINE, start); end !== -1; end = buffer.indexOf(NEWLINE, start)) {
-      const line = emit(buffer, start, end);
-      start = end + 1;
-      if (line !== null) yield line;
+    let from = 0;
+    for (let end = buffer.indexOf(NEWLINE, from); end !== -1; end = buffer.indexOf(NEWLINE, from)) {
+      const line = emit(buffer, from, end);
+      from = end + 1;
+      yield { line, end: base + from };
     }
-    rest = start < buffer.length ? buffer.subarray(start) : null;
+    rest = from < buffer.length ? buffer.subarray(from) : null;
+    base += from;
   }
-  if (rest) {
-    const line = emit(rest, 0, rest.length);
-    if (line !== null) yield line;
-  }
+  if (rest) yield { line: emit(rest, 0, rest.length), end: null };
 }
 
 /**
@@ -276,78 +295,105 @@ export async function parseTranscriptFile(
     } : undefined;
     return { ...pageTurns(messages, page), title: generateTitle(native.name ?? '', '', prompts), bot: detectBotName(prompts[0]), usage, model: piSelection(native.entries).model };
   }
-  const rl = transcriptLines(filePath, isIgnoredRecordLine);
+  const fold = createClaudeFold();
+  for await (const line of transcriptLines(filePath, isIgnoredRecordLine)) foldClaudeLine(fold, line);
+  return finishClaudeFold(fold, page);
+}
 
-  const rawMessages: TranscriptMessage[] = [];
-  // The exact line each raw message came from, index-aligned: the source hash
-  // reads these instead of re-serializing every record (see convertToChatMessages).
-  const rawLines: string[] = [];
-  let aiTitle = '';
-  let summary = '';
-  const userTextMessages: string[] = [];
-  let lastUsage: TokenUsage | undefined;
+/**
+ * The state a Claude-format parse accumulates line by line. Everything here is
+ * append-only, which is what lets incrementalTranscript.ts resume it from where
+ * the last read stopped instead of re-reading the file.
+ *
+ * `prefixes[i]` is the source-prefix hash of raw record i (the running sha256
+ * over every record's line up to and including it) — what convertToChatMessages
+ * used to compute by re-hashing every line on every parse. Taken here, the line
+ * itself need not be kept.
+ */
+export interface ClaudeFold {
+  raw: TranscriptMessage[];
+  prefixes: (string | undefined)[];
+  hash: Hash;
+  aiTitle: string;
+  summary: string;
+  userTextMessages: string[];
+  lastUsage?: TokenUsage;
+}
 
-  for await (const line of rl) {
-    try {
-      const parsed = JSON.parse(line);
-      const obj = (queuedPromptAsUserEntry(parsed) ?? parsed) as TranscriptMessage & { summary?: string; aiTitle?: string; isMeta?: boolean };
-      if (obj.type === 'user' || obj.type === 'assistant') {
-        // Only an identical record with the same native identity is a replay.
-        // Equal text and nearby timestamps can belong to independent inputs.
-        if (obj.type === 'user' && rawMessages.length > 0) {
-          const prev = rawMessages[rawMessages.length - 1];
-          if (
-            prev.type === 'user' &&
-            obj.uuid && prev.uuid === obj.uuid &&
-            JSON.stringify(prev.message?.content) === JSON.stringify(obj.message?.content)
-          ) {
-            continue; // skip duplicate
+export function createClaudeFold(): ClaudeFold {
+  return { raw: [], prefixes: [], hash: createHash('sha256'), aiTitle: '', summary: '', userTextMessages: [] };
+}
+
+/** An independent copy, for parsing a line that may not be final yet. */
+export function forkClaudeFold(fold: ClaudeFold): ClaudeFold {
+  return { ...fold, raw: fold.raw.slice(), prefixes: fold.prefixes.slice(), hash: fold.hash.copy(), userTextMessages: fold.userTextMessages.slice() };
+}
+
+export function foldClaudeLine(fold: ClaudeFold, line: string): void {
+  try {
+    const parsed = JSON.parse(line);
+    const obj = (queuedPromptAsUserEntry(parsed) ?? parsed) as TranscriptMessage & { summary?: string; aiTitle?: string; isMeta?: boolean };
+    if (obj.type === 'user' || obj.type === 'assistant') {
+      // Only an identical record with the same native identity is a replay.
+      // Equal text and nearby timestamps can belong to independent inputs.
+      if (obj.type === 'user' && fold.raw.length > 0) {
+        const prev = fold.raw[fold.raw.length - 1];
+        if (
+          prev.type === 'user' &&
+          obj.uuid && prev.uuid === obj.uuid &&
+          JSON.stringify(prev.message?.content) === JSON.stringify(obj.message?.content)
+        ) {
+          return; // skip duplicate
+        }
+      }
+      fold.raw.push(obj);
+      fold.hash.update(line).update('\n');
+      // Only user records carry a source prefix (convertToChatMessages).
+      fold.prefixes.push(obj.type === 'user' ? fold.hash.copy().digest('hex') : undefined);
+
+      // Collect the usage of the last assistant message
+      if (obj.type === 'assistant' && obj.message?.usage) {
+        fold.lastUsage = obj.message.usage;
+      }
+
+      // Collect user text messages for title generation. Harness-injected entries
+      // (task notifications, skill bodies, compaction notices) are not user input and
+      // must not name the session — same rule the renderer and the turn splitter use.
+      if (isHumanTurnStart(obj) && obj.message?.content) {
+        const content = obj.message.content;
+        if (typeof content === 'string') {
+          fold.userTextMessages.push(content);
+        } else if (Array.isArray(content)) {
+          const textBlocks = content.filter((b) => b.type === 'text');
+          for (const block of textBlocks) {
+            if (block.text) fold.userTextMessages.push(block.text);
           }
         }
-        rawMessages.push(obj);
-        rawLines.push(line);
-
-        // Collect the usage of the last assistant message
-        if (obj.type === 'assistant' && obj.message?.usage) {
-          lastUsage = obj.message.usage;
-        }
-
-        // Collect user text messages for title generation. Harness-injected entries
-        // (task notifications, skill bodies, compaction notices) are not user input and
-        // must not name the session — same rule the renderer and the turn splitter use.
-        if (isHumanTurnStart(obj) && obj.message?.content) {
-          const content = obj.message.content;
-          if (typeof content === 'string') {
-            userTextMessages.push(content);
-          } else if (Array.isArray(content)) {
-            const textBlocks = content.filter((b) => b.type === 'text');
-            for (const block of textBlocks) {
-              if (block.text) userTextMessages.push(block.text);
-            }
-          }
-        }
       }
-      // Collect the aiTitle line (cockpit/SDK runtime; stable single value, last wins)
-      if (obj.type === 'ai-title' && obj.aiTitle) {
-        aiTitle = obj.aiTitle;
-      }
-      // Collect summary
-      if (obj.type === 'summary' && obj.summary) {
-        summary = obj.summary;
-      }
-    } catch {
-      // Ignore lines with parse errors
     }
+    // Collect the aiTitle line (cockpit/SDK runtime; stable single value, last wins)
+    if (obj.type === 'ai-title' && obj.aiTitle) {
+      fold.aiTitle = obj.aiTitle;
+    }
+    // Collect summary
+    if (obj.type === 'summary' && obj.summary) {
+      fold.summary = obj.summary;
+    }
+  } catch {
+    // Ignore lines with parse errors
   }
+}
 
-  // Convert message format (full set)
-  const allMessages = convertToChatMessages(rawMessages, rawLines);
-  const title = generateTitle(aiTitle, summary, userTextMessages);
+/** Convert a fold into what parseTranscriptFile returns. Does not mutate the fold. */
+export function finishClaudeFold(fold: ClaudeFold, page: TurnPage = {}) {
+  // Conversion always runs over every record: a late tool result or task
+  // notification enriches a row turns earlier, so no prefix of it is final.
+  const allMessages = convertToChatMessages(fold.raw, undefined, fold.prefixes);
+  const title = generateTitle(fold.aiTitle, fold.summary, fold.userTextMessages);
   // Who opened the session — read off the FIRST human message, so it is the same
   // answer on every page of a paginated read (this parse always walks the whole file).
-  const bot = detectBotName(userTextMessages[0]);
-
-  return { ...pageTurns(allMessages, page), title, bot, usage: lastUsage };
+  const bot = detectBotName(fold.userTextMessages[0]);
+  return { ...pageTurns(allMessages, page), title, bot, usage: fold.lastUsage };
 }
 
 /**
@@ -417,7 +463,16 @@ export async function parseUserMessageIndex(
     engine === 'codex'
       ? await parseCodexTranscriptFile(filePath)
       : await parseTranscriptFile(filePath);
-  const turns = splitTurns(historyReferences(parsed.messages, coordinateEpoch));
+  return userMessageIndexOf(splitTurns(historyReferences(parsed.messages, coordinateEpoch)), parsed.title);
+}
+
+/**
+ * The index rows of already referenced turns — `historyProjection(...).turns`,
+ * which is exactly what the history page is cut from, so a row's turnIndex is
+ * the cursor that loads it. The user-messages route builds it from the shared
+ * parse (readParsedHistory) instead of parsing the transcript again.
+ */
+export function userMessageIndexOf(turns: ChatMessage[][], title: string): { entries: UserMessageIndexEntry[]; totalTurns: number; title: string } {
   const entries: UserMessageIndexEntry[] = [];
   turns.forEach((turn, turnIndex) => {
     // Steering inputs remain individually searchable within their shared task.
@@ -426,7 +481,7 @@ export async function parseUserMessageIndex(
       entries.push({ id: message.id, turnIndex, timestamp: message.timestamp, content: message.content, sourceRef: message.sourceRef });
     }
   });
-  return { entries, totalTurns: turns.length, title: parsed.title };
+  return { entries, totalTurns: turns.length, title };
 }
 
 // Plain text of a user message, whether string- or block-form.
@@ -470,7 +525,7 @@ function buildSystemEvent(msg: TranscriptMessage, kind: 'task-notification' | 'm
  * Prefix hashes are only compared within one server process (the coordinate
  * epoch carries the pid), so the input change invalidates nothing persisted.
  */
-function convertToChatMessages(rawMessages: TranscriptMessage[], sourceLines?: string[]): ChatMessage[] {
+function convertToChatMessages(rawMessages: TranscriptMessage[], sourceLines?: string[], sourcePrefixes?: (string | undefined)[]): ChatMessage[] {
   const chatMessages: ChatMessage[] = [];
   let currentAssistantMessage: ChatMessage | null = null;
   // See history.ts / assistantText.ts: paragraph-break only across a tool_use.
@@ -526,10 +581,12 @@ function convertToChatMessages(rawMessages: TranscriptMessage[], sourceLines?: s
 
   // Hash source records before projecting them: late tool results and task
   // notifications may enrich earlier rendered rows without changing their source.
-  const sourceHash = createHash('sha256');
+  // A fold (ClaudeFold) has already taken every prefix; otherwise hash here.
+  const sourceHash = sourcePrefixes ? null : createHash('sha256');
+  const prefixAt = (index: number) => sourcePrefixes ? sourcePrefixes[index] : sourceHash!.copy().digest('hex');
   // Second pass: source positions keep legacy inputs without UUIDs distinct and stable.
   for (const [sourceIndex, msg] of rawMessages.entries()) {
-    sourceHash.update(sourceLines?.[sourceIndex] ?? JSON.stringify(msg)).update('\n');
+    sourceHash?.update(sourceLines?.[sourceIndex] ?? JSON.stringify(msg)).update('\n');
     // Handle user text messages
     if (msg.type === 'user' && msg.message?.role === 'user' && msg.message?.content) {
       // Route harness-injected messages out of the user-bubble bucket.
@@ -559,7 +616,7 @@ function convertToChatMessages(rawMessages: TranscriptMessage[], sourceLines?: s
         const userMessage: ChatMessage = {
           id: msg.uuid || `user-legacy-${sourceIndex}`,
           sourceId: msg.sourceId ?? msg.uuid,
-          sourcePrefix: sourceHash.copy().digest('hex'),
+          sourcePrefix: prefixAt(sourceIndex),
           role: 'user',
           content: content,
           timestamp: msg.timestamp,
@@ -582,7 +639,7 @@ function convertToChatMessages(rawMessages: TranscriptMessage[], sourceLines?: s
         const userMessage: ChatMessage = {
           id: msg.uuid || `user-legacy-${sourceIndex}`,
           sourceId: msg.sourceId ?? msg.uuid,
-          sourcePrefix: sourceHash.copy().digest('hex'),
+          sourcePrefix: prefixAt(sourceIndex),
           role: 'user',
           content: textBlocks.map((b) => b.text || '').join('\n'),
           timestamp: msg.timestamp,

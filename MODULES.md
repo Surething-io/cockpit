@@ -184,7 +184,6 @@ Special handler-name conventions for Next.js dynamic segments (because
 |---------------------------------------------|---------------------------------------------------------|
 | `api/sessions/projects/[encodedPath]/route.ts` | `feature-agent/server/api/sessions/project-encoded.ts` |
 | `api/session/[sessionId]/fork/route.ts`     | `feature-agent/server/api/session/fork.ts`              |
-| `api/session/[sessionId]/history/route.ts`  | `feature-agent/server/api/session/history.ts`           |
 
 The shim layer exists because Next.js requires `route.ts` files under
 `src/app/`.

@@ -436,8 +436,8 @@ describe('logical session end-to-end', () => {
     const readStatus = () => Effect.runPromise(Effect.flatMap(services.DelegationService, (service) => service.status(cwd, sessionId)).pipe(Effect.provide(DelegationServiceLive)));
     try {
       expect(await readStatus()).toMatchObject({ status: 'running', title: original, lastReply: 'Original reply' });
-      const history = await import('../server/api/session/history');
-      const response = await history.GET(new Request(`http://localhost/history?cwd=${encodeURIComponent(cwd)}`), { params: Promise.resolve({ sessionId }) });
+      // History is read through session-by-path, the one display read of a transcript.
+      const response = await detail.POST(request({ cwd, sessionId }));
       expect(response.status).toBe(200);
       expect((await response.json()).messages.map((message: { content: string }) => message.content)).toContain(original);
       const fork = await import('../server/api/session/fork');

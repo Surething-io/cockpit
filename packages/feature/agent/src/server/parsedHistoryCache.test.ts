@@ -6,7 +6,7 @@ const user = (id: string): ChatMessage => ({ id, role: 'user', content: id });
 
 function counter(messages: ChatMessage[] = [user('u1')]) {
   const state = { calls: 0 };
-  const parse = async () => { state.calls++; return { messages }; };
+  const parse = async () => { state.calls++; return { parsed: { messages } }; };
   return { state, parse };
 }
 
@@ -35,7 +35,7 @@ describe('memoParsedHistory', () => {
     let fail = true;
     const parse = async () => {
       if (fail) throw new Error('boom');
-      return { messages: [user('u1')] };
+      return { parsed: { messages: [user('u1')] } };
     };
     await expect(memoParsedHistory('k', 's1', 10, 'e', parse)).rejects.toThrow('boom');
     fail = false;
@@ -73,5 +73,53 @@ describe('memoParsedHistory', () => {
     const a = await memoParsedHistory('a', 's', 1, 'epoch-1', parse);
     const b = await memoParsedHistory('b', 's', 1, 'epoch-2', parse);
     expect(a.projection.proofs[0]).not.toBe(b.projection.proofs[0]);
+  });
+
+  // A growing transcript changes stamp on every append; resuming the newest
+  // version's parse (incrementalTranscript.ts) is what keeps that cheap.
+  describe('resume', () => {
+    function resumable() {
+      const seen: unknown[] = [];
+      let n = 0;
+      const parse = async (resume: unknown) => { seen.push(resume); return { parsed: { messages: [user('u1')] }, resume: `r${++n}` }; };
+      return { seen, parse };
+    }
+
+    it('hands the previous version\'s resume to the next parse of the same epoch', async () => {
+      const { seen, parse } = resumable();
+      await memoParsedHistory('k', 's1', 10, 'e', parse);
+      await memoParsedHistory('k', 's2', 10, 'e', parse);
+      await memoParsedHistory('k', 's3', 10, 'e', parse);
+      expect(seen).toEqual([undefined, 'r1', 'r2']);
+    });
+
+    it('waits for a version still being parsed before resuming from it', async () => {
+      const { seen, parse } = resumable();
+      const first = memoParsedHistory('k', 's1', 10, 'e', parse);
+      const second = memoParsedHistory('k', 's2', 10, 'e', parse);
+      await Promise.all([first, second]);
+      expect(seen).toEqual([undefined, 'r1']);
+    });
+
+    it('starts over when the coordinate epoch changes', async () => {
+      const { seen, parse } = resumable();
+      await memoParsedHistory('k', 's1', 10, 'e1', parse);
+      await memoParsedHistory('k', 's2', 10, 'e2', parse);
+      expect(seen).toEqual([undefined, undefined]);
+    });
+
+    it('never resumes from a failed parse', async () => {
+      const seen: unknown[] = [];
+      let fail = true;
+      const parse = async (resume: unknown) => {
+        seen.push(resume);
+        if (fail) throw new Error('boom');
+        return { parsed: { messages: [user('u1')] }, resume: 'ok' };
+      };
+      await expect(memoParsedHistory('k', 's1', 10, 'e', parse)).rejects.toThrow('boom');
+      fail = false;
+      await memoParsedHistory('k', 's2', 10, 'e', parse);
+      expect(seen).toEqual([undefined, undefined]);
+    });
   });
 });

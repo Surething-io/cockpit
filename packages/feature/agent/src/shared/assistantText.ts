@@ -4,7 +4,7 @@
  *
  * Used by BOTH sides so a turn comes out identical live and after refresh:
  *  - live reducer (client/applyStreamEvent.ts): streamed deltas + complete blocks
- *  - history parsers (server/api/session/history.ts, server/api/session-by-path.ts):
+ *  - history parsers (server/api/session/transcriptParsers.ts, read by session-by-path.ts):
  *    replay from the on-disk jsonl on page load / reconnect
  *
  * Two representations of the same turn are built side by side from ONE boundary

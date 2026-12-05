@@ -15,7 +15,8 @@ import {
   ValidationError,
 } from '@cockpit/effect-core';
 import { resolveSessionPath } from './sessionStore';
-import { parseUserMessageIndex } from './transcriptParsers';
+import { userMessageIndexOf } from './transcriptParsers';
+import { readParsedHistory } from '../../readParsedHistory';
 import { readLogicalTranscript } from '../../../effect/logicalTranscript';
 
 export const runtime = 'nodejs';
@@ -54,12 +55,13 @@ export const POST = handler((req) =>
     }
     const { sessionPath, engine } = resolved;
 
-    const index = yield* readLogicalTranscript(sessionPath, engine, (view) => view.source.pipe(
-      Effect.flatMap((source) => Effect.tryPromise({
-        try: () => parseUserMessageIndex(source, engine, view.coordinateEpoch),
-        catch: (cause) => new AppError({ message: 'parseUserMessageIndex failed', cause }),
-      })),
-    ));
+    // From the same parse the history page is cut from (and, for a growing
+    // transcript, the same incremental fold) — not a second whole-file parse.
+    const history = yield* readLogicalTranscript(sessionPath, engine, (view) => Effect.tryPromise({
+      try: () => readParsedHistory(view, sessionPath, engine),
+      catch: (cause) => new AppError({ message: 'Cannot read session history', cause }),
+    }));
+    const index = userMessageIndexOf(history.projection.turns, history.parsed.title);
 
     return ok({
       messages: index.entries,

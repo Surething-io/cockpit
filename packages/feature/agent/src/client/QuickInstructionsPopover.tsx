@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef, memo } from 'react';
+import { useState, useEffect, useCallback, useRef, memo } from 'react';
 import { createPortal } from 'react-dom';
 import type { KeyboardEvent as ReactKeyboardEvent, DragEvent as ReactDragEvent, RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,7 +25,7 @@ import {
   type InstructionGroup,
 } from './effect/agentClient';
 import { QuickInstructionsManager } from './QuickInstructionsManager';
-import { withoutPinned } from './pinnedInstructions';
+import { stripPinMarker } from './pinnedInstructions';
 
 type Scope = 'global' | 'project';
 
@@ -374,7 +374,7 @@ const InstructionRow = memo(function InstructionRow({
           would make hovering the icon buttons below surface the instruction tooltip
           AND their own native `title` bubble at once. Cloned onto the button
           (no className), so `flex-1` and layout are untouched. */}
-      <Tooltip content={item.text}>
+      <Tooltip content={stripPinMarker(item.text)}>
         <button
           type="button"
           onClick={() => onSelect(item.text)}
@@ -384,7 +384,7 @@ const InstructionRow = memo(function InstructionRow({
           <Send className="w-3 h-3 mt-1 flex-shrink-0 text-muted-foreground" />
           {/* Two lines, not one: instructions are whole prompts, and a single
               truncated line showed little more than their opening words. */}
-          <span className="min-w-0 line-clamp-2 break-words">{item.text}</span>
+          <span className="min-w-0 line-clamp-2 break-words">{stripPinMarker(item.text)}</span>
         </button>
       </Tooltip>
       {/* Icon-only: `title` stays as the sole accessible name, per the tooltip
@@ -1198,12 +1198,6 @@ export function QuickInstructionsPopover({ cwd, anchorRef, onClose, onSelect, on
     onInsert(instruction);
   }, [onClose, onInsert]);
 
-  // Pinned (`*`) instructions live in the chat's dock, so the menu leaves them
-  // out. Safe only because the menu's sections never write (management={false}):
-  // every edit goes through the manager, which gets the FULL trees below.
-  const globalMenuNodes = useMemo(() => withoutPinned(globalNodes), [globalNodes]);
-  const projectMenuNodes = useMemo(() => withoutPinned(projectNodes), [projectNodes]);
-
   const saveManagedInstructions = useCallback(async (nodes: InstructionNode[]) => {
     if (!managerScope) return false;
     return saveInstructions(managerScope, nodes);
@@ -1214,7 +1208,7 @@ export function QuickInstructionsPopover({ cwd, anchorRef, onClose, onSelect, on
       <div ref={popoverRef} className="absolute bottom-full left-0 mb-2 w-80 max-w-[calc(100vw-1.5rem)] bg-popover border border-border rounded-lg shadow-lv2 z-50 max-h-[70vh] overflow-y-auto">
         <InstructionSection
           label={t('chat.globalInstructions')}
-          nodes={globalMenuNodes}
+          nodes={globalNodes}
           scope="global"
           openGroupId={flyout?.scope === 'global' ? flyout.groupId : null}
           flyoutPosition={flyout?.scope === 'global' ? flyout.position : null}
@@ -1232,7 +1226,7 @@ export function QuickInstructionsPopover({ cwd, anchorRef, onClose, onSelect, on
             <div className="border-t border-border" />
             <InstructionSection
               label={t('chat.projectInstructions')}
-              nodes={projectMenuNodes}
+              nodes={projectNodes}
               scope="project"
               openGroupId={flyout?.scope === 'project' ? flyout.groupId : null}
               flyoutPosition={flyout?.scope === 'project' ? flyout.position : null}

@@ -46,17 +46,3 @@ export const collectPinned = (...trees: InstructionNode[][]): string[] => {
   }
   return out;
 };
-
-/**
- * The tree minus its pins — what the quick-instruction menu lists, since a
- * pinned instruction already sits in the dock. A group left with no items is
- * dropped too (an empty folder would read as "nothing here"). Display only:
- * never save this tree, it would delete every pin.
- */
-export const withoutPinned = (nodes: InstructionNode[]): InstructionNode[] =>
-  nodes.flatMap<InstructionNode>((node) => {
-    if (!isInstructionGroup(node)) return isPinnedText(node.text) ? [] : [node];
-    const items = node.items.filter((item) => !isPinnedText(item.text));
-    if (items.length === node.items.length) return [node];
-    return items.length > 0 ? [{ ...node, items }] : [];
-  });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { InstructionNode } from './effect/agentClient';
-import { collectPinned, isPinnedText, stripPinMarker, withoutPinned } from './pinnedInstructions';
+import { collectPinned, isPinnedText, stripPinMarker } from './pinnedInstructions';
 import { parseInstructionsMarkdown } from './quickInstructionsMarkdown';
 
 describe('pinned quick instructions (`*` prefix)', () => {
@@ -39,20 +39,4 @@ describe('pinned quick instructions (`*` prefix)', () => {
     expect(collectPinned(parsed.nodes)).toEqual(['Pinned root', 'Pinned child']);
   });
 
-  it('leaves pins out of the menu tree, dropping groups they emptied but not ones already empty', () => {
-    const nodes: InstructionNode[] = [
-      { id: 'a', text: '*Pinned' },
-      { id: 'b', text: 'Loose' },
-      { id: 'g1', name: 'Mixed', items: [{ id: 'c', text: '*p' }, { id: 'd', text: 'kept' }] },
-      { id: 'g2', name: 'All pinned', items: [{ id: 'e', text: '*q' }] },
-      { id: 'g3', name: 'New and empty', items: [] },
-      { id: 'f', text: '**Bold** is not a pin' },
-    ];
-    expect(withoutPinned(nodes)).toEqual([
-      { id: 'b', text: 'Loose' },
-      { id: 'g1', name: 'Mixed', items: [{ id: 'd', text: 'kept' }] },
-      { id: 'g3', name: 'New and empty', items: [] },
-      { id: 'f', text: '**Bold** is not a pin' },
-    ]);
-  });
 });

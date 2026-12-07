@@ -179,6 +179,8 @@ const commitFromLogRecord = (record: string): SnapshotCommit | null => {
     toolFiles,
     provider: trailers["Provider"] ?? null,
     baseline: trailers["Kind"] === "baseline",
+    baselineShift:
+      trailers["Baseline-Shift"] === "true" ? true : trailers["Baseline-Shift"] === "false" ? false : null,
   }
 }
 
@@ -241,6 +243,119 @@ const runGit = (
       }),
     catch: (cause) => new AppError({ message: `git ${args[0]} spawn failed`, cause }),
   })
+
+// ─────────────────────────────────────────────────────────
+// The project's own HEAD — baseline-shift evidence
+// ─────────────────────────────────────────────────────────
+//
+// A baseline shift (rebase / pull / switch / reset --hard …) is a move of the
+// project's HEAD that brings in, or drops, commits this run did not make. It
+// is observed, not inferred from the command that caused it: a command line
+// says nothing reliable about what ran (scripts, stdin, wrappers, the user's
+// own terminal) or about which snapshot its writes landed in (calls run in
+// parallel). Every snapshot records the HEAD its scan saw; comparing it with
+// the parent snapshot's covers exactly the window whose changes this commit
+// holds, whoever made them.
+
+/** `Cockpit-Head: <sha> <scan epoch seconds>`. */
+interface HeadMark {
+  readonly sha: string
+  readonly at: number
+}
+
+const formatHead = (h: HeadMark): string => `${h.sha} ${h.at}`
+
+const parseHead = (raw: string | undefined): HeadMark | null => {
+  const m = raw ? /^([0-9a-f]{7,64}) (\d+)$/.exec(raw.trim()) : null
+  return m ? { sha: m[1], at: Number(m[2]) } : null
+}
+
+/** git against the PROJECT's repository (whatever `cwd` belongs to), never
+ *  the shadow repo — so none of the shadow GIT_* variables may leak in. */
+const runProjectGit = (cwd: string, args: ReadonlyArray<string>): Effect.Effect<GitResult, AppError> =>
+  Effect.tryPromise({
+    try: () =>
+      new Promise<GitResult>((resolve) => {
+        const env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C" }
+        delete env.GIT_DIR
+        delete env.GIT_WORK_TREE
+        delete env.GIT_INDEX_FILE
+        execFile("git", [...args], { env, cwd, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+          const raw = (error as { code?: number | string } | null)?.code
+          resolve({
+            code: error ? (typeof raw === "number" ? raw : 1) : 0,
+            stdout: String(stdout),
+            stderr: String(stderr),
+            bufferExceeded: false,
+          })
+        })
+      }),
+    catch: (cause) => new AppError({ message: `git ${args[0]} spawn failed`, cause }),
+  })
+
+/** The project's HEAD commit, or null (not a repository, unborn branch). */
+const projectHead = (cwd: string): Effect.Effect<string | null, AppError> =>
+  Effect.map(runProjectGit(cwd, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]), (r) =>
+    r.code === 0 ? r.stdout.trim() : null
+  )
+
+/** The project's git directory, or null outside a repository. */
+const projectGitDir = (cwd: string): Effect.Effect<string | null, AppError> =>
+  Effect.map(runProjectGit(cwd, ["rev-parse", "--absolute-git-dir"]), (r) =>
+    r.code === 0 ? r.stdout.trim() : null
+  )
+
+/** Is a git operation rewriting the project's worktree right now? checkout /
+ *  switch / reset / merge / rebase hold `index.lock` while they write files. */
+const projectBusy = (gitDir: string | null): Effect.Effect<boolean> =>
+  gitDir
+    ? fsTry("stat index.lock", () => stat(join(gitDir, "index.lock")).then(() => true)).pipe(
+        Effect.orElseSucceed(() => false)
+      )
+    : Effect.succeed(false)
+
+/**
+ * Did HEAD move from `from` to `to` in a way this window's own work cannot
+ * explain? Judged by direction:
+ *
+ *   in   — a commit ENTERING HEAD's history that existed before the window
+ *          (committed strictly before the previous scan's second): what a
+ *          pull / rebase onto upstream / switch / merge brings in.
+ *   out  — commits LEAVING with nothing entering: a reset --hard or a switch
+ *          to an older commit took content away.
+ *
+ * Commits leaving while this window's own new ones enter is a rewrite of the
+ * agent's own history — commit --amend, rebase -i — and is not a shift: the
+ * common "edit, then amend" must not hide the edit. An unresolvable range
+ * (old HEAD gone, or another repository) is a shift: the tree was replaced by
+ * something this window cannot explain.
+ *
+ * Known limit, accepted: commit times date commits, they do not say whose
+ * they are. Commits someone else made AFTER the previous snapshot look like
+ * this window's own, so a switch / rebase / cherry-pick bringing in only such
+ * fresh commits is not recognised. Telling them apart would take a record of
+ * which commits existed when — machinery out of proportion to the case.
+ */
+const headMovedBaseline = (cwd: string, from: HeadMark, to: string): Effect.Effect<boolean, AppError> =>
+  from.sha === to
+    ? Effect.succeed(false)
+    : Effect.gen(function* () {
+        const revs = (args: ReadonlyArray<string>) =>
+          Effect.map(runProjectGit(cwd, ["rev-list", "-n", "1", ...args]), (r) =>
+            r.code === 0 ? r.stdout.trim() !== "" : null
+          )
+        const oldEntering = yield* revs([`--until=@${from.at - 1}`, `${from.sha}..${to}`])
+        if (oldEntering !== false) return true // incoming old commits, or unresolvable
+        const entering = yield* revs([`${from.sha}..${to}`])
+        const leaving = yield* revs([`${to}..${from.sha}`])
+        return entering === null || leaving === null ? true : !entering && leaving
+      })
+
+/** The `Cockpit-Head` the shadow repo's current tip recorded, if any. */
+const tipHead = (repoDir: string, cwd: string, rev = "HEAD"): Effect.Effect<HeadMark | null, AppError> =>
+  Effect.map(runGit(repoDir, cwd, ["log", "-1", "--format=%B", rev]), (r) =>
+    r.code === 0 ? parseHead(parseTrailers(r.stdout)["Head"]) : null
+  )
 
 /** runGit that fails the Effect on a non-zero exit. */
 const runGitOk = (
@@ -509,11 +624,14 @@ const ensureDayBranch = (
       if (latest) {
         // Day rollover: new parentless root sharing the previous tip's tree,
         // so per-day chains stay GC-independent while diffs stay incremental.
+        // It carries the tip's HEAD mark along: the tree it shares was
+        // captured then, so the next window still starts there.
+        const head = yield* tipHead(repoDir, cwd, latest)
         const root = yield* runGitOk(repoDir, cwd, [
           "commit-tree",
           `${latest}^{tree}`,
           "-m",
-          `baseline (rollover from ${latest})\n\nCockpit-Kind: baseline`,
+          `baseline (rollover from ${latest})\n\nCockpit-Kind: baseline${head ? `\nCockpit-Head: ${formatHead(head)}` : ""}`,
         ])
         yield* runGitOk(repoDir, cwd, ["branch", `snap/${day}`, root.stdout.trim()])
       }
@@ -529,7 +647,12 @@ const sanitizeSubject = (s: string): string =>
 
 type SnapshotKind = "tool" | "baseline" | "mark"
 
-const buildCommitMessage = (trigger: SnapshotTrigger, relFiles: string[], kind: SnapshotKind): string => {
+const buildCommitMessage = (
+  trigger: SnapshotTrigger,
+  relFiles: string[],
+  kind: SnapshotKind,
+  head: { mark: HeadMark | null; shift: boolean | null }
+): string => {
   // Subject detail: declared files when present; otherwise the tool's
   // human-readable detail (Bash/Task description, or the raw command).
   const detail =
@@ -551,6 +674,8 @@ const buildCommitMessage = (trigger: SnapshotTrigger, relFiles: string[], kind: 
     ...(trigger.toolId ? [`Cockpit-Tool-Id: ${trigger.toolId}`] : []),
     ...(trigger.toolName ? [`Cockpit-Tool: ${trigger.toolName}`] : []),
     ...(relFiles.length ? [`Cockpit-Tool-Files: ${JSON.stringify(relFiles)}`] : []),
+    ...(head.mark ? [`Cockpit-Head: ${formatHead(head.mark)}`] : []),
+    ...(kind === "tool" && head.shift !== null ? [`Cockpit-Baseline-Shift: ${head.shift}`] : []),
   ]
   return `${subject}\n\n${trailers.join("\n")}`
 }
@@ -723,11 +848,40 @@ const snapshotOnce = (
           runGit(repoDir, cwd, ["rev-parse", "--quiet", "--verify", "HEAD"]),
           (h) => ({ committed: false, ...(h.code === 0 ? { hash: h.stdout.trim() } : {}) }) satisfies SnapshotRecordResult
         )
+        // HEAD on both sides of the tree read: a switch that lands mid-scan
+        // shows up as a difference between the two.
+        const scanAt = Math.floor(Date.now() / 1000)
+        const gitDir = yield* projectGitDir(cwd)
+        const busyBefore = yield* projectBusy(gitDir)
+        const headBefore = yield* projectHead(cwd)
         const stage = yield* stageOnce.pipe(Effect.retry({ times: 1 }))
         if (!stage.staged) return kind === "mark" ? yield* currentHead : skip
 
         const relFiles = (trigger.toolFiles ?? []).map((f) => toRelative(cwd, f))
-        const msg = buildCommitMessage(trigger, relFiles, kind)
+        const headAfter = yield* projectHead(cwd)
+        const busyAfter = yield* projectBusy(gitDir)
+        // A git operation that ran DURING the tree read (HEAD differs across
+        // it, or one held the index lock) left a tree that belongs to no
+        // single HEAD — part of what it brought in may be in here. Counted as
+        // a shift: hiding authored work is undoable, leaking a branch is not.
+        const unstable = headBefore !== headAfter || busyBefore || busyAfter
+        // Compared with the parent snapshot's mark: its tree is what this
+        // commit diffs against, so its HEAD is where this window starts. A
+        // scan that committed nothing (no change, guard skip, failure) left
+        // the parent in place, and with it the right starting point.
+        const prev = yield* tipHead(repoDir, cwd)
+        const shift = unstable && gitDir
+          ? true
+          : prev && headAfter
+            ? yield* headMovedBaseline(cwd, prev, headAfter)
+            : null
+        const msg = buildCommitMessage(trigger, relFiles, kind, {
+          // The HEAD read BEFORE the tree: everything it did is certainly in
+          // this tree, so the next window may start from it without missing
+          // anything. (The one after may have moved past what was read.)
+          mark: headBefore ? { sha: headBefore, at: scanAt } : null,
+          shift,
+        })
         const commit = yield* runGit(repoDir, cwd, ["commit", "--quiet", "--no-verify", "-m", msg])
         if (commit.code !== 0) {
           // "nothing to commit" (staged set collapsed to no-op) is a valid skip.

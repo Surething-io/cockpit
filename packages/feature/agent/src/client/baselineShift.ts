@@ -6,25 +6,34 @@
  * That is true, and useless to aggregate across: the lines it moved are other
  * people's commits, and they bury everything the turn actually did.
  *
- * Snapshots carry no record of the project's own git HEAD, so the call's own
- * shell command stands in: a call that ran a git command replacing the working
- * tree with another commit's (rebase / pull / checkout <branch> / reset --hard
- * …) moved the baseline. That names exactly WHICH call it was, so the range
- * may be cut anywhere, not just at the start.
+ * The verdict is OBSERVED server-side: each snapshot records the project's
+ * HEAD at its scan, and one whose window moved HEAD by commits it did not
+ * make (rebase / pull / switch / reset --hard …) is marked `shift`. That
+ * covers every way the move can happen — any command spelling, a script, a
+ * sibling call running in parallel, the user's own terminal — and names
+ * exactly which snapshot took the incoming files in, so the range may be cut
+ * anywhere, not just at the start.
+ *
+ * Snapshots older than that mark (or of a non-git project) have no verdict;
+ * for them the call's own shell command stands in, as before: a call that
+ * ran a git command replacing the working tree moved the baseline.
  *
  * There is deliberately no file-count fallback. It used to exist, and its
  * misfire — an agent's formatter / rename / codemod run reading as a branch
  * switch and being hidden — is more common than what it caught.
  *
- * Known limits: a git command hidden inside a script (`./sync.sh`, `make
- * sync`) is not seen, and a command that both pulls and edits (`git pull &&
- * sed -i …`) counts as a shift as a whole. Callers must surface every skip
- * and let the user undo it.
+ * Known limits: a call that both pulls and edits (`git pull && sed -i …`)
+ * counts as a shift as a whole; so does any call whose snapshot took in a
+ * sibling's switch. The command fallback additionally misses git commands
+ * hidden in scripts. Callers must surface every skip and let the user undo it.
  */
 
 /** The shape this module needs from a call. */
 export interface BaselineCall {
-  /** Shell command the call ran, when it was a shell call. */
+  /** The snapshot's observed verdict (see the header); null / absent when
+   *  the snapshot predates it or the project is not a git repository. */
+  readonly shift?: boolean | null;
+  /** Shell command the call ran, when it was a shell call — the fallback. */
   readonly command?: string;
 }
 
@@ -138,6 +147,7 @@ export function isBaselineShiftCommand(command: string): boolean {
 
 /** Did this call move the project's baseline? */
 export function isBaselineShift(call: BaselineCall): boolean {
+  if (typeof call.shift === 'boolean') return call.shift;
   return call.command !== undefined && isBaselineShiftCommand(call.command);
 }
 
@@ -160,18 +170,18 @@ export interface BaselineCut {
  * routine way a turn wraps up, and the rebase must not bury the commit. Then
  * the span starts right after the last shift left inside it.
  *
- * Never empty: shifts are only trimmed or skipped while an authored call is
- * left to span. A lone call, or a turn that is nothing but shifts, keeps its
- * last call — "skip it" would leave the aggregate empty and unable to explain
- * itself.
+ * A turn that is nothing but shifts — a branch switch whose snapshot took
+ * in everything, possibly the only snapshot of the turn — is skipped whole:
+ * the span is empty, every call is hidden, and the viewer says so and offers
+ * them back. Keeping one shown would put the incoming branch in front of the
+ * user, which is exactly what this exists to prevent.
  */
 export function baselineCut(calls: ReadonlyArray<BaselineCall>): BaselineCut {
   const isShift = calls.map(isBaselineShift);
   const firstAuthored = isShift.indexOf(false);
   if (firstAuthored === -1) {
-    // Nothing authored: span the last call alone, hide the shifts before it.
-    const shifts = calls.length > 1 ? isShift.slice(0, -1).map((_, i) => i) : [];
-    return { skip: shifts.length, end: calls.length, shifts };
+    // Nothing authored: hide everything; the viewer shows an empty state.
+    return { skip: calls.length, end: calls.length, shifts: calls.map((_, i) => i) };
   }
   let end = calls.length;
   while (isShift[end - 1]) end--;

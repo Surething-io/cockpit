@@ -24,6 +24,10 @@ export interface SnapshotCommitDto {
   toolFiles: string[]
   provider: string | null
   baseline: boolean
+  /** Observed server-side from the project's HEAD; null = unknown (non-git
+   *  project, older snapshot) — fall back to reading the call's command.
+   *  Optional: absent on servers that predate the field. */
+  baselineShift?: boolean | null
 }
 
 export interface SnapshotFileDiffDto {

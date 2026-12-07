@@ -51,6 +51,11 @@ export interface SnapshotCommit {
   readonly provider: string | null
   /** True for run-start / day-rollover baseline commits. */
   readonly baseline: boolean
+  /** Did the project's HEAD move by commits this window did not make (a
+   *  rebase / pull / switch / reset --hard) between the parent snapshot and
+   *  this one? null when unknown: not a git project, or a snapshot (or its
+   *  parent) recorded before HEAD marks existed. */
+  readonly baselineShift: boolean | null
 }
 
 export type SnapshotFileStatus = "added" | "modified" | "deleted"

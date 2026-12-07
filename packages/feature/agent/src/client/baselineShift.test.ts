@@ -125,13 +125,28 @@ describe('baselineCut', () => {
     expect(baselineCut([SMALL, REBASE, SMALL, REBASE, CHECKOUT])).toEqual({ skip: 2, end: 3, shifts: [1, 3, 4] });
   });
 
-  it('always leaves one call to span', () => {
-    // Nothing authored: the last shift is the call kept.
-    expect(baselineCut([REBASE, REBASE, REBASE])).toEqual({ skip: 2, end: 3, shifts: [0, 1] });
+  it('hides a turn that is nothing but shifts, the lone-snapshot case included', () => {
+    // Review: a parallel `rg` + `git switch` can leave ONE snapshot, and it is
+    // the shift; keeping it shown would put the incoming branch on screen.
+    expect(baselineCut([REBASE, REBASE, REBASE])).toEqual({ skip: 3, end: 3, shifts: [0, 1, 2] });
+    expect(baselineCut([REBASE])).toEqual({ skip: 1, end: 1, shifts: [0] });
   });
 
-  it('never skips a lone call', () => {
-    expect(baselineCut([REBASE])).toEqual({ skip: 0, end: 1, shifts: [] });
+  it('never skips a lone authored call', () => {
+    expect(baselineCut([SMALL])).toEqual({ skip: 0, end: 1, shifts: [] });
+  });
+
+  it('trusts the observed verdict over the command, both ways', () => {
+    // The original report: a read-only rg whose snapshot took in a sibling's
+    // switch — the command says nothing, the HEAD mark says shift.
+    const RG_TOOK_SWITCH: BaselineCall = { command: "/bin/zsh -lc 'rg -n foo'", shift: true };
+    // A heredoc that merely WRITES "git rebase" into a file: the command
+    // fallback would misread it, the observed verdict does not.
+    const DOC_WRITE: BaselineCall = { command: 'cat > a.md <<EOF\ngit rebase main\nEOF', shift: false };
+    expect(baselineCut([RG_TOOK_SWITCH, SMALL])).toEqual({ skip: 1, end: 2, shifts: [0] });
+    expect(baselineCut([DOC_WRITE, SMALL])).toEqual({ skip: 0, end: 2, shifts: [] });
+    // Unknown verdict (older snapshot): the command decides.
+    expect(baselineCut([{ ...REBASE, shift: null }, SMALL])).toEqual({ skip: 1, end: 2, shifts: [0] });
   });
 
   it('handles an empty list and calls with no command', () => {
@@ -139,17 +154,22 @@ describe('baselineCut', () => {
     expect(baselineCut([{}, {}])).toEqual({ skip: 0, end: 2, shifts: [] });
   });
 
-  it('spans a non-empty run of authored calls whenever one exists', () => {
+  it('spans exactly the authored run after the last shift', () => {
     // Property over every list of up to 6 calls drawn from {authored, shift}.
     for (let n = 1; n <= 6; n++) {
       for (let mask = 0; mask < 1 << n; mask++) {
         const calls = Array.from({ length: n }, (_, i) => ((mask >> i) & 1 ? REBASE : SMALL));
         const { skip, end, shifts } = baselineCut(calls);
-        expect(skip).toBeLessThan(end);
         const span = calls.slice(skip, end);
         const anyAuthored = calls.includes(SMALL);
-        if (anyAuthored) expect(span.every((c) => c === SMALL)).toBe(true);
-        else expect(span).toHaveLength(1);
+        // Some authored call → a non-empty all-authored span; none → nothing.
+        if (anyAuthored) {
+          expect(skip).toBeLessThan(end);
+          expect(span.every((c) => c === SMALL)).toBe(true);
+        } else {
+          expect(span).toHaveLength(0);
+          expect(shifts).toHaveLength(n);
+        }
         // Every call outside the span is either a hidden shift or authored
         // work before an inner shift; every hidden call is a shift outside it.
         for (const i of shifts) {

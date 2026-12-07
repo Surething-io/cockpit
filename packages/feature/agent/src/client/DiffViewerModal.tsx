@@ -42,6 +42,7 @@ import {
 import type { ToolCallInfo } from './types';
 import { isMutatingToolName } from '../shared/toolMutation';
 import { baselineCut } from './baselineShift';
+import { mergeRangeCalls } from './rangeCalls';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { loadDiffAggregateDefault, saveDiffAggregateDefault } from './effect/diffAggregatePref';
 
@@ -108,13 +109,15 @@ interface CallEntry {
   /** Non-critical marker: EVERY file in this call is a test / docs file. */
   changeClass?: ChangeClass | null;
   /** Shell command the call ran (from its tool input) — the baseline-shift
-   *  check reads it to spot rebase / pull / checkout calls. */
+   *  fallback reads it to spot rebase / pull / checkout calls. */
   command?: string;
+  /** The snapshot's observed baseline-shift verdict; null = unknown. */
+  shift?: boolean | null;
 }
 
 /** What the aggregate range needs from a call — no file diffs, so it can be
  *  built from the commit list before the per-call diffs arrive. */
-type RangeCall = Pick<CallEntry, 'key' | 'hash' | 'parent' | 'declared' | 'command'>;
+type RangeCall = Pick<CallEntry, 'key' | 'hash' | 'parent' | 'declared' | 'command' | 'shift' | 'timestamp'>;
 
 interface DiffViewerModalProps {
   toolCalls: ToolCallInfo[];
@@ -196,6 +199,7 @@ function callsFromSnapshots(diffs: SnapshotDiffDto[]): CallEntry[] {
       hash: d.commit.hash,
       parent: d.commit.parent,
       declared: d.commit.toolFiles,
+      shift: d.commit.baselineShift ?? null,
       toolName: d.commit.toolName ?? 'tool',
       subject: d.commit.subject,
       timestamp: d.commit.timestamp,
@@ -508,15 +512,19 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
     'commits',
   );
   const hashedCalls = useMemo<RangeCall[]>(() => {
-    if (!commits) return calls.filter((c) => c.hash) as RangeCall[];
     const toolCallById = new Map(toolCalls.map((tc) => [tc.id, tc]));
-    return commits.map((c) => ({
+    const fromCommits = commits?.map((c) => ({
       key: c.toolId ?? c.hash,
       hash: c.hash,
       parent: c.parent,
       declared: c.toolFiles,
       command: c.toolId ? toolCallCommand(toolCallById.get(c.toolId)) : undefined,
+      shift: c.baselineShift ?? null,
+      timestamp: c.timestamp,
     }));
+    // Union, never one read wholesale: the two reads race each other and the
+    // fire-and-forget snapshot — see rangeCalls.ts.
+    return mergeRangeCalls<RangeCall>(fromCommits, calls.filter((c) => c.hash) as RangeCall[]);
   }, [commits, calls, toolCalls]);
   // Where the baseline last moved, computed regardless of whether the skip is
   // currently applied — the meta bar needs the numbers either way to offer
@@ -980,6 +988,17 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
               centered(t('diffViewer.loadingSnapshots'))
             ) : !aggregate && calls.length === 0 ? (
               centered(t('diffViewer.noChanges'))
+            ) : !aggregate && listedCalls.length === 0 ? (
+              // Every call was a baseline shift: say so, never show nothing.
+              <div className="flex-1 flex flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
+                <span>{t('diffViewer.onlyBaselineChanges', { count: calls.length })}</span>
+                <button
+                  onClick={() => setIncludeBaselineShifts(true)}
+                  className="px-2 py-1 rounded text-xs bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25 transition-colors"
+                >
+                  {t('diffViewer.showBaselineCalls')}
+                </button>
+              </div>
             ) : aggregate || displayCall ? (
               <>
                 {/* Meta bar */}

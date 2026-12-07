@@ -232,7 +232,7 @@ export function PinnedSessionsPanel({
                 on it left every Claude row with a blank where the row above had
                 a mark. `undefined` means Claude across the whole app;
                 EngineBadge resolves it. */}
-            <EngineBadge engine={info?.engine} />
+            <EngineBadge engine={info?.engine ?? session.engine} />
             <span className="flex items-center gap-1 text-xs font-medium text-foreground flex-1 min-w-0">
               <SessionTitle cwd={session.cwd} sessionId={session.sessionId} title={titleOf(session)} editable={false} />
             </span>

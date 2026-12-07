@@ -2,3 +2,4 @@
 export * from "./agentClient"
 export * from "./scheduledTasksClient"
 export * from "./snapshotClient"
+export * from "./sessionReadClient"

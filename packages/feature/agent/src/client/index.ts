@@ -108,5 +108,6 @@ export type {
 
 export { SessionTitle, SessionTitlesBridge, useSessionTitleOverrides, effectiveTitle } from './SessionTitle';
 export { loadSessionTitles } from './effect/sessionTitlesClient';
+export { markSessionRead, updateSessionStatus, markScheduledTasksReadBySession, matchesReadSession, normalizeCodexSessionId } from './effect/sessionReadClient';
 export { acceptSessionTitles } from './sessionTitleState';
 export type { SessionTitleChange } from '../shared/sessionTitle';

@@ -1,4 +1,4 @@
-import { getSessionTitle } from '../state/globalState';
+import { attachEngines, getSessionTitle } from '../state/globalState';
 import { readProjectTitles } from '../../effect/sessionTitles';
 import { encodePath } from '@cockpit/shared-utils';
 /**
@@ -32,7 +32,11 @@ export const GET = handler(() =>
       try: async () => ({ cwd: session.cwd, sessionId: session.sessionId, title: await getSessionTitle(session.cwd, session.sessionId) }),
       catch: (cause) => new FSError({ path: PINNED_SESSIONS_FILE, op: 'read', cause }),
     }), { concurrency: 8 })
-    return ok({ sessions: enriched })
+    // Engine straight from each project's persisted map, NOT from the recent
+    // feed: a favourite is kept precisely because it may be old, and the feed
+    // only holds the newest ~100 sessions.
+    const withEngines = yield* Effect.promise(() => attachEngines(enriched))
+    return ok({ sessions: withEngines })
   })
 )
 

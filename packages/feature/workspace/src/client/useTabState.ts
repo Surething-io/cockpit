@@ -10,10 +10,9 @@ import { BrowserRuntime } from '@cockpit/effect-runtime';
 import {
   loadProjectState,
   saveProjectState,
-  markSessionRead,
 } from './effect/stateClient';
 import { loadActiveTabTarget, saveActiveTabTarget, type ActiveTabTarget } from './effect/activeTabStorage';
-import { loadOllamaDefaultModel, loadSessionTitles } from '@cockpit/feature-agent';
+import { loadOllamaDefaultModel, loadSessionTitles, markSessionRead, matchesReadSession, normalizeCodexSessionId } from '@cockpit/feature-agent';
 import { createLatestTaskRunner, type LatestTaskRunner } from './latestTaskRunner';
 
 // ============================================
@@ -104,21 +103,6 @@ export function reconcileStatusTabIds(
 
 function sameIds(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   return a.size === b.size && [...a].every((id) => b.has(id));
-}
-
-const CODEX_THREAD_ID_RE = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\.jsonl)?$/i;
-
-function normalizeCodexSessionId(sessionId: string): string {
-  const match = sessionId.match(CODEX_THREAD_ID_RE);
-  return match?.[1] ?? sessionId;
-}
-
-function matchesReadSession(a: { sessionId: string; engine?: string }, b: { sessionId: string; engine?: string }): boolean {
-  if (a.engine && b.engine && a.engine !== b.engine) return false;
-  if (a.sessionId === b.sessionId) return true;
-  const engine = a.engine ?? b.engine;
-  return (engine === 'codex' || (!engine && /rollout-/.test(a.sessionId + b.sessionId)))
-    && normalizeCodexSessionId(a.sessionId) === normalizeCodexSessionId(b.sessionId);
 }
 
 // ============================================

@@ -9,7 +9,8 @@ import { encodePath } from '@cockpit/shared-utils/encodePath';
 import { loadSessionsByProject } from '../effect/agentClient';
 import { SessionTitle, effectiveTitle, useSessionTitleOverrides } from '../SessionTitle';
 import { EngineBadge } from '../EngineBadge';
-import { formatRelativeTime } from '../SessionRowParts';
+import { formatRelativeTime, statusLabelOf } from '../SessionRowParts';
+import { SessionNumberChip, sessionNumberRing, sessionNumberWash } from '@cockpit/shared-ui';
 import { dateGroupOf, type DateGroupKey } from '../ProjectSessionsModal';
 import type { SessionListItem } from '../../shared/sessionDto';
 import type { GlobalSession } from '../GlobalSessionMonitor';
@@ -135,10 +136,13 @@ export function MobileProjectSessionsSheet({ cwd, currentSessionId, globalSessio
               <SessionTitle editable={false} cwd={cwd} sessionId={sessionId} title={s.title} titleRevision={s.titleRevision} />
             </span>
             {status === 'loading' || status === 'unread' ? (
-              <span
-                aria-label={status === 'loading' ? t('sessions.running') : t('sessions.done')}
-                className={`h-2 w-2 flex-shrink-0 rounded-full ${status === 'loading' ? 'animate-pulse bg-orange-11' : 'bg-orange-9'}`}
-              />
+              <SessionNumberChip
+                wash={sessionNumberWash(status, false)}
+                ring={sessionNumberRing(status)}
+                ariaLabel={statusLabelOf(t, status)}
+              >
+                ·
+              </SessionNumberChip>
             ) : null}
             <span className="flex-shrink-0 text-xs text-muted-foreground">
               {formatRelativeTime(t, Date.parse(s.modifiedAt))}

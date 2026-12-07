@@ -26,6 +26,8 @@ import { ENGINE_IDS, ENGINE_LABELS, EngineIcon } from '../engineAccents';
 import { MobileChatInput } from './MobileChatInput';
 import { MobileEngineOptions } from './MobileEngineOptions';
 import { MobileProjectSessionsSheet } from './MobileProjectSessionsSheet';
+import { useMarkReadWhileViewing } from './useMarkReadWhileViewing';
+import { engineAcceptsMidRunInput } from '../midRunInput';
 import type { OpenableSession } from './MobileSessionList';
 import type { GlobalSession } from '../GlobalSessionMonitor';
 import {
@@ -212,6 +214,7 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
     backgroundTasks,
     handleSend,
     handleStop,
+    injectMessage,
   } = useChatStream(messages, setRunMessages, {
     sessionId,
     cwd,
@@ -268,6 +271,11 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
   }, [liveViewerEnabled]);
 
   const isRunning = isLoading || liveRunning;
+
+  // Viewing a finished run clears its "unread" mark, exactly as the desktop tab
+  // system does — otherwise the phone list keeps the orange dot forever after
+  // the result has been read here.
+  useMarkReadWhileViewing({ cwd, sessionId: liveSessionId ?? undefined, engine, isActive, isRunning, globalSessions });
   const liveOutputTokens = isLoading ? streamLiveOutputTokens : liveRunning ? viewerLiveOutputTokens : null;
   const runningStartedAt = isLoading ? streamRunningStartedAt : liveRunning ? viewerRunStartedAt : null;
   const liveBackgroundTasks = isLoading ? backgroundTasks : liveRunning ? viewerBackgroundTasks : NO_BG_TASKS;
@@ -277,10 +285,20 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
   // where the soft keyboard already leaves only a few lines of conversation
   // visible — a reply that pushes the question off the top has nowhere to
   // scroll back to one-handed.
-  const onSend = useCallback((content: string) => {
+  //
+  // While a run is live, a message on an engine that takes mid-run input joins
+  // that run (same routing as Chat.handleSend) rather than being blocked. A
+  // rejected injection already lands as an error bubble (onInputRejected); the
+  // rejection is rethrown so the composer can hand the text back.
+  const acceptsMidRunInput = engineAcceptsMidRunInput(engine) && !!liveSessionId;
+  const onSend = useCallback(async (content: string) => {
     messageListRef.current?.pinNextUserMessage();
+    if (isRunning && acceptsMidRunInput && liveSessionId) {
+      await injectMessage(content, undefined, liveSessionId);
+      return;
+    }
     handleSend(content);
-  }, [handleSend]);
+  }, [handleSend, injectMessage, isRunning, acceptsMidRunInput, liveSessionId]);
 
   return (
     <TaskStoreContext.Provider value={taskStore}>
@@ -368,7 +386,7 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
         onSend={onSend}
         onStop={handleStop}
         isRunning={isRunning}
-        disabled={isRunning}
+        disabled={isRunning && !acceptsMidRunInput}
       />
     </div>
     </TaskStoreContext.Provider>

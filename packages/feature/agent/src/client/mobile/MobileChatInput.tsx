@@ -12,11 +12,13 @@ interface MobileChatInputProps {
   cwd: string;
   sessionId?: string;
   isActive: boolean;
-  onSend: (content: string) => void;
+  // May reject (a mid-run injection the server refused): the text is handed back.
+  onSend: (content: string) => void | Promise<void>;
   onStop: () => void;
   // True while a run is active (this session is streaming or running elsewhere).
   isRunning: boolean;
-  // True when sending is not allowed (mirrors isRunning; kept explicit for clarity).
+  // True when sending is not allowed — running on an engine that cannot take
+  // mid-run input. Engines that can keep the composer live during a run.
   disabled: boolean;
 }
 
@@ -48,8 +50,11 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onStop, isRu
   const submit = useCallback(() => {
     const content = input.trim();
     if (!content || disabled) return;
-    onSend(content);
     setInput('');
+    void Promise.resolve(onSend(content)).catch(() => {
+      // Never overwrite something typed meanwhile.
+      setInput((prev) => prev || content);
+    });
   }, [input, disabled, onSend]);
 
   // Same as the desktop ChatInput: APPEND on a new line, never overwrite what is
@@ -117,7 +122,9 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onStop, isRu
           colorClassName="bg-background text-foreground"
           className="scrollbar-hide resize-none outline-none focus:border-brand"
         />
-        {isRunning ? (
+        {/* Running: Stop, until there is text that can join the run — then Send
+            takes the slot (Stop is back as soon as the box is empty again). */}
+        {isRunning && (disabled || !input.trim()) ? (
           <button
             type="button"
             onClick={onStop}

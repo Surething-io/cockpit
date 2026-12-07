@@ -5,7 +5,10 @@ import { SessionTitle } from '../SessionTitle';
 import { useState, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pin, Bell, BellOff, Sun, Moon } from 'lucide-react';
-import { useTheme } from '@cockpit/shared-ui';
+import { useTheme, SessionNumberChip, sessionNumberRing, sessionNumberWash } from '@cockpit/shared-ui';
+import { EngineBadge } from '../EngineBadge';
+import { badgeStatus } from '../SessionNumberBadge';
+import { statusLabelOf } from '../SessionRowParts';
 import { usePinnedSessions } from '../usePinnedSessions';
 import { usePushSubscription } from '../usePushSubscription';
 import { sortSessionsForDisplay } from '../sessionOrder';
@@ -130,26 +133,26 @@ export function MobileSessionList({ onOpen, onUseDesktop, sessions, now }: Mobil
                 session={{ cwd: session.cwd, sessionId: session.sessionId, title: session.title }}
                 onOpen={onOpen}
               >
-                {/* The dot is the ONLY status mark here — /m has no session-number
-                    badge to hand it to, so unlike the desktop lists it keeps its
-                    pulse, and it keeps the label as aria text now that the words
-                    next to the project name are gone. */}
-                <span
-                  aria-label={session.status === 'loading' ? t('sessions.running') : session.status === 'unread' ? t('sessions.done') : undefined}
-                  className={`mt-1.5 h-2.5 w-2.5 flex-shrink-0 rounded-full ${
-                    session.status === 'loading'
-                      ? 'animate-pulse bg-orange-11'
-                      : session.status === 'unread'
-                        ? 'bg-orange-9'
-                        : 'bg-muted-foreground/30'
-                  }`}
-                />
+                {/* Same round status chip as the desktop lists (RecentSessionsModal
+                    with no coordinate): orange wash + spinning ring while running,
+                    the wash alone once done-but-unread, neutral after it is seen. */}
+                <span className="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center">
+                  <SessionNumberChip
+                    wash={sessionNumberWash(badgeStatus(session.status), false)}
+                    ring={sessionNumberRing(badgeStatus(session.status))}
+                    bot={session.bot}
+                    ariaLabel={statusLabelOf(t, session.status)}
+                  >
+                    ·
+                  </SessionNumberChip>
+                </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-sm font-medium">{projectName(session.cwd)}</span>
                     <span className="ml-auto flex-shrink-0 text-xs text-muted-foreground">
                       {formatTime(session.lastActive)}
                     </span>
+                    <EngineBadge engine={session.engine} />
                   </div>
                   {(session.lastUserMessage || session.title) && (
                     <div className="mt-0.5 truncate text-xs text-foreground/70">
@@ -177,6 +180,7 @@ export function MobileSessionList({ onOpen, onUseDesktop, sessions, now }: Mobil
                 <div className="truncate text-sm font-medium"><SessionTitle editable={false} cwd={p.cwd} sessionId={p.sessionId} title={p.title || projectName(p.cwd)} /></div>
                 <div className="truncate text-xs text-muted-foreground">{projectName(p.cwd)}</div>
               </div>
+              <span className="mt-0.5"><EngineBadge engine={p.engine} /></span>
             </SessionRowLink>
           ))
         )}

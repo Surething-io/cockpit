@@ -1,5 +1,6 @@
 'use client';
 
+import { engineAcceptsMidRunInput } from './midRunInput';
 import { acceptSessionTitle, effectiveTitle, titleSnapshot } from './sessionTitleState';
 import type { SessionTitleChange } from '../shared/sessionTitle';
 import { removeMessageTurn, splitTurns } from '../shared/chatTurns';
@@ -281,7 +282,6 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
 
   // Restore the session's engine; provider selection is only available at creation.
   const engine = loadedEngine ?? engineProp ?? undefined;
-  const isPiProvider = (value: string | undefined) => ['ollama', 'deepseek', 'kimi', 'glm'].includes(value ?? '');
 
   // Hand the Bot up to the host as soon as the transcript names one. Effect rather
   // than a call inside the hook: loadedBot settles once per load, and the host turns
@@ -375,7 +375,7 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
 
   // Claude and Pi accept further messages once the
   // session id is known (injection addresses the run by it). Every send gate reads this.
-  const acceptsMidRunInput = (isClaudeEngine || isCodexEngine || engine === 'grok' || isPiProvider(engine)) && !!(loadedSessionId || sessionId);
+  const acceptsMidRunInput = engineAcceptsMidRunInput(engine) && !!(loadedSessionId || sessionId);
 
   // ! prefix: first line is command, subsequent lines are user notes, supports images
   /**

@@ -497,6 +497,8 @@
     "recentTab": "最近",
     "changesTab": "变更",
     "historyTab": "历史",
+    "collapseTree": "折叠文件栏",
+    "expandTree": "展开文件栏",
     "searchFiles": "搜索文件...",
     "clear": "清除",
     "exactMatchOn": "全词匹配（已开启）",

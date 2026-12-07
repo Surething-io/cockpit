@@ -30,7 +30,7 @@ import { MenuContainerProvider } from '@cockpit/shared-ui';
 import { CodeViewer } from '@cockpit/feature-explorer';
 import { isMarkdownFile, isHtmlFile, isJsonFile, isCsvFile, isSkillFile, isBotFile, formatAsHumanReadable, THEME_JSON_COLORS, JsonCollapseContext } from './toolCallUtils';
 import { CsvTableView } from './CsvTableView';
-import { ExternalLink, BookmarkPlus, SquareTerminal } from 'lucide-react';
+import { ExternalLink, BookmarkPlus, SquareTerminal, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { toExternalBrowserAppUrl, toLocalAppUrl } from '@cockpit/shared-utils';
 import { useAddHtmlApp } from './htmlApps/useAddHtmlApp';
 import { useAddSkill } from './registry/useAddSkill';
@@ -159,6 +159,10 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
   // preference (same non-persistence policy as the diff panes above).
   const [treeWidth, setTreeWidth] = useState(TREE_WIDTH_MIN);
   const treeResizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
+  // Left pane folded away to give the preview the full width. Same
+  // non-persistence policy as the width: a per-visit layout tweak. The pane
+  // stays mounted while folded so the tree's scroll and tab state survive.
+  const [treeCollapsed, setTreeCollapsed] = useState(false);
 
   // Mouse only: on touch, a horizontal drag belongs to the three-panel swipe
   // gesture, so we leave those pointers alone entirely.
@@ -1115,9 +1119,24 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
       <div ref={menuContainerRef} className="bg-card w-full h-full flex flex-col relative">
         {/* Content */}
         <div className="flex-1 flex overflow-hidden">
+          {/* Folded left pane: a thin strip whose only job is to bring it back. */}
+          {treeCollapsed && (
+            <div className="flex-shrink-0 w-10 flex flex-col items-center border-r border-border py-1.5">
+              <button
+                onClick={() => setTreeCollapsed(false)}
+                className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-hover rounded transition-colors"
+                title={t('fileBrowser.expandTree')}
+                aria-label={t('fileBrowser.expandTree')}
+                aria-expanded={false}
+              >
+                <PanelLeftOpen className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+
           {/* Left Panel */}
           <div
-            className="flex-shrink-0 flex flex-col overflow-hidden"
+            className={`flex-shrink-0 flex flex-col overflow-hidden ${treeCollapsed ? 'hidden' : ''}`}
             style={{ width: treeWidth }}
           >
             {/* Tabs */}
@@ -1171,6 +1190,15 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                 }`}
               >
                 {t('fileBrowser.historyTab')}
+              </button>
+              <button
+                onClick={() => setTreeCollapsed(true)}
+                className="flex-shrink-0 px-2 text-muted-foreground hover:text-foreground hover:bg-hover transition-colors"
+                title={t('fileBrowser.collapseTree')}
+                aria-label={t('fileBrowser.collapseTree')}
+                aria-expanded
+              >
+                <PanelLeftClose className="w-4 h-4" />
               </button>
             </div>
 
@@ -1868,7 +1896,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
             onPointerMove={handleTreeResizeMove}
             onPointerUp={handleTreeResizeEnd}
             onPointerCancel={handleTreeResizeEnd}
-            className="w-[5px] flex-shrink-0 relative cursor-col-resize group touch:hidden"
+            className={`w-[5px] flex-shrink-0 relative cursor-col-resize group touch:hidden ${treeCollapsed ? 'hidden' : ''}`}
           >
             <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-px bg-border group-hover:bg-brand transition-colors" />
           </div>

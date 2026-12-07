@@ -119,6 +119,22 @@ describe('applyStreamEvent (#10 engine-agnostic reducer)', () => {
     expect(out[0].content).toBe('step one\n\nstep two');
   });
 
+  it('codex: a finished message closes its segment, the next one starts a paragraph', () => {
+    const stop: StreamEvent = { type: 'stream_event', event: { type: 'content_block_stop' } };
+    const closed = reduce(seed(), [delta('see [x](/project?a=1)'), stop], 'codex');
+    // Closed even with no tool after it — the bubble renders it as markdown, not a raw tail.
+    expect(closed[0].pendingTextBreak).toBe(true);
+    const out = reduce(closed, [delta('still running')], 'codex');
+    expect(out[0].content).toBe('see [x](/project?a=1)\n\nstill running');
+    expect(out[0].parts).toEqual([{ type: 'text', text: 'see [x](/project?a=1)' }, { type: 'text', text: 'still running' }]);
+  });
+
+  it('claude: content_block_stop does not split text (its history joins blocks verbatim)', () => {
+    const stop: StreamEvent = { type: 'stream_event', event: { type: 'content_block_stop' } };
+    const out = reduce(seed(), [delta('a'), stop, delta('b')]);
+    expect(out[0].content).toBe('ab');
+  });
+
   // Frames the SDK forwards from a NESTED run (`parent_tool_use_id` = the spawning
   // Agent/Task tool_use). They are absent from the parent transcript on disk, so counting
   // them live breaks live/reload parity — and, because every tool_use flips

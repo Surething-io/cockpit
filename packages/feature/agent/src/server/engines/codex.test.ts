@@ -302,6 +302,22 @@ describe('codex mode routing', () => {
     expect(whole).toEqual([]);
   });
 
+  it('closes each assistant message with a content_block_stop', async () => {
+    const emit = vi.fn();
+    appServer.script = [];
+    const done = codexSpec.runner.run(ctx({ emit }) as never);
+    await appServer.ready();
+    say('one');
+    appServer.notify?.({ method: 'item/completed', params: { item: { type: 'agentMessage', text: 'one' } } });
+    say('two');
+    appServer.notify?.({ method: 'turn/completed', params: {} });
+    await done;
+
+    const stream = emit.mock.calls.map(([e]) => e).filter((e) => e.type === 'stream_event')
+      .map((e) => e.event.type === 'content_block_stop' ? '|' : e.event.delta.text);
+    expect(stream).toEqual(['one', '|', 'two']);
+  });
+
   it('falls back to a fresh thread when the stored id no longer resumes', async () => {
     appServer.resumeThrows = true;
     await codexSpec.runner.run(ctx({ sessionId: 'gone-thread' }) as never);

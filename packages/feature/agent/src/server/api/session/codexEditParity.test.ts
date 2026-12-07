@@ -223,3 +223,23 @@ describe('Codex displayed IDs select the same edit turn', () => {
     }
   });
 });
+
+describe('Codex assistant messages', () => {
+  it('each message is its own paragraph even with no tool call between (live parity)', async () => {
+    const lines = [
+      { type: 'session_meta', payload: { id: 'p', cwd: root } },
+      { type: 'event_msg', payload: { type: 'task_started' } },
+      say('user', 'go'),
+      say('assistant', 'Started [review](/project?cwd=%2Fx&sessionId=s)'),
+      { type: 'response_item', payload: { type: 'function_call', name: 'wait', call_id: 'w', arguments: '{}' } },
+      say('assistant', 'Still running.'),
+    ].map(encode);
+    const { messages } = await parser.parseCodexTranscriptFile({ text: lines.join('\n') });
+    const reply = messages.find((m) => m.role === 'assistant')!;
+    expect(reply.content).toBe('Started [review](/project?cwd=%2Fx&sessionId=s)\n\nStill running.');
+    expect(reply.parts).toEqual([
+      { type: 'text', text: 'Started [review](/project?cwd=%2Fx&sessionId=s)' },
+      { type: 'text', text: 'Still running.' },
+    ]);
+  });
+});

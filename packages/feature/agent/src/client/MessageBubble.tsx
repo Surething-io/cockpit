@@ -1141,7 +1141,9 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                     text={part.text}
                     isAside={part.isAside}
                     isUser={isUser}
-                    isStreaming={!!message.isStreaming && i === textParts.length - 1}
+                    // A closed segment (pendingTextBreak) is finished text even
+                    // while the turn runs on, so it gets full markdown, not a raw tail.
+                    isStreaming={!!message.isStreaming && !message.pendingTextBreak && i === textParts.length - 1}
                     onOpenFileLink={onOpenFileLink}
                     // Stable callback, so TextPartRow's memo holds.
                     onPreviewFile={openLinkedFilePreview}

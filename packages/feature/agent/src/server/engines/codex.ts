@@ -756,6 +756,12 @@ async function runCodexAppServerWithInput(ctx: RunCtx, input: CodexRunInput): Pr
         });
         continue;
       }
+      if (out.kind === 'text-end') {
+        // Claude's own name for "this text block is finished"; the reducer
+        // closes the segment on it (Codex only — see applyStreamEvent).
+        ctx.emit({ type: 'stream_event', event: { type: 'content_block_stop' } });
+        continue;
+      }
       if (out.kind === 'retry') {
         // Same shape the Claude SDK and Pi emit, so the client's existing retry line renders it.
         ctx.emit({

@@ -104,8 +104,9 @@ export function appendToolPart(parts: MessagePart[] | undefined, id: string): Me
 /**
  * Rebuild the flat `content` string from `parts`.
  *
- * Every part boundary is by construction a tool boundary (see appendTextPart),
- * so the conditional break degenerates into an unconditional one — which is why
+ * Every part boundary is by construction a break boundary (see appendTextPart:
+ * a tool, or for Codex the end of a message), so the conditional break
+ * degenerates into an unconditional one — which is why
  * this is just a fold of `joinAssistantText` with `breakBefore` pinned to true.
  * Folding the same function (rather than reimplementing it as a trim + join) is
  * deliberate: it stays byte-identical even in the pathological cases, e.g. a

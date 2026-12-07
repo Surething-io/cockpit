@@ -82,7 +82,8 @@ describe('CodexEventShim', () => {
   it('drops the items whose content has another owner', () => {
     const s = shim();
     expect(s.handle({ method: 'item/completed', params: { item: { type: 'userMessage' } } })).toEqual([]);
-    expect(s.handle({ method: 'item/completed', params: { item: { type: 'agentMessage', text: 'hi' } } })).toEqual([]);
+    expect(s.handle({ method: 'item/completed', params: { item: { type: 'agentMessage', text: 'hi' } } })).toEqual([{ kind: 'text-end' }]);
+    expect(s.handle({ method: 'item/started', params: { item: { type: 'agentMessage' } } })).toEqual([]);
   });
 
   it('carries the latest request\'s token usage (not the thread total) onto turn.completed', () => {

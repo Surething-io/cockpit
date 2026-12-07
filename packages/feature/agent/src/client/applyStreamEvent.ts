@@ -232,6 +232,16 @@ export function applyStreamEvent(
   // claude/deepseek/PTY: streamed text deltas
   if (ev.type === 'stream_event') {
     const e = ev.event;
+    // Codex: one assistant message finished. The next one is a new paragraph
+    // (as the history parser joins them), and this one is no longer a live
+    // tail — MessageBubble renders it as full markdown. Codex only: Claude
+    // sends a stop after every block and its history joins adjacent text
+    // blocks verbatim.
+    if (e?.type === 'content_block_stop' && engine === 'codex') {
+      return messages.map((m) =>
+        m.id === assistantId && m.content && !m.pendingTextBreak ? { ...m, pendingTextBreak: true } : m
+      );
+    }
     if (e?.type === 'content_block_delta' && e.delta?.type === 'text_delta' && e.delta.text) {
       const txt = e.delta.text;
       return messages.map((m) =>

@@ -89,7 +89,9 @@ export interface ChatMessage {
   // shared/assistantText.ts. `content` is derivable from it (deriveContent).
   parts?: MessagePart[];
   // Transient (never persisted): true when a tool_use has occurred since the
-  // last text segment was appended to this assistant bubble. It is the ONE
+  // last text segment was appended to this assistant bubble, or (Codex) that
+  // segment's message has completed. Either way the last segment is closed:
+  // the bubble renders it as finished markdown. It is the ONE
   // segment-boundary decision, fed to both `content` (as joinAssistantText's
   // breakBefore) and `parts` (as appendTextPart's) so the two cannot disagree.
   // Maintained by the live reducer (applyStreamEvent) and the history parsers;

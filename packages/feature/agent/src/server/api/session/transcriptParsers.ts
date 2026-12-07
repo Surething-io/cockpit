@@ -776,8 +776,6 @@ export async function parseCodexTranscriptFile(
   let taskIndex = 0;
   let taskStartedAt: string | undefined;
   let sourceTaskId: string | undefined;
-  // Paragraph-break only across a tool call (see assistantText.ts).
-  let toolSinceText = false;
 
   // Sub-agent wiring. All three are session-scoped, not per-message: a `wait_agent`
   // routinely lands in a later turn (so a later assistant message) than the
@@ -818,7 +816,6 @@ export async function parseCodexTranscriptFile(
     if (currentAssistant) {
       messages.push(currentAssistant);
       currentAssistant = null;
-      toolSinceText = false;
     }
   };
 
@@ -913,10 +910,12 @@ export async function parseCodexTranscriptFile(
           .map(c => c.text!)
           .join('') || '';
         if (text) {
+          // Every Codex message is its own segment, tool between or not: two
+          // commentary messages around a tool-less `exec` poll would otherwise
+          // glue into one line. Matches the live `content_block_stop` break.
           const assistant = ensureAssistant(timestamp);
-          assistant.content = joinAssistantText(assistant.content || '', text, toolSinceText);
-          assistant.parts = appendTextPart(assistant.parts, text, toolSinceText);
-          toolSinceText = false;
+          assistant.content = joinAssistantText(assistant.content || '', text, true);
+          assistant.parts = appendTextPart(assistant.parts, text, true);
         }
       }
 
@@ -959,7 +958,6 @@ export async function parseCodexTranscriptFile(
           assistant.toolCalls.push(toolCall);
           toolByCallId.set(callId, toolCall);
           spawnByCallId.set(callId, toolCall);
-          toolSinceText = true;
         }
       }
 
@@ -1042,7 +1040,6 @@ export async function parseCodexTranscriptFile(
           const customCall: CodexToolCall = { id: callId, name, input, isLoading: false };
           assistant.toolCalls.push(customCall);
           toolByCallId.set(callId, customCall);
-          toolSinceText = true;
         }
       }
 
@@ -1079,7 +1076,6 @@ export async function parseCodexTranscriptFile(
           };
           assistant.toolCalls.push(unknownTool);
           toolByCallId.set(unknownCall.callId, unknownTool);
-          toolSinceText = true;
         }
       }
     }
@@ -1125,7 +1121,6 @@ export async function parseCodexTranscriptFile(
           isLoading: false,
           ...(typeof bubble.exitCode === 'number' ? { exitCode: bubble.exitCode } : {}),
         });
-        toolSinceText = true;
       }
     }
 
@@ -1140,7 +1135,6 @@ export async function parseCodexTranscriptFile(
       assistant.toolCalls = assistant.toolCalls || [];
       assistant.parts = appendToolPart(assistant.parts, payload.call_id);
       assistant.toolCalls.push({ id: payload.call_id, name, input, result, isLoading: false });
-      toolSinceText = true;
     }
 
     // A failed turn. codex records the reason ONLY here — the CLI exits non-zero with

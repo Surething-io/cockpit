@@ -37,6 +37,13 @@ export type ShimOutput =
   /** Incremental assistant text. Has no exec-side equivalent — that is the point. */
   | { kind: 'text-delta'; text: string }
   /**
+   * One assistant message is complete. Deltas carry no boundary of their own,
+   * so without this two messages of the same turn glue into one run of text
+   * (`…[link](/x)Next message…`), and the last one stays an unclosed streaming
+   * tail — shown as raw markdown — for as long as the turn keeps working.
+   */
+  | { kind: 'text-end' }
+  /**
    * The server is retrying a model request on its own. Not an error and not an
    * exec event: the runner forwards it as the Claude-shaped `system/api_retry`,
    * which the client already renders as a spinner line in the loading bubble.
@@ -231,8 +238,8 @@ export class CodexEventShim {
         // Assistant prose already went out delta by delta. Forwarding the
         // completed item too would append the whole message a second time —
         // the exact double-count that the `engine === 'codex'` branch in
-        // applyStreamEvent exists to arbitrate.
-        if (item.type === 'agent_message') return [];
+        // applyStreamEvent exists to arbitrate. Only the boundary goes out.
+        if (item.type === 'agent_message') return n.method === 'item/completed' ? [{ kind: 'text-end' }] : [];
         return [
           {
             kind: 'event',

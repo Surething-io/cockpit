@@ -126,7 +126,11 @@ describe.skipIf(!CHROME)('evaluate settles every value on both paths (real Chrom
 
   beforeAll(async () => {
     profile = mkdtempSync(join(tmpdir(), 'cockpit-eval-test-'));
-    proc = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    // Own process group (POSIX), so teardown can stop Chrome's helpers too.
+    proc = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', 'about:blank'], {
+      stdio: ['ignore', 'ignore', 'pipe'],
+      detached: process.platform !== 'win32',
+    });
     const browserWs = await new Promise((resolve, reject) => {
       let buf = '';
       proc.stderr.on('data', d => {
@@ -155,14 +159,22 @@ describe.skipIf(!CHROME)('evaluate settles every value on both paths (real Chrom
 
   afterAll(async () => {
     ws?.close();
-    // Chrome keeps writing its profile until it has exited; deleting the
-    // directory before that races with it (ENOTEMPTY).
+    // Chrome keeps writing its profile until it has exited, and its helper
+    // processes (crashpad, zygote) can outlive the browser process; deleting
+    // the directory before they are gone races with them (ENOTEMPTY). Stop
+    // the whole process group, not just the browser.
     if (proc && proc.exitCode === null) {
       const exited = new Promise(res => proc.once('exit', res));
-      proc.kill();
+      try {
+        if (process.platform === 'win32') proc.kill();
+        else process.kill(-proc.pid, 'SIGTERM');
+      } catch { /* already gone */ }
       await Promise.race([exited, new Promise(res => setTimeout(res, 5000))]);
     }
-    if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    if (proc && process.platform !== 'win32') {
+      try { process.kill(-proc.pid, 'SIGKILL'); } catch { /* group already gone */ }
+    }
+    if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   for (const [pageName, blockEval, expectedPath] of [['open', false, 'main'], ['eval-blocked', true, 'cdp']]) {

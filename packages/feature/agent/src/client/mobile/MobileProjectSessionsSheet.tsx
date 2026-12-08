@@ -141,7 +141,7 @@ export function MobileProjectSessionsSheet({ cwd, currentSessionId, globalSessio
                 ring={sessionNumberRing(status)}
                 ariaLabel={statusLabelOf(t, status)}
               >
-                ·
+                {null}
               </SessionNumberChip>
             ) : null}
             <span className="flex-shrink-0 text-xs text-muted-foreground">

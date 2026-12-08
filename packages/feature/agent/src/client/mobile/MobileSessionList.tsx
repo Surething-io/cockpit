@@ -135,7 +135,9 @@ export function MobileSessionList({ onOpen, onUseDesktop, sessions, now }: Mobil
               >
                 {/* Same round status chip as the desktop lists (RecentSessionsModal
                     with no coordinate): orange wash + spinning ring while running,
-                    the wash alone once done-but-unread, neutral after it is seen. */}
+                    the wash alone once done-but-unread, neutral after it is seen.
+                    Empty: /m has no session numbers, and desktop's `·` stand-in
+                    for a missing number would read as content here. */}
                 <span className="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center">
                   <SessionNumberChip
                     wash={sessionNumberWash(badgeStatus(session.status), false)}
@@ -143,7 +145,7 @@ export function MobileSessionList({ onOpen, onUseDesktop, sessions, now }: Mobil
                     bot={session.bot}
                     ariaLabel={statusLabelOf(t, session.status)}
                   >
-                    ·
+                    {null}
                   </SessionNumberChip>
                 </span>
                 <div className="min-w-0 flex-1">

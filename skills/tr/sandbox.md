@@ -76,8 +76,8 @@ function copyEntry(src, dst) {
 
 function create(repoArg) {
   if (!repoArg) die('create <repo>');
-  const repo = fs.realpathSync(git(repoArg, ['rev-parse', '--show-toplevel']).trim());
-  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), PREFIX));
+  const repo = fs.realpathSync.native(git(repoArg, ['rev-parse', '--show-toplevel']).trim());
+  const root = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), PREFIX));
   const tree = path.join(root, 'tree');
   const m = { repo, root, tree, links: [], unsupported: [] };
   for (const rel of listed(repo)) {
@@ -106,7 +106,7 @@ function ignored(root) {
 // the run load the repo's code instead of the copy's.
 function leaksInto(m, p, installRoot) {
   let real;
-  try { real = fs.realpathSync(p); } catch { return false; }
+  try { real = fs.realpathSync.native(p); } catch { return false; }
   return inside(real, m.repo) && !inside(real, installRoot);
 }
 function hasLeaks(m, dir, installRoot, depth) {
@@ -121,7 +121,7 @@ function hasLeaks(m, dir, installRoot, depth) {
 function place(m, src, dst, installRoot, depth) {
   const st = fs.lstatSync(src);
   if (st.isSymbolicLink() && leaksInto(m, src, installRoot)) {
-    fs.symlinkSync(path.join(m.tree, path.relative(m.repo, fs.realpathSync(src))), dst, 'junction');
+    fs.symlinkSync(path.join(m.tree, path.relative(m.repo, fs.realpathSync.native(src))), dst, 'junction');
   } else if (st.isDirectory() && depth > 0 && hasLeaks(m, src, installRoot, depth - 1)) {
     fs.mkdirSync(dst);                       // mirror: a real dir whose entries are links
     for (const e of fs.readdirSync(src)) place(m, path.join(src, e), path.join(dst, e), installRoot, depth - 1);
@@ -196,8 +196,8 @@ function restore(root, rels) {
 
 function rm(root) {
   const m = load(root);
-  const real = fs.realpathSync(m.root);
-  if (path.dirname(real) !== fs.realpathSync(os.tmpdir()) || !path.basename(real).startsWith(PREFIX)) {
+  const real = fs.realpathSync.native(m.root);
+  if (path.dirname(real) !== fs.realpathSync.native(os.tmpdir()) || !path.basename(real).startsWith(PREFIX)) {
     die(`${root}: refusing — not a ${PREFIX}* directory under ${os.tmpdir()}`);
   }
   fs.rmSync(real, { recursive: true, force: true });   // removes links, never their targets

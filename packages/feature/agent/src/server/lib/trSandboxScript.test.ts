@@ -33,7 +33,7 @@ const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
 beforeAll(() => {
-  work = realpathSync(mkdtempSync(join(tmpdir(), 'tr-sandbox-test-')));
+  work = realpathSync.native(mkdtempSync(join(tmpdir(), 'tr-sandbox-test-')));
   // Extract exactly as sandbox.md tells reviewers to.
   const md = readFileSync(SANDBOX_MD, 'utf8');
   const extractor = md.match(/node -e '([^']+)'/)![1];
@@ -90,7 +90,7 @@ describe('tr sandbox script (skills/tr/sandbox.md)', () => {
   it('mirrors an install dir whose links point back into the repo', () => {
     expect(sbx('link', root, 'deps').code).toBe(0);
     expect(lstatSync(join(tree, 'deps')).isSymbolicLink()).toBe(false);
-    expect(realpathSync(join(tree, 'deps/@ws/lib'))).toBe(join(tree, 'packages/lib'));
+    expect(realpathSync.native(join(tree, 'deps/@ws/lib'))).toBe(join(tree, 'packages/lib'));
     expect(readlinkSync(join(tree, 'deps/real-pkg'))).toBe(join(repo, 'deps/real-pkg'));
     expect(sbx('verify', root).code).toBe(0);
   });

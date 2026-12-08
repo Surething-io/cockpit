@@ -277,12 +277,16 @@ describe('baseline shift observed from the project HEAD', () => {
       const cwd = makeProject();
       await svc((s) => s.baseline(cwd, 's', 'codex'));
       const delay = Math.floor(rand() * 120);
-      const switcher = spawn('/bin/sh', ['-c', `sleep ${(delay / 1000).toFixed(3)}; git switch -q upstream`], {
-        cwd,
-        env: { ...process.env, GIT_DIR: undefined } as unknown as NodeJS.ProcessEnv,
-        stdio: 'ignore',
-      });
-      const exited = new Promise((r) => switcher.on('exit', r));
+      // Delay in-process and spawn git directly: no /bin/sh on Windows.
+      const exited = new Promise((r) => setTimeout(() => {
+        const switcher = spawn('git', ['switch', '-q', 'upstream'], {
+          cwd,
+          env: { ...process.env, GIT_DIR: undefined } as unknown as NodeJS.ProcessEnv,
+          stdio: 'ignore',
+        });
+        switcher.on('close', r);
+        switcher.on('error', r);
+      }, delay));
       const flags: Array<{ id: string; incoming: boolean; shift: boolean | null }> = [];
       for (let i = 0; i < 8; i++) {
         writeFileSync(join(cwd, `own${i}.txt`), `${i}\n`);

@@ -90,7 +90,7 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onStop, isRu
       <div className="relative flex items-end gap-1.5">
         <CommandAutocompleteMenu
           ac={autocomplete}
-          className="absolute inset-x-0 bottom-full z-20 mb-2 max-h-[min(15rem,40vh)] overscroll-contain"
+          className="absolute inset-x-0 bottom-full z-20 mb-2 max-h-[min(15rem,40dvh)] overscroll-contain"
         />
         <button
           type="button"

@@ -26,7 +26,7 @@ Write it out of this file mechanically — never retype it:
 
 ```bash
 SBX="$(node -p 'require("os").tmpdir()')/tr-sandbox.mjs"
-node -e 'const s=require("fs").readFileSync(process.argv[1],"utf8");process.stdout.write(s.split("```js tr-sandbox\n")[1].split("\n```")[0])' \
+node -e 'const s=require("fs").readFileSync(process.argv[1],"utf8");process.stdout.write(s.split(/```js tr-sandbox\r?\n/)[1].split(/\r?\n```/)[0])' \
   {{COCKPIT_DIR}}/skills/tr/sandbox.md > "$SBX"
 ```
 

@@ -74,7 +74,8 @@ describe('tr sandbox script (skills/tr/sandbox.md)', () => {
     expect(existsSync(join(tree, 'gone.txt'))).toBe(false);
     expect(existsSync(join(tree, 'dist'))).toBe(false);
     expect(existsSync(join(tree, 'deps'))).toBe(false);
-    expect(lstatSync(join(tree, 'run.sh')).mode & 0o111).not.toBe(0);
+    // Windows has no exec bit; the script skips mode copying there too.
+    if (process.platform !== 'win32') expect(lstatSync(join(tree, 'run.sh')).mode & 0o111).not.toBe(0);
   });
 
   it('makes the copy a git repository listing the same files', () => {

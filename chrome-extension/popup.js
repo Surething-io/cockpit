@@ -30,6 +30,10 @@
     return chrome.permissions.request(all).catch(() => false);
   };
 
+  // Allow also copies the tab's command; the grant redraws the popup, so the
+  // "Copied" confirmation has to outlive the button that triggered it.
+  let copiedUntil = 0;
+
   const draw = async () => {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const [{ bridgeState: s = {} }, { approvalRequests = {}, nativeStatus, serverCount, siteAccessAll, debugTabs = [] }] = await Promise.all([
@@ -136,11 +140,15 @@
     if (tab && /^(https?|file):/.test(url) && (s.tabIds || {})[tab.id]) {
       const command = cmdFor(tab.id);
       const on = granted.has(tab.id);
-      const copyButton = (text, label = 'Copy') => button(label, async (e) => {
-        await navigator.clipboard.writeText(text);
-        e.target.textContent = 'Copied';
-        setTimeout(() => { e.target.textContent = label; }, 1200);
-      });
+      const copyButton = (text, label = 'Copy') => {
+        const b = button(Date.now() < copiedUntil ? 'Copied' : label, async (e) => {
+          await navigator.clipboard.writeText(text);
+          e.target.textContent = 'Copied';
+          setTimeout(() => { e.target.textContent = label; }, 1200);
+        });
+        if (Date.now() < copiedUntil) setTimeout(() => { b.textContent = label; }, copiedUntil - Date.now());
+        return b;
+      };
       const copy = command ? copyButton(command) : null;
 
       sections.push(el('section', {},
@@ -153,6 +161,12 @@
             : on
             ? [copy, stopButton(tab.id)]
             : [button('Allow', async () => {
+                // Copy first, while the click still counts as a user gesture.
+                if (command) {
+                  await navigator.clipboard.writeText(command).then(
+                    () => { copiedUntil = Date.now() + 1200; },
+                    () => {});
+                }
                 await send('popupRequest', { op: 'allow-tab', tabId: tab.id });
                 await ensureAllSites();
               }, 'small primary')],

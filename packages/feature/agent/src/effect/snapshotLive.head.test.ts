@@ -323,6 +323,26 @@ describe('baseline shift observed from the project HEAD', () => {
     rmSync(cwd, { recursive: true, force: true });
   });
 
+  it('does not flag a scan that overlaps a read-only git status', async () => {
+    // `git status` refreshes the index under `index.lock` — the Explorer, an
+    // IDE or lint-staged do it after every file change. A held lock with an
+    // unmoved HEAD is not a baseline move; reading it as one made a single
+    // `sed -i` hide every earlier call from the aggregate.
+    const cwd = makeProject();
+    await svc((s) => s.baseline(cwd, 's', 'codex'));
+    writeFileSync(join(cwd, 'own.txt'), 'own\n');
+    const lock = join(cwd, '.git', 'index.lock');
+    writeFileSync(lock, '');
+    try {
+      await svc((s) => s.record({ cwd, sessionKey: 's', provider: 'codex', toolId: 'during-status', toolName: 'Bash' }));
+    } finally {
+      rmSync(lock, { force: true });
+    }
+    const [commit] = await svc((s) => s.listByToolIds(cwd, ['during-status']));
+    expect(commit.baselineShift).toBe(false);
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
   it('records no verdict outside a git project', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'cockpit-head-nogit-'));
     await svc((s) => s.baseline(cwd, 's', 'codex'));

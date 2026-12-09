@@ -299,21 +299,6 @@ const projectHead = (cwd: string): Effect.Effect<string | null, AppError> =>
     r.code === 0 ? r.stdout.trim() : null
   )
 
-/** The project's git directory, or null outside a repository. */
-const projectGitDir = (cwd: string): Effect.Effect<string | null, AppError> =>
-  Effect.map(runProjectGit(cwd, ["rev-parse", "--absolute-git-dir"]), (r) =>
-    r.code === 0 ? r.stdout.trim() : null
-  )
-
-/** Is a git operation rewriting the project's worktree right now? checkout /
- *  switch / reset / merge / rebase hold `index.lock` while they write files. */
-const projectBusy = (gitDir: string | null): Effect.Effect<boolean> =>
-  gitDir
-    ? fsTry("stat index.lock", () => stat(join(gitDir, "index.lock")).then(() => true)).pipe(
-        Effect.orElseSucceed(() => false)
-      )
-    : Effect.succeed(false)
-
 /**
  * Did HEAD move from `from` to `to` in a way this window's own work cannot
  * explain? Judged by direction:
@@ -851,26 +836,29 @@ const snapshotOnce = (
         // HEAD on both sides of the tree read: a switch that lands mid-scan
         // shows up as a difference between the two.
         const scanAt = Math.floor(Date.now() / 1000)
-        const gitDir = yield* projectGitDir(cwd)
-        const busyBefore = yield* projectBusy(gitDir)
         const headBefore = yield* projectHead(cwd)
         const stage = yield* stageOnce.pipe(Effect.retry({ times: 1 }))
         if (!stage.staged) return kind === "mark" ? yield* currentHead : skip
 
         const relFiles = (trigger.toolFiles ?? []).map((f) => toRelative(cwd, f))
         const headAfter = yield* projectHead(cwd)
-        const busyAfter = yield* projectBusy(gitDir)
-        // A git operation that ran DURING the tree read (HEAD differs across
-        // it, or one held the index lock) left a tree that belongs to no
-        // single HEAD — part of what it brought in may be in here. Counted as
-        // a shift: hiding authored work is undoable, leaking a branch is not.
-        const unstable = headBefore !== headAfter || busyBefore || busyAfter
+        // HEAD moved DURING the tree read: the tree belongs to no single HEAD
+        // and part of what came in may be in it. Counted as a shift — hiding
+        // authored work is undoable, leaking a branch is not.
+        //
+        // `index.lock` is deliberately NOT a signal: a read-only `git status`
+        // (Explorer, IDE, lint-staged — after every file change) holds it to
+        // refresh the index, and reading it as "a checkout is writing" turned
+        // ordinary edits into shifts. A checkout caught mid-write with HEAD
+        // not yet moved is missed here and caught by the next snapshot, whose
+        // window then sees HEAD move.
+        const unstable = headBefore !== headAfter
         // Compared with the parent snapshot's mark: its tree is what this
         // commit diffs against, so its HEAD is where this window starts. A
         // scan that committed nothing (no change, guard skip, failure) left
         // the parent in place, and with it the right starting point.
         const prev = yield* tipHead(repoDir, cwd)
-        const shift = unstable && gitDir
+        const shift = unstable && headBefore !== null && headAfter !== null
           ? true
           : prev && headAfter
             ? yield* headMovedBaseline(cwd, prev, headAfter)

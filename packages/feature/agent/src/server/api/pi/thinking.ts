@@ -23,8 +23,8 @@ export const GET = handler((request) => Effect.gen(function* () {
     },
     catch: (cause) => new AgentError({ provider: engine, kind: 'protocol', cause }),
   });
-  const resolved = yield* resolvePiModel(modelRuntime, config, modelId);
-  const options = yield* Effect.tryPromise({
+  const resolved = yield* resolvePiModel(modelRuntime, config, modelId, 'read');
+  const options = 'thinkingOptions' in resolved ? resolved.thinkingOptions : yield* Effect.tryPromise({
     try: async () => {
       modelRuntime.registerProvider(engine, { baseUrl: config.baseUrl, api: 'openai-completions', models: [resolved.definition] });
       const model = modelRuntime.getModel(engine, modelId);

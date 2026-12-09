@@ -6,8 +6,11 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PI_MODEL_ALIASES, PI_MODEL_CAPABILITIES, PI_REQUEST_OUTPUT_BUDGET, type PiModelCapabilities, type PiChatDefinition, type PiModelOverride } from '../server/engines/shared/piModelCapabilities';
 import { PI_AGENT_DIR, isPiEngine } from '@cockpit/shared-utils';
+import type { PiThinkingOptions } from '../shared/piThinking';
 import type { PiAgentConfig } from './piAgentLive';
-import { loadPiEngineConfig, ollamaThinkingControls } from './piThinkingLive';
+import { ollamaContextIdentity, readRecordedOllamaContext, recordOllamaContext } from './ollamaContextRecord';
+import { loadPiEngineConfig, ollamaThinkingControls, ollamaThinkingOptionsWithoutContext } from './piThinkingLive';
+import { ollamaConfiguredContext, ollamaProbedContext, ollamaServingContext } from './ollamaMetadata';
 
 export interface PiResolvedModel {
   definition: PiChatDefinition;
@@ -42,11 +45,25 @@ const mergeCompat = (base: PiChatDefinition['compat'], override: PiChatDefinitio
   return result;
 };
 const validLimit = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+// Ollama's default five-minute stall detector allows slow loads to keep making
+// progress. Give the whole load room beyond that while keeping a finite limit.
+const OLLAMA_LOAD_TIMEOUT_MS = 10 * 60 * 1000;
 
 /** Resolve once per selected model. Children inherit the exact effective definition. */
-export const resolvePiModel = (runtime: ModelRuntime, config: PiAgentConfig, id: string): Effect.Effect<PiResolvedModel, AgentError> => Effect.tryPromise({
+export function resolvePiModel(runtime: ModelRuntime, config: PiAgentConfig, id: string): Effect.Effect<PiResolvedModel, AgentError>;
+export function resolvePiModel(runtime: ModelRuntime, config: PiAgentConfig, id: string,
+  intent: 'read'): Effect.Effect<PiResolvedModel | { thinkingOptions: PiThinkingOptions }, AgentError>;
+export function resolvePiModel(runtime: ModelRuntime, config: PiAgentConfig, id: string,
+  intent: 'run' | 'read' = 'run'): Effect.Effect<PiResolvedModel | { thinkingOptions: PiThinkingOptions }, AgentError> {
+  return resolveWithIntent(runtime, config, id, intent);
+}
+
+const resolveWithIntent = (runtime: ModelRuntime, config: PiAgentConfig, id: string,
+  intent: 'run' | 'read') => Effect.tryPromise({
   try: async (signal) => {
     const error = (detail: string) => new Error(`Model capabilities unavailable for ${config.engine}/${id}: ${detail}. Define this exact model in ${join(PI_AGENT_DIR, 'models.json')} (providers.${config.engine}.models).`);
+    const requestedBudget = config.outputBudget ?? PI_REQUEST_OUTPUT_BUDGET;
+    if (!validLimit(requestedBudget)) throw error('output budget must be a positive safe integer');
     const raw = await readFile(join(PI_AGENT_DIR, 'models.json'), 'utf8').catch((cause: NodeJS.ErrnoException) => { if (cause.code === 'ENOENT') return '{}'; throw cause; });
     const overrides = JSON.parse(raw) as { providers?: Record<string, ProviderOverrides> };
     const provider = overrides.providers?.[config.engine];
@@ -66,6 +83,7 @@ export const resolvePiModel = (runtime: ModelRuntime, config: PiAgentConfig, id:
     if (explicit?.type && explicit.type !== 'chat') throw error('only chat model definitions are supported');
     if (explicit?.api && explicit.api !== 'openai-completions') throw error('managed models require api=openai-completions');
     if (explicit?.baseUrl && explicit.baseUrl.replace(/\/$/, '') !== config.baseUrl.replace(/\/$/, '')) throw error('model baseUrl must match the Cockpit engine endpoint');
+    if (explicit && (!validLimit(explicit.contextWindow) || !validLimit(explicit.maxTokens) || (!Array.isArray(explicit.input) || !explicit.input.includes('text') || explicit.input.some((input) => !['text', 'image'].includes(input))) || typeof explicit.reasoning !== 'boolean')) throw error('explicit definition needs contextWindow, maxTokens, input and reasoning');
     if (config.engine === 'kimi' && explicit?.samplingParams) throw error('Kimi sampling overrides are unsupported; the service requires its fixed sampling contract');
     const validateHeaders = (headers: Record<string, string> | undefined): void => {
       for (const [name, value] of Object.entries(headers ?? {})) {
@@ -84,37 +102,84 @@ export const resolvePiModel = (runtime: ModelRuntime, config: PiAgentConfig, id:
     const catalog = { ollama: 'ollama', deepseek: 'deepseek', kimi: 'kimi-coding', glm: 'zai' }[config.engine];
     const native = runtime.getModel(catalog, canonical);
     let caps = PI_MODEL_CAPABILITIES[config.engine]?.[canonical];
-    const request = async (url: string, body?: unknown): Promise<Record<string, unknown>> => {
-      const response = await fetch(url, { method: body ? 'POST' : 'GET', headers: {
-        Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json', ...provider?.headers, ...explicit?.headers,
-      }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]) });
-      if (!response.ok) throw error(`metadata request returned HTTP ${response.status}`);
+    const requestHeaders = { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json', ...provider?.headers, ...explicit?.headers };
+    const request = async (url: string, body?: unknown, loadDeadline?: AbortSignal): Promise<Record<string, unknown>> => {
+      const response = await fetch(url, { method: body ? 'POST' : 'GET', headers: requestHeaders,
+        ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.any([signal, loadDeadline ?? AbortSignal.timeout(8000)]) });
+      if (!response.ok) {
+        if (!loadDeadline) throw error(`metadata request returned HTTP ${response.status}`);
+        const problem = await response.json().catch(() => undefined) as { error?: unknown } | undefined;
+        const detail = typeof problem?.error === 'string' ? `: ${problem.error.slice(0, 300)}` : '';
+        throw new Error(`HTTP ${response.status}${detail}`);
+      }
       return await response.json() as Record<string, unknown>;
     };
-    if (config.engine === 'ollama' && !explicit) {
+    if (config.engine === 'ollama') {
       const base = config.baseUrl.replace(/\/v1\/?$/, '');
-      const info = await request(`${base}/api/show`, { model: id });
-      const capabilities = Array.isArray(info.capabilities) ? info.capabilities : [];
-      if (!capabilities.includes('completion')) throw error('this model does not report text completion support');
-      if (!capabilities.includes('tools')) throw error('this model does not report tool support');
-      const params = typeof info.parameters === 'string' ? info.parameters : '';
-      const configured = Number(params.match(/(?:^|\n)num_ctx\s+(\d+)/)?.[1]);
-      const loaded = await request(`${base}/api/ps`);
-      const running = Array.isArray(loaded.models) ? loaded.models.find((m: { name?: string; model?: string }) => m.name === id || m.model === id) : undefined;
-      const context = config.contextWindow ?? (validLimit(running?.context_length) ? running.context_length : configured);
-      if (!validLimit(context)) throw error('effective num_ctx is unknown; model_info context_length alone is only a theoretical maximum');
-      caps = { contextWindow: context, maxOutputTokens: null, input: capabilities.includes('vision') ? ['text', 'image'] : ['text'],
-        tools: true, ...ollamaThinkingControls(info, capabilities.includes('thinking')),
-        compat: { maxTokensField: 'max_tokens', supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: true }, source: `${base}/api/show + /api/ps`, verifiedAt: 'runtime' };
+      const info = await request(`${base}/api/show`, { model: id }).catch((cause: unknown) => {
+        if (!explicit || signal.aborted) throw cause;
+        // OpenAI-compatible servers can supply a complete explicit definition.
+        return undefined;
+      });
+      if (info && (Array.isArray(info.capabilities) || !explicit)) {
+        const capabilities = Array.isArray(info.capabilities) ? info.capabilities : [];
+        if (!explicit && !capabilities.includes('completion')) throw error('this model does not report text completion support');
+        if (!explicit && !capabilities.includes('tools')) throw error('this model does not report tool support');
+        const configuredContext = ollamaConfiguredContext(info);
+        let context = ollamaServingContext(info);
+        if (!context && intent === 'run') {
+          // Share Ollama's deployment defaults and do not change the residency of
+          // a runner another client may also be using.
+          const loadDeadline = AbortSignal.timeout(OLLAMA_LOAD_TIMEOUT_MS);
+          const loaded = await request(`${base}/api/generate`, { model: id, stream: false }, loadDeadline).catch((cause: unknown) => {
+            if (signal.aborted) throw cause;
+            if (loadDeadline.aborted) {
+              throw new Error(`Ollama timed out loading ${id} after ${OLLAMA_LOAD_TIMEOUT_MS / 60000} minutes.`, { cause });
+            }
+            throw new Error(`Ollama could not load ${id}: ${cause instanceof Error ? cause.message : String(cause)}`, { cause });
+          });
+          if (loaded?.done_reason !== 'load') throw new Error(`Ollama did not confirm loading ${id}.`);
+          const runners = await request(`${base}/api/ps`).catch((cause: unknown) => {
+            if (signal.aborted) throw cause;
+            return undefined;
+          });
+          context = ollamaProbedContext(runners, id);
+          const identity = ollamaContextIdentity(base, id, requestHeaders, info.modified_at);
+          if (context) {
+            await Effect.runPromise(recordOllamaContext(identity, context.contextWindow), { signal });
+          } else if (configuredContext) {
+            // The model revision does not track deployment defaults or available
+            // memory. A past observation can only tighten today's declared limit.
+            const recorded = await Effect.runPromise(readRecordedOllamaContext(identity), { signal });
+            if (recorded && recorded.contextWindow < configuredContext.contextWindow) context = recorded;
+          }
+        }
+        const configuredBudget = explicit?.contextWindow ?? config.contextWindow;
+        context ??= configuredContext ?? (validLimit(configuredBudget)
+          ? { contextWindow: configuredBudget, contextSource: 'configured' } : undefined);
+        const thinking = ollamaThinkingControls(info, capabilities.includes('thinking'));
+        if (!context) {
+          if (intent === 'read') return { thinkingOptions: ollamaThinkingOptionsWithoutContext(thinking) };
+          throw error('effective num_ctx is unknown; Ollama did not report a serving window or a usable runner after loading');
+        }
+        caps = { ...context,
+          maxOutputTokens: null, input: capabilities.includes('vision') ? ['text', 'image'] : ['text'],
+          tools: true, ...thinking,
+          compat: { maxTokensField: 'max_tokens', supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: true },
+          source: context.contextSource === 'recorded' ? 'last successful Ollama context probe'
+            : `${base}${context.contextSource === 'probe' ? '/api/generate + /api/ps' : '/api/show'}`, verifiedAt: 'runtime' };
+      }
     }
     if (!caps && native) caps = { contextWindow: native.contextWindow, maxOutputTokens: native.maxTokens, input: native.input,
       tools: true, thinking: native.reasoning ? 'optional' : 'none', defaultThinking: native.reasoning ? 'high' : 'off',
       compat: native.api === 'openai-completions' ? native.compat ?? {} : {}, thinkingLevelMap: native.thinkingLevelMap,
       source: 'pi-coding-agent@1.4.0 model catalog', verifiedAt: '2026-11-02' };
     if (explicit) {
-      if (!validLimit(explicit.contextWindow) || !validLimit(explicit.maxTokens) || (!Array.isArray(explicit.input) || !explicit.input.includes('text') || explicit.input.some((input) => !['text', 'image'].includes(input))) || typeof explicit.reasoning !== 'boolean') throw error('explicit definition needs contextWindow, maxTokens, input and reasoning');
-      caps = { ...(caps ?? { tools: true, defaultThinking: explicit.reasoning ? 'high' : 'off' }), source: 'explicit models.json', verifiedAt: 'operator',
-        contextWindow: explicit.contextWindow, maxOutputTokens: explicit.maxTokens, input: explicit.input, thinking: caps?.thinking === 'required' ? 'required' : explicit.reasoning ? 'optional' : 'none',
+      const deployed = config.engine === 'ollama' ? caps : undefined;
+      caps = { ...(caps ?? { tools: true, defaultThinking: explicit.reasoning ? 'high' : 'off' }), source: deployed?.source ?? 'explicit models.json', verifiedAt: deployed?.verifiedAt ?? 'operator',
+        contextWindow: deployed?.contextWindow ?? explicit.contextWindow, contextSource: deployed?.contextSource ?? 'configured',
+        maxOutputTokens: explicit.maxTokens, input: explicit.input,
+        thinking: caps?.thinking === 'required' ? 'required' : explicit.reasoning ? deployed?.thinking ?? 'optional' : 'none',
         compat: caps?.compat ?? {}, thinkingLevelMap: explicit.thinkingLevelMap ?? caps?.thinkingLevelMap };
     }
     if (!caps) throw error('unknown model ID; no audited definition or native catalog entry');
@@ -131,8 +196,6 @@ export const resolvePiModel = (runtime: ModelRuntime, config: PiAgentConfig, id:
     // Pi owns actual input accounting and compaction. Reserve at most half of
     // a small window for input when setting the configured output ceiling.
     const inputReserve = Math.min(4096, Math.ceil(contextWindow / 2));
-    const requestedBudget = config.outputBudget ?? PI_REQUEST_OUTPUT_BUDGET;
-    if (!validLimit(requestedBudget)) throw error('output budget must be a positive safe integer');
     const requestBudget = Math.min(requestedBudget, caps.maxOutputTokens ?? PI_REQUEST_OUTPUT_BUDGET, contextWindow - inputReserve);
     if (!validLimit(requestBudget)) throw error('output budget must be positive and fit the context window');
     caps = { ...caps, contextWindow };

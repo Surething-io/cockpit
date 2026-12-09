@@ -40,6 +40,7 @@ export function useLiveStream(
     onRunEnd?: (writerActive: boolean, runId: string, failed?: boolean) => void;
     onLiveOutputTokens?: (tokens: LiveOutputTokens | null) => void;
     onRunStartedAt?: (startedAt: number | null) => void;
+    onOllamaRunContext?: (sessionId: string, context: import('../shared/piThinking').OllamaRunContext) => void;
     /** Live set of non-ambient background tasks (REPLACE semantics), mirroring useChatStream. */
     onBackgroundTasks?: (tasks: BackgroundTaskInfo[]) => void;
     /** Sink for `system/task_*` events at every spawn depth — see taskStore.ts. */
@@ -112,6 +113,10 @@ export function useLiveStream(
     return id;
   };
 
+  const publishOllamaContext = (ev: StreamEvent) => {
+    if (ev.session_id === sessionId && ev.ollamaContext) opts?.onOllamaRunContext?.(ev.session_id, ev.ollamaContext);
+  };
+
   const apply = (ev: StreamEvent) => {
     // A subagent's frames are not this turn's — see isSubagentFrame. Returned before the
     // `curAssistantId ?? newPlaceholder()` at the bottom, so a viewer whose first event happens
@@ -129,6 +134,7 @@ export function useLiveStream(
     };
 
     if (ev.type === 'system' && ev.subtype === 'init') {
+      if (!liveRun.current?.recovery) publishOllamaContext(ev);
       const isFollowUpTurn = sawResult.current;
       if (engine === 'codex' && isFollowUpTurn && !taskSeeded.current) taskNumber.current++;
       if (typeof ev._ts === 'number' && Number.isFinite(ev._ts)) taskTime.current = ev._ts;
@@ -324,6 +330,12 @@ export function useLiveStream(
       // Replay their retained events even after release so reconnect sees the error.
       const failed = msg.status === 'error';
       if (msg.status !== 'running' && !draining && !(failed && msg.events.length)) {
+        // The transcript owns finished bubbles. The retained init still carries
+        // the run budget for a viewer that connected just after completion.
+        if (!msg.recovery && engine === 'ollama' && opts?.onOllamaRunContext) {
+          const init = (msg.events as StreamEvent[]).find((event) => event.type === 'system' && event.subtype === 'init' && event.ollamaContext);
+          if (init) publishOllamaContext(init);
+        }
         waitingForWriter.current = msg.writerActive === true;
         if (liveRun.current) liveRun.current.active = false;
         const endedId = typeof msg.runId === "string" ? msg.runId : liveRun.current?.id;

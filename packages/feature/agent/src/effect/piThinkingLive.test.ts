@@ -36,7 +36,7 @@ describe('per-model Pi thinking controls', () => {
 
   it.each([
     [{ thinking: { values: [false, true], default: true } }, ['off', 'high'], 'high', 'optional'],
-    [{ thinking: { values: ['low', 'medium', 'high'], default: 'medium' } }, ['low', 'medium', 'high'], 'high', 'required'],
+    [{ thinking: { values: ['low', 'medium', 'high'], default: 'medium' } }, ['low', 'medium', 'high'], 'medium', 'required'],
     [{ thinking: { values: [false] } }, ['off'], 'off', 'none'],
     [{}, ['off', 'high'], 'high', 'optional'],
   ] as const)('uses Ollama metadata without invented effort levels: %j', async (info, levels, defaultLevel, mode) => {
@@ -52,5 +52,10 @@ describe('per-model Pi thinking controls', () => {
     expect(Object.values(options.labels)).toEqual(['Off', 'quick', 'deep']);
     expect(options.labels[options.defaultLevel]).toBe('deep');
     expect(caps.thinkingLevelMap![options.defaultLevel]).toBe('deep');
+  });
+
+  it('shows a single named Ollama level by name rather than On', async () => {
+    const caps = { ...PI_MODEL_CAPABILITIES.deepseek!['deepseek-flash'], ...ollamaThinkingControls({ thinking: { values: [false, 'medium'], default: 'medium' } }, true) };
+    expect(await optionsFor(caps)).toMatchObject({ defaultLevel: 'medium', labels: { off: 'Off', medium: 'medium' } });
   });
 });

@@ -18,7 +18,7 @@ let parser: typeof import('../server/api/session/transcriptParsers');
 const observedHeaders: Array<{ tenant: string | undefined; route: string | undefined; request: (typeof requests)[number] }> = [];
 const previousHome = process.env.COCKPIT_HOME;
 const previousRoot = process.env.COCKPIT_ROOT;
-const requests: Array<{ max_tokens?: number; model: string; messages: Array<{ role: string; content: unknown }> }> = [];
+const requests: Array<{ max_tokens?: number; max_completion_tokens?: number; model: string; messages: Array<{ role: string; content: unknown }> }> = [];
 
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), 'cockpit-pi-'));
@@ -34,6 +34,7 @@ beforeAll(async () => {
   edits = await import('./piSessionEditLive');
   parser = await import('../server/api/session/transcriptParsers');
   server = createServer(async (req, res) => {
+    if (req.url === '/api/show') { res.writeHead(404); res.end(); return; }
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks).toString());
@@ -104,6 +105,43 @@ function context(id: string, prompt: string, sessionId?: string) {
 }
 
 describe('embedded Pi runtime', () => {
+  it('reports and journals the context budget actually registered with Pi for each Ollama turn', async () => {
+    const id = 'ollama-context-budget';
+    const run = context(id, 'Use the configured context budget');
+    await Effect.runPromise(runPiAgent(run.ctx, { engine: 'ollama', baseUrl, apiKey: 'test', contextWindow: 4096 }));
+    expect(run.events.find((event) => event.subtype === 'init')).toMatchObject({
+      session_id: id,
+      ollamaContext: { model: 'test-model', contextWindow: 4096, contextSource: 'configured', startedAt: expect.any(Number) },
+    });
+    const request = requests.at(-1)!;
+    expect(request.model).toBe('test-model');
+    const budget = request.max_tokens ?? request.max_completion_tokens ?? 0;
+    expect(budget).toBeGreaterThan(0);
+    expect(budget).toBeLessThanOrEqual(2048);
+
+    const { buildPiContext } = await import('../server/context/piContext');
+    const native = await Effect.runPromise(sessions.findPiSession(home, id));
+    const snapshot = () => Effect.runPromise(buildPiContext(native!.path));
+    expect(await snapshot()).toMatchObject({ engine: 'ollama', model: 'test-model', usedTokens: 12, contextWindow: 4096 });
+    const first = SessionManager.open(native!.path).getBranch().findLast((entry) => entry.type === 'message' && entry.message.role === 'assistant');
+    if (first?.type !== 'message' || first.message.role !== 'assistant') throw new Error('Expected a persisted assistant reply');
+
+    const resumed = context('ollama-context-resume', 'Use a different context budget', id);
+    await Effect.runPromise(runPiAgent(resumed.ctx, { engine: 'ollama', baseUrl, apiKey: 'test', contextWindow: 8192 }));
+    expect(await snapshot()).toMatchObject({ usedTokens: 12, contextWindow: 8192 });
+    expect(JSON.stringify(requests.at(-1)!.messages)).not.toContain('cockpit.ollama-run-context');
+
+    const manager = SessionManager.open(native!.path);
+    manager.branch(first.id);
+    manager.appendCustomEntry('active branch', {});
+    expect(await snapshot()).toMatchObject({ usedTokens: 12, contextWindow: 4096 });
+
+    // A turn written by an older or external Pi client carries no budget.
+    manager.appendMessage({ role: 'user', content: 'A turn without Cockpit metadata', timestamp: Date.now() });
+    manager.appendMessage({ ...first.message, timestamp: Date.now() });
+    expect(await snapshot()).toMatchObject({ usedTokens: 12, contextWindow: null });
+  });
+
   it('sends selected thinking controls and restores changed native settings on subsequent turns', async () => {
     const config = { engine: 'deepseek' as const, baseUrl, apiKey: 'test' };
     const id = 'thinking-native-persistence';
@@ -219,7 +257,7 @@ describe('embedded Pi runtime', () => {
     const observed = requests.slice(start);
     expect(observed).toHaveLength(3);
     // Pi may lower the requested ceiling further for the actual prompt size.
-    const budgets = observed.map((r) => r.max_tokens ?? (r as unknown as { max_completion_tokens?: number }).max_completion_tokens);
+    const budgets = observed.map((r) => r.max_tokens ?? r.max_completion_tokens);
     expect(budgets.every((budget) => budget !== undefined && budget > 0 && budget <= 512)).toBe(true);
     expect(new Set(budgets).size).toBe(1);
     for (const request of observed) {

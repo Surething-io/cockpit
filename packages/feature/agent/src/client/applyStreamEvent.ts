@@ -49,6 +49,8 @@ export interface StreamEvent {
   input_text?: string;
   input_images?: number;
   session_id?: string;
+  /** Pi budget reported on an Ollama system.init frame. */
+  ollamaContext?: import('../shared/piThinking').OllamaRunContext;
   previous_session_id?: string;
   // system/task_notification fields (SDKTaskNotificationMessage) — a background task reporting back.
   task_id?: string;

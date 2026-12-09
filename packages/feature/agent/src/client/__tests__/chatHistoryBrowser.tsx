@@ -3,6 +3,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { useChatHistory } from '../useChatHistory';
 import { useLiveStream } from '../useLiveStream';
 import { useChatStream } from '../useChatStream';
+import { usePiThinking } from '../usePiThinking';
+import { OllamaModelPicker } from '../OllamaModelPicker';
 import { MessageList, type MessageListHandle } from '../MessageList';
 import { UserMessagesModal } from '../UserMessagesModal';
 import { useMessageNavigation } from '../useMessageNavigation';
@@ -69,6 +71,9 @@ let rejectSend = false;
 let hydrateSession = false;
 let loadOnMount = true;
 let selectSession: (id: string) => void;
+let setOllamaModel: (model: string) => void;
+let ollamaBudget: number | undefined;
+let projectOllamaBudget = false;
 let failRead = false;
 let sendRelease: (() => void) | undefined;
 let navigate: ReturnType<typeof useMessageNavigation>;
@@ -94,8 +99,25 @@ let unstableResponse = false;
 let legacyResponse = false;
 const unboundedReads: string[] = [];
 let releases: (() => void)[] = [];
+let pickerServer: { revision: number; traits: { revision: number; signal?: AbortSignal | null; reply: (tokens: number) => void }[] } | undefined;
 
 globalThis.fetch = async (_url, options) => {
+  if (pickerServer && _url === '/api/ollama/config') {
+    if (options?.method === 'PUT') pickerServer.revision++;
+    return { ok: true, json: async () => ({ baseUrl: 'http://localhost:11434', baseUrlSource: 'file', hasKey: false, keySource: 'default', maskedKey: '' }) } as Response;
+  }
+  if (pickerServer && _url === '/api/ollama/models') {
+    const { revision, traits } = pickerServer;
+    if (options?.method === 'POST') {
+      return new Promise<Response>((resolve) => traits.push({ revision, signal: options.signal, reply: (tokens) => {
+        resolve({ ok: true, json: async () => ({ models: [{ name: 'qwen', contextWindow: tokens }] }) } as Response);
+      } }));
+    }
+    return { ok: true, json: async () => ({ models: [{ name: 'qwen', size: 0 }] }) } as Response;
+  }
+  if (String(_url).startsWith('/api/pi/thinking?')) {
+    return { ok: true, json: async () => ({ mode: 'none', selectedLevel: 'off', levels: ['off'], labels: {} }) } as Response;
+  }
   if (String(_url).startsWith('/api/chat')) {
     const body = JSON.parse(String(options?.body));
     if (String(_url) === '/api/chat/stop') return { ok: true, json: async () => ({ ok: true }) } as Response;
@@ -142,11 +164,14 @@ function Harness() {
   }, []);
   const [sessionId, setSessionId] = React.useState<string | null>(hydrateSession ? null : sid);
   const history = useChatHistory(sessionId, { cwd: '/isolated-history-test', initialSessionId: loadOnMount ? sid : undefined, onSessionId: setSessionId, reconcileLimit: completionLimit });
+  const [model, setModel] = React.useState('qwen');
+  const thinking = usePiThinking(projectOllamaBudget ? 'ollama' : undefined, model, '/isolated-history-test', sessionId, false);
   const stream = useChatStream(history.messages, history.setRunMessages, {
     sessionId: provisionalKeys ? sessionId : sid, cwd: '/isolated-history-test', engine: fixture.engine,
     onSessionId: provisionalKeys ? setSessionId : onSessionId, onFetchTitle: onSessionId, onSendStart: history.onSenderStart, onRunAccepted: history.onRunAccepted, onSendFailure: history.onSendFailure, onInputRejected: history.onInputRejected,
     onRunEnd: history.onLiveRunEnd,
     onRecoveryDeleted: history.onRecoveryDeleted,
+    onOllamaRunContext: thinking.recordOllamaRunContext,
   });
   useLiveStream(sid, history.setRunMessages, viewerEnabled && !stream.isLoading, fixture.engine, {
     onSnapshotStart: history.onLiveSnapshotStart,
@@ -154,13 +179,16 @@ function Harness() {
 
     onRunEnd: history.onLiveRunEnd,
     onRecoveryDeleted: history.onRecoveryDeleted,
+    onOllamaRunContext: thinking.recordOllamaRunContext,
   });
   const jump = useMessageNavigation(`${history.loadedSessionId ?? sessionId}`, history.messages, navigationActive, history.ensureTurnLoaded, scroll, history.cancelTurnLoad);
   useLayoutEffect(() => {
     selectSession = setSessionId;
+    setOllamaModel = setModel;
+    ollamaBudget = thinking.runContext?.contextWindow;
     navigate = jump;
     current = history; sender = stream;
-  }, [history, stream]);
+  }, [history, stream, thinking.runContext]);
   const closeModal = React.useCallback(() => { jump.cancel(); setModalOpen(false); }, [jump]);
   const select = React.useCallback(async (entry: Parameters<typeof jump>[0]) => {
     const result = await jump(entry); selections.push(result.status); return result;
@@ -221,6 +249,7 @@ async function run(name: string, test: () => Promise<void>) {
   document.body.dataset.scenario = name;
   provisionalKeys = false;
   viewerEnabled = true;
+  projectOllamaBudget = false;
   rejectSend = hydrateSession = failRead = false;
   loadOnMount = true;
   realList = false; realModal = false; selections = []; holdSend = false; sendRelease = undefined;
@@ -237,6 +266,64 @@ async function run(name: string, test: () => Promise<void>) {
 }
 
 async function main() {
+  await run('ollama-list-selectable-while-traits-are-pending', async () => {
+    pickerServer = { revision: 0, traits: [] };
+    try {
+      const selected: string[] = [];
+      root = createRoot(document.getElementById('root')!);
+      await act(() => root!.render(<OllamaModelPicker onModelChange={(model) => selected.push(model)} />));
+      const trigger = () => document.querySelector<HTMLButtonElement>('button[title="Configure Ollama"]')!;
+      const button = (text: string) => [...document.querySelectorAll('button')].find((item) => item.textContent?.trim() === text);
+      const { traits } = pickerServer;
+      await act(() => trigger().click());
+      check(traits.length === 1 && button('qwen0M'), 'The model row should be available with the first traits response still pending');
+      await act(() => button('Save')!.click());
+      check(traits.length === 2 && traits[0].signal?.aborted && traits[1].revision === 1, 'Saving a connection should cancel the old enrichment and fetch a fresh list');
+      await act(() => traits[0].reply(131072));
+      check(!document.querySelector('[data-testid="ollama-model-context"]'), 'Traits from the previous connection must remain hidden');
+      await act(() => traits[1].reply(32768));
+      const context = document.querySelector('[data-testid="ollama-model-context"]');
+      check(context?.textContent?.trim() === '32K', 'The current connection should enrich the existing row');
+      await act(() => trigger().click());
+      await act(() => trigger().click());
+      await act(() => button('qwen0M')!.click());
+      check(selected[0] === 'qwen' && traits[2].signal?.aborted, 'Selecting a row must work before enrichment and cancel it when closing');
+      await act(() => traits[2].reply(32768));
+    } finally {
+      pickerServer = undefined;
+    }
+  });
+
+  for (const actor of ['sender', 'viewer']) await run(`ollama-run-budget-${actor}`, async () => {
+    projectOllamaBudget = true;
+    if (actor === 'sender') { provisionalKeys = true; hydrateSession = true; loadOnMount = false; }
+    await mount(`ollama-run-budget-${actor}`, fixtures.piQueued);
+    if (actor === 'sender') await act(() => sender.handleSend('Check the context budget'));
+    const wire = actor === 'sender' ? `/ws/session-stream?sessionId=${senderRunId}` : undefined;
+    const init = (session: string, model: string, tokens: number, time: number) => ({
+      type: 'system', subtype: 'init', session_id: session,
+      ollamaContext: { model, contextWindow: tokens, contextSource: 'probe', startedAt: time },
+    });
+    const event = init(sid, 'qwen:latest', 32768, startedAt + 1000);
+    await act(() => {
+      if (actor === 'sender') deliverSessionMessage({ type: 'run-event', message: event }, wire);
+      else deliverSessionMessage({ ...snapshot(), status: 'idle', writerActive: false, events: [event] });
+    });
+    check(ollamaBudget === 32768, 'The selected model should have the run budget after session admission or snapshot replay');
+    await act(() => deliverSessionMessage({ type: 'run-event', message: init(sid, 'qwen', 131072, startedAt) }, wire));
+    check(ollamaBudget === 32768, 'Late metadata for an earlier run must not replace a newer budget');
+    await act(() => setOllamaModel('qwen:8b'));
+    check(ollamaBudget === undefined, 'Changing the model must hide the previous model’s budget');
+    await act(() => deliverSessionMessage({ type: 'run-event', message: event }, wire));
+    check(ollamaBudget === undefined, 'A late frame from the previous model must stay hidden');
+    await act(() => deliverSessionMessage({ type: 'run-event', message: init(sid, 'qwen:8b', 65536, startedAt + 2000) }, wire));
+    check(ollamaBudget === 65536, 'The matching newer run should replace the previous budget');
+    await act(() => setOllamaModel('qwen'));
+    check(ollamaBudget === undefined, 'The last run budget must not be shown for a different model');
+    await act(() => selectSession('another-session'));
+    check(ollamaBudget === undefined, 'Changing sessions must hide the previous session’s budget');
+  });
+
   await run('inflight-page-preserves-live-tool-update', async () => {
     await mount('inflight-page-preserves-live-tool-update', fixtures.toolBefore);
     await act(() => deliverSessionMessage({ type: 'run-snapshot', status: 'running', writerActive: true,

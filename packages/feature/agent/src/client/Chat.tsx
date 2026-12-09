@@ -175,6 +175,8 @@ interface ChatProps {
  * list and reads as part of it, so a rule under it only adds visual noise.
  */
 const ENGINE_OPTIONS_ROW = `${COLUMN_HEADER_ROW.replace(' border-b border-border', '')} pl-3 pr-20 bg-card/50`;
+const OLLAMA_OPTIONS_ROW = `${ENGINE_OPTIONS_ROW} @max-[420px]/chat:h-auto @max-[420px]/chat:min-h-9 @max-[420px]/chat:flex-wrap @max-[420px]/chat:gap-y-0.5 @max-[420px]/chat:pb-1
+  @max-[260px]/chat:pt-7 @max-[260px]/chat:pr-3 @max-[260px]/chat:[&>label>span:last-child]:sr-only [&_button]:min-w-0 [&>div]:max-w-full`;
 
 export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, onEngineChange, ollamaModel, onOllamaModelChange, deepseekModel, onDeepseekModelChange, kimiModel, onKimiModelChange, glmModel, onGlmModelChange, claudeModel, onClaudeModelChange, claudeEffort, onClaudeEffortChange, claudeFastMode, onClaudeFastModeChange, claudeThinking, onClaudeThinkingChange, codexModel, onCodexModelChange, codexReasoningEffort, onCodexReasoningEffortChange, grokModel, onGrokModelChange, grokReasoningEffort, onGrokReasoningEffortChange, planMode: planModeProp, onPlanModeChange, noHistory: noHistoryProp, onNoHistoryChange, hideHeader, hideSidebar, isActive = true, isVisible = isActive, isFocused = isActive, peerTabId, peerSide, refreshSignal, onLoadingChange, onDraftPresenceChange, onSessionIdChange, onTitleChange, onBotChange, onShowGitStatus, onOpenNote, onOpenSession, onContentSearch, onShowFileDiff, onOpenFileLink, onOpenSessionBrowser, onOpenSettings }: ChatProps) {
   const { t } = useTranslation();
@@ -302,7 +304,8 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
     engine === 'deepseek' || engine === 'kimi' || engine === 'glm' ? engine : null;
   const engineModel =
     apiKeyEngine === 'kimi' ? kimiModel : apiKeyEngine === 'glm' ? glmModel : deepseekModel;
-  const piThinking = usePiThinking(engine, engine === 'ollama' ? ollamaModel : engineModel, initialCwd, sessionId, engineHasKey);
+  const liveSessionId = loadedSessionId || sessionId;
+  const piThinking = usePiThinking(engine, engine === 'ollama' ? ollamaModel : engineModel, initialCwd, liveSessionId, engineHasKey);
   const onEngineModelChange =
     apiKeyEngine === 'kimi'
       ? onKimiModelChange
@@ -354,6 +357,7 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
     ollamaModel,
     engineModel,
     piThinkingLevel: piThinking.level,
+    onOllamaRunContext: piThinking.recordOllamaRunContext,
     claudeModel: effectiveClaudeModel,
     claudeEffort: effectiveClaudeEffort,
     claudeFastMode,
@@ -471,7 +475,6 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
   }, [handleSend, setPlanMode, t]);
 
   // #10: live session sync.
-  const liveSessionId = loadedSessionId || sessionId;
   // #10: connect the live tail whenever this tab is VIEWING the session (active, not the
   // originator currently sending). The session-stream snapshot's `status` — not the racy
   // global-state broadcast — decides whether a run is live. This is what lets a refreshed
@@ -488,6 +491,7 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
     onRunningChange: (r) => { liveRunningRef.current = r; setLiveRunning(r); },
     onLiveOutputTokens: setViewerLiveOutputTokens,
     onRunStartedAt: setViewerRunStartedAt,
+    onOllamaRunContext: piThinking.recordOllamaRunContext,
     onBackgroundTasks: (tasks) => setViewerBackgroundTasks(tasks.length ? tasks : NO_BG_TASKS),
     taskStore,
   });
@@ -832,7 +836,7 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
       {/* Main Content */}
       <div
         id="chat-screen"
-        className="flex-1 flex flex-col min-w-0 relative"
+        className="@container/chat flex-1 flex flex-col min-w-0 relative"
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
       >
@@ -893,11 +897,12 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
 
         {/* Ollama model picker + independent-task toggle */}
         {engine === 'ollama' && (
-          <div className={ENGINE_OPTIONS_ROW}>
+          <div className={OLLAMA_OPTIONS_ROW}>
             {onOllamaModelChange && (
-              <OllamaModelPicker currentModel={ollamaModel} onModelChange={onOllamaModelChange} />
+              <OllamaModelPicker currentModel={ollamaModel} onModelChange={onOllamaModelChange}
+                onConnectionChange={piThinking.retry} />
             )}
-            <PiThinkingPicker {...piThinking} />
+            <PiThinkingPicker {...piThinking} showContext />
             {independentTaskToggle}
           </div>
         )}

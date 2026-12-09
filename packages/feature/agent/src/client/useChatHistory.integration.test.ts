@@ -211,10 +211,10 @@ describe.skipIf(!browser)('history and live replay in a browser', () => {
     const address = historyServer.address() as { port: number };
     const historyEndpoint = `http://127.0.0.1:${address.port}`;
     const runtime = join(directory, 'runtime.ts');
-    await writeFile(runtime, "import {Effect} from 'effect'; export const BrowserRuntime={runPromiseExit:Effect.runPromiseExit,runPromise:Effect.runPromise};");
+    await writeFile(runtime, "import {Effect} from 'effect'; export const BrowserRuntime={runPromiseExit:Effect.runPromiseExit,runPromise:Effect.runPromise,runFork:Effect.runFork};");
     const ui = join(directory, 'ui.tsx');
     await writeFile(ui, `export * from ${JSON.stringify(fileURLToPath(new URL('./__tests__/chatHistoryTransport.ts', import.meta.url)))};
-      export const Portal=({children}:any)=>children; export const AIBridgeProvider=Portal;
+      export const Portal=({children}:any)=>children; export const AIBridgeProvider=Portal; export const usePanelPortalTarget=()=>null;
       export const MODAL_SHELL_CLASS_IN_PROJECT='modal'; export const useEscToClose=()=>{}; export const DEFAULT_QUICK_REPLY_KEYS=[[]];
       export const toast=()=>{}; export const ToolbarRenderer=()=>null; export const AddCommentInput=()=>null; export const SendToAIInput=()=>null;`);
     const comments = join(directory, 'comments.ts');

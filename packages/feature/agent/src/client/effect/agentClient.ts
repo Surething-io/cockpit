@@ -14,6 +14,7 @@ import { AppError, forgetInFlight, shareInFlight } from "@cockpit/effect-core"
 import { notifyInstructionsChanged, onInstructionsChanged } from "@cockpit/shared-api"
 import type { ChatEngine } from '../types'
 import type { ContextSnapshot, ContextSummary } from '../../shared/contextSnapshot'
+import { OLLAMA_TRAITS_BATCH_SIZE, type OllamaModelTraitRow, type OllamaModelTraits, type PiThinkingOptions } from '../../shared/piThinking'
 
 /** Deliver input through the selected engine, including when its previous run just ended. */
 export const injectChatMessage = (engine: ChatEngine | undefined, body: Record<string, unknown>): Effect.Effect<void, AppError> =>
@@ -224,7 +225,7 @@ export const loadPiThinking = (
   model: string,
   cwd?: string,
   sessionId?: string | null,
-): Effect.Effect<import('../../shared/piThinking').PiThinkingOptions, AppError> => {
+): Effect.Effect<PiThinkingOptions, AppError> => {
   const query = new URLSearchParams({ engine, model, ...(cwd ? { cwd } : {}), ...(sessionId ? { sessionId } : {}) })
   return httpJson(`/api/pi/thinking?${query}`)
 }
@@ -418,15 +419,21 @@ export const loadRecentSessions = (): Effect.Effect<
 // /api/ollama/{models,start}
 // ─────────────────────────────────────────────────────────
 
+export interface OllamaModelInfo extends OllamaModelTraits {
+  name: string
+  size: number
+  parameter_size?: string
+}
+
 export interface OllamaModelsResponse {
-  models?: ReadonlyArray<{ name: string; size?: number }>
+  models?: readonly OllamaModelInfo[]
   error?: string
   [key: string]: unknown
 }
 
 /** Discriminated result: Ollama process not running (503) / not installed (404) / other failure each gets its own branch. */
 export type OllamaModelsResult =
-  | { _tag: "ok"; models: ReadonlyArray<{ name: string; size?: number }> }
+  | { _tag: "ok"; models: readonly OllamaModelInfo[] }
   // Needs to be started first. `reason` is the server's own sentence (which URL, what went
   // wrong); it is carried through the auto-start attempt so that if starting doesn't help,
   // the picker can say why instead of a generic "cannot fetch models".
@@ -439,8 +446,8 @@ const fetchOllamaModelsRaw = (): Effect.Effect<
   AppError
 > =>
   Effect.tryPromise({
-    try: async (): Promise<OllamaModelsResult> => {
-      const res = await fetch("/api/ollama/models")
+    try: async (signal): Promise<OllamaModelsResult> => {
+      const res = await fetch("/api/ollama/models", { signal })
       const data = (await res.json().catch(() => ({}))) as OllamaModelsResponse
       if (res.status === 503) return { _tag: "not-running", ...(data.error && { reason: data.error }) }
       if (!res.ok) return { _tag: "error", message: data.error || "Failed to fetch models" }
@@ -450,13 +457,26 @@ const fetchOllamaModelsRaw = (): Effect.Effect<
       new AppError({ message: "fetch ollama models failed", cause }),
   })
 
+/** Publish each batch as it arrives, keeping at most one metadata request in flight. */
+export const loadOllamaModelTraits = (names: readonly string[], onBatch: (models: readonly OllamaModelTraitRow[]) => void) => {
+  const batches: string[][] = []
+  for (let index = 0; index < names.length; index += OLLAMA_TRAITS_BATCH_SIZE) {
+    batches.push(names.slice(index, index + OLLAMA_TRAITS_BATCH_SIZE))
+  }
+  return Effect.forEach(batches, (models) => httpPostJson<{ models: OllamaModelTraitRow[] }>("/api/ollama/models", { models }).pipe(
+    Effect.map((response) => response.models ?? []),
+    Effect.orElseSucceed(() => []),
+    Effect.tap((rows) => Effect.sync(() => onBatch(rows))),
+  ), { discard: true })
+}
+
 const startOllamaRaw = (): Effect.Effect<
   { _tag: "started" } | { _tag: "not-installed"; message: string } | { _tag: "error"; message: string },
   AppError
 > =>
   Effect.tryPromise({
-    try: async () => {
-      const res = await fetch("/api/ollama/start", { method: "POST" })
+    try: async (signal) => {
+      const res = await fetch("/api/ollama/start", { method: "POST", signal })
       const data = (await res.json().catch(() => ({}))) as {
         message?: string
       }

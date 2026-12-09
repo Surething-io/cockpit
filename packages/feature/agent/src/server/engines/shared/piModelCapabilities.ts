@@ -1,13 +1,14 @@
 // Audited service contracts. Numeric units follow each provider, not model-name heuristics.
 import type { ProviderModelConfig } from '@earendil-works/pi-coding-agent';
 import type { PiEngine } from '@cockpit/shared-utils';
-import type { PiThinkingLevel } from '../../../shared/piThinking';
+import type { PiThinkingLevel, PiThinkingOptions } from '../../../shared/piThinking';
 
 export type PiChatDefinition = Extract<ProviderModelConfig, { reasoning: boolean; maxTokens: number }>;
 export type PiModelOverride = Pick<PiChatDefinition, 'id' | 'contextWindow' | 'maxTokens' | 'input' | 'reasoning'> & Partial<PiChatDefinition>;
 type Compat = NonNullable<PiChatDefinition['compat']>;
 export interface PiModelCapabilities {
   contextWindow: number;
+  contextSource?: PiThinkingOptions['contextSource'];
   /** Documented maximum entitlement when the default is a lower subscription tier. */
   contextCeiling?: number;
   /** null means the service has not published an independent output maximum. */
@@ -16,6 +17,7 @@ export interface PiModelCapabilities {
   tools: boolean;
   thinking: 'optional' | 'required' | 'none';
   defaultThinking: PiThinkingLevel;
+  thinkingBoolean?: boolean;
   compat: Compat;
   thinkingLevelMap?: PiChatDefinition['thinkingLevelMap'];
   source: string;

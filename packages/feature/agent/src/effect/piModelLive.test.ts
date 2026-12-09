@@ -1,34 +1,79 @@
 import { createServer, type Server } from 'node:http';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Effect } from 'effect';
-import { beforeAll, afterAll, expect, it } from 'vitest';
+import { Cause, Effect } from 'effect';
+import { beforeAll, afterAll, expect, it, vi } from 'vitest';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
 import { PI_MODEL_CAPABILITIES } from '../server/engines/shared/piModelCapabilities';
 import type { PiAgentConfig } from './piAgentLive';
 let home: string, baseUrl: string, server: Server, runtime: ModelRuntime;
 let resolvePiModel: typeof import('./piModelLive').resolvePiModel;
+let readOllamaCatalogTraits: typeof import('./ollamaMetadata').readOllamaCatalogTraits;
 const oldHome = process.env.COCKPIT_HOME;
 const calls: string[] = [];
+const loads: unknown[] = [];
+let loadedQwenContext: number | undefined;
+let recordedProbe: { revision: string; window?: number; configuredWindow?: number; psFailed?: boolean; loadFailed?: boolean } | undefined;
+let onHangingLoad: ((response: import('node:http').ServerResponse) => void) | undefined;
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), 'pi-model-contracts-')); process.env.COCKPIT_HOME = home;
   await mkdir(join(home, 'pi'));
   ({ resolvePiModel } = await import('./piModelLive'));
+  ({ readOllamaCatalogTraits } = await import('./ollamaMetadata'));
   runtime = await ModelRuntime.create({ authPath: join(home, 'pi', 'auth.json'), modelsPath: null, refreshOnCreate: false });
   server = createServer(async (req, res) => {
     calls.push(req.url!);
+    const url = req.url?.replace(/^\/another-ollama(?=\/)/, '');
+    if (url === '/api/tags') {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ models: ['qwen', 'modern', 'legacy-cold'].map((name) => ({ name, size: 0, modified_at: '' })) }));
+      return;
+    }
     if (req.headers.authorization !== 'Bearer local-only') { res.writeHead(401); res.end(); return; }
     res.setHeader('content-type', 'application/json');
-    if (req.url === '/v1/models') {
+    if (url === '/v1/models') {
       res.end(JSON.stringify({ data: Object.keys(PI_MODEL_CAPABILITIES.kimi!).map((id) => ({ id, context_length: id === 'k3' ? 262144 : 1048576 })) })); return;
     }
-    if (req.url === '/api/show') {
+    if (url === '/api/show') {
       const chunks: Buffer[] = []; for await (const c of req) chunks.push(c);
       const { model } = JSON.parse(Buffer.concat(chunks).toString());
-      res.end(JSON.stringify({ capabilities: model === 'embedding' ? ['embedding'] : ['completion', 'tools', 'vision'], model_info: { 'test.context_length': 131072 } })); return;
+      res.end(JSON.stringify({ capabilities: model === 'embedding' ? ['embedding'] : ['completion', 'tools', 'vision'],
+        model_info: { 'general.architecture': 'test', 'test.context_length': model === 'legacy-cold' ? 32768 : 262144 },
+        ...(['modern', 'legacy-clamped', 'legacy-cold'].includes(model) && { parameters: 'num_ctx 65536' }),
+        ...(model === 'modern' && { serving_context_length: 32768 }),
+        ...(model === 'recorded-model' && {
+          modified_at: recordedProbe?.revision,
+          ...(recordedProbe?.configuredWindow && { parameters: `num_ctx ${recordedProbe.configuredWindow}` }),
+        }),
+        ...(['qwen', 'legacy-unavailable'].includes(model) && { thinking: { values: [false, 'low', 'medium', 'xhigh'], default: 'medium' } }),
+      })); return;
     }
-    if (req.url === '/api/ps') { res.end(JSON.stringify({ models: [{ name: 'local-model', context_length: 8192 }] })); return; }
+    if (url === '/api/ps') {
+      if (recordedProbe?.psFailed) { res.writeHead(503); res.end('{}'); return; }
+      res.end(JSON.stringify({ models: [{ name: 'local-model', context_length: 8192 },
+        { name: 'modern', context_length: 131072 }, { name: 'legacy-clamped', context_length: 32768 },
+        { name: 'legacy-unavailable', context_length: 262144 }, { name: 'slow-model', context_length: 32768 },
+        ...(loadedQwenContext ? [{ name: 'qwen:latest', context_length: loadedQwenContext }] : []),
+        ...(recordedProbe?.window ? [{ name: 'recorded-model:latest', context_length: recordedProbe.window }] : []),
+      ] })); return;
+    }
+    if (url === '/api/generate') {
+      const chunks: Buffer[] = []; for await (const c of req) chunks.push(c);
+      const body = JSON.parse(Buffer.concat(chunks).toString());
+      loads.push(body);
+      if (body.model === 'recorded-model' && recordedProbe?.loadFailed) {
+        res.writeHead(503); res.end('{}'); return;
+      }
+      if (body.model === 'hanging-model') { onHangingLoad?.(res); return; }
+      if (body.model === 'legacy-unavailable') {
+        res.writeHead(503); res.end(JSON.stringify({ error: 'backend could not allocate memory' })); return;
+      }
+      if (['qwen', 'local-model', 'legacy-clamped', 'legacy-cold', 'legacy-missing-runner', 'slow-model', 'small-model', 'recorded-model'].includes(body.model)) {
+        if (body.model === 'qwen') loadedQwenContext = 196608;
+        res.end(JSON.stringify({ done_reason: 'load' })); return;
+      }
+    }
     res.writeHead(404); res.end('{}');
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -73,6 +118,195 @@ it('uses effective Ollama runtime context rather than theoretical context, and r
   expect((await resolveModel('ollama', 'local-model')).definition).toMatchObject({ contextWindow: 8192, maxTokens: 4096, input: ['text', 'image'] });
   await expect(resolveModel('ollama', 'embedding')).rejects.toThrow();
   await expect(resolveModel('ollama', 'not-loaded')).rejects.toThrow();
+});
+it('uses the deployment default and advertised thinking levels over a stale Ollama model definition', async () => {
+  loadedQwenContext = 32768;
+  const result = await resolveModel('ollama', 'qwen', { modelDefinitions: {
+    qwen: { id: 'qwen', contextWindow: 32768, maxTokens: 8192, reasoning: true, input: ['text'] },
+  } });
+  expect(result.definition).toMatchObject({ contextWindow: 196608, maxTokens: 8192 });
+  expect(result.capabilities).toMatchObject({ contextSource: 'probe', defaultThinking: 'medium' });
+  expect(result.capabilities.thinkingLevelMap).toMatchObject({ medium: 'medium', xhigh: 'xhigh' });
+});
+it('uses the served context before a larger configured limit or a runner loaded with another override', async () => {
+  const count = calls.length;
+  const result = await resolveModel('ollama', 'modern', { modelDefinitions: {
+    modern: { id: 'modern', contextWindow: 131072, maxTokens: 32768, reasoning: false, input: ['text'] },
+  } });
+  expect(result.definition).toMatchObject({ contextWindow: 32768, maxTokens: 28672 });
+  expect(result.capabilities.contextSource).toBe('serving');
+  expect(calls.slice(count)).toEqual(['/api/show']);
+});
+
+it('uses an observation after a successful load and falls back to a configured budget when the runner is missing', async () => {
+  expect((await resolveModel('ollama', 'legacy-clamped')).definition.contextWindow).toBe(32768);
+  const cold = await resolveModel('ollama', 'legacy-cold');
+  expect(cold.definition.contextWindow).toBe(32768);
+  expect(cold.capabilities.contextSource).toBe('configured');
+});
+
+it('reads thinking without consulting someone else’s runner and only loads the model for a run', async () => {
+  loadedQwenContext = 131072;
+  const config = { engine: 'ollama', baseUrl, apiKey: 'local-only' } as const;
+  const count = calls.length;
+  const cold = await Effect.runPromise(resolvePiModel(runtime, config, 'qwen', 'read'));
+  expect(cold).toEqual({ thinkingOptions: expect.objectContaining({ defaultLevel: 'medium', levels: ['off', 'low', 'medium', 'xhigh'] }) });
+  expect(calls.slice(count)).toEqual(['/api/show']);
+  const run = await Effect.runPromise(resolvePiModel(runtime, config, 'qwen'));
+  expect(run).toMatchObject({ definition: { contextWindow: 196608 }, capabilities: { contextSource: 'probe' } });
+  expect(calls.slice(count + 1)).toEqual(['/api/show', '/api/generate', '/api/ps']);
+  expect(loads.at(-1)).toEqual({ model: 'qwen', stream: false });
+});
+
+it('keeps thinking available before loading and reports a load failure without reading a stale runner', async () => {
+  const config = { engine: 'ollama', baseUrl, apiKey: 'local-only' } as const;
+  const read = await Effect.runPromise(resolvePiModel(runtime, config, 'legacy-unavailable', 'read'));
+  expect(read).toMatchObject({ thinkingOptions: { defaultLevel: 'medium', contextWindow: undefined } });
+  const count = calls.length;
+  await expect(resolveModel('ollama', 'legacy-unavailable')).rejects.toThrow('Ollama could not load legacy-unavailable: HTTP 503: backend could not allocate memory');
+  expect(calls.slice(count)).toEqual(['/api/show', '/api/generate']);
+  await expect(resolveModel('ollama', 'legacy-missing-runner')).rejects.toThrow('effective num_ctx is unknown');
+});
+
+it('records a valid /api/ps observation and uses it to tighten the current declared context', async () => {
+  const name = 'recorded-model';
+  recordedProbe = { revision: 'model-1' };
+  try {
+    await expect(resolveModel('ollama', name)).rejects.toThrow('effective num_ctx is unknown');
+    recordedProbe.window = 32768;
+    expect((await resolveModel('ollama', name)).capabilities).toMatchObject({ contextWindow: 32768, contextSource: 'probe' });
+    const stored = await readFile(join(home, 'ollama', 'context-windows.json'), 'utf8');
+    expect(Object.values(JSON.parse(stored))).toContainEqual({ revision: 'model-1', contextWindow: 32768 });
+    expect(stored).not.toContain('local-only');
+
+    recordedProbe.configuredWindow = 131072;
+    recordedProbe.psFailed = true;
+    expect((await resolveModel('ollama', name)).capabilities).toMatchObject({ contextWindow: 32768, contextSource: 'recorded' });
+    recordedProbe.psFailed = false;
+    recordedProbe.window = 65536;
+    expect((await resolveModel('ollama', name)).capabilities).toMatchObject({ contextWindow: 65536, contextSource: 'probe' });
+    recordedProbe.window = undefined;
+    expect((await resolveModel('ollama', name)).capabilities).toMatchObject({ contextWindow: 65536, contextSource: 'recorded' });
+
+    const count = calls.length;
+    recordedProbe.loadFailed = true;
+    await expect(resolveModel('ollama', name)).rejects.toThrow('Ollama could not load recorded-model: HTTP 503');
+    expect(calls.slice(count)).toEqual(['/api/show', '/api/generate']);
+  } finally {
+    recordedProbe = undefined;
+  }
+});
+
+it('does not use a past probe as the deployment window when the same model is now served with a smaller window', async () => {
+  const name = 'recorded-model';
+  recordedProbe = { revision: 'unchanged-model', window: 131072 };
+  try {
+    expect((await resolveModel('ollama', name)).capabilities).toMatchObject({ contextWindow: 131072, contextSource: 'probe' });
+    recordedProbe.window = 8192;
+    recordedProbe.psFailed = true;
+    // With automatic context the new window can be invisible to both read APIs.
+    await expect(resolveModel('ollama', name)).rejects.toThrow('effective num_ctx is unknown');
+    recordedProbe.configuredWindow = 8192;
+    expect((await resolveModel('ollama', name)).capabilities).toMatchObject({ contextWindow: 8192, contextSource: 'configured' });
+  } finally {
+    recordedProbe = undefined;
+  }
+});
+
+it('does not reuse a recorded window for another endpoint or a replaced model tag', async () => {
+  const name = 'recorded-model';
+  recordedProbe = { revision: 'model-before-update', window: 32768, configuredWindow: 65536 };
+  try {
+    await resolveModel('ollama', name);
+    recordedProbe.window = undefined;
+    const otherUrl = baseUrl.replace(/\/v1$/, '/another-ollama/v1');
+    expect((await resolveModel('ollama', name, { baseUrl: otherUrl })).capabilities).toMatchObject({ contextWindow: 65536, contextSource: 'configured' });
+    recordedProbe.revision = 'model-after-update';
+    expect((await resolveModel('ollama', name)).capabilities).toMatchObject({ contextWindow: 65536, contextSource: 'configured' });
+  } finally {
+    recordedProbe = undefined;
+  }
+});
+
+it('allows a model load that would exceed the former 30-second cutoff', async () => {
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => ms === 30000
+    ? AbortSignal.abort(new DOMException('Simulated deadline exceeded', 'TimeoutError')) : timeout(ms));
+  try {
+    expect(await resolveModel('ollama', 'slow-model')).toMatchObject({ capabilities: { contextSource: 'probe', contextWindow: 32768 } });
+    expect(spy.mock.calls.some(([ms]) => ms > 31000)).toBe(true);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it.each(['timeout', 'cancel'] as const)('aborts an in-flight Ollama load on %s', async (reason) => {
+  const user = new AbortController();
+  const load = new AbortController();
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => ms > 31000 ? load.signal : timeout(ms));
+  try {
+    const started = new Promise<import('node:http').ServerResponse>((resolve) => { onHangingLoad = resolve; });
+    const config = { engine: 'ollama', baseUrl, apiKey: 'local-only' } as const;
+    const count = calls.length;
+    const pending = Effect.runPromiseExit(resolvePiModel(runtime, config, 'hanging-model'), { signal: user.signal });
+    const response = await started;
+    const closed = new Promise<void>((resolve) => response.once('close', resolve));
+    if (reason === 'cancel') user.abort();
+    else load.abort(new DOMException('Simulated deadline exceeded', 'TimeoutError'));
+    const exit = await pending;
+    await closed;
+    expect(exit._tag).toBe('Failure');
+    if (exit._tag === 'Failure') {
+      if (reason === 'timeout') expect(Cause.failureOption(exit.cause)).toMatchObject({
+        _tag: 'Some', value: { cause: { message: expect.stringContaining('Ollama timed out loading hanging-model') } },
+      });
+      else expect(Cause.isInterruptedOnly(exit.cause)).toBe(true);
+    }
+    expect(calls.slice(count)).toEqual(['/api/show', '/api/generate']);
+  } finally {
+    spy.mockRestore();
+    onHangingLoad = undefined;
+  }
+});
+
+it('shows only serving and configured windows in the catalog without loading any runner', async () => {
+  vi.stubEnv('OLLAMA_BASE_URL', baseUrl.replace(/\/v1$/, ''));
+  vi.stubEnv('OLLAMA_API_KEY', 'local-only');
+  try {
+    const count = calls.length;
+    const catalog = await Effect.runPromise(readOllamaCatalogTraits(['qwen', 'modern', 'legacy-cold']));
+    expect(catalog).toEqual([
+      { thinkingLevels: ['Off', 'low', 'medium', 'xhigh'] },
+      { contextWindow: 32768, contextSource: 'serving', thinkingLevels: ['Off'] },
+      { contextWindow: 32768, contextSource: 'configured', thinkingLevels: ['Off'] },
+    ]);
+    expect(calls.slice(count)).toEqual(['/api/show', '/api/show', '/api/show']);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it('serves model selection without metadata and enriches only a requested batch', async () => {
+  const { GET, POST } = await import('../server/api/ollama/models');
+  vi.stubEnv('OLLAMA_BASE_URL', baseUrl.replace(/\/v1$/, ''));
+  vi.stubEnv('OLLAMA_API_KEY', 'local-only');
+  try {
+    const endpoint = 'http://local/api/ollama/models';
+    const count = calls.length;
+    const listing = await GET(new Request(endpoint));
+    expect(listing.status).toBe(200);
+    const { models } = await listing.json();
+    expect(models.map((model: { name: string }) => model.name)).toEqual(['qwen', 'modern', 'legacy-cold']);
+    expect(calls.slice(count)).toEqual(['/api/tags']);
+    const enrich = (models: string[]) => POST(new Request(endpoint, { method: 'POST', body: JSON.stringify({ models }) }));
+    expect((await enrich(['a', 'b', 'c', 'd', 'e'])).status).toBe(400);
+    const metadata = await enrich(['legacy-cold']);
+    expect(await metadata.json()).toEqual({ models: [{ name: 'legacy-cold', contextWindow: 32768, contextSource: 'configured', thinkingLevels: ['Off'] }] });
+    expect(calls.slice(count + 1)).toEqual(['/api/show']);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 it('accepts complete native overrides, validates limits, and honors explicit output budgets', async () => {
   const model = { id: 'private-model', contextWindow: 262144, maxTokens: 65536, input: ['text'] as ['text'], reasoning: false };

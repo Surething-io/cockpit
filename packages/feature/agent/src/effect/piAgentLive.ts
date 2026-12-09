@@ -15,6 +15,7 @@ import type { PiModelOverride } from '../server/engines/shared/piModelCapabiliti
 import { resolvePiModel } from './piModelLive';
 import { makePiSubagentExtension } from './piSubagentLive';
 import { piThinkingOptions, resolvePiThinking } from './piThinkingLive';
+import { OLLAMA_RUN_CONTEXT_ENTRY, type OllamaRunContext } from '../shared/piThinking';
 
 export interface PiAgentConfig {
   engine: PiEngine;
@@ -61,7 +62,8 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
     if (ctx.sessionId && !existing) return yield* Effect.fail(new AgentError({ provider: config.engine, kind: 'session-not-found', cause: new Error('Pi session not found') }));
     const modelId = String(ctx.params.model);
     const startedAt = Date.now();
-    const { session } = yield* Effect.acquireRelease(sdk(async () => {
+    let recordContextOnRequest = false;
+    const { session, ollamaContext } = yield* Effect.acquireRelease(sdk(async () => {
       const { createAgentSession, createBashToolDefinition, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } = await import('@earendil-works/pi-coding-agent');
       const manager = existing ? await Effect.runPromise(openPiSessionForWrite(existing.path)) : SessionManager.create(cwd, getPiSessionsDir(cwd), { id: ctx.params.newSessionId ?? ctx.currentKey() });
       sessionManager = manager;
@@ -76,6 +78,10 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
       await runtime.setRuntimeApiKey(config.engine, config.apiKey);
       const model = runtime.getModel(config.engine, modelId);
       if (!model) throw new Error(`Pi model unavailable: ${config.engine}/${modelId}`);
+      const { contextSource } = resolved.capabilities;
+      const ollamaContext: OllamaRunContext | undefined = config.engine === 'ollama' && contextSource
+        ? { model: model.id, contextWindow: model.contextWindow, contextSource, startedAt }
+        : undefined;
       const previousThinking = manager.getBranch().findLast((entry) => entry.type === 'thinking_level_change');
       const thinkingLevel = resolvePiThinking(await piThinkingOptions(model, resolved.capabilities), ctx.params.piThinkingLevel,
         previousThinking?.type === 'thinking_level_change' ? previousThinking.thinkingLevel : undefined);
@@ -89,6 +95,12 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
         extensionFactories: [subagents, (pi) => {
           if (ctx.params.noHistory) pi.on('context', (event) => ({ messages: event.messages.filter((m) => m.role === 'system' || m.timestamp >= startedAt) }));
           if (config.engine === 'ollama') pi.on('before_provider_request', (event) => {
+            // The user message is already journaled, so this stays with its turn
+            // when a session is forked or edited. Native custom entries stay out of prompts.
+            if (recordContextOnRequest && ollamaContext) {
+              pi.appendEntry(OLLAMA_RUN_CONTEXT_ENTRY, { model: ollamaContext.model, contextWindow: ollamaContext.contextWindow });
+              recordContextOnRequest = false;
+            }
             // Ollama endpoints may reject Pi's OpenAI null-content tool messages.
             // Normalize only the wire payload; native history remains unchanged.
             const payload = event.payload as { messages?: Array<{ content?: unknown }> } | null;
@@ -111,11 +123,11 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
       // The SDK only records initial thinking metadata on resume when it is missing.
       const recordedThinking = manager.getBranch().findLast((entry) => entry.type === 'thinking_level_change');
       if (recordedThinking?.type !== 'thinking_level_change' || recordedThinking.thinkingLevel !== created.session.thinkingLevel) manager.appendThinkingLevelChange(created.session.thinkingLevel);
-      return created;
+      return { session: created.session, ollamaContext };
     }), ({ session }) => Effect.sync(() => session.dispose()));
     yield* sdk(() => session.bindExtensions({}));
     ctx.rekey(session.sessionManager.getSessionId());
-    ctx.emit({ type: 'system', subtype: 'init', session_id: session.sessionManager.getSessionId() });
+    ctx.emit({ type: 'system', subtype: 'init', session_id: session.sessionManager.getSessionId(), ...(ollamaContext && { ollamaContext }) });
     let currentInputId: string | undefined;
     let awaitingIdentity: { inputId: string; message: unknown } | undefined;
     const bindPersistedInput = () => {
@@ -156,6 +168,7 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
       }
       // Cockpit owns the only input queue. Each prompt starts against an idle Pi
       // session, including inputs accepted while Pi was emitting agent_settled.
+      recordContextOnRequest = !!ollamaContext;
       currentInputId = input.inputId;
       if (input.inputId) ctx.emit({ type: 'system', subtype: 'input_started', inputId: input.inputId });
       yield* sdk(() => session.prompt(input.text ?? '', { images: piImages(input.images) })).pipe(Effect.ensuring(Effect.sync(bindPersistedInput)));

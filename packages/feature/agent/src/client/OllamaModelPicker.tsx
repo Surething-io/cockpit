@@ -14,23 +14,19 @@ import {
   useKeepMenuInViewport,
 } from './engineAccents';
 import {
+  loadOllamaModelTraits,
   loadOllamaModelsWithAutoStart,
   loadOllamaConfig,
   saveOllamaConfig,
   type OllamaConfigInfo,
+  type OllamaModelInfo,
 } from './effect/agentClient';
-
-interface OllamaModel {
-  name: string;
-  size: number;
-  modified_at: string;
-  family?: string;
-  parameter_size?: string;
-}
+import { formatContextWindow } from '../shared/piThinking';
 
 interface OllamaModelPickerProps {
   currentModel?: string;
   onModelChange: (model: string) => void;
+  onConnectionChange?: () => void;
 }
 
 /** Format bytes to human-readable size */
@@ -46,9 +42,9 @@ function sourceHint(source: OllamaConfigInfo['baseUrlSource']): string | null {
   return null;
 }
 
-export function OllamaModelPicker({ currentModel, onModelChange }: OllamaModelPickerProps) {
+export function OllamaModelPicker({ currentModel, onModelChange, onConnectionChange }: OllamaModelPickerProps) {
   const [open, setOpen] = useState(false);
-  const [models, setModels] = useState<OllamaModel[]>([]);
+  const [models, setModels] = useState<readonly OllamaModelInfo[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -68,6 +64,7 @@ export function OllamaModelPicker({ currentModel, onModelChange }: OllamaModelPi
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const keyInputRef = useRef<HTMLInputElement>(null);
+  const modelsRequest = useRef<AbortController | null>(null);
   const [pos, setPos] = useState({ top: 0, left: 0 });
   useKeepMenuInViewport(menuRef, open, pos.left);
   const panelTarget = usePanelPortalTarget();
@@ -82,23 +79,41 @@ export function OllamaModelPicker({ currentModel, onModelChange }: OllamaModelPi
       }
     };
     document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
+    return () => {
+      document.removeEventListener('mousedown', handler);
+      modelsRequest.current?.abort();
+    };
   }, [open]);
 
   const fetchModels = useCallback(async () => {
+    modelsRequest.current?.abort();
+    const request = new AbortController();
+    modelsRequest.current = request;
+    const { signal } = request;
     setLoading(true);
+    setStarting(false);
     setError(null);
     const exit = await BrowserRuntime.runPromiseExit(
-      loadOllamaModelsWithAutoStart(() => setStarting(true))
+      loadOllamaModelsWithAutoStart(() => setStarting(true)), { signal }
     );
+    if (signal.aborted) return;
     setStarting(false);
+    setLoading(false);
     if (exit._tag === 'Failure') {
       setError('Connection error');
     } else {
       const result = exit.value;
       switch (result._tag) {
         case 'ok':
-          setModels(result.models as OllamaModel[]);
+          setModels(result.models);
+          void BrowserRuntime.runPromiseExit(loadOllamaModelTraits(result.models.map((model) => model.name), (rows) => {
+            if (!rows.length || signal.aborted) return;
+            const byName = new Map(rows.map(({ name, ...traits }) => [name, traits]));
+            setModels((current) => signal.aborted ? current : current.map((model) => {
+              const traits = byName.get(model.name);
+              return traits ? { ...model, ...traits } : model;
+            }));
+          }), { signal });
           break;
         case 'not-installed':
         case 'error':
@@ -110,7 +125,6 @@ export function OllamaModelPicker({ currentModel, onModelChange }: OllamaModelPi
           break;
       }
     }
-    setLoading(false);
   }, []);
 
   // Load the effective connection config; prefill the base URL input with it.
@@ -165,6 +179,7 @@ export function OllamaModelPicker({ currentModel, onModelChange }: OllamaModelPi
       setConfigError('Save failed');
     } else {
       applyConfig(exit.value);
+      onConnectionChange?.();
       await fetchModels();
     }
     setSavingConfig(false);
@@ -182,6 +197,8 @@ export function OllamaModelPicker({ currentModel, onModelChange }: OllamaModelPi
       setConfigError('Save failed');
     } else {
       applyConfig(exit.value);
+      onConnectionChange?.();
+      await fetchModels();
     }
     setSavingConfig(false);
   };
@@ -196,6 +213,8 @@ export function OllamaModelPicker({ currentModel, onModelChange }: OllamaModelPi
       setConfigError('Clear failed');
     } else {
       applyConfig(exit.value);
+      onConnectionChange?.();
+      await fetchModels();
     }
     setSavingConfig(false);
   };
@@ -340,18 +359,28 @@ export function OllamaModelPicker({ currentModel, onModelChange }: OllamaModelPi
         ) : (
           models.map((m) => {
             const selected = m.name === currentModel;
+            const context = m.contextWindow;
+            const levels = m.thinkingLevels?.map((level) => level.charAt(0).toUpperCase() + level.slice(1)).join(' · ');
             return (
               <button
                 key={m.name}
                 onClick={() => selectModel(m.name)}
-                className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs transition-colors ${
+                className={`grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2 px-3 py-1.5 text-left text-xs transition-colors ${
                   selected ? ENGINE_MENU_ROW_SELECTED : 'text-foreground hover:bg-hover'
                 }`}
               >
                 <EngineCheck selected={selected} />
-                <span className="truncate">{m.name.replace(/:latest$/, '')}</span>
-                <span className="ml-auto pl-2 text-muted-foreground flex-shrink-0">
-                  {m.parameter_size || formatSize(m.size)}
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="truncate">{m.name.replace(/:latest$/, '')}</span>
+                  {levels && <span className="text-[10px] text-muted-foreground" title="Thinking" data-testid="ollama-model-traits">{levels}</span>}
+                </span>
+                <span className="flex flex-col items-end gap-0.5 whitespace-nowrap text-muted-foreground tabular-nums">
+                  <span>{m.parameter_size || formatSize(m.size)}</span>
+                  {context !== undefined && <span className="text-[10px]"
+                    title={`${m.contextSource === 'configured' ? 'Configured context budget' : 'Ollama context window'}: ${context.toLocaleString('en-US')} tokens`}
+                    data-testid="ollama-model-context">
+                    {m.contextSource === 'configured' ? 'Configured: ' : ''}{formatContextWindow(context)}
+                  </span>}
                 </span>
               </button>
             );

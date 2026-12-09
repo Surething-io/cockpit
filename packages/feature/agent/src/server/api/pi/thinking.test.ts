@@ -1,4 +1,5 @@
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Effect } from 'effect';
@@ -9,12 +10,15 @@ import type { PiThinkingOptions } from '../../../shared/piThinking';
 // Keep configuration local while exercising the real resolver, route and native storage.
 vi.mock('../../../effect/piThinkingLive', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../../effect/piThinkingLive')>(),
-  loadPiEngineConfig: (engine: string) => Effect.succeed({ engine, baseUrl: 'http://127.0.0.1:1/v1', apiKey: 'test' }),
+  loadPiEngineConfig: (engine: string) => Effect.succeed({ engine, baseUrl: ollamaBaseUrl, apiKey: 'test' }),
 }));
 
 let home: string;
 let GET: typeof import('./thinking').GET;
 let offFile: string;
+let ollamaServer: Server;
+let ollamaBaseUrl: string;
+const ollamaPaths: string[] = [];
 const previousHome = process.env.COCKPIT_HOME;
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), 'cockpit-thinking-route-'));
@@ -32,12 +36,22 @@ beforeAll(async () => {
     manager.appendMessage({ role: 'user', content: 'Saved conversation', timestamp: Date.now() });
     if (id === 'off-session') offFile = manager.getSessionFile()!;
   }
+  ollamaServer = createServer((req, res) => {
+    ollamaPaths.push(req.url!);
+    req.resume();
+    res.end(JSON.stringify(req.url === '/api/show' ? { capabilities: ['completion', 'tools', 'thinking'] }
+      : req.url === '/api/ps' ? { models: [{ name: 'test-model', context_length: 131072 }] } : { done_reason: 'load' }));
+  });
+  await new Promise<void>((resolve) => ollamaServer.listen(0, '127.0.0.1', resolve));
+  const address = ollamaServer.address() as { port: number };
+  ollamaBaseUrl = `http://127.0.0.1:${address.port}/v1`;
   ({ GET } = await import('./thinking'));
 }, 30000);
 
 afterAll(async () => {
   const { AppRuntime } = await import('@cockpit/effect-runtime/server');
   await AppRuntime.dispose();
+  if (ollamaServer) await new Promise<void>((resolve) => ollamaServer.close(() => resolve()));
   if (home) await rm(home, { recursive: true, force: true });
   if (previousHome === undefined) delete process.env.COCKPIT_HOME;
   else process.env.COCKPIT_HOME = previousHome;
@@ -61,4 +75,13 @@ it('uses the new default for unsupported settings and keeps session/provider bou
   expect((await query('glm', 'glm-5.3', 'glm-off')).selectedLevel).toBe('high');
   expect((await query('deepseek', 'deepseek-v4-pro', 'missing-session')).selectedLevel).toBe('high');
   expect((await query('glm', 'glm-5.2', 'max-session')).selectedLevel).toBe('high');
+});
+
+it('treats the former preload query as read-only and keeps thinking available without a window', async () => {
+  const response = await GET(new Request('http://local/api/pi/thinking?engine=ollama&model=test-model&preload=1'));
+  expect(response.status).toBe(200);
+  const options: PiThinkingOptions = await response.json();
+  expect(options.levels).toEqual(['off', 'high']);
+  expect(options.contextWindow).toBeUndefined();
+  expect(ollamaPaths).toEqual(['/api/show']);
 });

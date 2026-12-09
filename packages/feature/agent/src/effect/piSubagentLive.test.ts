@@ -26,6 +26,7 @@ beforeAll(async () => {
 
   runtime = await ModelRuntime.create({ authPath: join(home, 'pi', 'auth.json'), modelsPath: null, refreshOnCreate: false });
   server = createServer(async (req, res) => {
+    if (req.url === '/api/show') { res.writeHead(404); res.end(); return; }
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks).toString());

@@ -173,9 +173,11 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
   const codexModel = config.codexModel ?? DEFAULT_CODEX_MODEL;
   const codexReasoningEffort = resolveCodexReasoningEffortForModel(codexModel, config.codexReasoningEffort);
   const grokModel = config.grokModel ?? (loadedEngine === 'grok' ? loadedModel ?? undefined : undefined);
+  // Sessions can have a native model before there is a saved picker entry.
+  const ollamaModel = config.ollamaModel ?? (loadedEngine === 'ollama' ? loadedModel ?? undefined : undefined);
   const engineModel =
     engine === 'kimi' ? config.kimiModel : engine === 'glm' ? config.glmModel : config.deepseekModel;
-  const piThinking = usePiThinking(engine, engine === 'ollama' ? config.ollamaModel : engineModel, cwd, sessionId, engineHasKey);
+  const piThinking = usePiThinking(engine, engine === 'ollama' ? ollamaModel : engineModel, cwd, liveSessionId, engineHasKey);
   const effectiveConfig = useMemo<MobileRunConfig>(() => ({
     ...config,
     claudeModel,
@@ -183,7 +185,8 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
     codexModel,
     codexReasoningEffort,
     grokModel,
-  }), [config, claudeModel, claudeEffort, codexModel, codexReasoningEffort, grokModel]);
+    ollamaModel,
+  }), [config, claudeModel, claudeEffort, codexModel, codexReasoningEffort, grokModel, ollamaModel]);
 
   // A picker changed something: apply it, and record it for the session once one exists
   // (a new chat's choices are written together when its id arrives, below).
@@ -220,9 +223,10 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
     cwd,
     engine,
     planMode: false,
-    ollamaModel: config.ollamaModel,
+    ollamaModel,
     engineModel,
     piThinkingLevel: piThinking.level,
+    onOllamaRunContext: piThinking.recordOllamaRunContext,
     claudeModel,
     claudeEffort,
     claudeFastMode: config.claudeFastMode,
@@ -258,6 +262,7 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
     onRunningChange: setLiveRunning,
     onLiveOutputTokens: setViewerLiveOutputTokens,
     onRunStartedAt: setViewerRunStartedAt,
+    onOllamaRunContext: piThinking.recordOllamaRunContext,
     onBackgroundTasks: (tasks) => setViewerBackgroundTasks(tasks.length ? tasks : NO_BG_TASKS),
     taskStore,
   });

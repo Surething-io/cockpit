@@ -1,16 +1,18 @@
 import { Effect } from 'effect';
 import { AppError } from '@cockpit/effect-core';
 import { isPiEngine } from '@cockpit/shared-utils';
+import type { SessionEntry } from '@earendil-works/pi-coding-agent';
 import { readPiEntries, piSelection } from '../../effect/piSessionLive';
 import { PI_MODEL_ALIASES, PI_MODEL_CAPABILITIES } from '../engines/shared/piModelCapabilities';
 import type { ContextCategoryId, ContextItem, ContextNote, ContextSnapshot } from '../../shared/contextSnapshot';
+import { OLLAMA_RUN_CONTEXT_ENTRY, sameOllamaModel } from '../../shared/piThinking';
 import { asNumber, asRecord, categorize, pushItem, textItem } from './contextShared';
 
 /**
  * Pi persists the model's context natively: system prompts are `role: system`
  * messages with named sections and `toolsAdded` schemas, and compaction is an
- * entry `buildSessionContext()` already resolves. So the active branch IS what
- * the next request sends; nothing has to be captured at run time.
+ * entry the SDK projection already resolves. Ollama's deployment-specific
+ * budget is captured separately as metadata on the native branch.
  */
 
 const ORDER: ContextCategoryId[] = ['system', 'memory', 'tools', 'skills', 'environment', 'summary', 'messages', 'tool_io', 'reasoning', 'other'];
@@ -61,7 +63,30 @@ function addSystem(buckets: Map<ContextCategoryId, ContextItem[]>, msg: Msg, ind
   }
 }
 
-export function piContextFromMessages(messages: Msg[], engine: string, model: string | undefined): Omit<ContextSnapshot, 'capturedAt'> & { capturedAt?: string } {
+function piUsageTotal(value: unknown): number {
+  const usage = asRecord(value);
+  // Same formula Pi's own footer uses: the whole prompt plus this reply.
+  return (asNumber(usage?.input) ?? 0) + (asNumber(usage?.cacheRead) ?? 0) + (asNumber(usage?.cacheWrite) ?? 0) + (asNumber(usage?.output) ?? 0);
+}
+
+function recordedOllamaWindow(branch: SessionEntry[], model: string, usageEntryId?: string): number | null {
+  // Match the run budget to the turn whose usage is displayed. The branch also
+  // retains metadata before the projection's compaction cutoff.
+  const end = usageEntryId === undefined ? branch.length : branch.findIndex((entry) => entry.id === usageEntryId);
+  for (let i = end - 1; i >= 0; i--) {
+    const entry = branch[i];
+    if (entry.type === 'model_change' || (entry.type === 'message' && entry.message.role === 'user')) break;
+    if (entry.type !== 'custom' || entry.customType !== OLLAMA_RUN_CONTEXT_ENTRY) continue;
+    const data = asRecord(entry.data);
+    const window = asNumber(data?.contextWindow);
+    if (typeof data?.model === 'string' && sameOllamaModel(data.model, model) &&
+        window !== undefined && Number.isSafeInteger(window) && window > 0) return window;
+    break;
+  }
+  return null;
+}
+
+export function piContextFromMessages(messages: Msg[], engine: string, model: string | undefined, contextWindow?: number | null): ContextSnapshot {
   const buckets = new Map<ContextCategoryId, ContextItem[]>();
   const notes: ContextNote[] = ['estimated_breakdown'];
   let systemIndex = 0;
@@ -89,11 +114,8 @@ export function piContextFromMessages(messages: Msg[], engine: string, model: st
             pushItem(buckets, 'tool_io', textItem(`${id}.c${j}`, `→ ${String(rec.name ?? 'tool')}`, JSON.stringify(rec.arguments ?? {}, null, 2), 'json'));
           }
         });
-        const usage = asRecord(msg.usage);
-        const input = asNumber(usage?.input);
-        // Same formula Pi's own footer uses: the whole prompt plus this reply.
         // Failed or aborted replies carry all-zero usage and say nothing about size.
-        const total = (input ?? 0) + (asNumber(usage?.cacheRead) ?? 0) + (asNumber(usage?.cacheWrite) ?? 0) + (asNumber(usage?.output) ?? 0);
+        const total = piUsageTotal(msg.usage);
         if (total > 0) {
           usedTokens = total;
           const ts = asNumber(msg.timestamp);
@@ -124,11 +146,11 @@ export function piContextFromMessages(messages: Msg[], engine: string, model: st
   });
 
   if (usedTokens === null) notes.push('usage_unknown');
-  const caps = isPiEngine(engine) && model
+  const caps = isPiEngine(engine) && engine !== 'ollama' && model
     ? PI_MODEL_CAPABILITIES[engine]?.[PI_MODEL_ALIASES[engine]?.[model] ?? model]
     : undefined;
   return {
-    engine, model, usedTokens, contextWindow: caps?.contextWindow ?? null, capturedAt,
+    engine, model, usedTokens, contextWindow: contextWindow ?? caps?.contextWindow ?? null, capturedAt,
     categories: categorize(buckets, ORDER),
     notes,
   };
@@ -136,14 +158,21 @@ export function piContextFromMessages(messages: Msg[], engine: string, model: st
 
 export const buildPiContext = (sessionPath: string): Effect.Effect<ContextSnapshot, AppError> => Effect.gen(function* () {
   const { entries, header } = yield* readPiEntries(sessionPath);
-  const messages = yield* Effect.tryPromise({
+  const { branch, projection } = yield* Effect.tryPromise({
     try: async () => {
       const { SessionManager } = await import('@earendil-works/pi-coding-agent');
       // In-memory: building context from a native file must never migrate it on disk.
-      return SessionManager.inMemory(header.cwd, undefined, entries).buildSessionContext().messages as unknown as Msg[];
+      const manager = SessionManager.inMemory(header.cwd, undefined, entries);
+      return { branch: manager.getBranch(), projection: manager.buildSessionProjection() };
     },
     catch: (cause) => new AppError({ message: `Cannot build Pi context for ${sessionPath}`, cause }),
   });
-  const { engine, model } = piSelection(entries.filter((entry) => entry.type !== 'session') as Parameters<typeof piSelection>[0]);
-  return piContextFromMessages(messages, engine, model);
+  const { engine, model } = piSelection(branch);
+  let contextWindow: number | null = null;
+  if (engine === 'ollama' && model) {
+    const usageEntry = projection.entries.findLast(({ messages }) => messages.some((message) =>
+      message.role === 'assistant' && piUsageTotal(message.usage) > 0));
+    contextWindow = recordedOllamaWindow(branch, model, usageEntry?.sourceEntry.id);
+  }
+  return piContextFromMessages(projection.messages as unknown as Msg[], engine, model, contextWindow);
 }).pipe(Effect.withSpan('agent.context.pi'));

@@ -69,6 +69,7 @@ interface UseChatStreamOptions {
   grokModel?: string;
   grokReasoningEffort?: string;
   piThinkingLevel?: import('../shared/piThinking').PiThinkingLevel;
+  onOllamaRunContext?: (sessionId: string, context: import('../shared/piThinking').OllamaRunContext) => void;
   onSessionId: (sid: string) => void;
   onFetchTitle: (sid: string) => void;
   /** Transfer message ownership before creating the originator's bubbles. */
@@ -138,7 +139,7 @@ function DrainingRun({ run, update, engine, onAccepted, onEnd, onDeleted, onSett
 export function useChatStream(
   messages: ChatMessage[],
   updateRunMessages: RunMessageUpdate,
-  { sessionId, cwd, engine, planMode, noHistory, ollamaModel, engineModel, piThinkingLevel, claudeModel, claudeEffort, claudeFastMode, claudeThinking, codexModel, codexReasoningEffort, grokModel, grokReasoningEffort, onSessionId, onFetchTitle, onSendStart, onRunEnd, onRunAccepted, onSendFailure, onInputRejected, onRecoveryDeleted, taskStore }: UseChatStreamOptions
+  { sessionId, cwd, engine, planMode, noHistory, ollamaModel, engineModel, piThinkingLevel, claudeModel, claudeEffort, claudeFastMode, claudeThinking, codexModel, codexReasoningEffort, grokModel, grokReasoningEffort, onSessionId, onFetchTitle, onSendStart, onRunEnd, onRunAccepted, onSendFailure, onInputRejected, onRecoveryDeleted, onOllamaRunContext, taskStore }: UseChatStreamOptions
 ): UseChatStreamReturn {
   // Each subscriber needs its own initial snapshot, including a sender/viewer handoff.
   const subscriptionId = useId();
@@ -326,6 +327,8 @@ export function useChatStream(
     }
     if (eventType === 'system' && event.subtype === 'init') {
       const newSessionId = event.session_id as string;
+      const { ollamaContext } = event as StreamEvent;
+      if (ollamaContext && typeof newSessionId === 'string') onOllamaRunContext?.(newSessionId, ollamaContext);
       const isFollowUpTurn = sawResultRef.current;
       expectedSession.current = newSessionId;
       onSessionId(newSessionId);
@@ -647,7 +650,7 @@ export function useChatStream(
       // Finalize the assistant bubble (resultText fallback + isStreaming off + toolCalls done)
       setMessages({ event: event as unknown as StreamEvent, engine, assistantId: messageId });
     }
-  }, [setMessages, flushStreamBuffer, onSessionId, onFetchTitle, cwd, engine]);
+  }, [setMessages, flushStreamBuffer, onSessionId, onFetchTitle, onOllamaRunContext, cwd, engine]);
 
   // #10 ws-converge: tail the active detached run over /ws/session-stream and feed every
   // event through the SAME handleStreamEvent the SSE path used — so token usage, title,

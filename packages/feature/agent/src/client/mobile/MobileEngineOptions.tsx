@@ -7,7 +7,7 @@ import { GrokModelTraitsPicker } from '../GrokModelTraitsPicker';
 import { OllamaModelPicker } from '../OllamaModelPicker';
 import { EngineConfigPicker } from '../EngineConfigPicker';
 import { PiThinkingPicker } from '../PiThinkingPicker';
-import type { PiThinkingLevel, PiThinkingOptions } from '../../shared/piThinking';
+import type { OllamaRunContext, PiThinkingLevel, PiThinkingOptions } from '../../shared/piThinking';
 import type { ChatEngine, ClaudeEffort, CodexReasoningEffort, EngineModelId } from '../types';
 import type { MobileRunConfig } from './mobileRunConfig';
 
@@ -27,8 +27,10 @@ interface MobileEngineOptionsProps {
   onHasKeyChange: (hasKey: boolean) => void;
   piThinking: {
     options?: PiThinkingOptions;
+    runContext?: OllamaRunContext;
     level?: PiThinkingLevel;
     onChange: (level: PiThinkingLevel) => void;
+    retry: () => void;
   };
 }
 
@@ -67,8 +69,9 @@ export function MobileEngineOptions({ engine, config, onChange, onHasKeyChange, 
   } else if (engine === 'ollama') {
     body = (
       <>
-        <OllamaModelPicker currentModel={config.ollamaModel} onModelChange={(ollamaModel) => onChange({ ollamaModel })} />
-        <PiThinkingPicker {...piThinking} />
+        <OllamaModelPicker currentModel={config.ollamaModel} onModelChange={(ollamaModel) => onChange({ ollamaModel })}
+          onConnectionChange={piThinking.retry} />
+        <PiThinkingPicker {...piThinking} showContext />
       </>
     );
   } else if (apiKeyEngine) {

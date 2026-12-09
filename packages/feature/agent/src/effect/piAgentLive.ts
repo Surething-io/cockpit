@@ -2,7 +2,7 @@
 import { Effect, Option } from 'effect';
 import { join } from 'node:path';
 import { existsSync, writeFileSync } from 'node:fs';
-import type { SessionManager, ToolDefinition } from '@earendil-works/pi-coding-agent';
+import type { AgentSession, SessionManager, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { AgentError } from '@cockpit/effect-core';
 import type { ImageContent } from '@earendil-works/pi-ai';
 import { getPiSessionsDir, PI_AGENT_DIR, sanitizedSpawnEnv, type PiEngine } from '@cockpit/shared-utils';
@@ -14,6 +14,7 @@ import { openPiSessionForWrite } from './piSessionWriteLive';
 import type { PiModelOverride } from '../server/engines/shared/piModelCapabilities';
 import { resolvePiModel } from './piModelLive';
 import { makePiSubagentExtension } from './piSubagentLive';
+import { summarizeInContext } from './piInContextCompaction';
 import { piThinkingOptions, resolvePiThinking } from './piThinkingLive';
 import { OLLAMA_RUN_CONTEXT_ENTRY, type OllamaRunContext } from '../shared/piThinking';
 
@@ -86,6 +87,8 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
       const thinkingLevel = resolvePiThinking(await piThinkingOptions(model, resolved.capabilities), ctx.params.piThinkingLevel,
         previousThinking?.type === 'thinking_level_change' ? previousThinking.thinkingLevel : undefined);
       if (ctx.images?.length && !model.input.includes('image')) throw new Error(`Model ${modelId} does not support images`);
+      // Bound once the session exists; compaction only runs after that.
+      const live: { session?: AgentSession } = {};
       const settings = SettingsManager.inMemory({ compaction: { enabled: ctx.params.noHistory !== true }, retry: { enabled: true, maxRetries: 2 } });
       const subagents = await Effect.runPromise(makePiSubagentExtension(config, runtime, modelId, ctx.signal, manager.getSessionId(), manager.getSessionFile()!, resolved));
       const resources = new DefaultResourceLoader({
@@ -94,6 +97,15 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
         appendSystemPrompt: ["Reply in the user's language. End completed tasks with a concise response.", 'Prefer the subagent tool for independent Pi work so results and native child history are managed.'],
         extensionFactories: [subagents, (pi) => {
           if (ctx.params.noHistory) pi.on('context', (event) => ({ messages: event.messages.filter((m) => m.role === 'system' || m.timestamp >= startedAt) }));
+          // Local reasoning models keep their conclusions in replayed thinking, which
+          // Pi's own summary drops; summarize in context instead (see piInContextCompaction).
+          if (config.engine === 'ollama') pi.on('session_before_compact', async (event) => {
+            if (!live.session) return undefined;
+            // Pi swallows extension errors (no listener is bound), so record why it falls back.
+            const compaction = await summarizeInContext(live.session, event).catch((error: unknown) =>
+              Effect.runPromise(Effect.logWarning(`In-context compaction failed; Pi compacts instead: ${error instanceof Error ? error.message : String(error)}`).pipe(Effect.as(undefined))));
+            return compaction ? { compaction } : undefined;
+          });
           if (config.engine === 'ollama') pi.on('before_provider_request', (event) => {
             // The user message is already journaled, so this stays with its turn
             // when a session is forked or edited. Native custom entries stay out of prompts.
@@ -119,6 +131,7 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
         customTools: [createBashToolDefinition(cwd, { spawnHook: (spawn) => ({ ...spawn, env: sanitizedSpawnEnv({ COCKPIT_RUN_ID: manager.getSessionId(), COCKPIT_CWD: cwd }, spawn.env) }) }) as unknown as ToolDefinition],
       });
       if (selection && (selection.provider !== model.provider || selection.modelId !== model.id)) await created.session.setModel(model);
+      live.session = created.session;
       created.session.setThinkingLevel(thinkingLevel);
       // The SDK only records initial thinking metadata on resume when it is missing.
       const recordedThinking = manager.getBranch().findLast((entry) => entry.type === 'thinking_level_change');

@@ -26,7 +26,10 @@ beforeAll(async () => {
   process.env.COCKPIT_ROOT = process.cwd();
   await mkdir(join(home, 'pi'), { recursive: true });
   const ids = ['test-model', 'other-model', 'parent-model', 'first-model', 'second-model', 'k3'];
-  const models = ids.map((id) => ({ id, contextWindow: 1000000, maxTokens: 32768, input: ['text'], reasoning: id === 'k3' }));
+  const models = [...ids.map((id) => ({ id, contextWindow: 1000000, maxTokens: 32768, input: ['text'], reasoning: id === 'k3' })),
+    // Small enough for two tool rounds to cross Pi's compaction threshold (window - 16384), large
+    // enough that pi-ai's own estimate still leaves the in-context summary its minimum budget.
+    { id: 'compact-model', contextWindow: 40960, maxTokens: 8192, input: ['text'], reasoning: true, thinkingLevelMap: { off: 'none', medium: 'medium' } }];
   await writeFile(join(home, 'pi', 'models.json'), JSON.stringify({ providers: Object.fromEntries(['ollama', 'deepseek', 'kimi', 'glm'].map((p) => [p, { api: 'openai-completions', baseUrl: 'http://127.0.0.1:1/v1', models }])) }));
 
   ({ runPiAgent } = await import('./piAgentLive'));
@@ -50,6 +53,42 @@ beforeAll(async () => {
     send({ role: 'assistant' });
     if (text.includes('truncate-parent')) { send({ content: 'Partial parent answer' }); send({}, 'length'); res.write('data: [DONE]\n\n'); res.end(); return; }
     if (text.includes('hang-stream')) { send({ content: 'waiting' }); return; }
+    const finish = (promptTokens: number) => {
+      res.write(`data: ${JSON.stringify({ id: 'test', object: 'chat.completion.chunk', model: body.model, choices: [], usage: { prompt_tokens: promptTokens, completion_tokens: 2, total_tokens: promptTokens + 2 } })}\n\n`);
+      res.write('data: [DONE]\n\n'); res.end();
+    };
+    const lastText = JSON.stringify(body.messages.at(-1)?.content ?? '');
+    if (lastText.includes('Context limit reached')) {
+      // The in-context summary request: answer with text, or with a tool call to force Pi's fallback.
+      if (text.includes('compact-fallback')) {
+        send({ tool_calls: [{ index: 0, id: 'summary-tool', type: 'function', function: { name: 'bash', arguments: '{"command":"true"}' } }] }); send({}, 'tool_calls');
+      } else {
+        // Like Qwen: the full summary, then a tool call for its next step anyway.
+        send({ content: 'IN-CONTEXT SUMMARY: the parser at a.ts:10 is fine.' });
+        send({ tool_calls: [{ index: 0, id: 'after-summary', type: 'function', function: { name: 'bash', arguments: '{"command":"true"}' } }] });
+        send({}, 'tool_calls');
+      }
+      return finish(10);
+    }
+    // Reasoning models get their instructions as `developer` rather than `system`.
+    if (body.messages.some((m: { role: string; content: unknown }) => (m.role === 'system' || m.role === 'developer') && JSON.stringify(m.content).includes('context summarization assistant'))) {
+      send({ content: 'DEFAULT SUMMARY' }); send({}, 'stop');
+      return finish(10);
+    }
+    if (text.includes('compact-me') || text.includes('compact-fallback')) {
+      // Pi checks its threshold before the next model request, and only compacts once more than
+      // keepRecentTokens (20K) is on the branch. Pi's bash tool keeps ~50KB (~12.5K tokens) of
+      // output, so two rounds put the context past the 40960 - 16384 threshold while leaving
+      // room for the in-context summary.
+      const rounds = body.messages.filter((m: { role: string }) => m.role === 'tool').length;
+      if (rounds < 2 && !text.includes('IN-CONTEXT SUMMARY') && !text.includes('DEFAULT SUMMARY')) {
+        send({ tool_calls: [{ index: 0, id: `compact-call-${rounds}`, type: 'function', function: { name: 'bash', arguments: JSON.stringify({ command: "head -c 60000 /dev/zero | tr '\\0' a" }) } }] });
+        send({}, 'tool_calls');
+        return finish(rounds === 0 ? 10 : 14600);
+      }
+      send({ content: 'Done.' }); send({}, 'stop');
+      return finish(100);
+    }
     if (text.includes('think-only')) { send({ reasoning: 'Looping thought. Looping thought.' }); send({}, 'stop'); res.write('data: [DONE]\n\n'); res.end(); return; }
     if (text.includes('parent-repeat-six')) {
       const rounds = body.messages.filter((m: { role: string }) => m.role === 'tool').length;
@@ -304,6 +343,42 @@ describe('embedded Pi runtime', () => {
     expect(request?.max_tokens).toBe(32768);
     expect(run.events.some((e) => e.type === 'result')).toBe(true);
   });
+
+  it('compacts an Ollama session in context: same request prefix, summary prompt appended, result journaled', async () => {
+    const run = context('in-context-compaction', 'compact-me');
+    run.ctx.params.model = 'compact-model';
+    run.ctx.params.piThinkingLevel = 'medium';
+    const start = requests.length;
+    await Effect.runPromise(runPiAgent(run.ctx, { engine: 'ollama', baseUrl, apiKey: 'test' }));
+    const sent = requests.slice(start);
+    const turn = sent.find((r) => !JSON.stringify(r.messages.at(-1)?.content ?? '').includes('Context limit reached'))!;
+    const summary = sent.find((r) => JSON.stringify(r.messages.at(-1)?.content ?? '').includes('Context limit reached'));
+    expect(summary).toBeDefined();
+    // Byte-identical prefix is what lets Ollama reuse the cached prompt.
+    expect(summary!.messages.slice(0, turn.messages.length)).toEqual(turn.messages);
+    expect((summary as { tools?: unknown }).tools).toEqual((turn as { tools?: unknown }).tools);
+    // The session thinks at medium; the summary must not, or reasoning eats its output budget.
+    expect((turn as { reasoning_effort?: string }).reasoning_effort).toBe('medium');
+    expect((summary as { reasoning_effort?: string }).reasoning_effort).toBe('none');
+    // The word limit follows the budget the request really carries, after pi-ai's own clamp.
+    const words = Number(/at most (\d+) words/.exec(JSON.stringify(summary!.messages.at(-1)?.content))?.[1]);
+    const budget = summary!.max_tokens ?? summary!.max_completion_tokens;
+    expect(budget).toBeGreaterThanOrEqual(4096);
+    expect(words).toBe(Math.round(budget! * 0.5));
+    expect(sent.some((r) => r.messages.some((m) => (m.role === 'system' || m.role === 'developer') && JSON.stringify(m.content).includes('context summarization assistant')))).toBe(false);
+    const file = (await Effect.runPromise(sessions.findPiSession(home, 'in-context-compaction')))!;
+    const compaction = SessionManager.open(file.path).getBranch().find((e) => e.type === 'compaction');
+    expect(compaction?.type === 'compaction' && compaction.summary).toContain('IN-CONTEXT SUMMARY');
+  }, 30000);
+
+  it('falls back to Pi compaction when the in-context summary has no text', async () => {
+    const run = context('in-context-fallback', 'compact-fallback');
+    run.ctx.params.model = 'compact-model';
+    await Effect.runPromise(runPiAgent(run.ctx, { engine: 'ollama', baseUrl, apiKey: 'test' }));
+    const file = (await Effect.runPromise(sessions.findPiSession(home, 'in-context-fallback')))!;
+    const compaction = SessionManager.open(file.path).getBranch().find((e) => e.type === 'compaction');
+    expect(compaction?.type === 'compaction' && compaction.summary).toContain('DEFAULT SUMMARY');
+  }, 30000);
 
   it('does not report a reply with neither an answer nor a tool call as success', async () => {
     const run = context('thinking-only-reply', 'think-only');

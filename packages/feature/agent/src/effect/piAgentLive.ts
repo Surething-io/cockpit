@@ -14,7 +14,9 @@ import { openPiSessionForWrite } from './piSessionWriteLive';
 import type { PiModelOverride } from '../server/engines/shared/piModelCapabilities';
 import { resolvePiModel } from './piModelLive';
 import { makePiSubagentExtension } from './piSubagentLive';
-import { summarizeInContext } from './piInContextCompaction';
+import { compactionReserveTokens, summarizeInContext } from './piInContextCompaction';
+import { makeFailureLoopGuard } from './piFailureLoopGuard';
+import { sessionEnvironment, WORKING_RULES } from './piWorkingRules';
 import { piThinkingOptions, resolvePiThinking } from './piThinkingLive';
 import { OLLAMA_RUN_CONTEXT_ENTRY, type OllamaRunContext } from '../shared/piThinking';
 
@@ -64,6 +66,8 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
     const modelId = String(ctx.params.model);
     const startedAt = Date.now();
     let recordContextOnRequest = false;
+    // One per run: a failure repeated across turns is still the same loop.
+    const loopGuard = makeFailureLoopGuard();
     const { session, ollamaContext } = yield* Effect.acquireRelease(sdk(async () => {
       const { createAgentSession, createBashToolDefinition, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } = await import('@earendil-works/pi-coding-agent');
       const manager = existing ? await Effect.runPromise(openPiSessionForWrite(existing.path)) : SessionManager.create(cwd, getPiSessionsDir(cwd), { id: ctx.params.newSessionId ?? ctx.currentKey() });
@@ -89,13 +93,31 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
       if (ctx.images?.length && !model.input.includes('image')) throw new Error(`Model ${modelId} does not support images`);
       // Bound once the session exists; compaction only runs after that.
       const live: { session?: AgentSession } = {};
-      const settings = SettingsManager.inMemory({ compaction: { enabled: ctx.params.noHistory !== true }, retry: { enabled: true, maxRetries: 2 } });
+      const settings = SettingsManager.inMemory({
+        compaction: {
+          enabled: ctx.params.noHistory !== true,
+          // Leave the in-context summary room to fit (see compactionReserveTokens).
+          ...(config.engine === 'ollama' && { reserveTokens: compactionReserveTokens(model.contextWindow) }),
+        },
+        retry: { enabled: true, maxRetries: 2 },
+      });
       const subagents = await Effect.runPromise(makePiSubagentExtension(config, runtime, modelId, ctx.signal, manager.getSessionId(), manager.getSessionFile()!, resolved));
       const resources = new DefaultResourceLoader({
         cwd, agentDir: PI_AGENT_DIR, settingsManager: settings,
         noExtensions: true, noPromptTemplates: true, noThemes: true,
-        appendSystemPrompt: ["Reply in the user's language. End completed tasks with a concise response.", 'Prefer the subagent tool for independent Pi work so results and native child history are managed.'],
+        appendSystemPrompt: [
+          "Reply in the user's language. End completed tasks with a concise response.",
+          'Prefer the subagent tool for independent Pi work so results and native child history are managed.',
+          WORKING_RULES,
+          await sessionEnvironment(cwd),
+        ],
         extensionFactories: [subagents, (pi) => {
+          // Calls a tool makes on its own (parentToolCallId) belong to that tool, not to the model's loop.
+          pi.on('tool_result', (event) => {
+            if (event.parentToolCallId) return;
+            loopGuard.onResult(event.toolName, event.isError, event.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n'));
+          });
+          pi.on('tool_call', (event) => (event.parentToolCallId ? undefined : loopGuard.onCall()));
           if (ctx.params.noHistory) pi.on('context', (event) => ({ messages: event.messages.filter((m) => m.role === 'system' || m.timestamp >= startedAt) }));
           // Local reasoning models keep their conclusions in replayed thinking, which
           // Pi's own summary drops; summarize in context instead (see piInContextCompaction).
@@ -128,7 +150,9 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
         thinkingLevel,
         tools: ['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls', 'subagent'],
         // The SDK erases tool schema generics at its registry boundary.
-        customTools: [createBashToolDefinition(cwd, { spawnHook: (spawn) => ({ ...spawn, env: sanitizedSpawnEnv({ COCKPIT_RUN_ID: manager.getSessionId(), COCKPIT_CWD: cwd }, spawn.env) }) }) as unknown as ToolDefinition],
+        // promptGuidelines cleared: Pi's only bash guideline points the model at PI_* variables,
+        // which Cockpit's sanitized shell does not carry.
+        customTools: [{ ...createBashToolDefinition(cwd, { spawnHook: (spawn) => ({ ...spawn, env: sanitizedSpawnEnv({ COCKPIT_RUN_ID: manager.getSessionId(), COCKPIT_CWD: cwd }, spawn.env) }) }), promptGuidelines: [] } as unknown as ToolDefinition],
       });
       if (selection && (selection.provider !== model.provider || selection.modelId !== model.id)) await created.session.setModel(model);
       live.session = created.session;
@@ -187,6 +211,10 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
       yield* sdk(() => session.prompt(input.text ?? '', { images: piImages(input.images) })).pipe(Effect.ensuring(Effect.sync(bindPersistedInput)));
       yield* sdk(() => session.waitForIdle());
       if (ctx.signal.aborted) return;
+      const loop = loopGuard.stoppedOn();
+      if (loop) {
+        return yield* Effect.fail(new AgentError({ provider: config.engine, kind: 'protocol', cause: new Error(`Pi run stopped: the same tool failure kept repeating (${loop}). Partial output is retained in history.`) }));
+      }
       // Pi may omit a failed recovery from model context. Read the native journal,
       // otherwise a final length stop disappears and this run reports success.
       const entry = session.sessionManager.getBranch().findLast((e) => e.type === 'message' && e.message.role === 'assistant');

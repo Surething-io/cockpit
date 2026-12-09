@@ -56,6 +56,21 @@ Do NOT call any tools. Reply with the summary text only, at most ${words} words,
 8. Next step — the immediate next action, only if it follows directly from the user's latest request; quote the latest messages that show where the work stopped.`;
 }
 
+/**
+ * Room Pi keeps free below the window before it compacts (its default is 16384).
+ *
+ * The in-context summary has to fit in that room next to the live context, and the
+ * room shrinks twice before the request is sent: the turn that crosses the threshold
+ * lands on top of it (about 7K tokens in real Ollama sessions), and pi-ai then holds
+ * back 4096 more against its own character-based estimate. At 16384 a large window
+ * crossed the threshold with too little left, and the summary fell back to Pi's. A
+ * sixth of the window, between Pi's default and 32768, leaves a full summary budget on
+ * large windows and keeps small ones at the default instead of compacting every turn.
+ */
+export function compactionReserveTokens(contextWindow: number): number {
+  return Math.min(32768, Math.max(16384, Math.round(contextWindow / 6)));
+}
+
 /** Output budget for the summary, or undefined when it cannot fit beside the current context. */
 export function summaryOutputBudget(contextWindow: number, contextTokens: number): number | undefined {
   const room = contextWindow - contextTokens - SUMMARY_PROMPT_TOKENS;

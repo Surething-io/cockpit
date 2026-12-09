@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
-import { fileLists, summaryOutputBudget, summaryPrompt, summaryText } from './piInContextCompaction';
+import { compactionReserveTokens, fileLists, summaryOutputBudget, summaryPrompt, summaryText } from './piInContextCompaction';
 
 const reply = (content: AssistantMessage['content'], stopReason: AssistantMessage['stopReason'] = 'stop') =>
   ({ role: 'assistant', content, stopReason } as AssistantMessage);
@@ -41,4 +41,17 @@ describe('in-context compaction helpers', () => {
     expect(prompt).toContain('carry its items over first');
     expect(prompt).toContain('Do NOT call any tools');
   });
+
+  it('reserves a sixth of the window for compaction, between Pi\'s default and 32768', () => {
+    expect(compactionReserveTokens(196608)).toBe(32768);
+    expect(compactionReserveTokens(131072)).toBe(21845);
+    expect(compactionReserveTokens(98304)).toBe(16384);
+    expect(compactionReserveTokens(32768)).toBe(16384);
+    expect(compactionReserveTokens(1_000_000)).toBe(32768);
+    // The point of the reserve: after a ~7K-token turn lands past the threshold and pi-ai
+    // holds back 4096 more, a 196K window still has the full minimum summary budget.
+    const window = 196608; const crossed = window - compactionReserveTokens(window) + 7000;
+    expect(summaryOutputBudget(window, crossed + 4096)).toBeGreaterThanOrEqual(16384);
+  });
 });
+

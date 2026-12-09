@@ -89,6 +89,13 @@ beforeAll(async () => {
       send({ content: 'Done.' }); send({}, 'stop');
       return finish(100);
     }
+    if (text.includes('loop-forever')) {
+      // A model that keeps calling the same failing command, whatever the result says.
+      const calls = body.messages.filter((m: { role: string }) => m.role === 'tool').length;
+      send({ tool_calls: [{ index: 0, id: `loop-${calls}`, type: 'function', function: { name: 'bash', arguments: JSON.stringify({ command: `cat /nonexistent-bench-file-${calls}` }) } }] });
+      send({}, 'tool_calls');
+      return finish(10);
+    }
     if (text.includes('think-only')) { send({ reasoning: 'Looping thought. Looping thought.' }); send({}, 'stop'); res.write('data: [DONE]\n\n'); res.end(); return; }
     if (text.includes('parent-repeat-six')) {
       const rounds = body.messages.filter((m: { role: string }) => m.role === 'tool').length;
@@ -378,6 +385,22 @@ describe('embedded Pi runtime', () => {
     const file = (await Effect.runPromise(sessions.findPiSession(home, 'in-context-fallback')))!;
     const compaction = SessionManager.open(file.path).getBranch().find((e) => e.type === 'compaction');
     expect(compaction?.type === 'compaction' && compaction.summary).toContain('DEFAULT SUMMARY');
+  }, 30000);
+
+  it('refuses a call after three identical failures, and ends a run that keeps repeating them', async () => {
+    const run = context('failure-loop', 'loop-forever');
+    const start = requests.length;
+    await expect(Effect.runPromise(runPiAgent(run.ctx, { engine: 'ollama', baseUrl, apiKey: 'test' }).pipe(Effect.mapError((e) => e.cause)))).rejects.toThrow('kept repeating');
+    const sent = requests.slice(start);
+    const results = sent.at(-1)!.messages.filter((m) => m.role === 'tool').map((m) => JSON.stringify(m.content));
+    // Three runs of three real failures, a refusal after the first two; the third refusal ends the run.
+    expect(results.filter((r) => r.startsWith('"cat:'))).toHaveLength(9);
+    expect(results.filter((r) => r.includes('Not run: the last 3 tool calls failed the same way'))).toHaveLength(2);
+    // The system prompt carries Cockpit's working rules and environment, not Pi's PI_* hint.
+    const system = JSON.stringify(sent[0].messages.filter((m) => m.role === 'system' || m.role === 'developer'));
+    expect(system).toContain('How to work:');
+    expect(system).toContain('Environment:');
+    expect(system).not.toContain('PI_*');
   }, 30000);
 
   it('does not report a reply with neither an answer nor a tool call as success', async () => {

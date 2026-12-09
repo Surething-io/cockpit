@@ -205,7 +205,10 @@ const resolveWithIntent = (runtime: ModelRuntime, config: PiAgentConfig, id: str
       headers: explicit?.headers ?? native?.headers,
       promptCache: explicit?.promptCache ?? native?.promptCache,
       cost: explicit?.cost ?? native?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      ...(config.engine === 'kimi' || config.temperature === null ? {} : { samplingParams: { temperature: config.temperature ?? 0, ...explicit?.samplingParams } }),
+      // Ollama ships each model's sampling in its Modelfile; overriding it with greedy
+      // decoding sends thinking models (Qwen3, R1 distills) into endless repetition.
+      // An explicit definition's samplingParams still reach the request via `...explicit`.
+      ...(config.engine === 'kimi' || config.engine === 'ollama' || config.temperature === null ? {} : { samplingParams: { temperature: config.temperature ?? 0, ...explicit?.samplingParams } }),
     };
     return { definition, capabilities: caps, providerHeaders: provider?.headers };
   }, catch: (cause) => new AgentError({ provider: config.engine, kind: 'protocol', cause }),

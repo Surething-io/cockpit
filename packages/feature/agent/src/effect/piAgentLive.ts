@@ -181,6 +181,11 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
       if (last && last.stopReason !== 'stop') {
         return yield* Effect.fail(new AgentError({ provider: config.engine, kind: 'protocol', cause: new Error(last.errorMessage ?? `Pi response incomplete (stopReason=${last.stopReason}).${session.sessionManager.getBranch().some((e) => e.type === 'context_edit' && e.targetId === entry?.id && e.replacement === null) ? ' Pi excluded this response from subsequent model context.' : ''} Partial output is retained in history.`) }));
       }
+      // A clean stop that carries only thinking (e.g. a model looping in its reasoning
+      // until the server cuts it) is not an answer either; report it instead of success.
+      if (last && !last.content.some((block) => (block.type === 'text' && block.text.trim()) || block.type === 'toolCall')) {
+        return yield* Effect.fail(new AgentError({ provider: config.engine, kind: 'protocol', cause: new Error(`Pi response ended with no answer (stopReason=${last.stopReason}, ${last.usage.output} output tokens). Partial output is retained in history.`) }));
+      }
       yield* inputs.complete;
       next = yield* inputs.next;
     }

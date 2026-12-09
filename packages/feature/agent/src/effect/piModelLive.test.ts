@@ -128,6 +128,15 @@ it('uses the deployment default and advertised thinking levels over a stale Olla
   expect(result.capabilities).toMatchObject({ contextSource: 'probe', defaultThinking: 'medium' });
   expect(result.capabilities.thinkingLevelMap).toMatchObject({ medium: 'medium', xhigh: 'xhigh' });
 });
+it('leaves Ollama sampling to the deployed Modelfile unless the model definition overrides it', async () => {
+  // Greedy decoding sends thinking models into endless repetition; the Modelfile carries the author's sampling.
+  expect((await resolveModel('ollama', 'local-model')).definition).not.toHaveProperty('samplingParams');
+  const explicit = await resolveModel('ollama', 'qwen', { modelDefinitions: {
+    qwen: { id: 'qwen', contextWindow: 32768, maxTokens: 8192, reasoning: true, input: ['text'], samplingParams: { temperature: 0.6 } },
+  } });
+  expect(explicit.definition.samplingParams).toEqual({ temperature: 0.6 });
+  expect((await resolveModel('deepseek', 'deepseek-flash')).definition.samplingParams).toEqual({ temperature: 0 });
+});
 it('uses the served context before a larger configured limit or a runner loaded with another override', async () => {
   const count = calls.length;
   const result = await resolveModel('ollama', 'modern', { modelDefinitions: {

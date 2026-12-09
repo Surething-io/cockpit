@@ -50,6 +50,7 @@ beforeAll(async () => {
     send({ role: 'assistant' });
     if (text.includes('truncate-parent')) { send({ content: 'Partial parent answer' }); send({}, 'length'); res.write('data: [DONE]\n\n'); res.end(); return; }
     if (text.includes('hang-stream')) { send({ content: 'waiting' }); return; }
+    if (text.includes('think-only')) { send({ reasoning: 'Looping thought. Looping thought.' }); send({}, 'stop'); res.write('data: [DONE]\n\n'); res.end(); return; }
     if (text.includes('parent-repeat-six')) {
       const rounds = body.messages.filter((m: { role: string }) => m.role === 'tool').length;
       if (rounds < 6) {
@@ -302,6 +303,12 @@ describe('embedded Pi runtime', () => {
     const request = requests.findLast((r) => r.model === 'deepseek-v4-flash');
     expect(request?.max_tokens).toBe(32768);
     expect(run.events.some((e) => e.type === 'result')).toBe(true);
+  });
+
+  it('does not report a reply with neither an answer nor a tool call as success', async () => {
+    const run = context('thinking-only-reply', 'think-only');
+    await expect(Effect.runPromise(runPiAgent(run.ctx, { engine: 'ollama', baseUrl, apiKey: 'test' }).pipe(Effect.mapError((e) => e.cause)))).rejects.toThrow('no answer');
+    expect(run.events.some((e) => e.type === 'result')).toBe(false);
   });
 
   it('does not report a truncated native reply as success and preserves its partial output through clone/cut', async () => {

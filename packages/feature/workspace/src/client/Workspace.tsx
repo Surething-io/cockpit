@@ -20,7 +20,7 @@ import { fetchProjects, saveProjects as saveProjectsEffect } from './effect/proj
 import { touchRecentSession } from './effect/stateClient';
 import { buildProjectUrl, type InitialProjectTarget } from './projectUrl';
 import { recentSessionToTouch } from './recentNavigationPolicy';
-import { useGlobalSessionsRelay } from './globalSessionsRelay';
+import { resetSessionListScope, useGlobalSessionsRelay } from './globalSessionsRelay';
 
 interface WorkspaceProps {
   initialCwd?: string;
@@ -496,10 +496,13 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Select project
+  // Select project — only the sidebar's project row calls this (session badges,
+  // lists and links go through handleSwitchProject / OPEN_PROJECT), so it is the
+  // explicit "switch to this project" gesture: the session column returns to it.
   const handleSelectProject = useCallback((index: number) => {
     const selectedProject = projects[index];
     if (!selectedProject) return;
+    resetSessionListScope();
     if (index !== activeIndex) {
       touchBeforeGlobalNavigation(
         selectedProject.cwd,

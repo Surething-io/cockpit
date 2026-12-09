@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { useLocalChoice, useWebSocket } from '@cockpit/shared-ui';
+import { useLocalChoice, useWebSocket, writeLocalChoice } from '@cockpit/shared-ui';
 import { MOBILE_GLOBAL_STATE_FEED_URL, loadRecentSessions, type GlobalSession, type RecentSessionInfo } from '@cockpit/feature-agent';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
@@ -37,6 +37,12 @@ export const TAB_LIST_SCOPE = 'cockpit:tab-list-scope';
 
 export function useSessionListScope(): [SessionListScope, (scope: SessionListScope) => void] {
   return useLocalChoice(TAB_LIST_SCOPE, SESSION_LIST_SCOPES, 'project');
+}
+
+/** Back to this project's tabs — picking a project in the sidebar means "work in
+ *  this project", so its own tabs are what the column should show. */
+export function resetSessionListScope(): void {
+  writeLocalChoice(TAB_LIST_SCOPE, 'project');
 }
 
 const SNAPSHOT = 'GLOBAL_SESSIONS';

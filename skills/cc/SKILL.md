@@ -26,6 +26,7 @@ Examples below use `cockpit`; only swap in `cockpit-dev` when one of the two dev
 | `browser <id> <action>` | Drive a tab or bubble |
 | `terminal <id> [<action>]` | Read-only observation of a terminal ring buffer |
 | `codegraph <subcmd>` | Project code graph (search/symbols/callers/callees/impact/file/coedit/related/affected) |
+| `secret "<prompt>"` | Ask the user for a password / code in the chat; prints it to stdout |
 | `update` | Upgrade to latest npm version |
 
 ## Typical usage pattern
@@ -124,6 +125,24 @@ it. It is NOT a reason to retry.
 Two things to know about bubbles: they only work for projects that are open in
 a Cockpit window, and **previewing a local `.html` runs it with full shell
 access** — treat `cockpit browser open ./some.html` as executing that file.
+
+## Asking the user for a password or code
+
+A command that needs a password, passphrase or one-time code (remote `sudo`,
+`ssh`, a 2FA prompt) cannot be answered from your shell, and the user must not
+paste it into the chat. Ask for it with `cockpit secret`: the user gets an input
+card in this session's chat (desktop and phone), and the value comes back on
+stdout. Pipe it straight into the command that needs it:
+
+```bash
+cockpit secret "sudo password for build-host" | ssh build-host 'sudo -S -p "" systemctl restart nginx'
+cockpit secret "sudo password" | sudo -S -p "" true
+```
+
+Never capture it (`x=$(cockpit secret …)`, `| tee`, a file): that puts the value
+in the transcript. The card shows the user your full command line so they can
+decline a call that does. Exit 1 means declined, expired, or the run ended — ask
+the user, do not retry in a loop.
 
 ## Getting detailed usage
 

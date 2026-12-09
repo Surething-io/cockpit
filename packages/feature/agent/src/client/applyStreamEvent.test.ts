@@ -418,3 +418,28 @@ describe('applyStreamEvent keeps the engine outcome of a tool call (decision-mod
     expect(silent[0].toolCalls?.[0]).not.toHaveProperty('exitCode');
   });
 });
+
+describe('secret request cards', () => {
+  const request: StreamEvent = { type: 'system', subtype: 'secret_request', secretId: 's1', prompt: 'sudo password', command: 'ssh build-host sudo -S true' };
+  it('adds one pending card to the current bubble, idempotently', () => {
+    const out = reduce(seed(), [request, request]);
+    expect(out[0].secretRequests).toEqual([{ id: 's1', prompt: 'sudo password', command: 'ssh build-host sudo -S true', status: 'pending' }]);
+  });
+  it('expires a still-pending card when the run ends, as a replaying viewer sees it', () => {
+    // The run's withdrawal frame is dropped once it stops running, so only the request replays.
+    const replayed = reduce(seed(), [request]);
+    const settled = settleRunningTasks(replayed);
+    expect(settled[0].secretRequests?.[0].status).toBe('expired');
+    const answered = applyStreamEvent(replayed, { type: 'system', subtype: 'secret_resolved', secretId: 's1', outcome: 'submitted' }, { assistantId: ID });
+    expect(settleRunningTasks(answered)[0].secretRequests?.[0].status).toBe('submitted');
+    expect(settleRunningTasks(settled)).toBe(settled);
+  });
+  it('settles the card wherever it lives, and leaves unrelated rows untouched', () => {
+    const older: ChatMessage = { ...reduce(seed(), [request])[0], id: 'older' };
+    const rows: ChatMessage[] = [older, { id: ID, role: 'assistant', content: '' }];
+    const out = applyStreamEvent(rows, { type: 'system', subtype: 'secret_resolved', secretId: 's1', outcome: 'submitted' }, { assistantId: ID });
+    expect(out[0].secretRequests?.[0].status).toBe('submitted');
+    expect(out[1]).toBe(rows[1]);
+    expect(applyStreamEvent(rows, { type: 'system', subtype: 'secret_resolved', secretId: 'other', outcome: 'cancelled' }, { assistantId: ID })).toBe(rows);
+  });
+});

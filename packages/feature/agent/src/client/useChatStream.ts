@@ -577,6 +577,12 @@ export function useChatStream(
       setMessages({ event: event as unknown as StreamEvent, engine, assistantId: messageId });
     }
 
+    // `cockpit secret` asking for / settling a value → input card on the current bubble.
+    if (eventType === 'system' && (event.subtype === 'secret_request' || event.subtype === 'secret_resolved')) {
+      setMessages({ event: event as unknown as StreamEvent, engine, assistantId: messageId });
+      return;
+    }
+
     if (eventType === 'tool_progress') {
       setMessages({ event: event as unknown as StreamEvent, engine, assistantId: messageId });
       return;

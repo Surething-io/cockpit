@@ -40,6 +40,7 @@ Commands:
   terminal <id> <action>         Control terminal bubbles
   codegraph <subcmd> [...]       Query the project code graph (search/callers/affected/...)
   connection list [--cwd …]      List all bubbles (term + browser) with user-set titles
+  secret "<prompt>"              Ask the user for a password/code in the chat (agent runs)
   update                         Update to latest version
   app install|update|uninstall   Manage the desktop app (macOS / Windows)
 
@@ -116,6 +117,13 @@ if (process.argv[2] === 'terminal') {
   await flushAndExit(0);
 }
 
+if (process.argv[2] === 'secret') {
+  process.argv.splice(2, 1);
+  // Exits on its own error paths; falls through here after printing the value.
+  await import('./cock-secret.mjs');
+  await flushAndExit(0);
+}
+
 if (process.argv[2] === 'codegraph') {
   process.argv.splice(2, 1);
   const mod = await import('./cock-codegraph.mjs');
@@ -177,7 +185,7 @@ if (SERVICE_COMMANDS.has(process.argv[2])) {
   await flushAndExit(code);
 }
 
-const knownCommands = new Set(['browser', 'terminal', 'update', 'help', 'codegraph', 'connection', 'app']);
+const knownCommands = new Set(['browser', 'terminal', 'update', 'help', 'codegraph', 'connection', 'app', 'secret']);
 const arg = process.argv[2];
 let projectDir = null;
 

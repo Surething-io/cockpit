@@ -1,5 +1,5 @@
 import { appendTextPart, appendToolPart, joinAssistantText } from '../shared/assistantText';
-import type { ChatMessage, MessageImage, ToolCallInfo, ToolCallTask } from './types';
+import type { ChatMessage, MessageImage, SecretRequest, ToolCallInfo, ToolCallTask } from './types';
 
 // Single engine-agnostic stream→messages reducer (#10 line 1).
 //
@@ -52,6 +52,11 @@ export interface StreamEvent {
   /** Pi budget reported on an Ollama system.init frame. */
   ollamaContext?: import('../shared/piThinking').OllamaRunContext;
   previous_session_id?: string;
+  /** system/secret_request | secret_resolved — see server/secretRequests.ts. */
+  secretId?: string;
+  prompt?: string;
+  command?: string;
+  outcome?: 'submitted' | 'cancelled' | 'expired';
   // system/task_notification fields (SDKTaskNotificationMessage) — a background task reporting back.
   task_id?: string;
   status?: 'completed' | 'failed' | 'stopped';
@@ -182,17 +187,29 @@ function applyTaskEvent(messages: ChatMessage[], ev: StreamEvent): ChatMessage[]
  * transcript that will never grow again, until the page is reloaded. Together with the disk
  * parsers refusing to reconstruct `running` (see TaskStatus), it makes `running` mean what it
  * says: a live claim by a process that is still alive.
+ *
+ * The same holds for `cockpit secret` cards: the request is withdrawn when its run ends, but the
+ * `secret_resolved` frame saying so is dropped once the run is no longer running
+ * (sessionRunHub.appendRun). A viewer replaying that run would otherwise show a live form whose
+ * submit can only 404.
  */
 export function settleRunningTasks(messages: ChatMessage[]): ChatMessage[] {
   let hit = false;
   const out = messages.map((m) => {
-    if (!m.toolCalls?.some((tc) => tc.task?.status === 'running')) return m;
+    const runningTask = m.toolCalls?.some((tc) => tc.task?.status === 'running');
+    const pendingSecret = m.secretRequests?.some((r) => r.status === 'pending');
+    if (!runningTask && !pendingSecret) return m;
     hit = true;
     return {
       ...m,
-      toolCalls: m.toolCalls.map((tc) =>
-        tc.task?.status === 'running' ? { ...tc, task: { ...tc.task, status: 'unknown' as const } } : tc
-      ),
+      ...(runningTask && {
+        toolCalls: m.toolCalls!.map((tc) =>
+          tc.task?.status === 'running' ? { ...tc, task: { ...tc.task, status: 'unknown' as const } } : tc
+        ),
+      }),
+      ...(pendingSecret && {
+        secretRequests: m.secretRequests!.map((r) => (r.status === 'pending' ? { ...r, status: 'expired' as const } : r)),
+      }),
     };
   });
   return hit ? out : messages;
@@ -226,6 +243,29 @@ export function applyStreamEvent(
   if (ev.type === 'system' && ev.subtype === 'input_binding' && ev.inputId && ev.sourceId) {
     return messages.map((message) => message.role === 'user' && message.liveInputId === ev.inputId
       ? { ...message, sourceId: ev.sourceId } : message);
+  }
+
+  // An agent asked the user for a value → an input card on this turn's bubble.
+  if (ev.type === 'system' && ev.subtype === 'secret_request' && ev.secretId && ev.prompt) {
+    const request: SecretRequest = { id: ev.secretId, prompt: ev.prompt, ...(ev.command ? { command: ev.command } : {}), status: 'pending' };
+    let hit = false;
+    const out = messages.map((m) => {
+      if (m.id !== assistantId || m.secretRequests?.some((r) => r.id === request.id)) return m;
+      hit = true;
+      return { ...m, secretRequests: [...(m.secretRequests ?? []), request] };
+    });
+    return hit ? out : messages;
+  }
+  // Settled wherever the card is now: a mid-turn send may have opened a newer bubble.
+  if (ev.type === 'system' && ev.subtype === 'secret_resolved' && ev.secretId && ev.outcome) {
+    const { secretId, outcome } = ev;
+    let hit = false;
+    const out = messages.map((m) => {
+      if (!m.secretRequests?.some((r) => r.id === secretId && r.status !== outcome)) return m;
+      hit = true;
+      return { ...m, secretRequests: m.secretRequests.map((r) => (r.id === secretId ? { ...r, status: outcome } : r)) };
+    });
+    return hit ? out : messages;
   }
 
   // A spawned task reporting on itself → settle the row that launched it, not this bubble.

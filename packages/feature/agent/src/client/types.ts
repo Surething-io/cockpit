@@ -49,6 +49,15 @@ export type { ToolCallTask, TaskStatus };
 import type { ImageMediaType, ImageInfo, MessageImage } from '@cockpit/shared-utils';
 export type { ImageMediaType, ImageInfo, MessageImage };
 
+/** One `cockpit secret` request shown as an input card (see server/secretRequests.ts). */
+export interface SecretRequest {
+  id: string;
+  prompt: string;
+  /** The shell command line that asked; the value goes to its stdout. */
+  command?: string;
+  status: 'pending' | 'submitted' | 'cancelled' | 'expired';
+}
+
 export interface ChatMessage {
   sourceId?: string;
   sourceTaskId?: string;
@@ -78,6 +87,9 @@ export interface ChatMessage {
   // `detail` is the full raw text (e.g. the complete <task-notification> block) —
   // shown in a modal when the one-line bar is clicked. `content` stays the summary.
   systemEvent?: { kind: 'task-notification' | 'meta'; status?: string; detail?: string };
+  /** Live only: values the running agent asked the user for (`cockpit secret`). Carries the
+   *  prompt and outcome, never the value; gone once the transcript replaces the live bubble. */
+  secretRequests?: SecretRequest[];
   // #bg ephemeral ownership: which run created this LIVE `auto-*` bubble. The snapshot
   // replay is scoped to the current run, so the reconnect filter must only drop the current
   // run's own live bubbles — matching on this stops it from wiping a PRIOR run's continuation

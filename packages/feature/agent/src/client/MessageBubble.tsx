@@ -19,6 +19,7 @@ import { parseSessionLink, splitSessionLinks } from '@cockpit/shared-utils/sessi
 import { openSessionLink } from './openSessionLink';
 import { MarkdownRenderer, SessionLinkChip } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
+import { SecretRequestCard } from './SecretRequestCard';
 import { Cause, Option } from 'effect';
 import { MdPreviewModal } from './MdPreviewModal';
 import { TextPreviewModal } from './TextPreviewModal';
@@ -1237,6 +1238,11 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
               </div>
             </div>
           )}
+
+          {/* `cockpit secret` requests from this turn — inline input cards */}
+          {message.secretRequests?.map((request) => (
+            <SecretRequestCard key={request.id} request={request} />
+          ))}
 
           {/* Previewable document list */}
           {docFiles.length > 0 && (

@@ -65,6 +65,10 @@ const httpPostJson = <A>(
 export const stopChat = (body: { sessionId?: string | null; runId?: string }): Effect.Effect<{ ok: boolean }, AppError> =>
   httpPostJson('/api/chat/stop', body)
 
+/** Answer a `cockpit secret` request: a value to submit, or null to decline. */
+export const answerSecretRequest = (secretId: string, value: string | null): Effect.Effect<{ ok: boolean }, AppError> =>
+  httpPostJson('/api/secret/answer', value === null ? { secretId, cancel: true } : { secretId, value })
+
 const httpPutJson = <A>(
   url: string,
   body: unknown

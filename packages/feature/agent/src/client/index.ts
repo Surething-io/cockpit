@@ -38,6 +38,7 @@ export { MobileApp } from './mobile/MobileApp';
 export { PinnedSessionsPanel } from './PinnedSessionsPanel';
 export { ScheduledTasksPanel } from './ScheduledTasksPanel';
 export { GlobalSessionMonitor, type GlobalSession } from './GlobalSessionMonitor';
+export { MOBILE_GLOBAL_STATE_FEED_URL } from './globalStateFeed';
 export { SessionNumberBadge, badgeStatus } from './SessionNumberBadge';
 // Session-board parts reused by the Bots board (feature-workspace): its
 // "sessions" tab lists the runs a Bot dispatched, with the same rows + preview.
@@ -111,3 +112,4 @@ export { loadSessionTitles } from './effect/sessionTitlesClient';
 export { markSessionRead, updateSessionStatus, markScheduledTasksReadBySession, matchesReadSession, normalizeCodexSessionId } from './effect/sessionReadClient';
 export { acceptSessionTitles } from './sessionTitleState';
 export type { SessionTitleChange } from '../shared/sessionTitle';
+export { buildPullRequestRows, type PullRequestRow, type PullRequestLink } from './RecentPullRequestsPane';

@@ -49,3 +49,27 @@ export function useLocalFlag(key: string): [boolean, (value: boolean) => void] {
   const set = useCallback((next: boolean) => writeLocalFlag(key, next), [key]);
   return [value, set];
 }
+
+/**
+ * The same browser-local preference, for a pick among a few named options
+ * (a segmented control) rather than on/off. Same subscription, so every reader
+ * of a key — in this document and in other project iframes — stays in step.
+ * A missing or unknown stored value reads as `fallback`.
+ */
+export function readLocalChoice<T extends string>(key: string, choices: readonly T[], fallback: T): T {
+  const raw = Effect.runSync(Effect.try(() => window.localStorage.getItem(key)).pipe(Effect.orElseSucceed(() => null)));
+  return (choices as readonly string[]).includes(raw ?? '') ? (raw as T) : fallback;
+}
+
+export function writeLocalChoice(key: string, value: string): void {
+  Effect.runSync(Effect.try(() => window.localStorage.setItem(key, value)).pipe(Effect.orElseSucceed(() => undefined)));
+  readers.get(key)?.forEach((notify) => notify());
+}
+
+/** [value, set]. `fallback` on the server and during hydration; the stored value after. */
+export function useLocalChoice<T extends string>(key: string, choices: readonly T[], fallback: T): [T, (value: T) => void] {
+  const subscribe = useCallback((notify: () => void) => subscribeLocalFlag(key, notify), [key]);
+  const value = useSyncExternalStore(subscribe, () => readLocalChoice(key, choices, fallback), () => fallback);
+  const set = useCallback((next: T) => writeLocalChoice(key, next), [key]);
+  return [value, set];
+}

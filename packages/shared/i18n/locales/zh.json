@@ -1355,6 +1355,9 @@
     "notSelected": "(未选择)"
   },
   "tabBar": {
+    "scopeProject": "项目",
+    "scopeGlobal": "全局",
+    "scopePr": "PR",
     "closeTab": "关闭会话",
     "closeAll": "关闭所有会话",
     "collapseList": "收起会话列表",

@@ -7,7 +7,9 @@
  * The desktop takes the default (top 20, plus running/unread). The mobile list (/m)
  * wants everything retained (the server keeps at most 100), and the title bridge on
  * that page follows it, so the page stays on one socket and titles of rows 21–100
- * update live too.
+ * update live too. The desktop workspace asks for the same full list while the
+ * session column shows a cross-project scope — one socket in the workspace
+ * window, relayed to the project iframes (feature-workspace globalSessionsRelay.ts).
  */
 export const GLOBAL_STATE_FEED_URL = '/ws/global-state';
 export const MOBILE_GLOBAL_STATE_FEED_URL = '/ws/global-state?limit=100';

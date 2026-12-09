@@ -63,6 +63,13 @@ export interface OpenProjectPayload {
    * Explorer panel to front, so it is mutually exclusive with `switchToAgent`.
    */
   readonly file?: string
+  /**
+   * Skip the "return point" touch on the session being left. Set by the session
+   * column's cross-project lists: browsing them is not leaving a work context,
+   * and the touch re-sorted the list under the cursor (the row just left jumped
+   * to the top).
+   */
+  readonly keepRecency?: boolean
 }
 
 export interface SessionCompletePayload {
@@ -102,6 +109,11 @@ export const Topics = {
     "screenshot-prepare"
   ),
   ScreenshotDone: defineTopic<Record<string, never>>("screenshot-done"),
+  /** Project iframe asks the workspace for the last relayed global-sessions
+   *  snapshot (feature-workspace globalSessionsRelay.ts). */
+  GlobalSessionsRequest: defineTopic<Record<string, never>>(
+    "global-sessions-request"
+  ),
 } as const
 
 export type TopicId = (typeof Topics)[keyof typeof Topics]["id"]

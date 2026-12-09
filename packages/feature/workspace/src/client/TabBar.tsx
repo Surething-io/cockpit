@@ -5,9 +5,12 @@ import React, { useState, useRef, useEffect, useCallback, useLayoutEffect } from
 import { TabInfo } from './useTabState';
 import { SessionNumberChip, sessionNumberRing, sessionNumberWash, type SessionNumberStatus } from '@cockpit/shared-ui';
 import { SessionTitle, COLUMN_HEADER_ROW, EngineBadge, EngineIcon, ENGINE_IDS, ENGINE_LABELS, ScheduleTaskPopover, type EngineAccentId, type ScheduleTaskParams } from '@cockpit/feature-agent';
-import { Portal, usePanelPortalTarget, useLocalFlag } from '@cockpit/shared-ui';
+import { Portal, usePanelPortalTarget, useLocalFlag, usePageVisible } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
 import { AlarmClock, BrushCleaning, History, PanelLeftClose, PanelLeftOpen, Plus, Star } from 'lucide-react';
+import { GlobalSessionList } from './GlobalSessionList';
+import { PullRequestSessionList } from './PullRequestSessionList';
+import { SESSION_LIST_SCOPES, useGlobalSessions, useSessionListScope, type SessionListScope } from './globalSessionsRelay';
 
 // ============================================
 // Session number: circular shape pairs with the project number while keeping
@@ -225,6 +228,64 @@ const COLLAPSED_WIDTH = 44;
 /** Browser-local: whether the column is folded to its number rail. */
 const TAB_LIST_COLLAPSED = 'cockpit:tab-list-collapsed';
 
+/** Cross-project scope body — split out so the relayed snapshot is only listened to while shown. */
+function CrossProjectScope({ scope, currentCwd, activeSessionId, collapsed, onCount }: { scope: 'global' | 'pr'; currentCwd?: string; activeSessionId?: string; collapsed: boolean; onCount: (n: number) => void }) {
+  const { sessions, numbers, pullRequestSessions } = useGlobalSessions();
+  const count = scope === 'pr'
+    ? new Set(pullRequestSessions.flatMap((s) => (s.pullRequests ?? []).map((pr) => pr.url))).size
+    : sessions.length;
+  useEffect(() => { onCount(count); }, [count, onCount]);
+  // Each project iframe has its own copy of this list, with its own scroll.
+  // Opening a row in another project lands on that iframe's copy, usually
+  // still scrolled to the top — bring the row being viewed into sight, once
+  // the frame is actually shown (a hidden frame has no layout to scroll).
+  const rootRef = useRef<HTMLDivElement>(null);
+  const visible = usePageVisible();
+  const hasRows = count > 0;
+  useEffect(() => {
+    if (!visible || !hasRows) return;
+    rootRef.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' });
+  }, [visible, hasRows, currentCwd, activeSessionId, scope]);
+  return (
+    <div ref={rootRef} className="space-y-0.5">
+      {scope === 'pr'
+        ? <PullRequestSessionList pullRequestSessions={pullRequestSessions} liveSessions={sessions} numbers={numbers} currentCwd={currentCwd} activeSessionId={activeSessionId} collapsed={collapsed} />
+        : <GlobalSessionList sessions={sessions} numbers={numbers} currentCwd={currentCwd} activeSessionId={activeSessionId} collapsed={collapsed} />}
+    </div>
+  );
+}
+
+const SCOPE_LABEL_KEYS: Record<SessionListScope, string> = {
+  project: 'tabBar.scopeProject',
+  global: 'tabBar.scopeGlobal',
+  pr: 'tabBar.scopePr',
+};
+
+/** Scope switch (this project's tabs / every project's sessions / their PRs) that doubles as the column title. */
+function ScopeSwitch({ scope, onChange, count }: { scope: SessionListScope; onChange: (scope: SessionListScope) => void; count: number }) {
+  const { t } = useTranslation();
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <span className="inline-flex flex-shrink-0 items-center rounded-md bg-muted p-0.5" role="group" aria-label={t('sessions.sessionList')}>
+        {SESSION_LIST_SCOPES.map((value) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => onChange(value)}
+            aria-pressed={scope === value}
+            className={`px-2 py-0.5 rounded text-sm transition-colors ${
+              scope === value ? 'bg-background text-foreground font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            {t(SCOPE_LABEL_KEYS[value])}
+          </button>
+        ))}
+      </span>
+      <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
+    </span>
+  );
+}
+
 /**
  * The open sessions of this project as a resizable column on the left of the
  * agent panel (it replaced the horizontal tab strip): an action row
@@ -269,6 +330,12 @@ export function TabBar({
   // and shared by every open project (useLocalFlag).
   const [collapsed, setCollapsed] = useLocalFlag(TAB_LIST_COLLAPSED);
   const toggleCollapsed = useCallback(() => setCollapsed(!collapsed), [collapsed, setCollapsed]);
+  // Project tabs vs every project's recent sessions; same browser-local policy.
+  const [scope, setScope] = useSessionListScope();
+  const globalScope = scope !== 'project';
+  const [globalCount, setGlobalCount] = useState(0);
+  const selectedTab = tabs.find((tab) => tab.id === selectedTabId);
+  const currentCwd = selectedTab?.cwd || tabs.find((tab) => tab.cwd)?.cwd;
   const resizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const panelTarget = usePanelPortalTarget();
@@ -337,15 +404,14 @@ export function TabBar({
         ) : (
         <div className="flex-1 min-w-0 flex items-center gap-0.5">
           {/* Column title, so the bar is not just two icons floating right. */}
-          <span className="pl-1 text-sm font-medium text-foreground truncate">
-            {t('sessions.projectSessions')}
-            <span className="ml-1.5 text-xs font-normal text-muted-foreground tabular-nums">{tabs.length}</span>
+          <span className="pl-0.5 min-w-0">
+            <ScopeSwitch scope={scope} onChange={setScope} count={globalScope ? globalCount : tabs.length} />
           </span>
           {/* Close-all — one click closes every tab (resets to a single blank
               tab). The split toggle used to sit here; it moved to the chat
               column's top-right corner (PaneShell), since it changes that
               area's layout, not this list. */}
-          {onCloseAllTabs && (
+          {onCloseAllTabs && !globalScope && (
             <>
               <button
                 onClick={onCloseAllTabs}
@@ -363,7 +429,7 @@ export function TabBar({
           )}
           <button
             onClick={toggleCollapsed}
-            className={`${onCloseAllTabs ? '' : 'ml-auto '}flex-shrink-0 p-1.5 text-muted-foreground hover:text-foreground hover:bg-hover rounded transition-colors`}
+            className={`${onCloseAllTabs && !globalScope ? '' : 'ml-auto '}flex-shrink-0 p-1.5 text-muted-foreground hover:text-foreground hover:bg-hover rounded transition-colors`}
             title={t('tabBar.collapseList')}
             aria-label={t('tabBar.collapseList')}
             aria-expanded
@@ -376,8 +442,11 @@ export function TabBar({
 
       {/* Open sessions */}
       <div className={`flex-1 min-h-0 overflow-y-auto ${collapsed ? 'p-1' : 'p-1.5'} space-y-0.5`}>
+        {scope !== 'project' && (
+          <CrossProjectScope key={scope} scope={scope} currentCwd={currentCwd} activeSessionId={selectedTab?.sessionId} collapsed={collapsed} onCount={setGlobalCount} />
+        )}
         {/* Cached labels arrive with the restored rows; refresh never hides them. */}
-        {tabs.map((tab, index) => {
+        {!globalScope && tabs.map((tab, index) => {
           const isActive = tab.id === selectedTabId;
           const isVisible = !isActive && (visibleTabIds?.includes(tab.id) ?? false);
           const pinned = isPinned?.(tab.id) ?? false;
@@ -502,7 +571,7 @@ export function TabBar({
             a project is open). Right under the last row, so it follows the list
             and the new session appears where the button was. Clock, not a chat
             bubble — every row here is a conversation already. */}
-        <div className={`flex items-center justify-center gap-1 pt-1 ${collapsed ? 'flex-col' : ''}`}>
+        {!globalScope && <div className={`flex items-center justify-center gap-1 pt-1 ${collapsed ? 'flex-col' : ''}`}>
           <NewTabButton onNewTab={onNewTab} onNewCodexTab={onNewCodexTab} onNewGrokTab={onNewGrokTab} onNewKimiTab={onNewKimiTab} onNewGlmTab={onNewGlmTab} onNewOllamaTab={onNewOllamaTab} onNewDeepseekTab={onNewDeepseekTab} />
           {onOpenProjectSessions && (
             <button
@@ -514,7 +583,7 @@ export function TabBar({
               <History className="w-5 h-5" />
             </button>
           )}
-        </div>
+        </div>}
       </div>
       {scheduling && onScheduleTask && (
         <RowSchedulePopover

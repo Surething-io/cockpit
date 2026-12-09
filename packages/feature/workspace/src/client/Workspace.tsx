@@ -20,6 +20,7 @@ import { fetchProjects, saveProjects as saveProjectsEffect } from './effect/proj
 import { touchRecentSession } from './effect/stateClient';
 import { buildProjectUrl, type InitialProjectTarget } from './projectUrl';
 import { recentSessionToTouch } from './recentNavigationPolicy';
+import { useGlobalSessionsRelay } from './globalSessionsRelay';
 
 interface WorkspaceProps {
   initialCwd?: string;
@@ -225,6 +226,9 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
     return numbers;
   }, [projects, sessionOrders]);
 
+  // One full-feed socket for every project's session column (global scope).
+  useGlobalSessionsRelay(iframeRefs, liveSessionNumbers);
+
   const resolveSessionNumbers = useCallback((): Promise<Record<string, string>> => {
     const requestId = browserUuid();
     const projectNumbers = new Map(projects.map((project, index) => [project.cwd, index + 1]));
@@ -407,9 +411,9 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
       }
       // Request from inside an iframe to open or switch a project (worktree switch, session open, etc.)
       if (event.data?.type === 'OPEN_PROJECT' && event.data?.cwd) {
-        const { cwd, sessionId, switchToAgent, file } = event.data;
+        const { cwd, sessionId, switchToAgent, file, keepRecency } = event.data;
         const targetSessionId = sessionId || '';
-        touchBeforeGlobalNavigation(cwd, targetSessionId || undefined);
+        if (!keepRecency) touchBeforeGlobalNavigation(cwd, targetSessionId || undefined);
         projectSessionIdsRef.current.set(cwd, targetSessionId);
 
         const existingIndex = projects.findIndex(p => p.cwd === cwd);

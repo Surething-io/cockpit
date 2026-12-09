@@ -24,14 +24,14 @@ import type { ChatEngine } from './types';
  * review fixes); those sessions expand under the row.
  */
 
-interface PullRequestLink {
+export interface PullRequestLink {
   /** `${url}\n${cwd}\n${sessionId}` — selection identity. */
   key: string;
   session: RecentSessionInfo;
   pr: SessionPullRequest;
 }
 
-interface PullRequestRow {
+export interface PullRequestRow {
   url: string;
   repo: string;
   number: number;

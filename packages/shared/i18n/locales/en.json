@@ -1359,6 +1359,9 @@
     "notSelected": "(not selected)"
   },
   "tabBar": {
+    "scopeProject": "Project",
+    "scopeGlobal": "All",
+    "scopePr": "PR",
     "closeTab": "Close session",
     "closeAll": "Close all sessions",
     "collapseList": "Collapse session list",

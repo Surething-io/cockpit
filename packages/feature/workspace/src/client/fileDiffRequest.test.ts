@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { nextFileDiffRequest, type FileDiffRequest } from './fileDiffRequest';
+import { diffFullscreenFor, nextFileDiffRequest, type FileDiffRequest } from './fileDiffRequest';
 
 const req = (messageId: string, n: number): FileDiffRequest => ({
   messageId,
@@ -26,5 +26,21 @@ describe('nextFileDiffRequest', () => {
   it('a live push never steals an overlay showing another message', () => {
     const prev = req('m2', 2);
     expect(nextFileDiffRequest(prev, req('m1', 4), true)).toBe(prev);
+  });
+});
+
+describe('diffFullscreenFor', () => {
+  it('a closed overlay is never fullscreen', () => {
+    expect(diffFullscreenFor(false, true, true)).toBe(false);
+  });
+
+  it('an open overlay takes the default on its first commit, before any press', () => {
+    expect(diffFullscreenFor(true, null, true)).toBe(true);
+    expect(diffFullscreenFor(true, null, false)).toBe(false);
+  });
+
+  it('a press for this viewing wins over the default', () => {
+    expect(diffFullscreenFor(true, false, true)).toBe(false);
+    expect(diffFullscreenFor(true, true, false)).toBe(true);
   });
 });

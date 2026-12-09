@@ -8,7 +8,7 @@ import { GitWorktreeModal } from '@cockpit/feature-explorer';
 import { ConsoleView, AliasManager } from '@cockpit/feature-console';
 import { ChatProvider, FileDiffViewer } from '@cockpit/feature-agent';
 import type { ToolCallInfo, ScheduleTaskParams } from '@cockpit/feature-agent';
-import { nextFileDiffRequest, type FileDiffRequest } from './fileDiffRequest';
+import { diffFullscreenFor, nextFileDiffRequest, type FileDiffRequest } from './fileDiffRequest';
 import { paneLayout, paneClass, maximizedTabId, isChatSurfaceActive, type PaneLayout } from './paneLayout';
 import {
   SwipeableViewContainer,
@@ -592,7 +592,11 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
   // live chat that Chat still believes is active is a state this app has never
   // been in, and Chat's `isActive` carries known scroll behaviour for hidden
   // tabs; covering the panes leaves them laid out exactly as they were.
-  const [diffFullscreen, setDiffFullscreen] = useState(false);
+  //
+  // Derived, not stored: see `diffFullscreenFor` for why the first commit of an
+  // open diff must already have its final geometry. `override` holds only this
+  // viewing's expand/collapse press; null means "follow the default".
+  const [diffFullscreenOverride, setDiffFullscreenOverride] = useState<boolean | null>(null);
   // What a freshly opened diff starts as. The expand button is per-viewing — a
   // one-off widen does NOT carry over to the next FileDiff click — while this
   // is the explicit, remembered choice of where a diff opens. Two controls, so
@@ -606,15 +610,15 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
   );
   const diffFullscreenDefaultRef = useRef(diffFullscreenDefault);
   diffFullscreenDefaultRef.current = diffFullscreenDefault;
+  const diffFullscreen = diffFullscreenFor(diffOpen, diffFullscreenOverride, diffFullscreenDefault);
   //
-  // Reset on the open/close EDGE rather than inside the open and close
-  // handlers: that would encode "there is currently one path each way", not
-  // "any open starts from the default, any close clears this". The pane
-  // maximise below already had to learn that difference the expensive way.
-  // Layout effect so an open-as-fullscreen diff never paints one frame in the
-  // column first.
+  // Clear the per-viewing press on the close EDGE rather than inside the close
+  // handler: that would encode "there is currently one path each way", not
+  // "any close clears this". The pane maximise below already had to learn that
+  // difference the expensive way. Only the override is reset here — the
+  // geometry itself never waits on an effect.
   useLayoutEffect(() => {
-    setDiffFullscreen(diffOpen ? diffFullscreenDefaultRef.current : false);
+    if (!diffOpen) setDiffFullscreenOverride(null);
   }, [diffOpen]);
 
   // Whether a pane is blown up to cover the row. WHICH pane is not stored —
@@ -643,17 +647,22 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
     setMaximized((m) => !m);
     focusPane(pane);
   }, [focusPane]);
-  const handleToggleDiffFullscreen = useCallback(() => setDiffFullscreen((f) => !f), []);
+  const handleToggleDiffFullscreen = useCallback(
+    () => setDiffFullscreenOverride((o) => !(o ?? diffFullscreenDefaultRef.current)),
+    [],
+  );
   // Flipping the default also applies it to the diff on screen: the switch
   // reads as "full or half", so its effect should be visible when pressed.
+  // Dropping the override is what does that — the viewer follows the default.
   const handleToggleDiffFullscreenDefault = useCallback(() => {
     const next = !diffFullscreenDefaultRef.current;
     setDiffFullscreenDefault(next);
-    setDiffFullscreen(next);
+    setDiffFullscreenOverride(null);
     BrowserRuntime.runSync(saveDiffFullscreenDefault(next).pipe(Effect.catchAll(() => Effect.void)));
   }, []);
 
-  // Closing is just this: `diffFullscreen` follows on the effect above.
+  // Closing is just this: `diffFullscreen` is derived from it, and the effect
+  // above clears this viewing's press.
   const handleCloseFileDiff = useCallback(() => setFileDiffRequest(null), []);
 
   // Swipe right on the diff column to dismiss it.

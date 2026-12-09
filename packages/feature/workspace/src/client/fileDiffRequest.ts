@@ -26,3 +26,21 @@ export function nextFileDiffRequest(
   if (prev?.messageId !== next.messageId) return prev;
   return { ...prev, toolCalls: next.toolCalls };
 }
+
+/**
+ * Whether the overlay covers the whole pane row.
+ *
+ * Derived in render, never held as state that an effect syncs to the open
+ * edge: the overlay's FIRST commit must already have its final geometry. An
+ * earlier version opened as a half-width column and flipped to full width in a
+ * layout effect. Nothing painted in between, but any layout read in that first
+ * commit laid the chat out at half width, and the browser's scroll anchoring
+ * shifted the chat's scrollTop on the way there and back without the two
+ * moves cancelling — the reader returned from the diff to a different turn.
+ *
+ * `override` is this one viewing's expand/collapse press (null = none yet), so
+ * every open starts from the remembered default.
+ */
+export function diffFullscreenFor(open: boolean, override: boolean | null, byDefault: boolean): boolean {
+  return open && (override ?? byDefault);
+}

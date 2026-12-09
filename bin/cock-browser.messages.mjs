@@ -115,7 +115,8 @@ export const HELP_FETCH =
 export const HELP_HEALTH =
 `Diagnostics:
   health                          Server-side bridge state (never blocks page).
-                                  Returns: ws status, last command timestamp, pending count.
+                                  Returns: ws status, last command timestamp, pending count,
+                                  and the dialog blocking the page, if any.
                                   Use when evaluate times out to distinguish
                                   "extension dead" vs "page busy".
   health --deep                   Also probe the page itself (may block if page is busy).`;

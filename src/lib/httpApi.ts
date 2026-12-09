@@ -681,7 +681,7 @@ export async function handleBrowserApi(
     if (known?.kind === "tab") {
       try {
         const r = await closeBrowserTab(id)
-        sendJson(200, { ok: true, data: { shortId: id, fullId: known.fullId, kind: "tab", removed: r.closed } })
+        sendJson(200, { ok: true, data: { shortId: id, fullId: known.fullId, kind: "tab", removed: r.closed, answered: r.answered } })
       } catch (err) {
         sendJson(503, { ok: false, error: (err as Error).message })
       }
@@ -771,6 +771,7 @@ export async function handleBrowserApi(
       reply(503, { ok: false, error: msg === NO_EXTENSION_HINT ? msg : `${msg}\n${NO_EXTENSION_HINT}` })
     } else if (/timeout/i.test(msg)) {
       const h = getBrowserHealth(id)
+      const cli = cockpitCliName()
       reply(504, {
         ok: false,
         error:
@@ -778,9 +779,10 @@ export async function handleBrowserApi(
           `  Bridge state: target=${h.ws} extension=${h.extension} pending=${h.pendingCommands}` +
           (h.lastSuccessMs !== null ? ` lastSuccess=${Math.round(h.lastSuccessMs / 1000)}s ago (${h.lastSuccessAction})` : "") +
           `\n` +
+          (h.dialog ? `  Blocked: ${h.dialog.description}\n    ${cli} browser ${id} dialog\n` : "") +
           `  Diagnose:\n` +
-          `    cockpit browser ${id} health                # cheap server-side probe\n` +
-          `    cockpit browser ${id} wait --extension-ready\n` +
+          `    ${cli} browser ${id} health                # cheap server-side probe\n` +
+          `    ${cli} browser ${id} wait --extension-ready\n` +
           `  If the bridge state shows fresh activity, the page itself is blocked.\n` +
           `  Consider a service-level test if driven by an async LLM/agent flow.`,
       })

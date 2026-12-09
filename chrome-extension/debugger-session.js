@@ -13,14 +13,26 @@
  *   - overrides — viewport, network, media, … emulation: Chrome drops every
  *                 override the moment the debugger detaches;
  *   - coverage  — a running JS / CSS coverage recording;
- *   - dialog    — an open alert / confirm / prompt the agent has to answer.
+ *   - dialog    — an open alert / confirm / prompt / "Leave site?" prompt the
+ *                 agent has to answer.
  *
  * Page.enable is turned on with every attach. It is not observable by the page
- * (unlike Runtime.enable), and it is how JavaScript dialogs are seen: Chrome
- * also re-announces a dialog that was already open when the session attached.
+ * (unlike Runtime.enable), and it is how JavaScript dialogs are seen — but only
+ * dialogs that open while the session is attached. One that opened before
+ * (a "Leave site?" prompt raised by a navigation issued without the debugger,
+ * say) is not announced to a new session, and Chrome then also refuses to
+ * answer it from that session ("No dialog is showing"). What does give it away
+ * is that the page stops answering: Page.enable never returns while the
+ * renderer is blocked on a dialog. So an attach whose Page.enable does not
+ * answer within PAGE_ENABLE_MS records an `unseen` dialog, which clears itself
+ * once Page.enable finally answers (the dialog was closed in the tab).
+ * Commands that may meet a "Leave site?" prompt (navigate / reload / back /
+ * forward) therefore attach BEFORE they start the navigation.
  */
 
 const IDLE_DETACH_MS = 5_000;
+const PAGE_ENABLE_MS = 1_500;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const LOG = '[OpenCockpit Bridge]';
 
 /** tabId → session */
@@ -32,6 +44,7 @@ export function session(tabId) {
     s = {
       attached: false, attaching: null, idleTimer: null, inFlight: 0,
       capture: null, overrides: {}, coverage: null, dialog: null, dialogWaiters: [],
+      lastAction: null,
     };
     sessions.set(tabId, s);
   }
@@ -60,7 +73,10 @@ export function notifySessions() {
 /** Why a session is still attached, in words for the popup. */
 export function sessionReasons(s) {
   const out = [];
-  if (s.dialog) out.push(`${s.dialog.type}() dialog open`);
+  if (s.dialog) {
+    out.push(s.dialog.unseen ? 'page not responding (dialog?)'
+      : s.dialog.type === 'beforeunload' ? '"Leave site?" prompt open' : `${s.dialog.type}() dialog open`);
+  }
   if (s.capture) out.push('console & network capture');
   const o = s.overrides;
   if (o.viewport) out.push(`${o.viewport.device} viewport`);
@@ -103,7 +119,22 @@ export async function attach(tabId) {
       .then(async () => {
         s.attached = true;
         notifySessions();
-        await chrome.debugger.sendCommand({ tabId }, 'Page.enable').catch(() => {});
+        const enabled = chrome.debugger.sendCommand({ tabId }, 'Page.enable').then(() => true, () => true);
+        const answered = await Promise.race([enabled, sleep(PAGE_ENABLE_MS).then(() => false)]);
+        if (answered || s.dialog) return;
+        // The renderer is blocked — almost certainly a dialog this session
+        // never saw (see the header). It cannot be answered from here.
+        const unseen = {
+          type: 'unknown', unseen: true, message: '', defaultPrompt: null, url: null,
+          trigger: s.lastAction, since: Date.now(),
+        };
+        clearTimeout(s.idleTimer);
+        setDialog(s, unseen);
+        enabled.then(() => {
+          if (s.dialog !== unseen) return;
+          setDialog(s, null);
+          touch(tabId);
+        });
       })
       .finally(() => { s.attaching = null; });
   }
@@ -181,9 +212,21 @@ chrome.debugger.onDetach.addListener((source, reason) => {
 
 // ── JavaScript dialogs ──────────────────────────────────────────────────
 
+const dialogListeners = new Set();
+
+/**
+ * Called at once (not debounced like onSessionsChanged) when a dialog opens or
+ * closes, so the server's `health` knows before the agent's next command.
+ */
+export function onDialogChanged(fn) {
+  dialogListeners.add(fn);
+}
+
 function setDialog(s, dialog) {
-  if (s.dialog !== dialog) notifySessions();
+  const changed = s.dialog !== dialog;
+  if (changed) notifySessions();
   s.dialog = dialog;
+  if (changed) for (const fn of dialogListeners) fn();
   if (dialog) {
     const waiters = s.dialogWaiters.splice(0);
     for (const w of waiters) w(dialog);
@@ -218,9 +261,58 @@ export async function probeDialog(tabId, ms = 800) {
 }
 
 /** `cockpit browser <id> dialog accept` — the text the agent sees in an error. */
+/**
+ * Everything type-specific about a dialog, in one place: what it is called and
+ * what accepting / dismissing it does. Callers (tab-tools, the server's
+ * `health`, the CLI) print these fields and never branch on the type.
+ */
+const DIALOG_KINDS = {
+  alert: { name: 'an alert()', accept: 'OK', dismiss: 'close' },
+  confirm: { name: 'a confirm()', accept: 'OK', dismiss: 'Cancel' },
+  prompt: { name: 'a prompt()', accept: 'OK — --text "…" is the answer', dismiss: 'Cancel' },
+  beforeunload: {
+    name: 'a "Leave site? Changes you made may not be saved." prompt',
+    accept: 'leave the page, discarding its unsaved changes (a pending navigation goes ahead)',
+    dismiss: 'stay on the page',
+  },
+};
+
+function dialogKind(d) {
+  return DIALOG_KINDS[d.type] || { name: `a ${d.type} dialog`, accept: 'OK', dismiss: 'Cancel' };
+}
+
+/** One line saying what blocks the page — the text the agent sees in errors, `dialog` and `health`. */
 export function describeDialog(d) {
-  const kind = d.type === 'beforeunload' ? 'a "leave this page?"' : d.type === 'alert' ? 'an alert()' : `a ${d.type}()`;
-  return `${kind} dialog is open: ${JSON.stringify(d.message || '')}`;
+  if (d.unseen) {
+    return 'the page is not responding — most likely a dialog that opened while Cockpit was not watching the tab' +
+      `${d.trigger ? ` (last command: \`${d.trigger}\`)` : ''}; Chrome only lets the user answer it`;
+  }
+  const during = d.trigger ? ` (opened during \`${d.trigger}\`)` : '';
+  return `${dialogKind(d).name} is open${during}${d.message ? `: ${JSON.stringify(d.message)}` : ''}`;
+}
+
+/** The dialog as reported to the CLI (`dialog`, `health`). */
+export function dialogInfo(d) {
+  const kind = d.unseen ? null : dialogKind(d);
+  return {
+    type: d.type, message: d.message || '', defaultPrompt: d.defaultPrompt ?? null,
+    trigger: d.trigger ?? null, answerable: !d.unseen,
+    description: describeDialog(d),
+    accept: kind?.accept ?? null, dismiss: kind?.dismiss ?? null,
+  };
+}
+
+// ── Page event waiters ───────────────────────────────────────────────────
+
+const pageWaiters = new Map(); // tabId → Set<{ method, pred, resolve }>
+
+/** Resolves with the params of the next `method` event on the tab that passes `pred`; never rejects. */
+export function nextPageEvent(tabId, method, pred = () => true) {
+  let set = pageWaiters.get(tabId);
+  if (!set) pageWaiters.set(tabId, set = new Set());
+  let w;
+  const promise = new Promise((resolve) => { w = { method, pred, resolve }; set.add(w); });
+  return { promise, cancel() { set.delete(w); } };
 }
 
 // ── Page events every session listens to ────────────────────────────────
@@ -242,6 +334,9 @@ export function onDragIntercepted(tabId, fn) {
 }
 
 chrome.debugger.onEvent.addListener((source, method, params) => {
+  for (const w of pageWaiters.get(source.tabId) || []) {
+    if (w.method === method && w.pred(params)) w.resolve(params);
+  }
   const s = sessions.get(source.tabId);
   if (!s) return;
   switch (method) {
@@ -249,7 +344,7 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
       clearTimeout(s.idleTimer);
       setDialog(s, {
         type: params.type, message: params.message, defaultPrompt: params.defaultPrompt ?? null,
-        url: params.url, since: Date.now(),
+        url: params.url, trigger: s.lastAction, since: Date.now(),
       });
       break;
     case 'Page.javascriptDialogClosed':

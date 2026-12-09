@@ -37,8 +37,8 @@
  */
 
 import {
-  sessions, attach, touch, detach, cdp, forgetSession, hasOverrides,
-  onSessionsChanged, debuggingTabs, notifySessions,
+  sessions, session, attach, touch, detach, cdp, forgetSession, hasOverrides,
+  onSessionsChanged, onDialogChanged, debuggingTabs, notifySessions, dialogInfo,
 } from './debugger-session.js';
 import * as tools from './tab-tools.js';
 import { mainWorldEval, cdpEvaluateVia } from './evaluate.js';
@@ -348,6 +348,8 @@ async function tabsSnapshot() {
       allowed: isAllowed(tab),
       active: !!tab.active,
       debugging: !!sessions.get(tab.id)?.attached,
+      // An open dialog blocks every page command: `health` says so.
+      dialog: sessions.get(tab.id)?.dialog ? dialogInfo(sessions.get(tab.id).dialog) : undefined,
       origin: opened ? 'opened' : undefined,
       projectCwd: opened?.projectCwd,
     });
@@ -360,13 +362,17 @@ async function sendTabsTo(instanceId) {
 }
 
 let broadcastTimer = null;
-function broadcastTabs() {
+function broadcastTabs(delayMs = 250) {
   clearTimeout(broadcastTimer);
   broadcastTimer = setTimeout(async () => {
     const tabs = await tabsSnapshot();
     for (const id of instances.keys()) sendToInstance(id, { type: 'tabs', tabs });
-  }, 250);
+  }, delayMs);
 }
+
+// A dialog blocks every command on its tab: report it right away, so the
+// server's `health` (and a timeout's diagnosis) can say so.
+onDialogChanged(() => broadcastTabs(0));
 
 function findTabByFullId(fullId) {
   for (const [tabId, id] of tabIds) if (id === fullId) return tabId;
@@ -857,8 +863,7 @@ async function closeTab(inst, fullId) {
   if (!openedTabs.has(tabId)) {
     throw new Error('Cockpit only closes tabs it opened. This tab belongs to the user — leave it open.');
   }
-  await chrome.tabs.remove(tabId);
-  return { closed: true };
+  return tools.closeOwnTab(tabId);
 }
 
 // ============================================================================
@@ -1008,14 +1013,14 @@ async function runCommand(inst, rawTarget, action, params, waitMs, notes = []) {
   }
 
   if (t.kind === 'tab') {
-    if (!info.needsRendering) return runTabCommand(t, action, params, info);
+    if (!info.needsRendering) return runTabCommand(t, action, params, info, waitMs);
     // Read whether Chrome renders the tab now — t.tab is from before the
     // approval prompt, which brings the tab to the front — and again once the
     // command is over, since the user may switch away while it runs. Hidden at
     // either point is enough for the result to be misleading.
     const before = await renderState(t.tabId);
     try {
-      return await runTabCommand(t, action, params, info);
+      return await runTabCommand(t, action, params, info, waitMs);
     } finally {
       const after = await renderState(t.tabId);
       // A tab that is gone has nothing to say about rendering.
@@ -1050,17 +1055,27 @@ async function renderState(tabId) {
   return { active: !!tab.active, minimized: win?.state === 'minimized' };
 }
 
-async function runTabCommand(t, action, params, info) {
+/** What a navigation may spend waiting for its outcome: the caller's budget less attach + reply time. */
+function navBudget(waitMs) {
+  return Math.min(10_000, Math.max(1_000, (Number(waitMs) || 13_000) - 3_000));
+}
+
+async function runTabCommand(t, action, params, info, waitMs) {
   const known = sessions.get(t.tabId)?.dialog;
   if (known && !info.dialogSafe) throw tools.dialogError(known);
+  // Named in a dialog this command may open ("opened during `navigate`").
+  if (!info.dialogSafe) session(t.tabId).lastAction = action;
   const useDom = params.dom === true;
   delete params.dom;
 
   switch (action) {
     case 'navigate':
       if (!params.url) throw new Error('navigate requires --url');
-      await chrome.tabs.update(t.tabId, { url: params.url });
-      return { navigated: params.url };
+      return tools.navigateTab(t, action, params, navBudget(waitMs));
+    case 'reload':
+    case 'back':
+    case 'forward':
+      return tools.navigateTab(t, action, params, navBudget(waitMs));
     case 'show':
       await chrome.tabs.update(t.tabId, { active: true });
       await chrome.windows.update(t.windowId, { focused: true });

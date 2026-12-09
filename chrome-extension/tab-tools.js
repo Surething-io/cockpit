@@ -17,7 +17,8 @@
 
 import {
   sessions, session, attach, touch, cdp, hasOverrides,
-  nextDialog, probeDialog, describeDialog, nextFileChooser, onDragIntercepted,
+  nextDialog, probeDialog, describeDialog, dialogInfo, nextFileChooser, onDragIntercepted,
+  nextPageEvent,
 } from './debugger-session.js';
 
 let runCore = null;
@@ -33,12 +34,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Errors
 // ============================================================================
 
-export function dialogError(d) {
-  const answer = d.type === 'prompt'
-    ? 'cockpit browser <id> dialog accept --text "…"  (or: dialog dismiss)'
-    : 'cockpit browser <id> dialog accept | dismiss';
+/** How to get past a dialog, from its dialogInfo — the same for every type. */
+function howToAnswer(d) {
+  const info = dialogInfo(d);
+  if (!info.answerable) {
+    return 'Ask the user to answer it in the tab, then retry. If the tab shows no dialog, the page is busy — retry in a moment.';
+  }
+  return 'Answer it first:\n' +
+    `    cockpit browser <id> dialog accept    ${info.accept}\n` +
+    `    cockpit browser <id> dialog dismiss   ${info.dismiss}`;
+}
+
+export function dialogError(d, prefix = 'The page is blocked') {
   return Object.assign(
-    new Error(`The page is blocked: ${describeDialog(d)}\n  Answer it first: ${answer}`),
+    new Error(`${prefix}: ${describeDialog(d)}\n  ${howToAnswer(d)}`),
     { code: 'DIALOG_OPEN' },
   );
 }
@@ -605,13 +614,157 @@ export async function dialogCommand(t, params) {
   if (op && op !== 'accept' && op !== 'dismiss') throw new Error('dialog takes accept or dismiss');
   const d = await probeDialog(t.tabId);
   if (!d) return { open: false };
-  const info = { type: d.type, message: d.message, defaultPrompt: d.defaultPrompt };
+  const info = dialogInfo(d);
   if (!op) return { open: true, ...info };
+  if (d.unseen) throw dialogError(d);
   const promptText = op === 'accept' && d.type === 'prompt'
     ? (params.text != null ? String(params.text) : (d.defaultPrompt || ''))
     : undefined;
   await cdp(t.tabId, 'Page.handleJavaScriptDialog', { accept: op === 'accept', ...(promptText != null ? { promptText } : {}) });
   return { handled: op, ...info, ...(promptText != null ? { promptText } : {}) };
+}
+
+// ============================================================================
+// Navigation
+// ============================================================================
+
+/**
+ * The longest a navigation waits to see its outcome, when the caller gives no
+ * budget. Success is only reported once it is observed — the new document
+ * commits (or a same-document navigation completes) — because Chrome runs
+ * beforeunload before anything else and a slow handler can raise "Leave site?"
+ * at any point before that: a timer cannot tell "no prompt" from "not yet".
+ */
+const NAV_CONFIRM_MS = 10_000;
+
+/**
+ * navigate / reload / back / forward on a tab. Issued through chrome.tabs (no
+ * page injection, so it works on a page that does not answer scripts), with the
+ * debugger attached FIRST: a "Leave site?" prompt only reaches a session that
+ * was attached when it opened, and only that session can answer it.
+ *
+ * A prompt fails the command at once with how to answer it — never accepted on
+ * the agent's behalf (it throws away the user's edits) unless the caller
+ * passed --discard-changes.
+ */
+export async function navigateTab(t, action, params, budgetMs = NAV_CONFIRM_MS) {
+  const starts = {
+    navigate: () => chrome.tabs.update(t.tabId, { url: params.url }),
+    reload: () => chrome.tabs.reload(t.tabId, { bypassCache: !!params.noCache }),
+    back: () => chrome.tabs.goBack(t.tabId),
+    forward: () => chrome.tabs.goForward(t.tabId),
+  };
+  const done = action === 'navigate' ? { navigated: params.url }
+    : action === 'reload' ? { reloading: true } : { ok: true };
+  const s = session(t.tabId);
+  s.inFlight += 1;
+  clearTimeout(s.idleTimer);
+  try {
+    // A page the debugger cannot attach to (chrome:// …) has no beforeunload
+    // to answer either: navigate without watching.
+    const watching = await attach(t.tabId).then(() => true, () => false);
+    if (watching && s.dialog) throw dialogError(s.dialog);
+    const w = nextDialog(t.tabId);
+    // A same-document navigation (#hash, history.pushState) commits nothing;
+    // it shows up as navigatedWithinDocument on the main frame.
+    const mainFrameId = watching
+      ? (await withTimeout(cdp(t.tabId, 'Page.getFrameTree'), 1_000, 'frame tree').catch(() => null))?.frameTree?.frame?.id
+      : null;
+    const committed = nextPageEvent(t.tabId, 'Page.frameNavigated', (p) => !p.frame?.parentId);
+    const sameDoc = nextPageEvent(t.tabId, 'Page.navigatedWithinDocument', (p) => !!mainFrameId && p.frameId === mainFrameId);
+    try {
+      const started = starts[action]();
+      started.catch(() => {});
+      const r = await Promise.race([
+        w.promise.then((d) => ({ d })),
+        committed.promise.then(() => ({ seen: true })),
+        sameDoc.promise.then(() => ({ seen: true })),
+        // Not watching (chrome:// …): nothing to observe, the start is all there is.
+        started.then(() => (watching ? sleep(Math.max(0, budgetMs)).then(() => ({ unconfirmed: true })) : { seen: true })),
+      ]);
+      // Not seen to happen within the budget — say so rather than claim it did.
+      if (r.unconfirmed) {
+        return {
+          ...done, committed: false,
+          note: `The ${action} had not completed after ${Math.round(budgetMs / 1000)}s (slow page, a download, or a 204). ` +
+            'Check `url` before relying on it; if the page asks "Leave site?", `dialog` shows it.',
+        };
+      }
+      if (!r.d) return done;
+      if (r.d.type === 'beforeunload' && params.discardChanges) {
+        await cdp(t.tabId, 'Page.handleJavaScriptDialog', { accept: true });
+        return { ...done, discardedChanges: true };
+      }
+      throw dialogError(r.d, `${action} is blocked`);
+    } finally {
+      w.cancel();
+      committed.cancel();
+      sameDoc.cancel();
+    }
+  } finally {
+    s.inFlight -= 1;
+    touch(t.tabId);
+  }
+}
+
+/** Resolves once the tab is gone; never rejects. */
+function tabRemoved(tabId) {
+  let fn;
+  const promise = new Promise((resolve) => {
+    fn = (id) => { if (id === tabId) resolve(); };
+    chrome.tabs.onRemoved.addListener(fn);
+  });
+  return { promise, cancel() { chrome.tabs.onRemoved.removeListener(fn); } };
+}
+
+const CLOSE_MS = 5_000;
+
+/**
+ * Close a tab Cockpit opened (the caller checks that). Closing runs the
+ * page's beforeunload like a navigation does, so it is watched the same way —
+ * attached before the tab is removed. Unlike a navigation, whatever the page
+ * asks is answered with "yes": the tab is Cockpit's, its content was put there
+ * by the agent, and the agent asked for it to go.
+ */
+export async function closeOwnTab(tabId) {
+  const s = session(tabId);
+  s.lastAction = 'close';
+  s.inFlight += 1;
+  clearTimeout(s.idleTimer);
+  const gone = tabRemoved(tabId);
+  const answered = [];
+  const answer = async (d) => {
+    answered.push(dialogInfo(d).description);
+    await cdp(tabId, 'Page.handleJavaScriptDialog', { accept: true, ...(d.type === 'prompt' ? { promptText: '' } : {}) });
+  };
+  try {
+    await attach(tabId).catch(() => {});
+    if (s.dialog?.unseen) throw dialogError(s.dialog, 'close is blocked');
+    if (s.dialog) await answer(s.dialog);
+    const w = nextDialog(tabId);
+    try {
+      chrome.tabs.remove(tabId).catch(() => {});
+      const r = await Promise.race([
+        gone.promise.then(() => ({})),
+        w.promise.then((d) => ({ d })),
+        sleep(CLOSE_MS).then(() => ({ timeout: true })),
+      ]);
+      if (r.d) {
+        await answer(r.d);
+        await withTimeout(gone.promise, CLOSE_MS, 'The tab did not close after its dialog was answered');
+      } else if (r.timeout) {
+        const d = sessions.get(tabId)?.dialog;
+        throw d ? dialogError(d, 'close is blocked') : new Error('The tab did not close');
+      }
+    } finally {
+      w.cancel();
+    }
+    return { closed: true, ...(answered.length ? { answered } : {}) };
+  } finally {
+    gone.cancel();
+    s.inFlight -= 1;
+    touch(tabId);
+  }
 }
 
 // ============================================================================

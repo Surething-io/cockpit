@@ -86,9 +86,14 @@ Cockpit opened, never the user's own. While you act on a tab Chrome may show
 Tabs can do what a person at the keyboard can, so do not hand these to the
 user:
 
-- **Dialogs** — an `alert` / `confirm` / `prompt` pauses the page. The command
-  that opened it says so, and every other command fails at once with the
-  dialog's text until you answer: `dialog accept [--text …]` / `dialog dismiss`.
+- **Dialogs** — an `alert` / `confirm` / `prompt` / "Leave site?" prompt pauses
+  the page. The command that opened it says so, and every other command fails
+  at once with the dialog's text until you answer: `dialog accept [--text …]` /
+  `dialog dismiss`. For "Leave site?" (`navigate` / `reload` away from unsaved
+  edits), `accept` leaves and discards the edits, `dismiss` stays — on a tab the
+  user has been editing, ask them before accepting. `navigate <url>
+  --discard-changes` accepts it up front; use it only for changes that are
+  yours to throw away.
 - **Uploads** — `upload <ref> <file>…` on the file input (snapshot marks it
   `file`) or on the button that opens the file chooser; no OS dialog appears.
 - **Inside iframes** — the snapshot includes them, cross-origin ones too; their

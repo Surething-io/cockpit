@@ -105,7 +105,8 @@ Targets (create / destroy — no <id> needed for open):
                               then re-run.
   cockpit browser <id> close [--cwd PATH]
                               Close the bubble / a tab Cockpit opened (never
-                              the user's own tabs).
+                              the user's own tabs). A dialog the page raises
+                              on the way out ("Leave site?") is accepted.
   cockpit browser <id> show   Bring a tab to the front (tabs only).
   cockpit browser <id> viewport <device> [--landscape] [--reload]
                               Emulate a device on a tab: iphone (alias mobile),
@@ -138,6 +139,18 @@ Navigation:
   navigate <url>              Navigate to URL
   reload [--noCache]          Reload page
   back / forward              Navigate history
+  On a tab these return once the new page is seen to load, with one of:
+    - success (the new page committed);
+    - an error, when a page with unsaved changes raises "Leave site?" —
+      answer with \`dialog accept\` (leave, discarding the changes; the
+      navigation goes ahead) or \`dialog dismiss\` (stay);
+    - \`committed: false\` (with a note), when nothing loaded within the
+      command's time budget (slow page, a download, a 204): the navigation
+      may not have happened — check \`url\` before relying on it or retrying.
+  navigate <url> --discard-changes
+                              Accept that prompt automatically. Only for
+                              changes that are yours to throw away — never
+                              on a tab where the user has been editing.
   url                         Get current URL
   title                       Get page title
 
@@ -172,12 +185,16 @@ ${HELP_INTERACTION_BY_SELECTOR(prefix)}
                               be hidden: --selector works too) or the button
                               that opens the file chooser. No OS dialog appears.
 
-Dialogs (alert / confirm / prompt / "leave page?"):
+Dialogs (alert / confirm / prompt / "Leave site?"):
   A dialog pauses the page. The command that opened it says so; any other
   command fails fast with the dialog's text until it is answered.
-  dialog                      Show the open dialog, if any
-  dialog accept [--text T]    OK (T answers a prompt)
-  dialog dismiss              Cancel
+  dialog                      Show the open dialog, if any (and the command
+                              it opened during)
+  dialog accept [--text T]    OK (T answers a prompt); "Leave site?": leave
+  dialog dismiss              Cancel; "Leave site?": stay on the page
+  A dialog that opened while Cockpit was not acting on the tab (the user's own
+  click, say) shows as "page not responding": Chrome does not let Cockpit
+  answer it — ask the user to, in the tab.
 
 ${HELP_WAIT}
 
@@ -373,6 +390,15 @@ if (params._positional?.length) {
   if (action === 'fetch' && !params.url) params.url = pos[0];
   if (action === 'health' && pos[0] === '--deep') params.deep = true;
   delete params._positional;
+}
+
+// navigate --discard-changes is a switch: `navigate --discard-changes <url>`
+// must not read the url as its value.
+if (action === 'navigate' && params['discard-changes'] !== undefined) {
+  const v = params['discard-changes'];
+  if (typeof v === 'string' && !params.url) params.url = v;
+  params.discardChanges = true;
+  delete params['discard-changes'];
 }
 
 // viewport's switches take no value: `viewport --reload iphone` must not read
@@ -593,7 +619,7 @@ async function run() {
     };
 
     if (!data.ok) {
-      console.error(data.error || 'Unknown error');
+      console.error(String(data.error || 'Unknown error').replaceAll('cockpit browser <id>', `${cockBin} browser ${id}`));
       if (data.debug) console.error('Debug:', JSON.stringify(data.debug, null, 2));
       printNotes();
       process.exit(1);
@@ -823,11 +849,18 @@ async function formatOutput(action, data) {
     case 'dialog':
       if (!data.open && !data.handled) { console.log(`${id}: no dialog open`); return; }
       if (data.handled) {
-        console.log(`${data.handled === 'accept' ? 'accepted' : 'dismissed'} ${data.type}: ${JSON.stringify(data.message)}${data.promptText != null ? `  (answered ${JSON.stringify(data.promptText)})` : ''}`);
+        console.log(`${data.handled === 'accept' ? 'accepted' : 'dismissed'} — ${data[data.handled]}` +
+          `${data.message ? `  (${JSON.stringify(data.message)})` : ''}` +
+          `${data.promptText != null ? `  (answered ${JSON.stringify(data.promptText)})` : ''}`);
         return;
       }
-      console.log(`${id}: ${data.type} dialog open: ${JSON.stringify(data.message)}${data.defaultPrompt ? `  (default ${JSON.stringify(data.defaultPrompt)})` : ''}`);
-      console.log(`  answer: ${cockBin} browser ${id} dialog ${data.type === 'prompt' ? 'accept --text "…"' : 'accept'}   |   dialog dismiss`);
+      console.log(`${id}: ${data.description}${data.defaultPrompt ? `  (default ${JSON.stringify(data.defaultPrompt)})` : ''}`);
+      if (data.answerable === false) {
+        console.log('  Ask the user to answer it in the tab, then retry.');
+        return;
+      }
+      console.log(`  ${cockBin} browser ${id} dialog accept    ${data.accept}`);
+      console.log(`  ${cockBin} browser ${id} dialog dismiss   ${data.dismiss}`);
       return;
 
     case 'upload':
@@ -870,6 +903,7 @@ async function formatOutput(action, data) {
     case 'close':
       if (data.kind === 'tab') {
         console.log(`closed tab ${data.shortId}`);
+        for (const a of data.answered || []) console.log(`  answered on the way out: ${a}`);
         return;
       }
       console.log(
@@ -910,6 +944,10 @@ async function formatOutput(action, data) {
           ? `   last-success: ${formatMs(data.lastSuccessMs)} ago (${data.lastSuccessAction || '?'})`
           : '   last-success: never')
       );
+      if (data.dialog) {
+        console.log(`dialog: ${data.dialog.description}`);
+        if (data.dialog.answerable) console.log(`  see / answer: ${cockBin} browser ${id} dialog`);
+      }
       return;
 
     case 'fetch':

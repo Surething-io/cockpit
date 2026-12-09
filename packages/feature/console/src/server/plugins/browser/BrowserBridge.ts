@@ -63,6 +63,24 @@ interface BrowserEntry {
   active?: boolean;
   /** tab: the extension's debugger is attached to it right now. */
   debugging?: boolean;
+  /** tab: a JavaScript dialog (or "Leave site?" prompt) blocks the page. */
+  dialog?: ReportedDialog;
+}
+
+/** A dialog open in a tab, as the extension reports it. */
+export interface ReportedDialog {
+  /** alert / confirm / prompt / beforeunload, or 'unknown' when the page stopped answering. */
+  type: string;
+  message: string;
+  /** The command it opened during, when one did. */
+  trigger: string | null;
+  /** false: it opened while the extension was not watching and only the user can answer it. */
+  answerable: boolean;
+  /** One line saying what blocks the page (worded by the extension). */
+  description: string;
+  /** What `dialog accept` / `dialog dismiss` do; null when not answerable. */
+  accept: string | null;
+  dismiss: string | null;
 }
 
 // Registries pinned to globalThis. Today both callers — the WS handlers
@@ -135,6 +153,22 @@ export interface ReportedTab {
   allowed?: boolean;
   active?: boolean;
   debugging?: boolean;
+  dialog?: ReportedDialog;
+}
+
+function readDialog(d: unknown): ReportedDialog | undefined {
+  if (!d || typeof d !== 'object') return undefined;
+  const r = d as Record<string, unknown>;
+  if (typeof r.type !== 'string') return undefined;
+  return {
+    type: r.type,
+    message: typeof r.message === 'string' ? r.message : '',
+    trigger: typeof r.trigger === 'string' ? r.trigger : null,
+    answerable: r.answerable !== false,
+    description: typeof r.description === 'string' ? r.description : `a ${r.type} dialog is open`,
+    accept: typeof r.accept === 'string' ? r.accept : null,
+    dismiss: typeof r.dismiss === 'string' ? r.dismiss : null,
+  };
 }
 
 function upsertTab(extId: string, t: ReportedTab): string {
@@ -156,6 +190,7 @@ function upsertTab(extId: string, t: ReportedTab): string {
     allowed: !!t.allowed,
     active: !!t.active,
     debugging: !!t.debugging,
+    dialog: readDialog(t.dialog),
   });
   fullIdToShort.set(t.fullId, shortId);
   return shortId;
@@ -490,14 +525,16 @@ export async function openBrowserTab(opts: {
 }
 
 /** Close a tab Cockpit opened. The extension refuses to close the user's own tabs. */
-export async function closeBrowserTab(shortId: string): Promise<{ closed: boolean }> {
+export async function closeBrowserTab(shortId: string): Promise<{ closed: boolean; answered?: string[] }> {
   const entry = registry.get(shortId);
   if (!entry || entry.kind !== 'tab') throw new BrowserCommandError(`Tab "${shortId}" not found`, 'NOT_REGISTERED');
   if (!getExtension(entry.extId)) {
     throw new BrowserCommandError(`The browser that owns tab "${shortId}" is no longer connected.`, 'NO_EXTENSION');
   }
-  const data = await extensionRequest(entry.extId!, { type: 'close-tab', fullId: entry.fullId }, 10000) as
-    { closed: boolean };
+  // The extension may first answer a dialog the page raises on close (up to 2 × 5s).
+  // Stays under the CLI's 15s HTTP timeout + 5s slack.
+  const data = await extensionRequest(entry.extId!, { type: 'close-tab', fullId: entry.fullId }, 15000) as
+    { closed: boolean; answered?: string[] };
   registry.delete(shortId);
   fullIdToShort.delete(entry.fullId);
   return data;
@@ -517,6 +554,8 @@ export function getBrowserHealth(shortId: string): {
   lastSuccessMs: number | null;
   lastSuccessAction: string | null;
   pendingCommands: number;
+  /** tab: the dialog blocking the page, as last reported by the extension. */
+  dialog: ReportedDialog | null;
 } {
   const entry = registry.get(shortId);
   const extension = listExtensions().length ? 'connected' as const : 'none' as const;
@@ -530,6 +569,7 @@ export function getBrowserHealth(shortId: string): {
       lastSuccessMs: null,
       lastSuccessAction: null,
       pendingCommands: 0,
+      dialog: null,
     };
   }
   const now = Date.now();
@@ -549,5 +589,6 @@ export function getBrowserHealth(shortId: string): {
     lastSuccessMs: entry.lastSuccessTs ? now - entry.lastSuccessTs : null,
     lastSuccessAction: entry.lastSuccessAction ?? null,
     pendingCommands: pending,
+    dialog: entry.dialog ?? null,
   };
 }

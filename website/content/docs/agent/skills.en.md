@@ -182,7 +182,7 @@ Use when you remember what a conversation was about, but not which project, engi
 /ss the session where we discussed CSRF on the local API
 ```
 
-The AI doesn't search your sentence verbatim. It expands it into a few keywords (both languages for technical topics, plus synonyms), searches every session Cockpit can read — all projects, all engines (Claude, Codex, DeepSeek, Kimi, GLM, Ollama), all dates — reads the matching snippets, and replies with 1–3 candidates. Each candidate carries a session link: click it and Cockpit switches to that project and opens the session in the Agent panel.
+The AI doesn't search your sentence verbatim. It expands it into a few keywords (both languages for technical topics, plus synonyms), searches every session Cockpit can read — all projects, all engines (Claude, Codex, DeepSeek, Kimi, GLM, Ark, Bailian, Ollama), all dates — reads the matching snippets, and replies with 1–3 candidates. Each candidate carries a session link: click it and Cockpit switches to that project and opens the session in the Agent panel.
 
 Under the hood Cockpit keeps a text-only copy of each session's prompts and replies — no tool output, system reminders or images — under `<data-dir>/search-corpus`, updated incrementally, and searches it with ripgrep, so short Chinese words like `快照` match too. Subagent transcripts are not included. The first search on a machine can take a few seconds while that copy is built. Endpoint: `GET /api/sessions/search`.
 
@@ -201,7 +201,7 @@ Add `--wait` to wait for the child and continue with its result in the same turn
 Later, ask "how did that delegated task go?". The AI finds the receipt — in this conversation, or through the `/ss` flow — and checks the child: `running`, `done`, `failed`, or `incomplete` (stopped or interrupted; open it and continue), plus its last reply.
 
 - **Nothing is stored server-side.** The receipt in the parent conversation is the record; status is read from the child engine's own transcript.
-- **Engines:** `claude`, `codex`, `deepseek`, `kimi`, `glm`, `ollama`. Left unspecified, a delegated session runs on the same engine as the session that started it (falling back to `claude` when that cannot be determined). The target engine must already be configured; errors like a missing directory come back immediately.
+- **Engines:** `claude`, `codex`, `grok`, `deepseek`, `kimi`, `glm`, `ark`, `bailian`, `ollama`. Left unspecified, a delegated session runs on the same engine as the session that started it (falling back to `claude` when that cannot be determined). The target engine must already be configured; errors like a missing directory come back immediately.
 - **Concurrency cap:** at most 10 delegated sessions run at once by default (`COCKPIT_DELEGATE_MAX`, see the [CLI reference](/en/docs/reference/cli/#environment-variables)). Past the cap the request is rejected, not queued.
 - **Not a subagent replacement.** For parallel work inside the same repository, Claude's own subagents are usually the better tool. `/dl` is for other directories, other engines, and sessions you can open and take over.
 

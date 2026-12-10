@@ -37,9 +37,7 @@ Each attachment shows as a small thumbnail above the input. Click the `×` on a 
 
 > Drag-and-drop is not supported — only paste.
 
-Engines that accept images: **Claude** and **Codex**. **Ollama** tabs **silently drop** image attachments (no error, no warning).
-
-> **DeepSeek, GLM and Kimi have no image support.** They run Cockpit's Built-in Agent, which is text-only: an images-only message is rejected outright (*"The built-in agent requires a text prompt"*), and images sent alongside text are answered with the images dropped.
+**Claude**, **Codex** and **Grok Build** always accept images. On the API-key engines and Ollama it depends on the model: sending an image to a text-only model fails the turn with *"Model … does not support images"*. See [Engines](/en/docs/agent/engines/) for which models accept them.
 
 ## Running shell commands from chat — the `!` prefix
 

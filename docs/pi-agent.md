@@ -1,7 +1,7 @@
 # Embedded Pi agent
 
 Cockpit embeds `@earendil-works/pi-coding-agent` 1.4.0 for Ollama, DeepSeek,
-Kimi and GLM. Claude continues to use Claude Agent SDK; Codex continues to
+Kimi, GLM, Ark (Volcengine Coding Plan) and Bailian (Alibaba Cloud Token Plan). Claude continues to use Claude Agent SDK; Codex continues to
 use its app-server. Node.js 22.19 or newer is required.
 
 ## Ownership
@@ -183,9 +183,14 @@ receive the subagent tool's lifecycle and UI history integration.
 
 ## Audited model capabilities and incomplete responses
 
-`server/engines/shared/piModelCapabilities.ts` is the audited service table,
-checked on 2026-11-02. It covers current DeepSeek Flash/Pro, six Kimi Coding
-Plan IDs, and the eleven GLM IDs offered by the configured service. Each entry
+`server/engines/shared/piModelCapabilities.ts` is the audited service table.
+DeepSeek, Kimi and GLM entries were checked on 2026-11-02: current DeepSeek
+Flash/Pro, six Kimi Coding Plan IDs, and the eleven GLM IDs offered by the
+configured service. Ark (14 Coding Plan IDs, one retired from the picker) and
+Bailian (14 Token Plan IDs) were checked on 2026-12-10. Neither plan documents a
+`/models` listing, so their pickers list the table itself
+(`makeTableModelsRoute`), and both send no temperature, since one gateway serves
+several vendors' sampling contracts. Each entry
 records its documentation URL, date, input modalities, thinking contract,
 context window and output ceiling when published. DeepSeek's documented
 `deepseek-v4-flash` and `deepseek-v4-flash-vision-exp` aliases use the Flash
@@ -211,7 +216,11 @@ another model resolves that model independently.
 The chat header exposes each effective model's thinking controls. DeepSeek has
 Off/Low/High/Max; GLM-5.2 has Off/High/Max; GLM-5.3 has Low/High/Max without Off.
 Older GLM models use an Off/On control. Kimi effort models expose Low/High/Max;
-the legacy highspeed model is always On. Kimi's Off routing can select a different
+the legacy highspeed model is always On. Ark and Bailian levels come from a live
+probe of every model (2026-12-10). Ark uses the `zai` thinking format: every model
+takes Low/High/Max, and only GLM 5.3 and 5.3 Flash refuse Off. Bailian uses the
+`qwen` format with a per-model level set (e.g. qwen4-max low/high/xhigh), and only
+GLM 5.3/5.4 refuse Off. Kimi's Off routing can select a different
 model, so Cockpit keeps the selected model in thinking mode. Ollama controls come
 from `/api/show` thinking metadata, with a boolean fallback for older servers.
 The effective SDK map (including explicit definitions) supplies the UI and run

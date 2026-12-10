@@ -234,6 +234,6 @@ rm -rf ~/.cockpit
 
 ## What's next
 
-- [Engines Overview](/en/docs/agent/engines/) — add Codex, DeepSeek, GLM, Kimi, or Ollama as alternative tabs
+- [Engines Overview](/en/docs/agent/engines/) — add Codex, DeepSeek, GLM, Kimi, Ark, Bailian, or Ollama as alternative tabs
 - [Skills](/en/docs/agent/skills/) — what `/qa /spec /design /fx /ex /go /cg /cc /cr /rf` actually do
 - [CLI Reference](/en/docs/reference/cli/) — drive bubbles from external scripts

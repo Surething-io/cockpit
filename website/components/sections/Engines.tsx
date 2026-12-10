@@ -15,6 +15,8 @@ const ICONS: Record<string, string> = {
   DeepSeek: 'deepseek',
   GLM: 'glm',
   Kimi: 'kimi',
+  Ark: 'ark',
+  Bailian: 'bailian',
   Ollama: 'ollama',
 };
 

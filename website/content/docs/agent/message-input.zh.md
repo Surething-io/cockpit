@@ -37,9 +37,7 @@
 
 > 不支持拖放 —— 只有粘贴。
 
-支持图片的引擎:**Claude**、**Codex**。**Ollama** tab 收到图片附件**静默丢弃**(不报错也不警告)。
-
-> **DeepSeek、GLM 和 Kimi 不支持图片。** 它们跑的是 Cockpit 内置 Agent,只吃文本:只有图片没有文字的消息会被直接拒绝(*"The built-in agent requires a text prompt"*),文字 + 图片的消息会正常回答,但图片被丢弃。
+**Claude**、**Codex**、**Grok Build** 始终支持图片。纯 Key 引擎和 Ollama 看模型:把图片发给只吃文本的模型,这一轮会报错 *"Model … does not support images"*。哪些模型能看图见[引擎](/zh/docs/agent/engines/)。
 
 ## 在聊天里跑 shell 命令 —— `!` 前缀
 

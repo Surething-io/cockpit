@@ -66,18 +66,19 @@ const glm = (contextWindow: number, output: number, version: string, required = 
     : { minimal: null, low: null, medium: null, high: 'high', xhigh: null, max: null },
 });
 /**
- * Ark Coding Plan: limits and input modalities from the plan's model table. The plan
- * does not name its thinking switch; Ark's chat API takes `thinking.type`
- * (enabled/disabled), which is the 'zai' format. Reasoning is replayed on assistant
- * messages because DeepSeek and Kimi require it in tool loops and others ignore it. No
- * temperature: the gateway serves several vendors, and Kimi accepts only its own.
+ * Ark Coding Plan: limits and input modalities from the plan's model table; thinking from a
+ * live probe of every model (2026-12-10): `thinking.type` ('zai' format) switches it, every
+ * model accepts reasoning_effort low/high/max, only GLM 5.3 and 5.3 Flash refuse thinking
+ * off (400 InvalidParameter), and every model accepts its reasoning replayed on the
+ * assistant turn of a tool round. No temperature: the gateway serves several vendors, and
+ * Kimi accepts only its own.
  */
-const ark = (contextWindow: number, output: number, vision: boolean): PiModelCapabilities => ({
+const ark = (contextWindow: number, output: number, vision: boolean, thinkingRequired = false): PiModelCapabilities => ({
   contextWindow, maxOutputTokens: output, input: vision ? ['text', 'image'] : ['text'], tools: true,
-  thinking: 'optional', defaultThinking: 'high', verifiedAt: '2026-12-10',
+  thinking: thinkingRequired ? 'required' : 'optional', defaultThinking: 'high', verifiedAt: '2026-12-10',
   source: 'https://docs.volcengine.com/docs/ark/coding-plan-personal-plan-overview',
-  compat: { ...common, thinkingFormat: 'zai', requiresReasoningContentOnAssistantMessages: true },
-  thinkingLevelMap: { minimal: null, low: null, medium: null, high: 'high', xhigh: null, max: null },
+  compat: { ...common, thinkingFormat: 'zai', supportsReasoningEffort: true, requiresReasoningContentOnAssistantMessages: true },
+  thinkingLevelMap: thinkingRequired ? effort : { minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: 'max' },
 });
 // The table writes sizes as "1024K"; read decimally (1024K = 1,024,000), the smaller
 // reading, so compaction starts before the real window and never after it.
@@ -101,7 +102,7 @@ export const PI_MODEL_CAPABILITIES: Partial<Record<PiEngine, Readonly<Record<str
   ark: {
     'deepseek-v4-pro': ark(1024 * K, 384 * K, false), 'deepseek-v4-flash': ark(1024 * K, 384 * K, false),
     'deepseek-v4.1-flash': ark(1024 * K, 384 * K, true), 'deepseek-v4.1-flash-economy': ark(1024 * K, 384 * K, true),
-    'glm-5.4': ark(1024 * K, 128 * K, true), 'glm-5.3': ark(1024 * K, 128 * K, false), 'glm-5.3-flash': ark(1024 * K, 128 * K, true),
+    'glm-5.4': ark(1024 * K, 128 * K, true), 'glm-5.3': ark(1024 * K, 128 * K, false, true), 'glm-5.3-flash': ark(1024 * K, 128 * K, true, true),
     'kimi-k3.1-pro': ark(1024 * K, 1024 * K, true), 'kimi-k3': ark(1024 * K, 128 * K, true), 'kimi-k2.8-preview': ark(1024 * K, 128 * K, true),
     'doubao-seed-evolving': ark(1024 * K, 256 * K, true), 'doubao-seed-2.1-pro': ark(1024 * K, 256 * K, true),
     'doubao-seed-2.1-lite': ark(1024 * K, 256 * K, true), 'doubao-seed-2.0-mini': ark(256 * K, 128 * K, true),

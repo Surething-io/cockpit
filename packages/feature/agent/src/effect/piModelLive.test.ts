@@ -113,7 +113,12 @@ it('resolves Ark Coding Plan models from its own table, with no native catalog b
   // Same id as the DeepSeek engine's model, but Ark's contract applies, read decimally.
   const pro = await resolveModel('ark', 'deepseek-v4-pro');
   expect(pro.definition).toMatchObject({ id: 'deepseek-v4-pro', contextWindow: 1024000, input: ['text'] });
-  expect(pro.definition.compat).toMatchObject({ thinkingFormat: 'zai', requiresReasoningContentOnAssistantMessages: true });
+  expect(pro.definition.compat).toMatchObject({ thinkingFormat: 'zai', supportsReasoningEffort: true, requiresReasoningContentOnAssistantMessages: true });
+  // From the live probe: GLM 5.3 refuses thinking off on Ark; the others take low/high/max or off.
+  expect((await resolveModel('ark', 'glm-5.3')).capabilities).toMatchObject({ thinking: 'required' });
+  expect((await resolveModel('ark', 'glm-5.4')).capabilities.thinking).toBe('optional');
+  expect(pro.capabilities.thinkingLevelMap).toMatchObject({ low: 'low', high: 'high', max: 'max' });
+  expect(pro.capabilities.thinkingLevelMap).not.toHaveProperty('off');
   expect((await resolveModel('ark', 'glm-latest')).definition).toMatchObject({ id: 'glm-latest', contextWindow: 1024000 });
   expect((await resolveModel('ark', 'doubao-seed-2.0-mini')).definition.contextWindow).toBe(256000);
   await expect(resolveModel('ark', 'ark-code-latest')).rejects.toThrow('Model capabilities unavailable');

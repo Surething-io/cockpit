@@ -44,6 +44,22 @@ const sessionKey = (cwd: string, sessionId: string) => `${cwd}-${sessionId}`;
 const CHAT_MARKER = 'cockpitMobileChat';
 // Fraction of page width a drag must pass to commit the page switch on release.
 const COMMIT_FRACTION = 0.25;
+
+// Nearest ancestor of `target` (stopping at `root`) that can actually scroll
+// horizontally — a wide code block, a markdown table. A horizontal drag that
+// starts inside one belongs to it, not to the page swipe; otherwise the only way
+// to scroll it on a phone is to grab its thin scrollbar.
+function horizontalScrollerFrom(target: EventTarget | null, root: HTMLElement): HTMLElement | null {
+  let node = target instanceof Element ? target : null;
+  while (node && node !== root) {
+    if (node instanceof HTMLElement && node.scrollWidth > node.clientWidth + 1) {
+      const ox = getComputedStyle(node).overflowX;
+      if (ox === 'auto' || ox === 'scroll') return node;
+    }
+    node = node.parentElement;
+  }
+  return null;
+}
 const TRACK_TRANSITION = 'transform 220ms ease-out';
 
 export function MobileApp({ initialCwd, initialSessionId, initialSessions }: MobileAppProps) {
@@ -207,16 +223,17 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
     if (!el) return;
     let startX = 0;
     let startY = 0;
-    let dir: '?' | 'h' | 'v' = '?';
+    // 'x': the touch began in a horizontal scroller — hands off for this gesture.
+    let dir: '?' | 'h' | 'v' | 'x' = '?';
 
     const onStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) return;
       startX = e.touches[0].clientX;
       startY = e.touches[0].clientY;
-      dir = '?';
+      dir = horizontalScrollerFrom(e.target, el) ? 'x' : '?';
     };
     const onMove = (e: TouchEvent) => {
-      if (dir === 'v' || e.touches.length !== 1) return;
+      if (dir === 'v' || dir === 'x' || e.touches.length !== 1) return;
       const dx = e.touches[0].clientX - startX;
       const dy = e.touches[0].clientY - startY;
       if (dir === '?') {

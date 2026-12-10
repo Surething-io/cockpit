@@ -39,11 +39,17 @@ import {
  * is whether the provider is served from more than one host (GLM's `regions`).
  */
 
-/** 1048576 → '1M', 262144 → '256K'. */
-function formatContext(tokens?: number): string | null {
+/**
+ * A context size the way its provider writes it. Limits come both binary (Kimi's 262144 is
+ * "256K") and decimal (DeepSeek's 1000000 is "1M", Ark's 1024000 is "1024K"); dividing
+ * a decimal value by 1024 prints neither ("977K", "1000K"). A value divisible by 1000 is
+ * read as decimal, any other as binary; whole millions print as M.
+ */
+export function formatContext(tokens?: number): string | null {
   if (!tokens || tokens <= 0) return null;
-  if (tokens >= 1024 * 1024) return `${Math.round(tokens / (1024 * 1024))}M`;
-  return `${Math.round(tokens / 1024)}K`;
+  const unit = tokens % 1000 === 0 ? 1000 : 1024;
+  if (tokens % (unit * unit) === 0) return `${tokens / (unit * unit)}M`;
+  return `${Math.round(tokens / unit)}K`;
 }
 
 interface EngineConfigPickerProps {

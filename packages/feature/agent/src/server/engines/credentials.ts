@@ -51,5 +51,6 @@ export const arkApiKey = createApiKeyStore(ARK_CREDENTIALS_FILE);
 export function maskApiKey(key: string): string {
   if (!key) return '';
   if (key.length <= 8) return key.replace(/./g, '•');
-  return `${key.slice(0, 3)}${'•'.repeat(Math.max(4, key.length - 7))}${key.slice(-4)}`;
+  return `${key.slice(0, 3)}${'•'.repeat(Math.min(MASK_DOTS_MAX, Math.max(4, key.length - 7)))}${key.slice(-4)}`;
 }
+const MASK_DOTS_MAX = 12;

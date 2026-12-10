@@ -97,7 +97,7 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
         compaction: {
           enabled: ctx.params.noHistory !== true,
           // Leave the in-context summary room to fit (see compactionReserveTokens).
-          ...(config.engine === 'ollama' && { reserveTokens: compactionReserveTokens(model.contextWindow) }),
+          reserveTokens: compactionReserveTokens(model.contextWindow),
         },
         retry: { enabled: true, maxRetries: 2 },
       });
@@ -116,9 +116,9 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
           });
           pi.on('tool_call', (event) => (event.parentToolCallId ? undefined : loopGuard.onCall()));
           if (ctx.params.noHistory) pi.on('context', (event) => ({ messages: event.messages.filter((m) => m.role === 'system' || m.timestamp >= startedAt) }));
-          // Local reasoning models keep their conclusions in replayed thinking, which
-          // Pi's own summary drops; summarize in context instead (see piInContextCompaction).
-          if (config.engine === 'ollama') pi.on('session_before_compact', async (event) => {
+          // Reasoning models keep their conclusions in replayed thinking, which Pi's own
+          // summary drops; summarize in context instead (see piInContextCompaction).
+          pi.on('session_before_compact', async (event) => {
             if (!live.session) return undefined;
             // Pi swallows extension errors (no listener is bound), so record why it falls back.
             const compaction = await summarizeInContext(live.session, event).catch((error: unknown) =>

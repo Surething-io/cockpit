@@ -1,6 +1,9 @@
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { AssistantMessage } from '@earendil-works/pi-ai';
-import { compactionReserveTokens, fileLists, summaryOutputBudget, summaryPrompt, summaryText } from './piInContextCompaction';
+import { compactionReserveTokens, fileLists, recentFilesToRestore, RESTORE_MAX_FILE_CHARS, RESTORE_MAX_FILES, restoredFilesSection, summaryOutputBudget, summaryPrompt, summaryText, toolCallPaths } from './piInContextCompaction';
 
 const reply = (content: AssistantMessage['content'], stopReason: AssistantMessage['stopReason'] = 'stop') =>
   ({ role: 'assistant', content, stopReason } as AssistantMessage);
@@ -52,6 +55,39 @@ describe('in-context compaction helpers', () => {
     // holds back 4096 more, a 196K window still has the full minimum summary budget.
     const window = 196608; const crossed = window - compactionReserveTokens(window) + 7000;
     expect(summaryOutputBudget(window, crossed + 4096)).toBeGreaterThanOrEqual(16384);
+  });
+
+  it('takes file paths from read calls and from bash commands', () => {
+    expect(toolCallPaths({ type: 'toolCall', name: 'read', arguments: { path: 'src/a.ts' } })).toEqual(['src/a.ts']);
+    expect(toolCallPaths({ type: 'toolCall', name: 'bash', arguments: { command: "sed -n '1,40p' packages/x/b.ts && cat /etc/c.json" } }))
+      .toEqual(['packages/x/b.ts', '/etc/c.json']);
+    expect(toolCallPaths({ type: 'toolCall', name: 'grep', arguments: { pattern: 'x' } })).toEqual([]);
+  });
+
+  it('restores the most recent existing files from the summarized part, not those still in context', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'restore-'));
+    for (const name of ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts', 'g.ts']) await writeFile(join(dir, name), name);
+    const call = (path: string) => ({ role: 'assistant', content: [{ type: 'toolCall', name: 'read', arguments: { path } }] });
+    const summarized = ['a.ts', 'b.ts', 'gone.ts', 'c.ts', 'd.ts', 'e.ts', 'f.ts', 'a.ts', 'g.ts'].map(call);
+    const picked = await recentFilesToRestore(summarized, [call('g.ts')], dir);
+    expect(picked).toEqual(['a.ts', 'f.ts', 'e.ts', 'd.ts', 'c.ts'].map((f) => join(dir, f)));
+    expect(picked).toHaveLength(RESTORE_MAX_FILES);
+  });
+
+  it('cuts long files, skips binary ones and keeps the whole section within its budget', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'restore-'));
+    await writeFile(join(dir, 'long.ts'), 'x'.repeat(RESTORE_MAX_FILE_CHARS + 500));
+    await writeFile(join(dir, 'bin.dat'), 'a\u0000b');
+    await writeFile(join(dir, 'small.ts'), 'export const a = 1;');
+    const section = await restoredFilesSection([join(dir, 'long.ts'), join(dir, 'bin.dat'), join(dir, 'small.ts')], 100000);
+    expect(section).toContain('## Files as they are now');
+    expect(section).toContain('[... 500 more characters; read the file for the rest]');
+    expect(section).not.toContain('bin.dat');
+    expect(section).toContain('export const a = 1;');
+    const tight = await restoredFilesSection([join(dir, 'long.ts'), join(dir, 'small.ts')], 200);
+    expect(tight).toContain('small.ts');
+    expect(tight).not.toContain('long.ts');
+    expect(await restoredFilesSection([join(dir, 'long.ts')], 100)).toBe('');
   });
 });
 

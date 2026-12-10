@@ -1,21 +1,24 @@
 /**
- * In-context compaction for Pi sessions on Ollama.
+ * In-context compaction for every Pi session.
  *
  * Pi's built-in compaction serializes the conversation into one text block for a
  * fresh summarization request: thinking is dropped and every tool result is cut to
- * 2000 characters. That assumes a hosted provider whose reasoning is not replayable.
- * Local reasoning models are the opposite case: Pi replays their full reasoning on
- * every request, and models like Qwen write nearly all of their conclusions there.
+ * 2000 characters. That assumes a provider whose reasoning is not replayable. Pi
+ * replays the reasoning of the chat-completions models Cockpit runs through it
+ * (Ollama, DeepSeek, Kimi, GLM), and models like Qwen write nearly all of their
+ * conclusions there.
  * A summary built without it keeps "which files were read" and loses "what was
  * found", so the model re-reads the same files after every compaction.
  *
  * This summarizes in context instead: the exact request the session would send next,
  * plus one user message asking for the summary. The model sees everything it
- * saw, and the unchanged prefix lets Ollama reuse its prompt cache. Pi reserves
+ * saw, and the unchanged prefix lets the provider reuse its prompt cache. Pi reserves
  * `reserveTokens` below the window precisely for this request; when the summary
  * does not fit, or on overflow recovery, this declines and Pi falls back to its own
  * compaction. A thrown error has the same effect (the extension runner catches it).
  */
+import { readFile, stat } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
 import type { AssistantMessage, Message } from '@earendil-works/pi-ai';
 import type { AgentSession, CompactionResult, FileOperations, SessionBeforeCompactEvent } from '@earendil-works/pi-coding-agent';
 
@@ -69,6 +72,80 @@ Do NOT call any tools. Reply with the summary text only, at most ${words} words,
  */
 export function compactionReserveTokens(contextWindow: number): number {
   return Math.min(32768, Math.max(16384, Math.round(contextWindow / 6)));
+}
+
+/** How many recently read files are restored after a compaction, and how much of each. */
+export const RESTORE_MAX_FILES = 5;
+export const RESTORE_MAX_FILE_CHARS = 20000;
+/** Restored files take at most this share of the window (about 3.5 characters per token). */
+const RESTORE_WINDOW_SHARE = 0.1;
+
+type ToolCallLike = { type: string; name?: string; arguments?: unknown };
+type MessageLike = { role: string; content?: unknown; timestamp?: number };
+
+/** File paths a tool call worked with: read's `path`, and path-like words in a bash command. */
+export function toolCallPaths(call: ToolCallLike): string[] {
+  const args = (call.arguments ?? {}) as Record<string, unknown>;
+  if (call.name === 'read' && typeof args.path === 'string') return [args.path];
+  if (call.name === 'bash' && typeof args.command === 'string') {
+    return args.command.match(/(?:~|\.{1,2})?\/?[\w@.+-]+(?:\/[\w@.+-]+)*\.[A-Za-z0-9]+\b/g) ?? [];
+  }
+  return [];
+}
+
+/** Paths in the order they were last touched, oldest first. */
+function pathsByRecency(messages: readonly MessageLike[]): string[] {
+  const order: string[] = [];
+  for (const message of messages) {
+    if (message.role !== 'assistant' || !Array.isArray(message.content)) continue;
+    for (const block of message.content as ToolCallLike[]) {
+      if (block.type !== 'toolCall') continue;
+      for (const path of toolCallPaths(block)) {
+        const at = order.indexOf(path);
+        if (at >= 0) order.splice(at, 1);
+        order.push(path);
+      }
+    }
+  }
+  return order;
+}
+
+/**
+ * The files worth restoring after a compaction: the most recently worked-with ones
+ * from the part being summarized that still exist, skipping any the kept messages
+ * already show (they stay in context verbatim). Most recent first.
+ */
+export async function recentFilesToRestore(summarized: readonly MessageLike[], kept: readonly MessageLike[], cwd: string): Promise<string[]> {
+  const keptPaths = new Set(pathsByRecency(kept).map((path) => (isAbsolute(path) ? path : join(cwd, path))));
+  const picked: string[] = [];
+  for (const path of pathsByRecency(summarized).reverse()) {
+    const absolute = isAbsolute(path) ? path : join(cwd, path);
+    if (keptPaths.has(absolute) || picked.includes(absolute)) continue;
+    const info = await stat(absolute).catch(() => undefined);
+    if (!info?.isFile()) continue;
+    picked.push(absolute);
+    if (picked.length === RESTORE_MAX_FILES) break;
+  }
+  return picked;
+}
+
+/** The restored files as a summary section, within `budgetChars` overall. Empty when nothing fits. */
+export async function restoredFilesSection(paths: readonly string[], budgetChars: number): Promise<string> {
+  const parts: string[] = [];
+  let used = 0;
+  for (const path of paths) {
+    const text = await readFile(path, 'utf8').catch(() => undefined);
+    if (text === undefined || text.includes('\u0000')) continue;
+    const body = text.length > RESTORE_MAX_FILE_CHARS
+      ? `${text.slice(0, RESTORE_MAX_FILE_CHARS)}\n[... ${text.length - RESTORE_MAX_FILE_CHARS} more characters; read the file for the rest]`
+      : text;
+    const part = `### ${path}\n\`\`\`\`\n${body}\n\`\`\`\``;
+    if (used + part.length > budgetChars) continue;
+    parts.push(part);
+    used += part.length;
+  }
+  if (!parts.length) return '';
+  return `\n\n## Files as they are now\nThe files most recently worked with, re-read at this compaction. Their content below is current; there is no need to read them again unless they change.\n\n${parts.join('\n\n')}`;
 }
 
 /** Output budget for the summary, or undefined when it cannot fit beside the current context. */
@@ -145,8 +222,16 @@ export async function summarizeInContext(session: AgentSession, event: SessionBe
   });
   const response = await stream.result();
   const files = fileLists(preparation.fileOps);
+  // Restore what the model was working with, as the files read before a summary are
+  // otherwise read again right after it (13 files in one review, within minutes).
+  const summarized = [...preparation.messagesToSummarize, ...preparation.turnPrefixMessages] as MessageLike[];
+  const cutoff = Math.max(0, ...summarized.map((m) => m.timestamp ?? 0));
+  const kept = (messages as MessageLike[]).filter((m) => (m.timestamp ?? 0) > cutoff);
+  const cwd = session.sessionManager.getCwd();
+  const restored = await restoredFilesSection(await recentFilesToRestore(summarized, kept, cwd),
+    Math.floor(model.contextWindow * RESTORE_WINDOW_SHARE * 3.5));
   return {
-    summary: summaryText(response) + files.text,
+    summary: summaryText(response) + restored + files.text,
     firstKeptEntryId: preparation.firstKeptEntryId,
     tokensBefore: preparation.tokensBefore,
     usage: response.usage,

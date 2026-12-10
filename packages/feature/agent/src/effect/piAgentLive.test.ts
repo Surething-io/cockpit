@@ -43,7 +43,9 @@ beforeAll(async () => {
     const body = JSON.parse(Buffer.concat(chunks).toString());
     requests.push(body);
     observedHeaders.push({ tenant: req.headers['x-tenant'] as string | undefined, route: req.headers['x-route'] as string | undefined, request: body });
-    if (body.messages.some((message: { content: unknown }) => message.content === null)) {
+    // Only Ollama rejects null tool-call content (Cockpit normalizes it there); the compaction model
+    // also runs on DeepSeek, which accepts it.
+    if (body.model !== 'compact-model' && body.messages.some((message: { content: unknown }) => message.content === null)) {
       res.writeHead(400); res.end(JSON.stringify({ error: { message: 'Ollama requires non-null content' } })); return;
     }
     const text = JSON.stringify(body.messages);
@@ -82,7 +84,9 @@ beforeAll(async () => {
       // room for the in-context summary.
       const rounds = body.messages.filter((m: { role: string }) => m.role === 'tool').length;
       if (rounds < 2 && !text.includes('IN-CONTEXT SUMMARY') && !text.includes('DEFAULT SUMMARY')) {
-        send({ tool_calls: [{ index: 0, id: `compact-call-${rounds}`, type: 'function', function: { name: 'bash', arguments: JSON.stringify({ command: "head -c 60000 /dev/zero | tr '\\0' a" }) } }] });
+        // The first round also reads a file, which ends up in the summarized part and is restored.
+        const command = rounds === 0 ? `cat '${join(home, 'restore-me.ts')}' && head -c 60000 /dev/zero | tr '\\0' a` : "head -c 60000 /dev/zero | tr '\\0' a";
+        send({ tool_calls: [{ index: 0, id: `compact-call-${rounds}`, type: 'function', function: { name: 'bash', arguments: JSON.stringify({ command }) } }] });
         send({}, 'tool_calls');
         return finish(rounds === 0 ? 10 : 14600);
       }
@@ -352,6 +356,7 @@ describe('embedded Pi runtime', () => {
   });
 
   it('compacts an Ollama session in context: same request prefix, summary prompt appended, result journaled', async () => {
+    await writeFile(join(home, 'restore-me.ts'), 'export const restored = true;');
     const run = context('in-context-compaction', 'compact-me');
     run.ctx.params.model = 'compact-model';
     run.ctx.params.piThinkingLevel = 'medium';
@@ -374,6 +379,21 @@ describe('embedded Pi runtime', () => {
     expect(words).toBe(Math.round(budget! * 0.5));
     expect(sent.some((r) => r.messages.some((m) => (m.role === 'system' || m.role === 'developer') && JSON.stringify(m.content).includes('context summarization assistant')))).toBe(false);
     const file = (await Effect.runPromise(sessions.findPiSession(home, 'in-context-compaction')))!;
+    const compaction = SessionManager.open(file.path).getBranch().find((e) => e.type === 'compaction');
+    expect(compaction?.type === 'compaction' && compaction.summary).toContain('IN-CONTEXT SUMMARY');
+    // The file read before the summary comes back with it, as it is now.
+    expect(compaction?.type === 'compaction' && compaction.summary).toContain('## Files as they are now');
+    expect(compaction?.type === 'compaction' && compaction.summary).toContain('export const restored = true;');
+  }, 30000);
+
+  it('compacts in context on every Pi engine, not only Ollama', async () => {
+    await writeFile(join(home, 'restore-me.ts'), 'export const restored = true;');
+    const run = context('in-context-compaction-deepseek', 'compact-me');
+    run.ctx.params.model = 'compact-model';
+    const start = requests.length;
+    await Effect.runPromise(runPiAgent(run.ctx, { engine: 'deepseek', baseUrl, apiKey: 'test' }));
+    expect(requests.slice(start).some((r) => JSON.stringify(r.messages.at(-1)?.content ?? '').includes('Context limit reached'))).toBe(true);
+    const file = (await Effect.runPromise(sessions.findPiSession(home, 'in-context-compaction-deepseek')))!;
     const compaction = SessionManager.open(file.path).getBranch().find((e) => e.type === 'compaction');
     expect(compaction?.type === 'compaction' && compaction.summary).toContain('IN-CONTEXT SUMMARY');
   }, 30000);

@@ -25,6 +25,7 @@ import React, { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { ENGINE_TEXT_TONES } from './engineAccents';
+import { API_KEY_ENGINE_UI, isApiKeyEngine, type ApiKeyEngine } from './apiKeyEngines';
 import {
   loadEngineQuota,
   type EngineQuotaInfo,
@@ -38,15 +39,34 @@ interface EngineQuotaButtonProps {
   hasKey: boolean;
 }
 
-/** Each provider's console — quota detail, plan changes, key management. */
-const CONSOLE_URLS: Record<QuotaEngine, string> = {
-  kimi: 'https://www.kimi.com/code/console',
-  glm: 'https://bigmodel.cn/coding-plan/personal/usage',
-};
-
-/** Engines with a /api/<engine>/usage route behind this button. */
+/** Engines whose allowance is a subscription quota, read through /api/<engine>/usage. */
 export function isQuotaEngine(engine: string): engine is QuotaEngine {
-  return Object.prototype.hasOwnProperty.call(CONSOLE_URLS, engine);
+  return isApiKeyEngine(engine) && API_KEY_ENGINE_UI[engine].allowance === 'quota';
+}
+
+/**
+ * Link to the provider's plan page (usage detail, renewal). Needs no key. `target="_blank"`
+ * matters beyond convention: navigating in place would take the whole Cockpit window with it.
+ */
+export function EngineConsoleLink({ engine }: { engine: ApiKeyEngine }) {
+  const { t } = useTranslation();
+  const href = API_KEY_ENGINE_UI[engine].consoleUrl;
+  if (!href) return null;
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener"
+      data-testid={`${engine}-console-link`}
+      title={t('chat.openProviderConsole', { defaultValue: 'Open the provider console' })}
+      aria-label={t('chat.openProviderConsole', { defaultValue: 'Open the provider console' })}
+      className="p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-hover transition-colors"
+    >
+      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+      </svg>
+    </a>
+  );
 }
 
 /** '2026-08-12T07:55:59Z' → '8/12 15:55' in the viewer's own timezone. The API reports
@@ -137,21 +157,8 @@ export function EngineQuotaButton({ engine, hasKey }: EngineQuotaButtonProps) {
         {t('chat.checkQuota', { defaultValue: 'Check quota' })}
       </button>
       {/* Escape hatch to the console (quota detail, plan changes). Always available — unlike
-          the button it needs no key. `target="_blank"` matters beyond convention: navigating
-          in place would take the whole Cockpit window with it. */}
-      <a
-        href={CONSOLE_URLS[engine]}
-        target="_blank"
-        rel="noopener"
-        data-testid={`${engine}-console-link`}
-        title={t('chat.openProviderConsole', { defaultValue: 'Open the provider console' })}
-        aria-label={t('chat.openProviderConsole', { defaultValue: 'Open the provider console' })}
-        className="p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-hover transition-colors"
-      >
-        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
-        </svg>
-      </a>
+          the button it needs no key. */}
+      <EngineConsoleLink engine={engine} />
     </div>
   );
 }

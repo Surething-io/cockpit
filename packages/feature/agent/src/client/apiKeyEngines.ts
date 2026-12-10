@@ -25,6 +25,11 @@ export interface ApiKeyEngineUi {
   /** What the key has left: a prepaid balance, a subscription quota, or nothing exposed. */
   allowance: 'balance' | 'quota' | 'none';
   /**
+   * The provider's page for the plan (usage detail, renewal), linked next to the allowance.
+   * The only view of the allowance at all when the provider exposes no API for it.
+   */
+  consoleUrl?: string;
+  /**
    * Providers served from more than one host. The same key works on all of them, so this
    * is a routing preference: the UI language picks the initial one.
    */
@@ -45,6 +50,7 @@ export const API_KEY_ENGINE_UI: Record<ApiKeyEngine, ApiKeyEngineUi> = {
     modelsEndpoint: '/coding/v1/models',
     defaultModel: 'k3',
     allowance: 'quota',
+    consoleUrl: 'https://www.kimi.com/code/console',
   },
   glm: {
     label: 'GLM',
@@ -52,6 +58,7 @@ export const API_KEY_ENGINE_UI: Record<ApiKeyEngine, ApiKeyEngineUi> = {
     modelsEndpoint: '/coding/paas/v4/models',
     defaultModel: 'glm-5.3',
     allowance: 'quota',
+    consoleUrl: 'https://bigmodel.cn/coding-plan/personal/usage',
     regions: [
       { id: 'cn', label: '中国大陆', hint: 'open.bigmodel.cn' },
       { id: 'global', label: 'International', hint: 'api.z.ai' },

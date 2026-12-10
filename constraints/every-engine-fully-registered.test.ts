@@ -33,6 +33,8 @@ describe('every engine is fully registered', () => {
     }
     expect(API_KEY_ENGINE_UI[engine].defaultModel).toBeTruthy();
     expect(API_KEY_ENGINE_UI[engine].apiKeysUrl).toMatch(/^https:\/\//);
+    // With no allowance API, the plan page is the user's only view of what is left.
+    if (API_KEY_ENGINE_UI[engine].allowance === 'none') expect(API_KEY_ENGINE_UI[engine].consoleUrl).toMatch(/^https:\/\//);
   });
 
   it('keeps the session.json map names existing files already use', () => {

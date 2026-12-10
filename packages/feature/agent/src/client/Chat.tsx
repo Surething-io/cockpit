@@ -49,11 +49,10 @@ import {
   resolveCodexReasoningEffortForModel,
 } from './AgentModelTraitsPicker';
 import { DeepseekBalanceButton } from './DeepseekBalanceButton';
-import { EngineQuotaButton } from './EngineQuotaButton';
+import { EngineConsoleLink, EngineQuotaButton, isQuotaEngine } from './EngineQuotaButton';
 import { COLUMN_HEADER_ROW } from './columnHeaderRow';
 import type { ApiKeyEngine, UserMessageIndexEntry } from './effect/agentClient';
 import { API_KEY_ENGINE_UI, isApiKeyEngine, type EngineModels } from './apiKeyEngines';
-import { isQuotaEngine } from './EngineQuotaButton';
 import { CommentsListModal, useHasComments } from '@cockpit/feature-comments';
 import { stripDecisionContext } from '../shared/decisionContext';
 import { humanUserText } from '../shared/commandPrompt';
@@ -924,9 +923,9 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
             <div className="ml-auto pl-2">
               {API_KEY_ENGINE_UI[apiKeyEngine].allowance === 'balance'
                 ? <DeepseekBalanceButton hasKey={engineHasKey} />
-                : API_KEY_ENGINE_UI[apiKeyEngine].allowance === 'quota' && isQuotaEngine(apiKeyEngine)
+                : isQuotaEngine(apiKeyEngine)
                   ? <EngineQuotaButton engine={apiKeyEngine} hasKey={engineHasKey} />
-                  : null}
+                  : <EngineConsoleLink engine={apiKeyEngine} />}
             </div>
           </div>
         )}

@@ -53,7 +53,7 @@ function TabNumberIcon({ number, status, statusLabel, isActive, pinned, bot }: {
 // NewTabButton with engine picker popover
 // ============================================
 
-function NewTabButton({ onNewTab, onNewCodexTab, onNewGrokTab, onNewEngineTab, onNewOllamaTab }: { onNewTab: () => void; onNewCodexTab?: () => void; onNewGrokTab?: () => void; onNewEngineTab?: (engine: ApiKeyEngine) => void; onNewOllamaTab?: () => void }) {
+function NewTabButton({ onNewTab, onNewCodexTab, onNewGrokTab, onNewEngineTab, onNewOllamaTab, collapsed = false }: { onNewTab: () => void; onNewCodexTab?: () => void; onNewGrokTab?: () => void; onNewEngineTab?: (engine: ApiKeyEngine) => void; onNewOllamaTab?: () => void; collapsed?: boolean }) {
   const [open, setOpen] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -121,10 +121,13 @@ function NewTabButton({ onNewTab, onNewCodexTab, onNewGrokTab, onNewEngineTab, o
       <button
         ref={btnRef}
         onClick={toggle}
-        className="flex-shrink-0 flex items-center gap-1.5 pl-2 pr-3 py-1.5 text-sm text-foreground hover:bg-hover rounded-md transition-colors"
+        // Folded rail: the plus alone — the label wrapped one character per line.
+        className={`flex-shrink-0 flex items-center gap-1.5 ${collapsed ? 'p-2' : 'pl-2 pr-3 py-1.5'} text-sm text-foreground hover:bg-hover rounded-md transition-colors`}
+        title={collapsed ? t('tabBar.newTab') : undefined}
+        aria-label={collapsed ? t('tabBar.newTab') : undefined}
       >
         <Plus className="w-5 h-5" />
-        {t('tabBar.newTab')}
+        {!collapsed && t('tabBar.newTab')}
       </button>
       {open && <Portal>
         <div
@@ -645,7 +648,7 @@ export function TabBar({
             and the new session appears where the button was. Clock, not a chat
             bubble — every row here is a conversation already. */}
         {!globalScope && <div className={`flex items-center justify-center gap-1 pt-1 ${collapsed ? 'flex-col' : ''}`}>
-          <NewTabButton onNewTab={onNewTab} onNewCodexTab={onNewCodexTab} onNewGrokTab={onNewGrokTab} onNewEngineTab={onNewEngineTab} onNewOllamaTab={onNewOllamaTab} />
+          <NewTabButton onNewTab={onNewTab} onNewCodexTab={onNewCodexTab} onNewGrokTab={onNewGrokTab} onNewEngineTab={onNewEngineTab} onNewOllamaTab={onNewOllamaTab} collapsed={collapsed} />
           {onOpenProjectSessions && (
             <button
               onClick={onOpenProjectSessions}

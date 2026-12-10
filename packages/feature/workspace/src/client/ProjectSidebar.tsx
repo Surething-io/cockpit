@@ -16,6 +16,9 @@ import { useSelfUpdate } from './useSelfUpdate';
 import { AppWindow, MoreHorizontal } from 'lucide-react';
 import type { HtmlAppPreview } from '@cockpit/feature-explorer';
 import { handleProjectSidebarMessage } from './projectSidebarMessages';
+import { showGlobalSessionList } from './globalSessionsRelay';
+import { publishTopic } from '@cockpit/effect-react';
+import { Topics } from '@cockpit/effect-services';
 
 export interface ProjectInfo {
   cwd: string;
@@ -326,6 +329,18 @@ export function ProjectSidebar({
     onMessage: handleGlobalStateMessage,
   });
 
+  // A running / unread badge on "recent sessions": switch the session column to
+  // the global list and open the newest session in that state. Goes through
+  // OpenProject with keepRecency, like a row of that list, so the session being
+  // left is not touched and the list does not re-sort under the user.
+  const handleRecentBadgeClick = useCallback((status: 'loading' | 'unread') => {
+    const target = sessionsRef.current
+      .filter((s) => s.status === status)
+      .sort((a, b) => b.lastActive - a.lastActive)[0];
+    showGlobalSessionList();
+    if (target) publishTopic(Topics.OpenProject, { cwd: target.cwd, sessionId: target.sessionId, switchToAgent: true, keepRecency: true });
+  }, []);
+
   // Derive dot state directly from session.status (single source of truth: state.json)
   const loadingCwds = new Set(
     sessions.filter(s => s.status === 'loading').map(s => s.cwd)
@@ -517,6 +532,7 @@ export function ProjectSidebar({
           onResolveSessionNumbers={onResolveSessionNumbers}
           collapsed={collapsed}
           sessions={sessions}
+          onBadgeClick={handleRecentBadgeClick}
         />
         {/* Pinned sessions */}
         <PinnedSessionsPanel

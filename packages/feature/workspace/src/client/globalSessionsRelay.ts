@@ -45,6 +45,11 @@ export function resetSessionListScope(): void {
   writeLocalChoice(TAB_LIST_SCOPE, 'project');
 }
 
+/** Show every project's sessions — the sidebar's running / unread badges jump here. */
+export function showGlobalSessionList(): void {
+  writeLocalChoice(TAB_LIST_SCOPE, 'global');
+}
+
 const SNAPSHOT = 'GLOBAL_SESSIONS';
 
 const noop = () => {};

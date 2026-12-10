@@ -1,15 +1,16 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useCallback, useLayoutEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useLayoutEffect, useMemo } from 'react';
 
 import { TabInfo } from './useTabState';
 import { SessionNumberChip, sessionNumberRing, sessionNumberWash, type SessionNumberStatus } from '@cockpit/shared-ui';
-import { SessionTitle, COLUMN_HEADER_ROW, EngineBadge, EngineIcon, ENGINE_IDS, ENGINE_LABELS, ScheduleTaskPopover, type EngineAccentId, type ScheduleTaskParams } from '@cockpit/feature-agent';
+import { SessionTitle, useSessionTitleOverrides, effectiveTitle, COLUMN_HEADER_ROW, EngineBadge, EngineIcon, ENGINE_IDS, ENGINE_LABELS, ScheduleTaskPopover, type EngineAccentId, type ScheduleTaskParams } from '@cockpit/feature-agent';
 import { Portal, usePanelPortalTarget, useLocalFlag, usePageVisible } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
-import { AlarmClock, BrushCleaning, History, PanelLeftClose, PanelLeftOpen, Plus, Star } from 'lucide-react';
+import { AlarmClock, BrushCleaning, History, PanelLeftClose, PanelLeftOpen, Plus, Search, Star, X } from 'lucide-react';
 import { GlobalSessionList } from './GlobalSessionList';
 import { PullRequestSessionList } from './PullRequestSessionList';
+import { buildColumnPullRequestRows, filterPullRequestRows, filterSessions, type TitleOf } from './sessionListSearch';
 import { SESSION_LIST_SCOPES, useGlobalSessions, useSessionListScope, type SessionListScope } from './globalSessionsRelay';
 
 // ============================================
@@ -230,10 +231,27 @@ const TAB_LIST_COLLAPSED = 'cockpit:tab-list-collapsed';
 
 /** Cross-project scope body — split out so the relayed snapshot is only listened to while shown. */
 function CrossProjectScope({ scope, currentCwd, activeSessionId, collapsed, onCount }: { scope: 'global' | 'pr'; currentCwd?: string; activeSessionId?: string; collapsed: boolean; onCount: (n: number) => void }) {
+  const { t } = useTranslation();
   const { sessions, numbers, pullRequestSessions } = useGlobalSessions();
-  const count = scope === 'pr'
-    ? new Set(pullRequestSessions.flatMap((s) => (s.pullRequests ?? []).map((pr) => pr.url))).size
-    : sessions.length;
+  // Transient, per scope (the component is keyed by scope): a search is a
+  // momentary lookup, not a view setting worth remembering.
+  const [keyword, setKeyword] = useState('');
+  const titleOverrides = useSessionTitleOverrides();
+  const titleOf = useCallback<TitleOf>(
+    (s) => effectiveTitle(titleOverrides, s.cwd, s.sessionId, s.title || s.sessionId, s.titleRevision),
+    [titleOverrides],
+  );
+  // Folded to the rail there is no room for the box; the rail shows everything.
+  const activeKeyword = collapsed ? '' : keyword;
+  const visibleSessions = useMemo(
+    () => (scope === 'global' ? filterSessions(sessions, activeKeyword, titleOf) : sessions),
+    [scope, sessions, activeKeyword, titleOf],
+  );
+  const pullRequestRows = useMemo(
+    () => (scope === 'pr' ? filterPullRequestRows(buildColumnPullRequestRows(pullRequestSessions, sessions, titleOf), activeKeyword, titleOf) : []),
+    [scope, pullRequestSessions, sessions, activeKeyword, titleOf],
+  );
+  const count = scope === 'pr' ? pullRequestRows.length : visibleSessions.length;
   useEffect(() => { onCount(count); }, [count, onCount]);
   // Each project iframe has its own copy of this list, with its own scroll.
   // Opening a row in another project lands on that iframe's copy, usually
@@ -246,11 +264,41 @@ function CrossProjectScope({ scope, currentCwd, activeSessionId, collapsed, onCo
     if (!visible || !hasRows) return;
     rootRef.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' });
   }, [visible, hasRows, currentCwd, activeSessionId, scope]);
+  const filtered = activeKeyword.trim() !== '';
+  const placeholder = t(scope === 'pr' ? 'sessions.searchPullRequests' : 'sessions.searchSessions');
   return (
     <div ref={rootRef} className="space-y-0.5">
+      {!collapsed && (
+        <div className="sticky top-0 z-10 -mx-1.5 -mt-1.5 mb-1.5 px-1.5 pt-1.5 pb-2 bg-card">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="text"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && keyword) { e.stopPropagation(); setKeyword(''); }
+              }}
+              placeholder={placeholder}
+              aria-label={placeholder}
+              className="w-full rounded-md border border-border bg-background py-1 pl-7 pr-6 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-brand"
+            />
+            {keyword && (
+              <button
+                type="button"
+                onClick={() => setKeyword('')}
+                className="absolute right-1 top-1/2 flex h-4 w-4 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                aria-label={t('tabBar.clearSearch')}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       {scope === 'pr'
-        ? <PullRequestSessionList pullRequestSessions={pullRequestSessions} liveSessions={sessions} numbers={numbers} currentCwd={currentCwd} activeSessionId={activeSessionId} collapsed={collapsed} />
-        : <GlobalSessionList sessions={sessions} numbers={numbers} currentCwd={currentCwd} activeSessionId={activeSessionId} collapsed={collapsed} />}
+        ? <PullRequestSessionList rows={pullRequestRows} filtered={filtered} numbers={numbers} currentCwd={currentCwd} activeSessionId={activeSessionId} collapsed={collapsed} />
+        : <GlobalSessionList sessions={visibleSessions} filtered={filtered} numbers={numbers} currentCwd={currentCwd} activeSessionId={activeSessionId} collapsed={collapsed} />}
     </div>
   );
 }

@@ -1,16 +1,15 @@
 'use client';
 
-import { memo, useMemo } from 'react';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ExternalLink } from 'lucide-react';
 import {
   EngineBadge,
   SessionNumberBadge,
   badgeStatus,
-  buildPullRequestRows,
   formatRelativeTime,
   statusLabelOf,
-  type GlobalSession,
+  type PullRequestRow,
   type RecentSessionInfo,
 } from '@cockpit/feature-agent';
 import { publishTopic } from '@cockpit/effect-react';
@@ -19,17 +18,16 @@ import { Topics } from '@cockpit/effect-services';
 const keyOf = (cwd: string, sessionId: string) => `${cwd}\n${sessionId}`;
 const projectName = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).pop() || cwd;
 const repoName = (repo: string) => repo.split('/').pop() || repo;
-const titleOf = (session: RecentSessionInfo) => session.title || session.sessionId;
 
 function openSession(session: RecentSessionInfo) {
   publishTopic(Topics.OpenProject, { cwd: session.cwd, sessionId: session.sessionId, switchToAgent: true, keepRecency: true });
 }
 
 interface PullRequestSessionListProps {
-  /** Sessions that opened PRs, from the workspace's GET /api/global-state fetch. */
-  pullRequestSessions: RecentSessionInfo[];
-  /** Live feed — overlaid so status, title and bot keep moving between fetches. */
-  liveSessions: GlobalSession[];
+  /** Rows to show (built and filtered by sessionListSearch.ts). */
+  rows: PullRequestRow[];
+  /** A search is active: an empty result reads "no match", not "no PRs yet". */
+  filtered: boolean;
   numbers: Record<string, string>;
   currentCwd?: string;
   activeSessionId?: string;
@@ -45,20 +43,13 @@ interface PullRequestSessionListProps {
  * the PR itself.
  */
 export const PullRequestSessionList = memo(function PullRequestSessionList({
-  pullRequestSessions, liveSessions, numbers, currentCwd, activeSessionId, collapsed,
+  rows, filtered, numbers, currentCwd, activeSessionId, collapsed,
 }: PullRequestSessionListProps) {
   const { t } = useTranslation();
-  const rows = useMemo(() => {
-    const live = new Map(liveSessions.map((s) => [keyOf(s.cwd, s.sessionId), s]));
-    const merged = pullRequestSessions.map((s) => {
-      const l = live.get(keyOf(s.cwd, s.sessionId));
-      return l ? { ...s, ...l, pullRequests: s.pullRequests } : s;
-    });
-    return buildPullRequestRows(merged, titleOf);
-  }, [pullRequestSessions, liveSessions]);
-
   if (rows.length === 0) {
-    return collapsed ? null : (
+    if (collapsed) return null;
+    if (filtered) return <div className="px-2 py-6 text-center text-xs text-muted-foreground">{t('sessions.noMatchingPullRequests')}</div>;
+    return (
       <div className="px-2 py-6 text-center text-xs text-muted-foreground">
         <div>{t('sessions.noPullRequests')}</div>
         <div className="mt-1 text-muted-foreground/70">{t('sessions.noPullRequestsHint')}</div>

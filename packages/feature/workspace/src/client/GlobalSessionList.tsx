@@ -24,6 +24,8 @@ interface GlobalSessionListProps {
   /** Session id of the tab showing in this project — highlighted like the project list's active row. */
   activeSessionId?: string;
   collapsed: boolean;
+  /** A search is active: an empty result reads "no match", not "no sessions yet". */
+  filtered?: boolean;
 }
 
 /**
@@ -34,11 +36,11 @@ interface GlobalSessionListProps {
  * message. The board groups rows under a project header; this flat list puts
  * the project name at the head of the second line instead.
  */
-export const GlobalSessionList = memo(function GlobalSessionList({ sessions, numbers, currentCwd, activeSessionId, collapsed }: GlobalSessionListProps) {
+export const GlobalSessionList = memo(function GlobalSessionList({ sessions, numbers, currentCwd, activeSessionId, collapsed, filtered = false }: GlobalSessionListProps) {
   const { t } = useTranslation();
   if (sessions.length === 0) {
     return collapsed ? null : (
-      <div className="px-2 py-6 text-center text-xs text-muted-foreground">{t('sessions.noSessionsYet')}</div>
+      <div className="px-2 py-6 text-center text-xs text-muted-foreground">{t(filtered ? 'sessions.noMatchingSessions' : 'sessions.noSessionsYet')}</div>
     );
   }
   return (

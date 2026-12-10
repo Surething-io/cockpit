@@ -113,3 +113,4 @@ export { markSessionRead, updateSessionStatus, markScheduledTasksReadBySession, 
 export { acceptSessionTitles } from './sessionTitleState';
 export type { SessionTitleChange } from '../shared/sessionTitle';
 export { buildPullRequestRows, type PullRequestRow, type PullRequestLink } from './RecentPullRequestsPane';
+export { parsePullRequestQuery, matchesPullRequestQuery } from '../shared/pullRequests';

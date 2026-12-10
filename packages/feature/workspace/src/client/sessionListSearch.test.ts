@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { GlobalSession, RecentSessionInfo } from '@cockpit/feature-agent';
-import { buildColumnPullRequestRows, filterPullRequestRows, filterSessions, type TitleOf } from './sessionListSearch';
+import type { GlobalSession, RecentSessionInfo, ScheduledTask } from '@cockpit/feature-agent';
+import { buildColumnPullRequestRows, filterPullRequestRows, filterSessions, filterTasks, type TitleOf } from './sessionListSearch';
 
 const titleOf: TitleOf = (s) => s.title || s.sessionId;
 
@@ -66,5 +66,24 @@ describe('filterPullRequestRows', () => {
     );
     expect(withLive[0].links[0].session.status).toBe('loading');
     expect(withLive[0].links[0].session.pullRequests).toHaveLength(1);
+  });
+});
+
+describe('filterTasks', () => {
+  const task = (id: string, cwd: string, over: Partial<ScheduledTask>): ScheduledTask => ({
+    id, cwd, tabId: 't', sessionId: `s-${id}`, message: '', type: 'interval',
+    nextFireTime: 0, paused: false, createdAt: 0, ...over,
+  });
+  const tasks = [
+    task('a', '/w/cockpit', { message: 'run the nightly report' }),
+    task('b', '/w/site', { taskFile: '/w/site/tasks/deploy.md', resolvedPrompt: 'Read the task file first' }),
+  ];
+
+  it('matches the dispatched instruction, the task file and the project', () => {
+    expect(filterTasks(tasks, 'nightly').map((t) => t.id)).toEqual(['a']);
+    expect(filterTasks(tasks, 'read the task').map((t) => t.id)).toEqual(['b']);
+    expect(filterTasks(tasks, 'deploy.md').map((t) => t.id)).toEqual(['b']);
+    expect(filterTasks(tasks, 'cockpit').map((t) => t.id)).toEqual(['a']);
+    expect(filterTasks(tasks, '')).toHaveLength(2);
   });
 });

@@ -30,9 +30,10 @@ import { handleProjectSidebarMessage } from './projectSidebarMessages';
  * carries it up).
  */
 
-export type SessionListScope = 'project' | 'global' | 'pr';
-export const SESSION_LIST_SCOPES: readonly SessionListScope[] = ['project', 'global', 'pr'];
-/** Browser-local: what the session column lists — this project's tabs, every project's sessions, or their PRs. */
+export type SessionListScope = 'project' | 'global' | 'pr' | 'tasks';
+export const SESSION_LIST_SCOPES: readonly SessionListScope[] = ['project', 'global', 'pr', 'tasks'];
+/** Browser-local: what the session column lists — this project's tabs, every
+ *  project's sessions, their PRs, or the scheduled tasks. */
 export const TAB_LIST_SCOPE = 'cockpit:tab-list-scope';
 
 export function useSessionListScope(): [SessionListScope, (scope: SessionListScope) => void] {
@@ -48,6 +49,11 @@ export function resetSessionListScope(): void {
 /** Show every project's sessions — the sidebar's running / unread badges jump here. */
 export function showGlobalSessionList(): void {
   writeLocalChoice(TAB_LIST_SCOPE, 'global');
+}
+
+/** Show the scheduled tasks — the sidebar's task count badge jumps here. */
+export function showScheduledTaskList(): void {
+  writeLocalChoice(TAB_LIST_SCOPE, 'tasks');
 }
 
 const SNAPSHOT = 'GLOBAL_SESSIONS';
@@ -79,8 +85,12 @@ export function useGlobalSessionsRelay(
   sessionNumbers: Record<string, string>,
 ): void {
   const [scope] = useSessionListScope();
-  const enabled = scope !== 'project';
+  // Any cross-project scope gets relayed tab numbers; only the two session
+  // lists need the full feed (the task list fetches its own small list).
+  const relayOn = scope !== 'project';
+  const enabled = scope === 'global' || scope === 'pr';
   const wantsPullRequests = scope === 'pr';
+  const relayOnRef = useRef(relayOn);
   const sessionsRef = useRef<GlobalSession[] | null>(null);
   const numbersRef = useRef(sessionNumbers);
   const pullRequestsRef = useRef<RecentSessionInfo[]>([]);
@@ -88,8 +98,8 @@ export function useGlobalSessionsRelay(
   const fetchSeqRef = useRef(0);
 
   const snapshot = useCallback((): GlobalSessionsSnapshot | null => {
-    const sessions = sessionsRef.current;
-    return sessions ? { sessions, numbers: numbersRef.current, pullRequestSessions: pullRequestsRef.current } : null;
+    if (!relayOnRef.current) return null;
+    return { sessions: sessionsRef.current ?? [], numbers: numbersRef.current, pullRequestSessions: pullRequestsRef.current };
   }, []);
 
   const broadcast = useCallback(() => {
@@ -142,6 +152,31 @@ export function useGlobalSessionsRelay(
 
   // Off: drop the cached snapshot so a later switch-on never shows a stale list.
   useEffect(() => { if (!enabled) sessionsRef.current = null; }, [enabled]);
+
+  // Task list: a change made in one project iframe (e.g. opening a task's
+  // session marks it read) reaches only this window. Pass it on to every
+  // project iframe, whose useScheduledTasks reloads on it. Changes made in this
+  // window already reach the iframes (useScheduledTasks' notifyChanged).
+  const relayTasks = scope === 'tasks';
+  useEffect(() => {
+    if (!relayTasks) return;
+    const onChanged = (event: MessageEvent) => {
+      if (event.data?.type !== Topics.ScheduledTasksChanged.legacyType) return;
+      const frames = [...iframeRefs.current.values()];
+      if (!frames.some((iframe) => iframe.contentWindow === event.source)) return;
+      for (const iframe of frames) {
+        iframe.contentWindow?.postMessage({ type: Topics.ScheduledTasksChanged.legacyType }, '*');
+      }
+    };
+    window.addEventListener('message', onChanged);
+    return () => window.removeEventListener('message', onChanged);
+  }, [relayTasks, iframeRefs]);
+
+  // Turned on (e.g. straight into the task list): push the numbers right away.
+  useEffect(() => {
+    relayOnRef.current = relayOn;
+    if (relayOn) broadcast();
+  }, [relayOn, broadcast]);
 
   useEffect(() => {
     const onRequest = (event: MessageEvent) => {

@@ -35,9 +35,12 @@ interface ScheduledTasksPanelProps {
   onTrigger: (id: string) => void;
   onDelete: (id: string) => void;
   onUpdateTask: (id: string, fields: Partial<Pick<ScheduledTask, 'message' | 'taskFile' | 'type' | 'delayMinutes' | 'intervalMinutes' | 'activeFrom' | 'activeTo' | 'startAt' | 'cron'>>) => void;
+  /** The count badge was clicked. Set = the badge becomes a button of its own;
+   *  the rest of the entry still opens the board. */
+  onBadgeClick?: () => void;
 }
 
-function formatNextFire(ts: number, t: (key: string, opts?: Record<string, unknown>) => string): string {
+export function formatNextFire(ts: number, t: (key: string, opts?: Record<string, unknown>) => string): string {
   if (!ts) return '-';
   const diff = ts - Date.now();
   if (diff <= 0) return t('scheduledTasks.aboutToTrigger');
@@ -59,7 +62,7 @@ function formatStartAt(ms: number): string {
   return ms > Date.now() ? `${d.getMonth() + 1}/${d.getDate()} ${time}` : time;
 }
 
-function formatType(task: ScheduledTask, t: (key: string, opts?: Record<string, unknown>) => string): string {
+export function formatType(task: ScheduledTask, t: (key: string, opts?: Record<string, unknown>) => string): string {
   if (task.type === 'once') return t('scheduledTasks.onceType', { duration: formatMinutes(task.delayMinutes ?? 0, t) });
   if (task.type === 'interval') {
     let base = t('scheduledTasks.everyDuration', { duration: formatMinutes(task.intervalMinutes ?? 0, t) });
@@ -76,12 +79,12 @@ function formatType(task: ScheduledTask, t: (key: string, opts?: Record<string, 
  * creation and is absent on tasks made before it was persisted — those run on
  * claude, which is also what the dispatcher falls back to (sendChatMessageEff).
  */
-function getTaskEngine(task: ScheduledTask): string {
+export function getTaskEngine(task: ScheduledTask): string {
   return task.engine || 'claude';
 }
 
 /** Model is only meaningful for the engines that carry one; keep it in the tooltip. */
-function getEngineTooltip(task: ScheduledTask): string {
+export function getEngineTooltip(task: ScheduledTask): string {
   const engine = getTaskEngine(task);
   return task.model ? `${engine} · ${task.model}` : engine;
 }
@@ -90,18 +93,18 @@ function getEngineTooltip(task: ScheduledTask): string {
  * A once task is marked `completed` when its run is CLAIMED, before anything is sent
  * (so a crash can never re-send it). While that run is in flight it is not finished.
  */
-function isFinished(task: ScheduledTask): boolean {
+export function isFinished(task: ScheduledTask): boolean {
   return !!task.completed && !task.firingSince;
 }
 
 /** Result label for a finished run. */
-function resultText(task: ScheduledTask, t: (key: string) => string): string {
+export function resultText(task: ScheduledTask, t: (key: string) => string): string {
   if (task.lastResult === 'success') return t('scheduledTasks.success');
   if (task.lastResult === 'interrupted') return t('scheduledTasks.interrupted');
   return t('scheduledTasks.failure');
 }
 
-function getStatusText(task: ScheduledTask, t: (key: string) => string): string {
+export function getStatusText(task: ScheduledTask, t: (key: string) => string): string {
   if (task.firingSince) return t('scheduledTasks.inFlight');
   if (isFinished(task)) return t('scheduledTasks.completed');
   if (task.paused) return t('scheduledTasks.paused');
@@ -134,7 +137,7 @@ function occurredAt(task: ScheduledTask): number {
  * Manual ordering has no entry point in this UI and cannot coexist with
  * grouping — the board is status-ordered, then project-grouped.
  */
-function orderTasks(tasks: ScheduledTask[]): ScheduledTask[] {
+export function orderTasks(tasks: ScheduledTask[]): ScheduledTask[] {
   const pendingReview: ScheduledTask[] = [];
   const upcoming: ScheduledTask[] = [];
   const paused: ScheduledTask[] = [];
@@ -183,6 +186,7 @@ export function ScheduledTasksPanel({
   onTrigger,
   onDelete,
   onUpdateTask,
+  onBadgeClick,
 }: ScheduledTasksPanelProps) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
@@ -540,31 +544,49 @@ export function ScheduledTasksPanel({
 
   return (
     <>
-      <button
-        onClick={() => setIsOpen(true)}
-        className={`relative flex items-center gap-2 px-2 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-hover transition-colors ${
-          collapsed ? 'w-full justify-center' : 'w-full'
-        }`}
-        title={collapsed ? t('scheduledTasks.title') : undefined}
-      >
-        {/* AlarmClock — must match the chat input's scheduled-tasks button, and
-            must NOT be a bare clock: this row sits directly under the recent
-            sessions entry, whose icon is a clock face with a history arrow. */}
-        <AlarmClock className="w-5 h-5 flex-shrink-0" />
-        {!collapsed && <span className="text-sm flex-1 text-left">{t('scheduledTasks.title')}</span>}
+      {/* The count badge sits beside the entry button, not inside it (no button
+          in a button) — same shape as the recent-sessions entry above. */}
+      <div className="relative flex items-center gap-1 rounded-lg hover:bg-hover transition-colors">
+        <button
+          onClick={() => setIsOpen(true)}
+          className={`flex flex-1 min-w-0 items-center gap-2 px-2 py-2 rounded-lg text-muted-foreground hover:text-foreground transition-colors ${
+            collapsed ? 'justify-center' : ''
+          }`}
+          title={collapsed ? t('scheduledTasks.title') : undefined}
+        >
+          {/* AlarmClock — must match the chat input's scheduled-tasks button, and
+              must NOT be a bare clock: this row sits directly under the recent
+              sessions entry, whose icon is a clock face with a history arrow. */}
+          <AlarmClock className="w-5 h-5 flex-shrink-0" />
+          {!collapsed && <span className="text-sm flex-1 text-left">{t('scheduledTasks.title')}</span>}
+        </button>
         {/* Completed-result count badge */}
         {unreadCount > 0 ? (
-          <span className={`min-w-[18px] h-[18px] px-1 bg-orange-11/15 text-orange-11 text-xs font-medium rounded-full flex items-center justify-center ${
-            collapsed ? 'absolute -top-1 -right-1' : ''
-          }`}>
-            {unreadCount}
-          </span>
+          onBadgeClick ? (
+            <button
+              type="button"
+              onClick={onBadgeClick}
+              className={`min-w-[18px] h-[18px] px-1 bg-orange-11/15 text-orange-11 text-xs font-medium rounded-full flex flex-shrink-0 items-center justify-center hover:ring-1 hover:ring-orange-11/60 transition-shadow ${
+                collapsed ? 'absolute z-10 -top-1 -right-1' : 'mr-1'
+              }`}
+              data-tooltip={t('sessions.unreadCount', { count: unreadCount })}
+              aria-label={t('sessions.unreadCount', { count: unreadCount })}
+            >
+              {unreadCount}
+            </button>
+          ) : (
+            <span className={`pointer-events-none min-w-[18px] h-[18px] px-1 bg-orange-11/15 text-orange-11 text-xs font-medium rounded-full flex flex-shrink-0 items-center justify-center ${
+              collapsed ? 'absolute -top-1 -right-1' : 'mr-1'
+            }`}>
+              {unreadCount}
+            </span>
+          )
         ) : collapsed && tasks.length > 0 ? (
-          <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 text-muted-foreground text-xs font-medium rounded-full flex items-center justify-center bg-popover border border-border">
+          <span className="pointer-events-none absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 text-muted-foreground text-xs font-medium rounded-full flex items-center justify-center bg-popover border border-border">
             {tasks.length}
           </span>
         ) : null}
-      </button>
+      </div>
 
       {/* Task board */}
       {isOpen && (

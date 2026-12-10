@@ -1,10 +1,12 @@
 import {
   buildPullRequestRows,
+  getTaskSummary,
   matchesPullRequestQuery,
   parsePullRequestQuery,
   type GlobalSession,
   type PullRequestRow,
   type RecentSessionInfo,
+  type ScheduledTask,
 } from '@cockpit/feature-agent';
 
 /**
@@ -61,5 +63,17 @@ export function filterPullRequestRows(rows: readonly PullRequestRow[], keyword: 
     || row.repo.toLowerCase().includes(k)
     || projectNameOf(row.links[0].session.cwd).toLowerCase().includes(k)
     || row.links.some((l) => titleOf(l.session).toLowerCase().includes(k)),
+  );
+}
+
+/** Task scope: the instruction as dispatched, its task file, project name or path. */
+export function filterTasks(tasks: readonly ScheduledTask[], keyword: string): ScheduledTask[] {
+  const k = keyword.trim().toLowerCase();
+  if (!k) return [...tasks];
+  return tasks.filter((task) =>
+    getTaskSummary(task).toLowerCase().includes(k)
+    || (task.taskFile?.toLowerCase().includes(k) ?? false)
+    || task.cwd.toLowerCase().includes(k)
+    || projectNameOf(task.cwd).toLowerCase().includes(k),
   );
 }

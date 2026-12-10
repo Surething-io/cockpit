@@ -16,7 +16,7 @@ import { useSelfUpdate } from './useSelfUpdate';
 import { AppWindow, MoreHorizontal } from 'lucide-react';
 import type { HtmlAppPreview } from '@cockpit/feature-explorer';
 import { handleProjectSidebarMessage } from './projectSidebarMessages';
-import { showGlobalSessionList } from './globalSessionsRelay';
+import { showGlobalSessionList, showScheduledTaskList } from './globalSessionsRelay';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
 
@@ -559,6 +559,7 @@ export function ProjectSidebar({
           onTrigger={triggerTask}
           onDelete={deleteScheduledTask}
           onUpdateTask={updateScheduledTask}
+          onBadgeClick={showScheduledTaskList}
         />
         {/* Running terminals (all projects) */}
         <RunningTerminalsPanel

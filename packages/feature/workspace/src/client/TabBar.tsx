@@ -4,13 +4,14 @@ import React, { useState, useRef, useEffect, useCallback, useLayoutEffect, useMe
 
 import { TabInfo } from './useTabState';
 import { SessionNumberChip, sessionNumberRing, sessionNumberWash, type SessionNumberStatus } from '@cockpit/shared-ui';
-import { SessionTitle, useSessionTitleOverrides, effectiveTitle, COLUMN_HEADER_ROW, EngineBadge, EngineIcon, ENGINE_IDS, ENGINE_LABELS, ScheduleTaskPopover, type EngineAccentId, type ScheduleTaskParams } from '@cockpit/feature-agent';
+import { SessionTitle, useSessionTitleOverrides, effectiveTitle, orderScheduledTasks, COLUMN_HEADER_ROW, EngineBadge, EngineIcon, ENGINE_IDS, ENGINE_LABELS, ScheduleTaskPopover, type EngineAccentId, type ScheduleTaskParams } from '@cockpit/feature-agent';
 import { Portal, usePanelPortalTarget, useLocalFlag, usePageVisible } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
 import { AlarmClock, BrushCleaning, History, PanelLeftClose, PanelLeftOpen, Plus, Search, Star, X } from 'lucide-react';
 import { GlobalSessionList } from './GlobalSessionList';
 import { PullRequestSessionList } from './PullRequestSessionList';
-import { buildColumnPullRequestRows, filterPullRequestRows, filterSessions, type TitleOf } from './sessionListSearch';
+import { buildColumnPullRequestRows, filterPullRequestRows, filterSessions, filterTasks, type TitleOf } from './sessionListSearch';
+import { ScheduledTaskList, useColumnScheduledTasks } from './ScheduledTaskList';
 import { SESSION_LIST_SCOPES, useGlobalSessions, useSessionListScope, type SessionListScope } from './globalSessionsRelay';
 
 // ============================================
@@ -229,30 +230,60 @@ const COLLAPSED_WIDTH = 44;
 /** Browser-local: whether the column is folded to its number rail. */
 const TAB_LIST_COLLAPSED = 'cockpit:tab-list-collapsed';
 
-/** Cross-project scope body — split out so the relayed snapshot is only listened to while shown. */
-function CrossProjectScope({ scope, currentCwd, activeSessionId, collapsed, onCount }: { scope: 'global' | 'pr'; currentCwd?: string; activeSessionId?: string; collapsed: boolean; onCount: (n: number) => void }) {
-  const { t } = useTranslation();
+type CrossScope = Exclude<SessionListScope, 'project'>;
+
+interface ScopeBodyProps {
+  scope: CrossScope;
+  keyword: string;
+  currentCwd?: string;
+  activeSessionId?: string;
+  collapsed: boolean;
+  onCount: (n: number) => void;
+}
+
+/** All / PR rows — the relayed session snapshot, filtered by the search box. */
+function SessionScopeBody({ scope, keyword, currentCwd, activeSessionId, collapsed, onCount }: ScopeBodyProps) {
   const { sessions, numbers, pullRequestSessions } = useGlobalSessions();
-  // Transient, per scope (the component is keyed by scope): a search is a
-  // momentary lookup, not a view setting worth remembering.
-  const [keyword, setKeyword] = useState('');
   const titleOverrides = useSessionTitleOverrides();
   const titleOf = useCallback<TitleOf>(
     (s) => effectiveTitle(titleOverrides, s.cwd, s.sessionId, s.title || s.sessionId, s.titleRevision),
     [titleOverrides],
   );
-  // Folded to the rail there is no room for the box; the rail shows everything.
-  const activeKeyword = collapsed ? '' : keyword;
   const visibleSessions = useMemo(
-    () => (scope === 'global' ? filterSessions(sessions, activeKeyword, titleOf) : sessions),
-    [scope, sessions, activeKeyword, titleOf],
+    () => (scope === 'global' ? filterSessions(sessions, keyword, titleOf) : sessions),
+    [scope, sessions, keyword, titleOf],
   );
   const pullRequestRows = useMemo(
-    () => (scope === 'pr' ? filterPullRequestRows(buildColumnPullRequestRows(pullRequestSessions, sessions, titleOf), activeKeyword, titleOf) : []),
-    [scope, pullRequestSessions, sessions, activeKeyword, titleOf],
+    () => (scope === 'pr' ? filterPullRequestRows(buildColumnPullRequestRows(pullRequestSessions, sessions, titleOf), keyword, titleOf) : []),
+    [scope, pullRequestSessions, sessions, keyword, titleOf],
   );
   const count = scope === 'pr' ? pullRequestRows.length : visibleSessions.length;
   useEffect(() => { onCount(count); }, [count, onCount]);
+  const filtered = keyword.trim() !== '';
+  return scope === 'pr'
+    ? <PullRequestSessionList rows={pullRequestRows} filtered={filtered} numbers={numbers} currentCwd={currentCwd} activeSessionId={activeSessionId} collapsed={collapsed} />
+    : <GlobalSessionList sessions={visibleSessions} filtered={filtered} numbers={numbers} currentCwd={currentCwd} activeSessionId={activeSessionId} collapsed={collapsed} />;
+}
+
+/** Task rows — this iframe's own task fetch, board order, filtered by the search box. */
+function TaskScopeBody({ keyword, currentCwd, activeSessionId, collapsed, onCount }: ScopeBodyProps) {
+  const { numbers } = useGlobalSessions();
+  const tasks = useColumnScheduledTasks();
+  const visibleTasks = useMemo(() => filterTasks(orderScheduledTasks(tasks), keyword), [tasks, keyword]);
+  useEffect(() => { onCount(visibleTasks.length); }, [visibleTasks.length, onCount]);
+  return <ScheduledTaskList tasks={visibleTasks} filtered={keyword.trim() !== ''} numbers={numbers} currentCwd={currentCwd} activeSessionId={activeSessionId} collapsed={collapsed} />;
+}
+
+/** Cross-project scope: search box + the scope's rows, mounted only while shown. */
+function CrossProjectScope({ scope, currentCwd, activeSessionId, collapsed, onCount }: Omit<ScopeBodyProps, 'keyword'>) {
+  const { t } = useTranslation();
+  // Transient, per scope (the component is keyed by scope): a search is a
+  // momentary lookup, not a view setting worth remembering.
+  const [keyword, setKeyword] = useState('');
+  // Folded to the rail there is no room for the box; the rail shows everything.
+  const activeKeyword = collapsed ? '' : keyword;
+  const [count, setCount] = useState(0);
+  const handleCount = useCallback((n: number) => { setCount(n); onCount(n); }, [onCount]);
   // Each project iframe has its own copy of this list, with its own scroll.
   // Opening a row in another project lands on that iframe's copy, usually
   // still scrolled to the top — bring the row being viewed into sight, once
@@ -264,8 +295,8 @@ function CrossProjectScope({ scope, currentCwd, activeSessionId, collapsed, onCo
     if (!visible || !hasRows) return;
     rootRef.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' });
   }, [visible, hasRows, currentCwd, activeSessionId, scope]);
-  const filtered = activeKeyword.trim() !== '';
-  const placeholder = t(scope === 'pr' ? 'sessions.searchPullRequests' : 'sessions.searchSessions');
+  const placeholder = t(scope === 'pr' ? 'sessions.searchPullRequests' : scope === 'tasks' ? 'tabBar.searchTasks' : 'sessions.searchSessions');
+  const bodyProps: ScopeBodyProps = { scope, keyword: activeKeyword, currentCwd, activeSessionId, collapsed, onCount: handleCount };
   return (
     <div ref={rootRef} className="space-y-0.5">
       {!collapsed && (
@@ -296,9 +327,7 @@ function CrossProjectScope({ scope, currentCwd, activeSessionId, collapsed, onCo
           </div>
         </div>
       )}
-      {scope === 'pr'
-        ? <PullRequestSessionList rows={pullRequestRows} filtered={filtered} numbers={numbers} currentCwd={currentCwd} activeSessionId={activeSessionId} collapsed={collapsed} />
-        : <GlobalSessionList sessions={visibleSessions} filtered={filtered} numbers={numbers} currentCwd={currentCwd} activeSessionId={activeSessionId} collapsed={collapsed} />}
+      {scope === 'tasks' ? <TaskScopeBody {...bodyProps} /> : <SessionScopeBody {...bodyProps} />}
     </div>
   );
 }
@@ -307,6 +336,7 @@ const SCOPE_LABEL_KEYS: Record<SessionListScope, string> = {
   project: 'tabBar.scopeProject',
   global: 'tabBar.scopeGlobal',
   pr: 'tabBar.scopePr',
+  tasks: 'tabBar.scopeTasks',
 };
 
 /** Scope switch (this project's tabs / every project's sessions / their PRs) that doubles as the column title. */

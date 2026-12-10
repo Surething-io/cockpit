@@ -1,4 +1,4 @@
-OpenCockpit is an open-source, self-hosted AI coding workbench — Claude, Codex, DeepSeek, GLM, Kimi, Ark, Bailian or local Ollama, one engine per tab. Everything runs on your machine.
+OpenCockpit is an open-source, self-hosted AI coding Cockpit — Claude, Codex, DeepSeek, GLM, Kimi, Ark, Bailian or local Ollama, one engine per tab. Everything runs on your machine.
 
 ## What you get
 

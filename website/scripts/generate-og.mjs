@@ -94,24 +94,24 @@ const svg = `<?xml version="1.0" encoding="UTF-8"?>
     <rect x="0" y="0" rx="14" ry="14" width="380" height="40" fill="#0a1f1c" stroke="#12a594" stroke-opacity="0.4"/>
     <circle cx="22" cy="20" r="5" fill="#12a594"/>
     <text x="38" y="26" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15" fill="#9eeae0">
-      Built on Claude Code Agent SDK
+      Open source · Self-hosted · MIT
     </text>
   </g>
 
   <!-- headline -->
   <text x="80" y="240" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif" font-size="76" font-weight="800" fill="#f7f9fa" letter-spacing="-2">
-    Cockpit
+    OpenCockpit
   </text>
   <text x="80" y="320" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif" font-size="42" font-weight="700" fill="#e6edf3" letter-spacing="-0.6">
-    The open-source AI coding
+    Any model. Your whole dev environment.
   </text>
   <text x="80" y="372" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif" font-size="42" font-weight="700" fill="url(#accent)" letter-spacing="-0.6">
-    workbench for any model.
+    The open-source AI coding Cockpit.
   </text>
 
   <!-- tagline -->
   <text x="80" y="430" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif" font-size="22" fill="#9aa6b2">
-    One seat. One AI. Everything under control.
+    Drive your browser, databases and code graph. Review every change.
   </text>
 
   <!-- divider -->
@@ -119,12 +119,12 @@ const svg = `<?xml version="1.0" encoding="UTF-8"?>
 
   <!-- features row -->
   <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" fill="#9eeae0">
-    <text x="80"  y="525">▶ Any model</text>
-    <text x="320" y="525">▶ Terminal</text>
-    <text x="500" y="525">▶ Browser</text>
-    <text x="680" y="525">▶ DBs</text>
-    <text x="800" y="525">▶ Snapshots</text>
-    <text x="985" y="525">▶ /qa /fx /cg</text>
+    <text x="80"   y="525">▶ Any model</text>
+    <text x="266"  y="525">▶ Coding plans</text>
+    <text x="484"  y="525">▶ Browser</text>
+    <text x="648"  y="525">▶ Databases</text>
+    <text x="834"  y="525">▶ Snapshots</text>
+    <text x="1020" y="525">▶ /cr /cg</text>
   </g>
 
   <!-- bottom row: install + url -->
@@ -136,9 +136,6 @@ const svg = `<?xml version="1.0" encoding="UTF-8"?>
   </g>
   <text x="${W - 80}" y="585" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" fill="#5a6b78">
     opencockpit.dev
-  </text>
-  <text x="${W - 80}" y="610" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" fill="#3f4d57">
-    MIT · open source
   </text>
 </svg>
 `;

@@ -2,7 +2,7 @@
   "name": "@surething/cockpit",
   "version": "1.1.14",
   "cockpitAccessHandoff": 1,
-  "description": "OpenCockpit — open-source, self-hosted AI coding workbench for any model (Claude, Codex, Grok, DeepSeek, GLM, Kimi, Ark, Bailian, Ollama). The agent drives your browser, databases and code graph; every change is reviewable. MIT.",
+  "description": "OpenCockpit — open-source, self-hosted AI coding Cockpit for any model (Claude, Codex, Grok, DeepSeek, GLM, Kimi, Ark, Bailian, Ollama). The agent drives your browser, databases and code graph; every change is reviewable. MIT.",
   "author": "Robert",
   "license": "MIT",
   "repository": {
@@ -53,7 +53,7 @@
     "remote-development",
     "multi-project-ai",
     "opencockpit",
-    "ai-coding-workbench",
+    "ai-coding-cockpit",
     "coding-plan",
     "volcengine-ark",
     "bailian",

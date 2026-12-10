@@ -4,7 +4,7 @@
   </a>
 </p>
 
-<h1 align="center">OpenCockpit —— 开源、自托管的 AI 编程工作台</h1>
+<h1 align="center">OpenCockpit —— 开源、自托管的 AI 编程驾驶舱</h1>
 
 <p align="center">
   <strong>One seat. One AI. Everything under control.</strong><br/>
@@ -26,7 +26,7 @@
 
 ---
 
-> **OpenCockpit 是开源、自托管的 AI 编程工作台。** GLM、Kimi、火山方舟、阿里云百炼、DeepSeek 的 Coding Plan 粘一个 Key 就能用，不用为每家装 CLI；Claude、Codex、Grok Build 和本地 Ollama 也都支持，每个 tab 一个，并排跑。agent 能操作你的浏览器、数据库和代码调用图，每一处改动都能审；桌面和手机上都能打开。
+> **OpenCockpit 是开源、自托管的 AI 编程驾驶舱。** GLM、Kimi、火山方舟、阿里云百炼、DeepSeek 的 Coding Plan 粘一个 Key 就能用，不用为每家装 CLI；Claude、Codex、Grok Build 和本地 Ollama 也都支持，每个 tab 一个，并排跑。agent 能操作你的浏览器、数据库和代码调用图，每一处改动都能审；桌面和手机上都能打开。
 
 https://github.com/user-attachments/assets/18f1a5dc-64f3-4ff6-b9fc-9cd08181fbb8
 
@@ -36,7 +36,7 @@ npm i -g @surething/cockpit && cockpit
 
 ## 为什么用 Cockpit？
 
-Claude Code 和 Codex 都已经有了自己的桌面 App，多会话、终端、diff 一应俱全 —— 但都围绕一家的 agent、一家的模型。想用国内的 Coding Plan（智谱、Kimi、火山方舟、百炼），只能改环境变量把 Claude Code 指过去，一次一家；开源的图形界面又大多只是给这些 CLI 套一层窗口。Cockpit 是另一类工具：一个你自己部署的开源工作台。
+Claude Code 和 Codex 都已经有了自己的桌面 App，多会话、终端、diff 一应俱全 —— 但都围绕一家的 agent、一家的模型。想用国内的 Coding Plan（智谱、Kimi、火山方舟、百炼），只能改环境变量把 Claude Code 指过去，一次一家；开源的图形界面又大多只是给这些 CLI 套一层窗口。Cockpit 是另一类工具：一个你自己部署的开源驾驶舱。
 
 - **国内 Coding Plan 原生接入** —— 粘一个 Key 就能用，不用为每家装 CLI，也不用改环境变量；
 - **agent 能操作整个开发环境** —— 你已登录的 Chrome、数据库和代码调用图，而不只是文件和终端；
@@ -95,7 +95,7 @@ Claude Code 和 Codex 都已经有了自己的桌面 App，多会话、终端、
 | 厂商新功能首日可用 | ⏳ 跟随 Agent SDK，有延迟 | ✅ 官方 | ✅ 官方 | 不适用 |
 | 费用 | 免费；按所带引擎付费，本地 Ollama 可 ¥0 | 付费 Claude 订阅 | ChatGPT 订阅 | 免费；按服务商付费 |
 
-**选 Claude Code Desktop 或 Codex app**：想要单一厂商的官方体验。**选 OpenCode**：想在终端里用一个开源、不绑定服务商的 agent。**选 OpenCockpit**：想要一个围着任意模型的开源工作台 —— 能操作你的浏览器和数据库、每一处改动可审、跑在你自己的机器上，国内 Coding Plan 直接可用。
+**选 Claude Code Desktop 或 Codex app**：想要单一厂商的官方体验。**选 OpenCode**：想在终端里用一个开源、不绑定服务商的 agent。**选 OpenCockpit**：想要一个围着任意模型的开源驾驶舱 —— 能操作你的浏览器和数据库、每一处改动可审、跑在你自己的机器上，国内 Coding Plan 直接可用。
 
 ## 开始使用
 

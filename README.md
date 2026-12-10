@@ -4,7 +4,7 @@
   </a>
 </p>
 
-<h1 align="center">OpenCockpit — the open-source AI coding workbench for any model</h1>
+<h1 align="center">OpenCockpit — the open-source AI coding Cockpit for any model</h1>
 
 <p align="center">
   <strong>One seat. One AI. Everything under control.</strong><br/>
@@ -26,7 +26,7 @@
 
 ---
 
-> **OpenCockpit is an open-source, self-hosted AI coding workbench.** Run any model — Claude, Codex, Grok Build, DeepSeek, GLM, Kimi, Ark, Bailian or local Ollama — one per tab, side by side. Let the agent drive your browser, databases and code graph, review every change it makes, and open it all from your desktop or your phone.
+> **OpenCockpit is an open-source, self-hosted AI coding Cockpit.** Run any model — Claude, Codex, Grok Build, DeepSeek, GLM, Kimi, Ark, Bailian or local Ollama — one per tab, side by side. Let the agent drive your browser, databases and code graph, review every change it makes, and open it all from your desktop or your phone.
 
 https://github.com/user-attachments/assets/18f1a5dc-64f3-4ff6-b9fc-9cd08181fbb8
 
@@ -36,7 +36,7 @@ npm i -g @surething/cockpit && cockpit
 
 ## Why Cockpit?
 
-Claude Code and Codex now ship desktop apps with parallel sessions, terminals and diffs — built around one vendor's agent and one vendor's models. Most open-source GUIs wrap those CLIs in a window. Cockpit is a different kind of tool: an open-source workbench you host yourself, where
+Claude Code and Codex now ship desktop apps with parallel sessions, terminals and diffs — built around one vendor's agent and one vendor's models. Most open-source GUIs wrap those CLIs in a window. Cockpit is a different kind of tool: an open-source Cockpit you host yourself, where
 
 - **any model runs natively** — paste an API key or a coding-plan key; no vendor CLI to install per model;
 - **the agent works your whole environment** — your logged-in Chrome, your databases and the code graph, not just files and a terminal;
@@ -93,7 +93,7 @@ An honest snapshot as of December 2026 — each tool wins somewhere. "—" means
 | Newest vendor features on day one | ⏳ tracks the Agent SDK with a lag | ✅ first party | ✅ first party | n/a |
 | Cost | free; pay the engine you bring, $0 with Ollama | paid Claude plan | ChatGPT plan | free; pay your provider |
 
-**Pick Claude Code Desktop or the Codex app** for first-party polish with one vendor. **Pick OpenCode** for an open, provider-agnostic agent in your terminal. **Pick OpenCockpit** for an open workbench around any model — one that drives your browser and databases, keeps every change reviewable, and runs on a machine you control.
+**Pick Claude Code Desktop or the Codex app** for first-party polish with one vendor. **Pick OpenCode** for an open, provider-agnostic agent in your terminal. **Pick OpenCockpit** for an open Cockpit around any model — one that drives your browser and databases, keeps every change reviewable, and runs on a machine you control.
 
 ## Get started
 

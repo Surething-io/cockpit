@@ -13,18 +13,18 @@ export const messages = {
       // Page <title>. Kept separate from `headline` because the root layout's
       // title template appends ' · OpenCockpit'; using `headline` here rendered
       // the tab as "OpenCockpit · OpenCockpit".
-      metaTitle: 'OpenCockpit — Open-Source AI Coding Workbench for Any Model',
+      metaTitle: 'OpenCockpit — Open-Source AI Coding Cockpit for Any Model',
       subheadline: 'One seat. One AI. Everything under control.',
       // Short, punchy lead shown in the Hero. `description` below stays long for
       // JSON-LD / structured data — don't merge them.
       lead:
-        'The open-source, self-hosted AI coding workbench. Any model, an agent that drives your browser, databases and code graph, and every change reviewable. Runs on your machine; open it from the desktop or your phone.',
+        'The open-source, self-hosted AI coding Cockpit. Any model, an agent that drives your browser, databases and code graph, and every change reviewable. Runs on your machine; open it from the desktop or your phone.',
       pronounce: '/ˈkɒkpɪt/ — like an aircraft cockpit',
       description:
-        'OpenCockpit is an open-source, self-hosted AI coding workbench. Run any model in its own tab — Claude, Codex, Grok, DeepSeek, GLM, Kimi, Ark, Bailian or local Ollama — natively, with an API key or a coding plan instead of a CLI per vendor. The agent can drive your logged-in Chrome, PostgreSQL, MySQL, Redis and Neo4j, and query the code graph; every tool call is snapshotted, so each change, Bash included, can be reviewed as a diff. Built-in commands carry the work from requirements to review. Runs on your machine; open it from the desktop app, a browser or your phone.',
+        'OpenCockpit is an open-source, self-hosted AI coding Cockpit. Run any model in its own tab — Claude, Codex, Grok, DeepSeek, GLM, Kimi, Ark, Bailian or local Ollama — natively, with an API key or a coding plan instead of a CLI per vendor. The agent can drive your logged-in Chrome, PostgreSQL, MySQL, Redis and Neo4j, and query the code graph; every tool call is snapshotted, so each change, Bash included, can be reviewed as a diff. Built-in commands carry the work from requirements to review. Runs on your machine; open it from the desktop app, a browser or your phone.',
       // SEO ≤160 chars — used by metadata only, not visible on the page. Don't merge with description.
       metaDescription:
-        'Self-hosted AI coding workbench: Claude, Codex, DeepSeek or local Ollama per tab, an agent that drives your browser and databases, every change reviewable. MIT.',
+        'Self-hosted AI coding Cockpit: Claude, Codex, DeepSeek or local Ollama per tab, an agent that drives your browser and databases, every change reviewable. MIT.',
       installLabel: 'Install',
       tryOnline: 'Try Online',
       githubStar: 'Star on GitHub',
@@ -38,9 +38,9 @@ export const messages = {
       headline: 'Any model. Your whole dev environment. All in OpenCockpit.',
       // Two beats, matching zh. The H1 is evocative rather than descriptive, so
       // this line carries "what is this": the first sentence repeats the page
-      // <title>'s positioning ("open-source AI coding workbench") so searchers
+      // <title>'s positioning ("open-source AI coding Cockpit") so searchers
       // see the phrase they clicked, the second keeps the concrete proof.
-      lead: 'The open-source, self-hosted AI coding workbench. Run Claude, Codex, Grok, DeepSeek, GLM, Kimi, Ark, Bailian or local Ollama side by side, let the agent drive your browser, databases and code graph, and review every change it makes.',
+      lead: 'The open-source, self-hosted AI coding Cockpit. Run Claude, Codex, Grok, DeepSeek, GLM, Kimi, Ark, Bailian or local Ollama side by side, let the agent drive your browser, databases and code graph, and review every change it makes.',
       installNote: 'Runs on your machine. Use it in a browser or the desktop app.',
       // Prerequisite + licence, rendered directly under the install command.
       // This is the highest-doubt moment on the page: without this line a
@@ -342,7 +342,7 @@ export const messages = {
       rows: [
         {
           dim: 'Positioning',
-          us: 'IDE-like workbench for the whole dev loop',
+          us: 'Open-source AI coding Cockpit for any model',
           official: 'Agent session companion',
           opcode: 'Session manager for Claude Code',
         },
@@ -444,7 +444,7 @@ export const messages = {
       ],
     },
     footer: {
-      tagline: 'The open-source AI coding workbench for any model.',
+      tagline: 'The open-source AI coding Cockpit for any model.',
       product: 'Product',
       resources: 'Resources',
       community: 'Community',
@@ -458,7 +458,7 @@ export const messages = {
       // Lead paragraph on the docs index (`/[locale]/docs/`). Distinct from
       // `description`, which is written for the SERP snippet.
       indexLead:
-        'Everything about running OpenCockpit — the open-source, self-hosted AI coding workbench. Start with the introduction, or jump straight to a panel.',
+        'Everything about running OpenCockpit — the open-source, self-hosted AI coding Cockpit. Start with the introduction, or jump straight to a panel.',
       indexStart: 'New here? Start with the introduction →',
       // Search-facing <title> per page, keyed like `sidebar.pages`. Phrased as
       // the problem a searcher has, not the feature name; pages without an
@@ -570,17 +570,17 @@ export const messages = {
       headline: 'OpenCockpit',
       // 页面 <title>。与 headline 分开：根 layout 的 title 模板会追加
       // ' · OpenCockpit'，直接用 headline 会渲染成 "OpenCockpit · OpenCockpit"。
-      metaTitle: 'OpenCockpit —— 开源自托管 AI 编程工作台，国内 Coding Plan 一站接入',
+      metaTitle: 'OpenCockpit —— 开源自托管 AI 编程驾驶舱，国内 Coding Plan 一站接入',
       subheadline: 'One seat. One AI. Everything under control.',
       // 页面展示用的精简 lead；下方 description 保持长文本供 JSON-LD 使用，勿合并。
       lead:
-        '开源、自托管的 AI 编程工作台。国内 Coding Plan 粘 Key 即用，agent 能操作浏览器、数据库和代码调用图，每一处改动都能审。跑在你自己的机器上，桌面和手机都能打开。',
+        '开源、自托管的 AI 编程驾驶舱。国内 Coding Plan 粘 Key 即用，agent 能操作浏览器、数据库和代码调用图，每一处改动都能审。跑在你自己的机器上，桌面和手机都能打开。',
       pronounce: '/ˈkɒkpɪt/ —— 像飞机驾驶舱',
       description:
-        'OpenCockpit 是开源、自托管的 AI 编程工作台。GLM、Kimi、火山方舟、阿里云百炼、DeepSeek 的 Coding Plan 粘一个 Key 就能用，原生接入，不用为每家装一个 CLI；Claude、Codex、Grok 和本地 Ollama 也都支持，每个 tab 一个引擎。agent 能操作你已登录的 Chrome、PostgreSQL、MySQL、Redis、Neo4j，能查代码调用图；每次工具调用都有快照，包括 Bash 在内的每一处改动都能按 diff 审查。内置命令覆盖从需求到审查的全流程。跑在你自己的机器上，桌面 App、浏览器、手机都能打开。',
+        'OpenCockpit 是开源、自托管的 AI 编程驾驶舱。GLM、Kimi、火山方舟、阿里云百炼、DeepSeek 的 Coding Plan 粘一个 Key 就能用，原生接入，不用为每家装一个 CLI；Claude、Codex、Grok 和本地 Ollama 也都支持，每个 tab 一个引擎。agent 能操作你已登录的 Chrome、PostgreSQL、MySQL、Redis、Neo4j，能查代码调用图；每次工具调用都有快照，包括 Bash 在内的每一处改动都能按 diff 审查。内置命令覆盖从需求到审查的全流程。跑在你自己的机器上，桌面 App、浏览器、手机都能打开。',
       // SEO ≤160 字符（CJK 计为 1.5×）—— 仅用于 metadata，不在页面展示。勿与 description 合并。
       metaDescription:
-        '开源、自托管的 AI 编程工作台：GLM、Kimi、火山方舟、百炼、DeepSeek 粘 Key 即用，也能跑 Claude、Codex、本地 Ollama；agent 能操作浏览器和数据库，每一步改动可审。',
+        '开源、自托管的 AI 编程驾驶舱：GLM、Kimi、火山方舟、百炼、DeepSeek 粘 Key 即用，也能跑 Claude、Codex、本地 Ollama；agent 能操作浏览器和数据库，每一步改动可审。',
       badge: 'Claude · Codex · DeepSeek · GLM · Kimi · Ollama',
       installLabel: '安装',
       tryOnline: '在线体验',
@@ -598,7 +598,7 @@ export const messages = {
       // first sentence repeats the page <title>'s positioning so searchers see
       // the phrase they clicked, the second keeps the concrete proof — the
       // domestic coding plans first, then what the agent can drive.
-      lead: '开源、自托管的 AI 编程工作台。GLM、Kimi、火山方舟、阿里云百炼、DeepSeek 的 Coding Plan 粘一个 Key 就能用，Claude、Codex、Grok、本地 Ollama 也都支持；agent 能操作你的浏览器、数据库和代码调用图，每一处改动都能审。',
+      lead: '开源、自托管的 AI 编程驾驶舱。GLM、Kimi、火山方舟、阿里云百炼、DeepSeek 的 Coding Plan 粘一个 Key 就能用，Claude、Codex、Grok、本地 Ollama 也都支持；agent 能操作你的浏览器、数据库和代码调用图，每一处改动都能审。',
       installNote: '在你自己的电脑上运行，用浏览器或桌面 App 打开。',
       // 前置条件 + 许可证，紧跟在安装命令下方。这是全页疑虑最重的一刻：
       // 没有这行，未装 Node 的访客第一次接触产品就是 command not found；
@@ -893,7 +893,7 @@ export const messages = {
       rows: [
         {
           dim: '定位',
-          us: '贴合研发全流程的 IDE 式工作台',
+          us: '开源、自托管的 AI 编程驾驶舱',
           official: 'Agent 会话伴侣',
           opcode: 'Claude Code 会话管理器',
         },
@@ -995,7 +995,7 @@ export const messages = {
       ],
     },
     footer: {
-      tagline: '开源、自托管的 AI 编程工作台。',
+      tagline: '开源、自托管的 AI 编程驾驶舱。',
       product: '产品',
       resources: '资源',
       community: '社区',
@@ -1009,7 +1009,7 @@ export const messages = {
       // 文档索引页（`/[locale]/docs/`）的导语。与 `description` 分开：后者是写给
       // 搜索结果摘要的。
       indexLead:
-        'OpenCockpit 的完整使用文档 —— 开源、自托管的 AI 编程工作台。第一次来就从「介绍」开始，或者直接跳到某个面板。',
+        'OpenCockpit 的完整使用文档 —— 开源、自托管的 AI 编程驾驶舱。第一次来就从「介绍」开始，或者直接跳到某个面板。',
       indexStart: '第一次使用？从「介绍」开始 →',
       // Search-facing <title> per page; see the en entry.
       seoTitles: {

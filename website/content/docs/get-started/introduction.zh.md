@@ -1,4 +1,4 @@
-OpenCockpit 是开源、自托管的 AI 编程工作台 —— GLM、Kimi、火山方舟、阿里云百炼、DeepSeek 的 Coding Plan 粘 Key 即用，Claude、Codex、本地 Ollama 也都支持，每个 tab 一个引擎。一切都在你自己的机器上完成。
+OpenCockpit 是开源、自托管的 AI 编程驾驶舱 —— GLM、Kimi、火山方舟、阿里云百炼、DeepSeek 的 Coding Plan 粘 Key 即用，Claude、Codex、本地 Ollama 也都支持，每个 tab 一个引擎。一切都在你自己的机器上完成。
 
 ## 你能得到什么
 

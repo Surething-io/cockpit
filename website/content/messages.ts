@@ -13,18 +13,18 @@ export const messages = {
       // Page <title>. Kept separate from `headline` because the root layout's
       // title template appends ' · OpenCockpit'; using `headline` here rendered
       // the tab as "OpenCockpit · OpenCockpit".
-      metaTitle: 'OpenCockpit — Open Claude Code GUI for Any LLM (Codex, DeepSeek)',
+      metaTitle: 'OpenCockpit — Open-Source AI Coding Workbench for Any Model',
       subheadline: 'One seat. One AI. Everything under control.',
       // Short, punchy lead shown in the Hero. `description` below stays long for
       // JSON-LD / structured data — don't merge them.
       lead:
-        'The open Claude Code GUI for any LLM, built like an IDE for the whole dev loop — code, terminal, browser & DB in one workbench. Runs on your laptop, or on a shared dev box where every teammate gets a seat.',
+        'The open-source, self-hosted AI coding workbench. Any model, an agent that drives your browser, databases and code graph, and every change reviewable. Runs on your machine; open it from the desktop or your phone.',
       pronounce: '/ˈkɒkpɪt/ — like an aircraft cockpit',
       description:
-        'OpenCockpit is the open Claude Code GUI for any LLM — an IDE-like workbench for the whole dev loop. Multi-project Claude sessions out of the box; pop open a tab for Codex, DeepSeek, GLM, Kimi, or local Ollama whenever you need, side by side, with no environment variables to edit. Built-in terminal, Chrome control, PostgreSQL / MySQL / Redis bubbles, code review, and slash modes — all local. Web client–server under the hood: self-host it on a shared dev box and every teammate gets a seat, each coding with AI in their own project or worktree.',
+        'OpenCockpit is an open-source, self-hosted AI coding workbench. Run any model in its own tab — Claude, Codex, Grok, DeepSeek, GLM, Kimi, Ark, Bailian or local Ollama — natively, with an API key or a coding plan instead of a CLI per vendor. The agent can drive your logged-in Chrome, PostgreSQL, MySQL, Redis and Neo4j, and query the code graph; every tool call is snapshotted, so each change, Bash included, can be reviewed as a diff. Built-in commands carry the work from requirements to review. Runs on your machine; open it from the desktop app, a browser or your phone.',
       // SEO ≤160 chars — used by metadata only, not visible on the page. Don't merge with description.
       metaDescription:
-        'Cockpit IDE: Claude Code\'s agent workflow on any LLM — Claude, Codex, DeepSeek, GLM, Kimi or local Ollama. Terminal, browser & DB built in. Self-host. MIT.',
+        'Self-hosted AI coding workbench: Claude, Codex, DeepSeek or local Ollama per tab, an agent that drives your browser and databases, every change reviewable. MIT.',
       installLabel: 'Install',
       tryOnline: 'Try Online',
       githubStar: 'Star on GitHub',
@@ -32,12 +32,15 @@ export const messages = {
       badge: 'Claude · Codex · DeepSeek · GLM · Kimi · Ollama',
     },
     home: {
-      headline: 'Your coding agents. One cockpit.',
+      // Three beats: the first two name what sets the product apart (any model,
+      // an agent that drives the whole dev environment); the last puts the brand
+      // name in the H1. The category phrase lives in the lead below.
+      headline: 'Any model. Your whole dev environment. All in OpenCockpit.',
       // Two beats, matching zh. The H1 is evocative rather than descriptive, so
       // this line carries "what is this": the first sentence repeats the page
-      // <title>'s positioning ("Open Claude Code GUI for any LLM") so searchers
+      // <title>'s positioning ("open-source AI coding workbench") so searchers
       // see the phrase they clicked, the second keeps the concrete proof.
-      lead: 'The open Claude Code GUI for any LLM. Run Claude, Codex, Grok, DeepSeek, GLM, Kimi, or local Ollama side by side — with your code, terminal, browser, and databases in one IDE-like workbench.',
+      lead: 'The open-source, self-hosted AI coding workbench. Run Claude, Codex, Grok, DeepSeek, GLM, Kimi, Ark, Bailian or local Ollama side by side, let the agent drive your browser, databases and code graph, and review every change it makes.',
       installNote: 'Runs on your machine. Use it in a browser or the desktop app.',
       // Prerequisite + licence, rendered directly under the install command.
       // This is the highest-doubt moment on the page: without this line a
@@ -91,7 +94,7 @@ export const messages = {
       },
       engines: {
         headline: 'Bring the agent you already pay for',
-        desc: 'Claude works out of the box through the official Agent SDK. Codex, Grok, DeepSeek, GLM, Kimi and local Ollama each open in their own tab, with their own session history and their own key.',
+        desc: 'Claude works out of the box through the official Agent SDK. Codex, Grok, DeepSeek, GLM, Kimi, Ark, Bailian and local Ollama each open in their own tab, with their own session history and their own key.',
         // Single source of truth for the chip row. Previously hardcoded in
         // SimpleStory.tsx — the only content on the page outside messages.ts.
         items: [
@@ -101,6 +104,8 @@ export const messages = {
           { name: 'DeepSeek', icon: 'deepseek' },
           { name: 'GLM', icon: 'glm' },
           { name: 'Kimi', icon: 'kimi' },
+          { name: 'Ark', icon: 'ark' },
+          { name: 'Bailian', icon: 'bailian' },
           { name: 'Ollama', icon: 'ollama' },
         ],
       },
@@ -152,7 +157,7 @@ export const messages = {
         name: 'Agent',
         title: 'AI chat that scales with you',
         bullets: [
-          'Claude out of the box via the official Agent SDK; Codex / DeepSeek / GLM / Kimi / Ollama via per-tab BYOK',
+          'Claude out of the box via the official Agent SDK; Codex / Grok / DeepSeek / GLM / Kimi / Ark / Bailian / Ollama via per-tab BYOK',
           'Multi-project concurrent sessions with desktop notifications',
           'Session favourites, forking, cross-project session browser',
           'Per-tool-call snapshots — review each reply as git history, real disk diffs incl. Bash',
@@ -224,9 +229,19 @@ export const messages = {
           desc: "Tool calls render in chat like Claude's — see calls and results inline.",
         },
         {
+          name: 'Ark',
+          tagline: 'One plan, four vendors',
+          desc: 'Paste a Volcengine Ark key — DeepSeek, GLM, Kimi and Doubao on one Coding Plan, never billed pay-as-you-go.',
+        },
+        {
+          name: 'Bailian',
+          tagline: 'Qwen and more',
+          desc: 'Paste a Bailian Token Plan key — Qwen, DeepSeek and GLM models on one subscription.',
+        },
+        {
           name: 'Ollama',
           tagline: 'Fully offline',
-          desc: 'Auto-starts the daemon; pick any pulled model. No key, no internet.',
+          desc: 'Pick any pulled model. No key, no internet.',
         },
       ],
       footnote: 'Everything runs locally.',
@@ -314,7 +329,7 @@ export const messages = {
     },
     builtOn: {
       headline: 'Built on the official Claude Agent SDK',
-      desc: 'OpenCockpit\u2019s core uses Anthropic\u2019s official Claude Agent SDK. If your `claude` CLI is configured, Cockpit works — no extra setup. Other engines ride the Vercel AI SDK and the same agent loop. All local.',
+      desc: 'OpenCockpit\u2019s core uses Anthropic\u2019s official Claude Agent SDK. If your `claude` CLI is configured, Cockpit works — no extra setup. The other engines run on the embedded Pi coding agent. All local.',
     },
     finalCta: {
       headline: 'Ready to fly?',
@@ -333,7 +348,7 @@ export const messages = {
         },
         {
           dim: 'Architecture',
-          us: '✅ Web client–server — self-host on a shared dev box, a seat for every teammate',
+          us: '✅ Web client–server — runs on your machine, open it from any browser',
           official: 'Single-user desktop app',
           opcode: 'Single-user desktop app',
         },
@@ -345,7 +360,7 @@ export const messages = {
         },
         {
           dim: 'Engines',
-          us: '✅ Claude + Codex / DeepSeek / GLM / Kimi / Ollama (BYOK)',
+          us: '✅ Claude + Codex / Grok / DeepSeek / GLM / Kimi / Ark / Bailian / Ollama (BYOK)',
           official: 'Claude only',
           opcode: 'Claude only',
         },
@@ -429,7 +444,7 @@ export const messages = {
       ],
     },
     footer: {
-      tagline: 'The open Claude Code GUI for any LLM.',
+      tagline: 'The open-source AI coding workbench for any model.',
       product: 'Product',
       resources: 'Resources',
       community: 'Community',
@@ -443,7 +458,7 @@ export const messages = {
       // Lead paragraph on the docs index (`/[locale]/docs/`). Distinct from
       // `description`, which is written for the SERP snippet.
       indexLead:
-        'Everything about running OpenCockpit — the open Claude Code GUI for any LLM. Start with the introduction, or jump straight to a panel.',
+        'Everything about running OpenCockpit — the open-source, self-hosted AI coding workbench. Start with the introduction, or jump straight to a panel.',
       indexStart: 'New here? Start with the introduction →',
       // Search-facing <title> per page, keyed like `sidebar.pages`. Phrased as
       // the problem a searcher has, not the feature name; pages without an
@@ -555,17 +570,17 @@ export const messages = {
       headline: 'OpenCockpit',
       // 页面 <title>。与 headline 分开：根 layout 的 title 模板会追加
       // ' · OpenCockpit'，直接用 headline 会渲染成 "OpenCockpit · OpenCockpit"。
-      metaTitle: 'OpenCockpit —— 开源 Claude Code 图形界面，接任意大模型（GLM / Kimi / DeepSeek）',
+      metaTitle: 'OpenCockpit —— 开源自托管 AI 编程工作台，国内 Coding Plan 一站接入',
       subheadline: 'One seat. One AI. Everything under control.',
       // 页面展示用的精简 lead；下方 description 保持长文本供 JSON-LD 使用，勿合并。
       lead:
-        '开源的 Claude Code 图形界面，接任意大模型 —— 贴合研发全流程的 IDE 式工作台：读码、终端、浏览器与数据库一体。跑在本机，或部署到共享开发机，全队一起飞。',
+        '开源、自托管的 AI 编程工作台。国内 Coding Plan 粘 Key 即用，agent 能操作浏览器、数据库和代码调用图，每一处改动都能审。跑在你自己的机器上，桌面和手机都能打开。',
       pronounce: '/ˈkɒkpɪt/ —— 像飞机驾驶舱',
       description:
-        'OpenCockpit 是开源的 Claude Code 图形界面，接任意大模型 —— 贴合研发全流程的 IDE 式工作台。多项目 Claude 会话开箱即用；想用 Codex、DeepSeek、GLM、Kimi 或本地 Ollama？直接新开一个 tab 并排跑，不用改环境变量。内置终端、Chrome 自动化、PostgreSQL / MySQL / Redis 气泡、代码评审与斜杠模式 —— 全部本地。Web client-server 架构：可自托管到共享开发机，全队一起飞，在各自项目 / worktree 上并行 AI coding。',
+        'OpenCockpit 是开源、自托管的 AI 编程工作台。GLM、Kimi、火山方舟、阿里云百炼、DeepSeek 的 Coding Plan 粘一个 Key 就能用，原生接入，不用为每家装一个 CLI；Claude、Codex、Grok 和本地 Ollama 也都支持，每个 tab 一个引擎。agent 能操作你已登录的 Chrome、PostgreSQL、MySQL、Redis、Neo4j，能查代码调用图；每次工具调用都有快照，包括 Bash 在内的每一处改动都能按 diff 审查。内置命令覆盖从需求到审查的全流程。跑在你自己的机器上，桌面 App、浏览器、手机都能打开。',
       // SEO ≤160 字符（CJK 计为 1.5×）—— 仅用于 metadata，不在页面展示。勿与 description 合并。
       metaDescription:
-        'Cockpit IDE：用 Claude Code 的工作流驱动任意大模型 —— Claude、Codex、DeepSeek、GLM、Kimi 或本地 Ollama，无需改环境变量。内置终端、浏览器与数据库，可自托管。MIT 协议。',
+        '开源、自托管的 AI 编程工作台：GLM、Kimi、火山方舟、百炼、DeepSeek 粘 Key 即用，也能跑 Claude、Codex、本地 Ollama；agent 能操作浏览器和数据库，每一步改动可审。',
       badge: 'Claude · Codex · DeepSeek · GLM · Kimi · Ollama',
       installLabel: '安装',
       tryOnline: '在线体验',
@@ -573,17 +588,17 @@ export const messages = {
       videoNotice: '观看 24 秒演示',
     },
     home: {
-      // Left in English on purpose, not an untranslated string. "One cockpit"
-      // is a pun on the product name, and 驾驶舱 keeps the metaphor while
-      // losing the brand link that makes the line work. The lead directly
-      // below it carries the Chinese.
-      headline: 'Your coding agents. One cockpit.',
+      // Chinese on purpose, unlike the English pun it replaces: zh leads with the
+      // domestic coding plans, and the H1 is the heaviest text on the page for
+      // search, so the brand name closes it like the English one. The lead below
+      // carries the category phrase.
+      headline: '国内 Coding Plan 直接用，整个开发环境交给 OpenCockpit。',
       // Two beats on purpose. The H1 is left in English and is evocative rather
       // than descriptive, so this line carries "what is this" on its own: the
       // first sentence repeats the page <title>'s positioning so searchers see
-      // the phrase they clicked, the second keeps the concrete proof — six
-      // engines plus the surfaces they drive.
-      lead: '开源的 Claude Code 图形界面，接任意大模型。Claude、Codex、Grok、DeepSeek、GLM、Kimi、本地 Ollama 并排跑，代码、终端、浏览器、数据库都在一个 IDE 式工作台里。',
+      // the phrase they clicked, the second keeps the concrete proof — the
+      // domestic coding plans first, then what the agent can drive.
+      lead: '开源、自托管的 AI 编程工作台。GLM、Kimi、火山方舟、阿里云百炼、DeepSeek 的 Coding Plan 粘一个 Key 就能用，Claude、Codex、Grok、本地 Ollama 也都支持；agent 能操作你的浏览器、数据库和代码调用图，每一处改动都能审。',
       installNote: '在你自己的电脑上运行，用浏览器或桌面 App 打开。',
       // 前置条件 + 许可证，紧跟在安装命令下方。这是全页疑虑最重的一刻：
       // 没有这行，未装 Node 的访客第一次接触产品就是 command not found；
@@ -632,7 +647,7 @@ export const messages = {
       },
       engines: {
         headline: '带上你已经在付费的 Agent',
-        desc: 'Claude 走官方 Agent SDK，开箱即用。Codex、Grok、DeepSeek、GLM、Kimi、本地 Ollama 各开各的标签页，会话历史和 API Key 互不干扰。',
+        desc: 'Claude 走官方 Agent SDK，开箱即用。Codex、Grok、DeepSeek、GLM、Kimi、火山方舟、阿里云百炼、本地 Ollama 各开各的标签页，会话历史和 API Key 互不干扰。',
         // chip 行的唯一数据源。此前硬编码在 SimpleStory.tsx 里，
         // 是全页唯一逃出 messages.ts 的内容。
         items: [
@@ -642,6 +657,8 @@ export const messages = {
           { name: 'DeepSeek', icon: 'deepseek' },
           { name: 'GLM', icon: 'glm' },
           { name: 'Kimi', icon: 'kimi' },
+          { name: 'Ark', icon: 'ark' },
+          { name: 'Bailian', icon: 'bailian' },
           { name: 'Ollama', icon: 'ollama' },
         ],
       },
@@ -691,7 +708,7 @@ export const messages = {
         name: 'Agent',
         title: '可扩展的 AI 对话',
         bullets: [
-          '默认走官方 Claude Agent SDK；Codex / DeepSeek / GLM / Kimi / Ollama 各 tab 独立 BYOK',
+          '默认走官方 Claude Agent SDK；Codex / Grok / DeepSeek / GLM / Kimi / Ark / Bailian / Ollama 各 tab 独立 BYOK',
           '多项目并发会话，桌面通知提醒',
           '会话收藏、分叉、跨项目浏览',
           '工具调用级快照 —— 像读 git 历史一样审每条回复的真实磁盘 diff，含 Bash',
@@ -763,9 +780,19 @@ export const messages = {
           desc: '函数调用和 Claude 一样在聊天里渲染 —— 调用与返回一目了然。',
         },
         {
+          name: 'Ark',
+          tagline: '一个套餐，四家模型',
+          desc: '粘一个火山方舟 Key —— 一个 Coding Plan 用 DeepSeek、GLM、Kimi、豆包，永远不走按量计费。',
+        },
+        {
+          name: 'Bailian',
+          tagline: '千问及更多',
+          desc: '粘一个百炼 Token Plan Key —— 一个订阅用通义千问、DeepSeek、GLM。',
+        },
+        {
           name: 'Ollama',
           tagline: '完全离线',
-          desc: '自动拉起守护进程，下拉任意已 pull 的模型。无需 Key、无需联网。',
+          desc: '下拉任意已 pull 的模型。无需 Key、无需联网。',
         },
       ],
       footnote: '一切都在本地完成。',
@@ -853,7 +880,7 @@ export const messages = {
     },
     builtOn: {
       headline: '基于官方 Claude Agent SDK',
-      desc: 'OpenCockpit 核心基于 Anthropic 官方 Claude Agent SDK —— 本机 `claude` CLI 配好即用。其他引擎复用同一套 Agent loop（经 Vercel AI SDK 适配）。全部本地。',
+      desc: 'OpenCockpit 核心基于 Anthropic 官方 Claude Agent SDK —— 本机 `claude` CLI 配好即用。其他引擎跑在内嵌的 Pi 编程 agent 上。全部本地。',
     },
     finalCta: {
       headline: '起飞吧',
@@ -872,7 +899,7 @@ export const messages = {
         },
         {
           dim: '架构',
-          us: '✅ Web client-server —— 自托管到共享开发机，全队一起飞',
+          us: '✅ Web client-server —— 跑在你自己的机器上，任意浏览器打开',
           official: '单机桌面应用',
           opcode: '单机桌面应用',
         },
@@ -884,7 +911,7 @@ export const messages = {
         },
         {
           dim: '引擎',
-          us: '✅ Claude + Codex / DeepSeek / GLM / Kimi / Ollama（BYOK）',
+          us: '✅ Claude + Codex / Grok / DeepSeek / GLM / Kimi / Ark / Bailian / Ollama（BYOK）',
           official: '仅 Claude',
           opcode: '仅 Claude',
         },
@@ -968,7 +995,7 @@ export const messages = {
       ],
     },
     footer: {
-      tagline: '开源的 Claude Code 图形界面，接任意大模型。',
+      tagline: '开源、自托管的 AI 编程工作台。',
       product: '产品',
       resources: '资源',
       community: '社区',
@@ -982,7 +1009,7 @@ export const messages = {
       // 文档索引页（`/[locale]/docs/`）的导语。与 `description` 分开：后者是写给
       // 搜索结果摘要的。
       indexLead:
-        'OpenCockpit 的完整使用文档 —— 开源的 Claude Code 图形界面，接任意大模型。第一次来就从「介绍」开始，或者直接跳到某个面板。',
+        'OpenCockpit 的完整使用文档 —— 开源、自托管的 AI 编程工作台。第一次来就从「介绍」开始，或者直接跳到某个面板。',
       indexStart: '第一次使用？从「介绍」开始 →',
       // Search-facing <title> per page; see the en entry.
       seoTitles: {

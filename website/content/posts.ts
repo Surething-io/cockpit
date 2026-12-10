@@ -634,6 +634,7 @@ npm i -g @surething/cockpit && cockpit
   {
     slug: 'openclaude-vs-opencockpit',
     date: '2026-10-01',
+    updated: '2026-12-10',
     keywords: [
       'OpenClaude',
       'OpenClaude GUI',
@@ -672,7 +673,7 @@ OpenCockpit doesn't fork any CLI. It's a local web app — Agent, Explorer and C
 - **Codex** tabs drive OpenAI's \`codex\` CLI.
 - **DeepSeek, GLM, Kimi and Ollama** tabs run OpenCockpit's own Built-in Agent against the provider's API.
 
-The point isn't one agent on many models so much as many sessions side by side: several projects in the sidebar, several tabs per project, each on whatever engine suits it, with the file browser, diffs, terminals and per-tool-call snapshots right next to the chat. It's also client–server, so you can run it once on a shared dev box and give every teammate a seat. MIT licensed.
+The point isn't one agent on many models so much as many sessions side by side: several projects in the sidebar, several tabs per project, each on whatever engine suits it, with the file browser, diffs, terminals and per-tool-call snapshots right next to the chat. MIT licensed.
 
 ## Side by side
 
@@ -684,7 +685,6 @@ The point isn't one agent on many models so much as many sessions side by side: 
 | MCP & subagents on non-Anthropic models | Yes | No — the Built-in Agent has seven tools |
 | Parallel work | One session per terminal | Many projects × many tabs in one window |
 | Reviewing what the agent changed | Your usual git workflow | Per-tool-call snapshots and a diff viewer built in |
-| Team use | Each person runs their own CLI | Self-host once, every teammate gets a seat |
 | License | MIT for its modifications; derived code remains Anthropic's | MIT |
 
 ## Which one, then?
@@ -728,7 +728,7 @@ OpenCockpit 不 fork 任何 CLI。它是一个本地 Web 应用 —— Agent、E
 - **Codex** tab 驱动 OpenAI 的 \`codex\` CLI。
 - **DeepSeek、GLM、Kimi、Ollama** tab 跑 OpenCockpit 自己的内置 Agent，对接厂商的 API。
 
-重点与其说是"一个 Agent 跑多个模型"，不如说是"多个会话并排跑"：侧边栏里多个项目，每个项目多个 tab，每个 tab 用最合适的引擎，文件浏览、diff、终端、逐个工具调用的快照都在对话旁边。它还是 client-server 架构，可以在共享开发机上部署一次，团队每人一个座位。MIT 协议。
+重点与其说是"一个 Agent 跑多个模型"，不如说是"多个会话并排跑"：侧边栏里多个项目，每个项目多个 tab，每个 tab 用最合适的引擎，文件浏览、diff、终端、逐个工具调用的快照都在对话旁边。MIT 协议。
 
 ## 并排对比
 
@@ -740,14 +740,13 @@ OpenCockpit 不 fork 任何 CLI。它是一个本地 Web 应用 —— Agent、E
 | 非 Anthropic 模型上的 MCP 和子代理 | 有 | 没有 —— 内置 Agent 只有七个工具 |
 | 并行工作 | 一个终端一个会话 | 一个窗口里多项目 × 多 tab |
 | 回看 Agent 改了什么 | 用你平时的 git 流程 | 内置逐个工具调用的快照和 diff 查看器 |
-| 团队使用 | 每人各跑一个 CLI | 自托管一次，每个队友一个座位 |
 | 许可证 | 修改部分 MIT，源自的代码仍归 Anthropic | MIT |
 
 ## 那该选哪个？
 
 **选 OpenClaude**：如果你长期待在终端里，想要最多的模型选择，或者需要在非 Anthropic 模型上用 MCP server 和子代理。在这几点上，它就是能做更多。
 
-**选 OpenCockpit**：如果你缺的是图形界面这部分 —— 多个项目、多个模型并行跑，在对话旁边看文件和 diff，回看每一次工具调用，或者和团队共用一套环境。
+**选 OpenCockpit**：如果你缺的是图形界面这部分 —— 多个项目、多个模型并行跑，在对话旁边看文件和 diff，回看每一次工具调用。
 
 两者也不互斥。OpenCockpit 的 Console 面板是真正的终端，你完全可以在一个气泡里跑 \`openclaude\`，同时让 Agent 面板干别的。
 
@@ -3730,7 +3729,7 @@ cockpit ~/work/data-pipeline
   {
     slug: 'claude-code-gui-comparison',
     date: '2026-07-02',
-    updated: '2026-11-26',
+    updated: '2026-12-10',
     keywords: [
       'Claude Code GUI',
       'Claude Code desktop',
@@ -3773,7 +3772,6 @@ Anthropic rebuilt the desktop app around parallel sessions in April 2026: a side
 
 **Where it hurts:**
 - Closed source, Claude only. No Codex, no DeepSeek, no local Ollama — if you want a second engine, you're running a second tool.
-- Single-user desktop app. There's no "install once on the dev box, whole team connects" story.
 - The agent can't drive your browser or databases — the preview pane is read-only.
 - Requires a paid Claude plan or API billing.
 
@@ -3804,7 +3802,6 @@ Aider is great. It's older, more opinionated about commits, and a good fit for s
 - You want more engines than Claude: **Codex / DeepSeek / Kimi / local Ollama**, each in its own tab with its own key.
 - Your work isn't just code — it touches a browser, a Postgres DB, or a Redis cache, and you'd like the agent to drive those too.
 - You review what the agent did before trusting it: every file-touching tool call is [snapshotted](/en/docs/agent/snapshots/) — read a reply's changes like git history, including what \`Bash\` did.
-- Your team shares a dev box: Cockpit is **web client–server**, so you [install it once and every teammate gets a seat](/en/blog/self-host-claude-code-gui-for-your-team/) — each in their own project or worktree.
 - You'd like its own window: the [desktop app](/en/docs/get-started/desktop-app/) for macOS and Windows is a window onto the same local server, so closing it leaves your sessions running.
 
 **Where it hurts:**
@@ -3823,7 +3820,6 @@ Aider is great. It's older, more opinionated about commits, and a good fit for s
 | Code review surface | git tools | diff viewer | PR provider | git | ✅ diff view + line comments sent to the agent |
 | Per-tool-call change history (what each Edit / **Bash** actually changed on disk) | ❌ | ❌ per-turn diff only | ⚠️ per-prompt checkpoints (Cursor) | ✅ auto git commits | ✅ snapshots incl. Bash, 7-day local |
 | Automation | scripts | ✅ Routines (cron + API + GitHub) | ❌ | scripts | ✅ scheduled tasks (cron) |
-| Self-host for a team | ❌ | ❌ | ❌ | ❌ | ✅ one dev box, every teammate a seat |
 | Phone access | ssh | ✅ cloud sandbox | ❌ | ssh | ✅ any browser, your machine |
 | Day-1 SDK features | ✅ | ✅ first party | wait | varies | ⏳ tracks SDK releases |
 | Open source | ✅ | ❌ | mostly ❌ (Cursor) | ✅ | ✅ MIT |
@@ -3834,7 +3830,6 @@ Aider is great. It's older, more opinionated about commits, and a good fit for s
 - **Solo, terminal-bound, want chat-driven coding:** Aider or raw CLI.
 - **All-in on Anthropic, one machine, want first-party polish:** the official desktop app.
 - **Multiple projects in flight, more engines than Claude, or your work crosses code+browser+DB:** Cockpit.
-- **Team sharing one dev box:** Cockpit — [install once, every teammate gets a seat](/en/blog/self-host-claude-code-gui-for-your-team/).
 
 The strongest argument *against* Cockpit is also the simplest: if your day is "open one project, do one thing, close laptop", you don't need a cockpit. You need a yoke.
 
@@ -3869,7 +3864,6 @@ Anthropic 在 2026 年 4 月围绕并行会话重构了桌面应用：会话侧�
 
 **痛点：**
 - 闭源、仅 Claude。没有 Codex、没有 DeepSeek、没有本地 Ollama —— 想要第二个引擎，就得再开一个工具。
-- 单机单人桌面应用。没有"开发机上装一次、全队一起飞"这回事。
 - Agent 驱动不了你的浏览器和数据库 —— 预览面板是只读的。
 - 需要付费 Claude 订阅或 API 计费。
 
@@ -3900,7 +3894,6 @@ Aider 很好。老牌、对 commit 有自己的脾气，适合个人 OSS 项目�
 - 你想要 Claude 之外的引擎：**Codex / DeepSeek / Kimi / 本地 Ollama**，每个 tab 各带各的 Key。
 - 你的工作不只是代码 —— 还涉及浏览器、Postgres、Redis，希望 Agent 也能驱动它们。
 - 你在信任 Agent 之前想先看清它干了什么：每次碰文件的工具调用都有[快照](/zh/docs/agent/snapshots/) —— 像读 git 历史一样读一条回复的变更，\`Bash\` 改了什么也看得到。
-- 你的团队共用一台开发机：Cockpit 是 **Web client-server** 架构，[装一次，全队一起飞](/zh/blog/self-host-claude-code-gui-for-your-team/) —— 各自在自己的项目 / worktree 上。
 - 你想要独立窗口：macOS、Windows 有[桌面 App](/zh/docs/get-started/desktop-app/)，它连的是同一个本机服务，关掉窗口会话照样在跑。
 
 **痛点：**
@@ -3919,7 +3912,6 @@ Aider 很好。老牌、对 commit 有自己的脾气，适合个人 OSS 项目�
 | 代码评审面 | git 工具 | diff 视图 | PR 平台 | git | ✅ diff 视图 + 行级评论回喂 Agent |
 | 工具调用级变更历史（每次 Edit / **Bash** 在磁盘上到底改了什么） | ❌ | ❌ 仅按轮次 diff | ⚠️ 按轮次检查点（Cursor） | ✅ 真 git 自动提交 | ✅ 快照含 Bash，本地留 7 天 |
 | 自动化 | 脚本 | ✅ Routines（cron + API + GitHub） | ❌ | 脚本 | ✅ 定时任务（cron） |
-| 团队自托管 | ❌ | ❌ | ❌ | ❌ | ✅ 一台开发机，全队一起飞 |
 | 手机可用 | ssh | ✅ 云端沙箱 | ❌ | ssh | ✅ 任意浏览器，代码在你机器上 |
 | 新 SDK 能力第一天可用 | ✅ | ✅ 官方第一方 | 等 | 不一定 | ⏳ 跟随 SDK 发版 |
 | 开源 | ✅ | ❌ | 多数 ❌（Cursor）| ✅ | ✅ MIT |
@@ -3930,7 +3922,6 @@ Aider 很好。老牌、对 commit 有自己的脾气，适合个人 OSS 项目�
 - **独立开发者，终端派，想要对话式编码：** Aider 或裸 CLI。
 - **全押 Anthropic、单机作业、要第一方打磨：** 官方 Desktop。
 - **同时跟进多项目、想要多引擎，或工作横跨代码 + 浏览器 + 数据库：** Cockpit。
-- **团队共用一台开发机：** Cockpit —— [装一次，全队一起飞](/zh/blog/self-host-claude-code-gui-for-your-team/)。
 
 反对 Cockpit 最强的论点也最朴素：**如果你一天就是"打开一个项目、干一件事、合电脑"，你不需要驾驶舱，你需要的是一根操纵杆。**
 

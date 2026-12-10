@@ -1,10 +1,11 @@
-OpenCockpit 是开源的 Claude Code 图形界面，接任意大模型 —— Claude、Codex、DeepSeek、GLM、Kimi 或本地 Ollama，每个 tab 一个引擎。一切都在本地完成。
+OpenCockpit 是开源、自托管的 AI 编程工作台 —— GLM、Kimi、火山方舟、阿里云百炼、DeepSeek 的 Coding Plan 粘 Key 即用，Claude、Codex、本地 Ollama 也都支持，每个 tab 一个引擎。一切都在你自己的机器上完成。
 
 ## 你能得到什么
 
+- **国内 Coding Plan 原生接入。** GLM（智谱）、Kimi（月之暗面）、Ark（火山方舟）、Bailian（阿里云百炼）、DeepSeek 只需新开一个 tab、粘一个 Key，不用为每家装 CLI。Claude 开箱即用，Codex 和本地 Ollama 也支持。
+- **agent 能操作你的开发环境。** 真实终端、已登录的 Chrome、PostgreSQL / MySQL / Redis / Neo4j 气泡 —— 全部在同一个窗口里，agent 都能驱动。
+- **每一处改动可审。** 每次工具调用都有快照（包括 Bash），按 diff 查看；行级评论可以发回给 AI 当上下文。
 - **多项目并行会话。** 跨不同项目同时跑 5+ 个 agent 会话。每个会话有自己的 tab；结束时桌面会弹 toast 通知你。
-- **接入任意大模型。** Claude 开箱即用。Codex、DeepSeek、GLM（智谱）、Kimi（月之暗面）、本地 Ollama 模型只需新开一个 tab —— 粘贴 API key（Ollama 连 key 都不要）。
-- **不止于聊天。** 真实终端、Chrome 自动化、PostgreSQL / MySQL / Redis / Neo4j 气泡 —— 全部在同一个窗口里，agent 都能驱动。
 - **代码感知的导航。** LSP 跳转定义、函数调用图（Code Map）、让 AI 通过 HTTP 探索项目图的 `/cg` 斜杠命令。
 - **浏览器或桌面 App。** 在任意浏览器里用，或者用 macOS、Windows 上的[桌面 App](/zh/docs/get-started/desktop-app/)。两种方式都在你自己的机器上运行，关掉窗口也不会中断。
 
@@ -14,7 +15,7 @@ Cockpit 整个 UI 就是三个并行渲染的面板。它们永远不卸载 —�
 
 | 面板 | 快捷键 | 作用 |
 |---|---|---|
-| **Agent** | `Cmd+1` | 多 tab 对话：Claude / Codex / DeepSeek / GLM / Kimi / Ollama |
+| **Agent** | `Cmd+1` | 多 tab 对话：Claude / Codex / DeepSeek / GLM / Kimi / Ark / Bailian / Ollama |
 | **Explorer** | `Cmd+2` | 文件浏览、代码查看、Git、LSP、代码图 |
 | **Console** | `Cmd+3` | 终端 + 浏览器 + 数据库气泡，全部命令驱动 |
 
@@ -22,7 +23,7 @@ Cockpit 整个 UI 就是三个并行渲染的面板。它们永远不卸载 —�
 
 聊天界面。每个 tab 是一个独立会话，对接你选的引擎。
 
-- **引擎。** Claude / Codex / DeepSeek / GLM（智谱）/ Kimi（月之暗面）/ Ollama —— 每 tab 独立切换。Claude 开箱即用；其它一次性配 key（Ollama 连 key 都不用）。
+- **引擎。** Claude / Codex / DeepSeek / GLM（智谱）/ Kimi（月之暗面）/ Ark（火山方舟）/ Bailian（阿里云百炼）/ Ollama —— 每 tab 独立切换。Claude 开箱即用；其它一次性配 key（Ollama 连 key 都不用）。
 - **会话。** 把会话收藏到侧栏、fork 一份分叉对话、通过侧栏 sessions 图标打开 Session Browser 跨项目搜索，或者用 `/ss` 让 AI 按聊过的内容找回历史会话。
 - **AI 模式斜杠命令。** 在聊天输入框打 `/`，选择这次回复的工作方式。功能开发可按需使用 `/qa`（需求澄清）→ `/spec`（行为与验收规格）→ `/design`（技术设计与实施计划）→ `/go`（分步实现与验证）→ `/cr`（代码审查）。另有 `/fx`（故障分析）、`/ex`（深度分析）、`/cg`（CodeGraph 探索）和 `/cc`（Cockpit CLI 操作与验证）。简单改动不必走完每个阶段；通过 `SKILL.md` 安装的 Skills 也在同一菜单里。见 [Skills](/zh/docs/agent/skills/)。
 - **Shell 前缀。** 行首 `!` 表示输入是 shell 命令，输出会拼回 prompt。
@@ -101,4 +102,4 @@ Cockpit 整个 UI 就是三个并行渲染的面板。它们永远不卸载 —�
 
 - [快速开始](/zh/docs/get-started/quickstart/) —— 安装、启动、三面板端到端实战
 - [Skills](/zh/docs/agent/skills/) —— 大多数用户希望自己第一篇就读到的页
-- [引擎概览](/zh/docs/agent/engines/) —— 接入 Codex / DeepSeek / GLM / Kimi / Ollama
+- [引擎概览](/zh/docs/agent/engines/) —— 接入 Codex / DeepSeek / GLM / Kimi / Ark / Bailian / Ollama

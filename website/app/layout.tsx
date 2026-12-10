@@ -14,10 +14,10 @@ const inter = Inter({
 });
 
 const SITE_URL = 'https://opencockpit.dev';
-const DEFAULT_TITLE = 'OpenCockpit — Open Claude Code GUI for Any LLM (Codex, DeepSeek)';
+const DEFAULT_TITLE = 'OpenCockpit — Open-Source AI Coding Workbench for Any Model';
 // Kept under 160 chars so Google SERP doesn't truncate before the closing keywords.
 const DEFAULT_DESCRIPTION =
-  "Cockpit IDE: Claude Code's agent workflow on any LLM — Claude, Codex, DeepSeek, GLM, Kimi or local Ollama. Terminal, browser & DB built in. Self-host. MIT.";
+  "Self-hosted AI coding workbench: Claude, Codex, DeepSeek or local Ollama per tab, an agent that drives your browser and databases, every change reviewable. MIT.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -55,7 +55,7 @@ export const metadata: Metadata = {
         url: '/og.png',
         width: 1200,
         height: 630,
-        alt: 'OpenCockpit — Open Claude Code GUI for any LLM',
+        alt: 'OpenCockpit — open-source AI coding workbench for any model',
       },
     ],
     locale: 'en_US',

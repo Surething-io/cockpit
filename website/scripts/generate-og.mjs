@@ -103,10 +103,10 @@ const svg = `<?xml version="1.0" encoding="UTF-8"?>
     Cockpit
   </text>
   <text x="80" y="320" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif" font-size="42" font-weight="700" fill="#e6edf3" letter-spacing="-0.6">
-    The open Claude Code GUI
+    The open-source AI coding
   </text>
   <text x="80" y="372" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', system-ui, sans-serif" font-size="42" font-weight="700" fill="url(#accent)" letter-spacing="-0.6">
-    for any LLM.
+    workbench for any model.
   </text>
 
   <!-- tagline -->
@@ -119,11 +119,11 @@ const svg = `<?xml version="1.0" encoding="UTF-8"?>
 
   <!-- features row -->
   <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" fill="#9eeae0">
-    <text x="80"  y="525">▶ Multi-project</text>
+    <text x="80"  y="525">▶ Any model</text>
     <text x="320" y="525">▶ Terminal</text>
     <text x="500" y="525">▶ Browser</text>
     <text x="680" y="525">▶ DBs</text>
-    <text x="800" y="525">▶ Team seats</text>
+    <text x="800" y="525">▶ Snapshots</text>
     <text x="985" y="525">▶ /qa /fx /cg</text>
   </g>
 

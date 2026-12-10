@@ -1,11 +1,12 @@
-OpenCockpit is the open Claude Code GUI for any LLM — Claude, Codex, DeepSeek, GLM, Kimi or local Ollama, one engine per tab. Everything runs locally.
+OpenCockpit is an open-source, self-hosted AI coding workbench — Claude, Codex, DeepSeek, GLM, Kimi, Ark, Bailian or local Ollama, one engine per tab. Everything runs on your machine.
 
 ## What you get
 
-- **Multi-project parallel sessions.** Run 5+ agent sessions across separate projects at once. Each one lives in its own tab; you get a desktop toast when any finishes.
-- **Bring any LLM.** Claude works out of the box. Codex, DeepSeek, GLM (Zhipu), Kimi (Moonshot), and local Ollama models are one tab away — paste an API key (or none for Ollama).
-- **More than chat.** A real terminal, Chrome automation, and bubbles for PostgreSQL / MySQL / Redis / Neo4j — all inside one window your agent can drive.
+- **Any model, natively.** Claude works out of the box. Codex, DeepSeek, GLM (Zhipu), Kimi (Moonshot), Ark (Volcengine), Bailian (Alibaba Cloud), and local Ollama models are one tab away — paste an API key or coding-plan key (or none for Ollama). No CLI to install per vendor.
+- **An agent that drives your environment.** A real terminal, your logged-in Chrome, and bubbles for PostgreSQL / MySQL / Redis / Neo4j — all inside one window your agent can drive.
+- **Every change reviewable.** Each tool call is snapshotted, Bash included, and opens as a diff; line comments go back to the AI as context.
 - **Code-aware navigation.** LSP go-to-definition, a Code Map of function calls, and a `/cg` slash command that lets the AI explore the project graph via HTTP.
+- **Multi-project parallel sessions.** Run 5+ agent sessions across separate projects at once. Each one lives in its own tab; you get a desktop toast when any finishes.
 - **Browser or desktop app.** Use it in any browser, or in the [desktop app](/en/docs/get-started/desktop-app/) for macOS and Windows. Either way the work runs on your machine, and closing the window leaves it running.
 
 ## The three panels
@@ -14,7 +15,7 @@ Cockpit's whole UI is three panels rendered in parallel. None of them ever unmou
 
 | Panel | Cmd | What it does |
 |---|---|---|
-| **Agent** | `Cmd+1` | Multi-tab chat with Claude / Codex / DeepSeek / GLM / Kimi / Ollama |
+| **Agent** | `Cmd+1` | Multi-tab chat with Claude / Codex / DeepSeek / GLM / Kimi / Ark / Bailian / Ollama |
 | **Explorer** | `Cmd+2` | File browser, code viewer, Git, LSP, code graph |
 | **Console** | `Cmd+3` | Terminal + Browser + DB bubbles, all command-driven |
 
@@ -22,7 +23,7 @@ Cockpit's whole UI is three panels rendered in parallel. None of them ever unmou
 
 The chat surface. Each tab is an independent conversation with whatever engine you picked.
 
-- **Engines.** Claude / Codex / DeepSeek / GLM (Zhipu) / Kimi (Moonshot) / Ollama — switch per tab. Claude works out of the box; the rest need a one-time key (or none for Ollama).
+- **Engines.** Claude / Codex / DeepSeek / GLM (Zhipu) / Kimi (Moonshot) / Ark (Volcengine) / Bailian (Alibaba Cloud) / Ollama — switch per tab. Claude works out of the box; the rest need a one-time key (or none for Ollama).
 - **Sessions.** Favourite a session to the sidebar, fork it to branch the conversation, search across projects via the Session Browser (sidebar icon), or ask the agent with `/ss` to find a past session by what it was about.
 - **AI mode slash commands.** Type `/` to choose how the AI approaches this reply. Feature work can use `/qa` (clarify requirements) → `/spec` (behavior and acceptance criteria) → `/design` (technical design and implementation plan) → `/go` (implement and verify in slices) → `/cr` (code review). Other modes include `/fx` (root-cause analysis), `/ex` (deep analysis), `/cg` (CodeGraph exploration), and `/cc` (Cockpit CLI operation and verification). Simple changes can skip stages; installed `SKILL.md` files appear in the same menu. See [Skills](/en/docs/agent/skills/).
 - **Shell prefix.** Any input starting with `!` runs as a shell command and its output is appended to the prompt.
@@ -101,4 +102,4 @@ If you spend your day driving Claude Code through a terminal and wish you could:
 
 - [Quickstart](/en/docs/get-started/quickstart/) — install, run, and a realistic end-to-end task using all three panels
 - [Skills](/en/docs/agent/skills/) — the single page most users wish they'd read first
-- [Engines Overview](/en/docs/agent/engines/) — add Codex / DeepSeek / GLM / Kimi / Ollama as alternative tabs
+- [Engines Overview](/en/docs/agent/engines/) — add Codex / DeepSeek / GLM / Kimi / Ark / Bailian / Ollama as alternative tabs

@@ -16,7 +16,8 @@ import { resolvePiModel } from './piModelLive';
 import { makePiSubagentExtension } from './piSubagentLive';
 import { compactionReserveTokens, summarizeInContext } from './piInContextCompaction';
 import { makeFailureLoopGuard } from './piFailureLoopGuard';
-import { sessionSystemPrompt } from './piWorkingRules';
+import { currentEnvironment, systemPrompt } from './piWorkingRules';
+import { ENVIRONMENT_BASELINE_ENTRY, ENVIRONMENT_UPDATE_MESSAGE, planEnvironment } from './piEnvironmentSnapshot';
 import { piThinkingOptions, resolvePiThinking } from './piThinkingLive';
 import { OLLAMA_RUN_CONTEXT_ENTRY, type OllamaRunContext } from '../shared/piThinking';
 
@@ -101,13 +102,23 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
         },
         retry: { enabled: true, maxRetries: 2 },
       });
+      // The session keeps the environment it started with; changes reach the model as a
+      // hidden message at the end of the context, not as a new system prompt (see piEnvironmentSnapshot).
+      const current = await currentEnvironment(cwd);
+      const tellEnvironment = () => {
+        const plan = planEnvironment(manager.getBranch(), current, { isolated: ctx.params.noHistory === true });
+        if (plan.update) manager.appendCustomMessageEntry(ENVIRONMENT_UPDATE_MESSAGE, plan.update.text, false, { block: plan.update.block });
+        return plan;
+      };
+      const environment = tellEnvironment();
+      if (environment.recordBaseline) manager.appendCustomEntry(ENVIRONMENT_BASELINE_ENTRY, { block: environment.prompt });
       const subagents = await Effect.runPromise(makePiSubagentExtension(config, runtime, modelId, ctx.signal, manager.getSessionId(), manager.getSessionFile()!, resolved));
       const resources = new DefaultResourceLoader({
         cwd, agentDir: PI_AGENT_DIR, settingsManager: settings,
         noExtensions: true, noPromptTemplates: true, noThemes: true,
         // Replaces Pi's preamble, tool list, rules and docs; Pi still appends project
         // instructions, skills and the working directory (see piWorkingRules).
-        systemPrompt: await sessionSystemPrompt(cwd),
+        systemPrompt: systemPrompt(environment.prompt),
         extensionFactories: [subagents, (pi) => {
           // Calls a tool makes on its own (parentToolCallId) belong to that tool, not to the model's loop.
           pi.on('tool_result', (event) => {
@@ -125,6 +136,9 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
               Effect.runPromise(Effect.logWarning(`In-context compaction failed; Pi compacts instead: ${error instanceof Error ? error.message : String(error)}`).pipe(Effect.as(undefined))));
             return compaction ? { compaction } : undefined;
           });
+          // A compaction inside this run may summarize the update away; tell it again
+          // right after, since Pi builds the next request from the session as it is now.
+          pi.on('session_compact', () => { tellEnvironment(); });
           if (config.engine === 'ollama') pi.on('before_provider_request', (event) => {
             // The user message is already journaled, so this stays with its turn
             // when a session is forked or edited. Native custom entries stay out of prompts.

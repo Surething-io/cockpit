@@ -14,11 +14,16 @@
  * Everything here must stay stable for the length of a session: the system prompt
  * is the start of every request, and a change anywhere in it costs the whole prompt
  * cache (on a local model, re-reading a 150K-token context). Hence the environment
- * carries the date, the platform and the branch, but not the working-tree state.
+ * carries the date, the platform, the branch and the scripting languages but not the
+ * working-tree state, and a session keeps the environment it started with
+ * (piEnvironmentSnapshot tells it what changed since).
  */
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { realpath } from 'node:fs/promises';
 import { platform, release } from 'node:os';
+import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
+import { sanitizedSpawnEnv } from '@cockpit/shared-utils';
 
 export const SYSTEM_PROMPT_SECTIONS = {
   identity: `You are a coding agent running inside Cockpit, working on the user's own machine and repository. You help with software engineering: fixing bugs, building features, refactoring, reviewing and explaining code, investigating problems. Take an unclear request in that context and in the context of the current working directory.`,
@@ -47,18 +52,142 @@ export const SYSTEM_PROMPT_SECTIONS = {
 - Use read, grep, find and ls to look at the code; keep bash for running commands, builds and tests.
 - edit replaces exact text: each oldText must match the current file exactly and be unique in it, and should be as short as that allows. Put several changes to one file in a single edit call; they must not overlap.
 - Use write only for new files or complete rewrites.
+- For multi-step text processing, parsing JSON, or an edit that keeps failing to match, a short script is usually more reliable than chained sed/awk or repeated retries. Write it in Python when the scripting languages listed under Environment include it, otherwise in Node, and run it inline or from /tmp.
 - Hand independent pieces of work to the subagent tool so their results and history are kept apart.`,
 };
 
 /** Facts about where the session runs that the model cannot see for itself. */
-export function environmentBlock(env: { cwd: string; now: Date; platform: string; branch?: string }): string {
+export function environmentBlock(env: { cwd: string; now: Date; platform: string; branch?: string; scripting: string[] }): string {
   return [
     '# Environment',
     `- Working directory: ${env.cwd}`,
     `- Today's date: ${env.now.toISOString().slice(0, 10)}`,
     `- Platform: ${env.platform}`,
     env.branch ? `- Git branch: ${env.branch}` : '- Not a git repository',
+    `- Scripting languages: ${env.scripting.join(', ')}`,
   ].join('\n');
+}
+
+/** How the scripting probe reaches the machine; tests substitute it. */
+export interface ScriptProbe {
+  platform: NodeJS.Platform;
+  /** Run `script` the way the agent's bash tool would, in `cwd`; its stdout, or undefined if it failed or timed out. */
+  run(script: string, cwd: string): Promise<string | undefined>;
+  /** macOS: whether the developer command line tools are installed. */
+  hasCommandLineTools(): Promise<boolean>;
+  /** The file `path` (relative to `cwd`) finally points at, following symlinks; the absolute path if that fails. */
+  realpath(path: string, cwd: string): Promise<string>;
+}
+
+/** Prints 31337 on Python 3 only (Python 2 prints 21337). */
+const PROBE_SCRIPT = '-c "import sys; print(sys.version_info[0] * 10000 + 1337)"';
+const PROBE_OUTPUT = '31337';
+
+/**
+ * Whether `resolved` must not be run even to test it: running it does something
+ * besides failing. That is macOS' /usr/bin/python3 without the developer tools,
+ * which opens an install dialog. Other stand-ins only fail when given arguments
+ * (Windows' Store alias prints "Python was not found" unless run with none), so the
+ * probe run itself sorts them out, whatever their name or install location.
+ */
+async function hasSideEffects(resolved: string, cwd: string, probe: ScriptProbe): Promise<boolean> {
+  if (probe.platform !== 'darwin') return false;
+  // `command -v` answers relative to the session directory when PATH holds a relative entry.
+  return await probe.realpath(resolved, cwd) === '/usr/bin/python3' && !(await probe.hasCommandLineTools());
+}
+
+/**
+ * The Python 3 command the agent can actually run in `cwd`, or undefined.
+ *
+ * Asked in the agent's own shell, PATH and working directory, and answered by
+ * running Python, so a version-manager shim with no version selected, a broken
+ * install, Python 2, a stand-in or a project-relative PATH entry is judged as the
+ * agent will meet it. The probe always passes arguments, and the one stand-in that
+ * acts even then is recognised first and never run.
+ */
+export async function pythonCommand(cwd: string, probe: ScriptProbe): Promise<string | undefined> {
+  for (const name of ['python3', 'python']) {
+    const resolved = (await probe.run(`command -v ${name}`, cwd))?.trim().split('\n')[0];
+    if (!resolved || await hasSideEffects(resolved, cwd, probe)) continue;
+    if ((await probe.run(`${name} ${PROBE_SCRIPT}`, cwd))?.trim() === PROBE_OUTPUT) return name;
+  }
+  return undefined;
+}
+
+/**
+ * Scripting languages for one-off scripts, the preferred one first: Python when the
+ * agent can run it, and Node always, since Cockpit runs on it.
+ */
+export async function scriptingLanguages(cwd: string, probe?: ScriptProbe): Promise<string[]> {
+  const python = await pythonCommand(cwd, probe ?? await localProbe());
+  return python ? [python, 'node'] : ['node'];
+}
+
+const PROBE_TIMEOUT_MS = 3000;
+
+/** End `pid` and everything it started: a shim's children may hold the output pipe open. */
+function killTree(pid: number): void {
+  try {
+    if (process.platform === 'win32') {
+      spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/F', '/T', '/PID', String(pid)], { stdio: 'ignore', windowsHide: true })
+        .once('error', () => undefined);
+    } else {
+      process.kill(-pid, 'SIGKILL');
+    }
+  } catch {
+    // Already gone.
+  }
+}
+
+async function localProbe(): Promise<ScriptProbe> {
+  // The shell Pi's bash tool spawns: /bin/bash -c on Unix, Git Bash on Windows.
+  const { getShellConfig } = await import('@earendil-works/pi-coding-agent');
+  return {
+    platform: process.platform,
+    run: (script, cwd) => new Promise((resolve) => {
+      let shell: ReturnType<typeof getShellConfig>;
+      try {
+        shell = getShellConfig();
+      } catch {
+        resolve(undefined);
+        return;
+      }
+      const viaStdin = shell.commandTransport === 'stdin';
+      // Its own process group, so a timeout can end the whole tree.
+      const child = spawn(shell.shell, viaStdin ? shell.args : [...shell.args, script], {
+        cwd, env: sanitizedSpawnEnv(), stdio: [viaStdin ? 'pipe' : 'ignore', 'pipe', 'ignore'], detached: process.platform !== 'win32', windowsHide: true,
+      });
+      let out = '';
+      let settled = false;
+      // Our own deadline: the result does not wait for every descendant to close the pipe.
+      const deadline = AbortSignal.timeout(PROBE_TIMEOUT_MS);
+      const onDeadline = () => {
+        if (child.pid) killTree(child.pid);
+        settle(undefined);
+      };
+      const settle = (value: string | undefined) => {
+        if (settled) return;
+        settled = true;
+        deadline.removeEventListener('abort', onDeadline);
+        resolve(value);
+      };
+      deadline.addEventListener('abort', onDeadline, { once: true });
+      child.stdout?.setEncoding('utf8').on('data', (chunk: string) => { out += chunk; });
+      child.on('error', () => settle(undefined));
+      child.on('close', (code) => settle(code === 0 ? out : undefined));
+      child.stdin?.on('error', () => undefined);
+      if (viaStdin) child.stdin?.end(script);
+    }),
+    async hasCommandLineTools() {
+      try {
+        await promisify(execFile)('xcode-select', ['-p'], { timeout: PROBE_TIMEOUT_MS });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    realpath: (path, cwd) => realpath(resolve(cwd, path)).catch(() => resolve(cwd, path)),
+  };
 }
 
 /** The current branch of `cwd`, or undefined outside a git repository. Never throws. */
@@ -75,7 +204,9 @@ export function systemPrompt(environment: string): string {
   return [...Object.values(SYSTEM_PROMPT_SECTIONS), environment].join('\n\n');
 }
 
-/** The full Cockpit system prompt for a session in `cwd`. */
-export async function sessionSystemPrompt(cwd: string, now = new Date()): Promise<string> {
-  return systemPrompt(environmentBlock({ cwd, now, platform: `${platform()} ${release()}`, branch: await gitBranch(cwd) }));
+/** The environment block for `cwd` as it is now. */
+export async function currentEnvironment(cwd: string, now = new Date()): Promise<string> {
+  return environmentBlock({
+    cwd, now, platform: `${platform()} ${release()}`, branch: await gitBranch(cwd), scripting: await scriptingLanguages(cwd),
+  });
 }

@@ -407,6 +407,64 @@ describe('embedded Pi runtime', () => {
     expect(compaction?.type === 'compaction' && compaction.summary).toContain('DEFAULT SUMMARY');
   }, 30000);
 
+  it('resumes with the environment the session started with and tells the model what changed', async () => {
+    const systemOf = (request: (typeof requests)[number]) => JSON.stringify(request.messages.filter((m) => m.role === 'system' || m.role === 'developer'));
+    await Effect.runPromise(runPiAgent(context('environment-snapshot', 'first task').ctx, { engine: 'ollama', baseUrl, apiKey: 'test' }));
+    const first = requests.at(-1)!;
+    const session = await Effect.runPromise(sessions.findPiSession(home, 'environment-snapshot'));
+    // The session started on another day: rewrite the date the baseline recorded.
+    const lines = (await readFile(session!.path, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+    const baseline = lines.find((line) => line.type === 'custom' && line.customType === 'cockpit.environment');
+    expect(baseline?.data.block).toContain('- Scripting languages:');
+    baseline.data.block = baseline.data.block.replace(/Today's date: \S+/, "Today's date: 2000-01-01");
+    await writeFile(session!.path, lines.map((line) => JSON.stringify(line)).join('\n') + '\n');
+
+    await Effect.runPromise(runPiAgent(context('unused', 'second task', 'environment-snapshot').ctx, { engine: 'ollama', baseUrl, apiKey: 'test' }));
+    const second = requests.at(-1)!;
+    expect(systemOf(second)).toContain("Today's date: 2000-01-01");
+    expect(systemOf(second)).toBe(systemOf(first).replace(/Today's date: [0-9-]+/, "Today's date: 2000-01-01"));
+    const users = second.messages.filter((m) => m.role === 'user').map((m) => JSON.stringify(m.content));
+    const note = users.findIndex((content) => content.includes('The environment has changed'));
+    expect(users[note]).toContain(`Today's date: ${new Date().toISOString().slice(0, 10)}`);
+    expect(users[note + 1]).toContain('second task');
+
+    // Told once: the next run adds nothing.
+    await Effect.runPromise(runPiAgent(context('unused', 'third task', 'environment-snapshot').ctx, { engine: 'ollama', baseUrl, apiKey: 'test' }));
+    expect(requests.at(-1)!.messages.filter((m) => JSON.stringify(m.content).includes('The environment has changed'))).toHaveLength(1);
+    const parsed = await parser.parseTranscriptFile(session!.path);
+    expect(JSON.stringify(parsed.messages)).not.toContain('The environment has changed');
+  }, 30000);
+
+  it('tells the environment again when a compaction inside the run summarized the update away', async () => {
+    const first = context('environment-compaction', 'first task');
+    first.ctx.params.model = 'compact-model';
+    await Effect.runPromise(runPiAgent(first.ctx, { engine: 'ollama', baseUrl, apiKey: 'test' }));
+    const session = (await Effect.runPromise(sessions.findPiSession(home, 'environment-compaction')))!;
+    const lines = (await readFile(session.path, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+    const baseline = lines.find((line) => line.type === 'custom' && line.customType === 'cockpit.environment');
+    baseline.data.block = baseline.data.block.replace(/Today's date: \S+/, "Today's date: 2000-01-01");
+    await writeFile(session.path, lines.map((line) => JSON.stringify(line)).join('\n') + '\n');
+
+    await writeFile(join(home, 'restore-me.ts'), 'export const restored = true;');
+    const run = context('unused', 'compact-me', 'environment-compaction');
+    run.ctx.params.model = 'compact-model';
+    const start = requests.length;
+    await Effect.runPromise(runPiAgent(run.ctx, { engine: 'ollama', baseUrl, apiKey: 'test' }));
+    const branch = SessionManager.open(session.path).getBranch();
+    const compactionAt = branch.findIndex((e) => e.type === 'compaction');
+    const updates = branch.flatMap((e, i) => (e.type === 'custom_message' && e.customType === 'cockpit.environment-update' ? [i] : []));
+    expect(compactionAt).toBeGreaterThan(0);
+    // The first update fell into the summarized part, so it was told again after the compaction.
+    const compaction = branch[compactionAt];
+    const keptAt = branch.findIndex((e) => compaction.type === 'compaction' && e.id === compaction.firstKeptEntryId);
+    expect(updates[0]).toBeLessThan(keptAt);
+    expect(updates.at(-1)).toBeGreaterThan(compactionAt);
+    const today = `Today's date: ${new Date().toISOString().slice(0, 10)}`;
+    const after = requests.slice(start).filter((r) => JSON.stringify(r.messages).includes('IN-CONTEXT SUMMARY') && !JSON.stringify(r.messages.at(-1)?.content ?? '').includes('Context limit reached'));
+    expect(after.length).toBeGreaterThan(0);
+    for (const request of after) expect(JSON.stringify(request.messages.filter((m) => m.role === 'user'))).toContain(today);
+  }, 30000);
+
   it('refuses a call after three identical failures, and ends a run that keeps repeating them', async () => {
     const run = context('failure-loop', 'loop-forever');
     const start = requests.length;

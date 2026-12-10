@@ -16,7 +16,7 @@ import { resolvePiModel } from './piModelLive';
 import { makePiSubagentExtension } from './piSubagentLive';
 import { compactionReserveTokens, summarizeInContext } from './piInContextCompaction';
 import { makeFailureLoopGuard } from './piFailureLoopGuard';
-import { sessionEnvironment, WORKING_RULES } from './piWorkingRules';
+import { sessionSystemPrompt } from './piWorkingRules';
 import { piThinkingOptions, resolvePiThinking } from './piThinkingLive';
 import { OLLAMA_RUN_CONTEXT_ENTRY, type OllamaRunContext } from '../shared/piThinking';
 
@@ -105,12 +105,9 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
       const resources = new DefaultResourceLoader({
         cwd, agentDir: PI_AGENT_DIR, settingsManager: settings,
         noExtensions: true, noPromptTemplates: true, noThemes: true,
-        appendSystemPrompt: [
-          "Reply in the user's language. End completed tasks with a concise response.",
-          'Prefer the subagent tool for independent Pi work so results and native child history are managed.',
-          WORKING_RULES,
-          await sessionEnvironment(cwd),
-        ],
+        // Replaces Pi's preamble, tool list, rules and docs; Pi still appends project
+        // instructions, skills and the working directory (see piWorkingRules).
+        systemPrompt: await sessionSystemPrompt(cwd),
         extensionFactories: [subagents, (pi) => {
           // Calls a tool makes on its own (parentToolCallId) belong to that tool, not to the model's loop.
           pi.on('tool_result', (event) => {
@@ -150,9 +147,7 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
         thinkingLevel,
         tools: ['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls', 'subagent'],
         // The SDK erases tool schema generics at its registry boundary.
-        // promptGuidelines cleared: Pi's only bash guideline points the model at PI_* variables,
-        // which Cockpit's sanitized shell does not carry.
-        customTools: [{ ...createBashToolDefinition(cwd, { spawnHook: (spawn) => ({ ...spawn, env: sanitizedSpawnEnv({ COCKPIT_RUN_ID: manager.getSessionId(), COCKPIT_CWD: cwd }, spawn.env) }) }), promptGuidelines: [] } as unknown as ToolDefinition],
+        customTools: [createBashToolDefinition(cwd, { spawnHook: (spawn) => ({ ...spawn, env: sanitizedSpawnEnv({ COCKPIT_RUN_ID: manager.getSessionId(), COCKPIT_CWD: cwd }, spawn.env) }) }) as unknown as ToolDefinition],
       });
       if (selection && (selection.provider !== model.provider || selection.modelId !== model.id)) await created.session.setModel(model);
       live.session = created.session;

@@ -396,10 +396,14 @@ describe('embedded Pi runtime', () => {
     // Three runs of three real failures, a refusal after the first two; the third refusal ends the run.
     expect(results.filter((r) => r.startsWith('"cat:'))).toHaveLength(9);
     expect(results.filter((r) => r.includes('Not run: the last 3 tool calls failed the same way'))).toHaveLength(2);
-    // The system prompt carries Cockpit's working rules and environment, not Pi's PI_* hint.
+    // Cockpit's system prompt replaces Pi's preamble, rules and docs; Pi still appends the rest.
     const system = JSON.stringify(sent[0].messages.filter((m) => m.role === 'system' || m.role === 'developer'));
-    expect(system).toContain('How to work:');
-    expect(system).toContain('Environment:');
+    expect(system).toContain('You are a coding agent running inside Cockpit');
+    expect(system).toContain('# Acting with care');
+    expect(system).toContain('# Environment');
+    expect(system).toContain('<cwd>');
+    expect(system).not.toContain('operating inside pi');
+    expect(system).not.toContain('Pi documentation');
     expect(system).not.toContain('PI_*');
   }, 30000);
 

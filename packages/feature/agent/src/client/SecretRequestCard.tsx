@@ -10,7 +10,7 @@
  * or store it.
  */
 import { memo, useCallback, useState, type FormEvent } from 'react';
-import { KeyRound } from 'lucide-react';
+import { Eye, EyeOff, KeyRound } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Exit } from 'effect';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
@@ -22,6 +22,8 @@ export const SecretRequestCard = memo(function SecretRequestCard({ request }: { 
   const { t } = useTranslation();
   const [value, setValue] = useState('');
   const [sending, setSending] = useState(false);
+  const [revealed, setRevealed] = useState(false);
+  const toggleRevealed = useCallback(() => setRevealed((v) => !v), []);
 
   const send = useCallback((answer: string | null) => {
     setSending(true);
@@ -29,6 +31,7 @@ export const SecretRequestCard = memo(function SecretRequestCard({ request }: { 
       setSending(false);
       // Cleared either way: a rejected value must not sit in the DOM.
       setValue('');
+      setRevealed(false);
       if (Exit.isFailure(exit)) toast(t('chat.secretFailed'), 'error');
     });
   }, [request.id, t]);
@@ -62,16 +65,31 @@ export const SecretRequestCard = memo(function SecretRequestCard({ request }: { 
         {pending && (
           <form onSubmit={onSubmit} className="flex items-center gap-2">
             {/* text-base below sm keeps iOS Safari from zooming the page on focus (/m). */}
-            <input
-              type="password"
-              autoComplete="off"
-              autoFocus
-              value={value}
-              disabled={sending}
-              onChange={(e) => setValue(e.target.value)}
-              placeholder={t('chat.secretPlaceholder')}
-              className="flex-1 min-w-0 rounded-md border border-border bg-background px-2 py-1 text-base sm:text-sm focus:outline-none focus:ring-1 focus:ring-brand"
-            />
+            <div className="relative flex-1 min-w-0">
+              <input
+                type={revealed ? 'text' : 'password'}
+                spellCheck={false}
+                autoCapitalize="off"
+                autoCorrect="off"
+                autoComplete="off"
+                autoFocus
+                value={value}
+                disabled={sending}
+                onChange={(e) => setValue(e.target.value)}
+                placeholder={t('chat.secretPlaceholder')}
+                className="w-full rounded-md border border-border bg-background pl-2 pr-8 py-1 text-base sm:text-sm focus:outline-none focus:ring-1 focus:ring-brand"
+              />
+              <button
+                type="button"
+                onClick={toggleRevealed}
+                disabled={sending}
+                aria-label={revealed ? t('chat.secretHide') : t('chat.secretShow')}
+                title={revealed ? t('chat.secretHide') : t('chat.secretShow')}
+                className="absolute right-1 top-1/2 -translate-y-1/2 p-1 rounded text-muted-foreground hover:text-foreground disabled:opacity-50"
+              >
+                {revealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+              </button>
+            </div>
             <button
               type="submit"
               disabled={sending || !value}

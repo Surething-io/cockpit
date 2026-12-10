@@ -7,7 +7,7 @@ export const codexNoHistoryStashPath = (path: string) => `${path}${CODEX_NO_HIST
 
 /** Storage format and independent-task support are separate engine capabilities. */
 export const transcriptFormat = (engine: string): TranscriptFormat => engine === 'codex' ? 'codex'
-  : ['pi', 'ollama', 'kimi', 'deepseek', 'glm'].includes(engine) ? 'pi' : 'claude';
+  : ['pi', 'ollama', 'kimi', 'deepseek', 'glm', 'ark'].includes(engine) ? 'pi' : 'claude';
 
 export const transcriptStashPath = (path: string, engine: string): string | null =>
   engine === 'claude' ? noHistoryStashPath(path) : engine === 'codex' ? codexNoHistoryStashPath(path) : null;

@@ -24,7 +24,9 @@ interface ChatPanelProps {
   kimiModel?: EngineModelId;
   onKimiModelChange?: (tabId: string, model: EngineModelId) => void;
   glmModel?: EngineModelId;
+  arkModel?: EngineModelId;
   onGlmModelChange?: (tabId: string, model: EngineModelId) => void;
+  onArkModelChange?: (tabId: string, model: EngineModelId) => void;
   claudeModel?: ClaudeModelId;
   onClaudeModelChange?: (tabId: string, model: ClaudeModelId) => void;
   claudeEffort?: ClaudeEffort;
@@ -67,7 +69,7 @@ interface ChatPanelProps {
   onOpenFileLink?: (target: { path: string; lineNumber?: number }) => void;
 }
 
-export function ChatPanel({ tabId, cwd, sessionId, engine, onEngineChange, ollamaModel, onOllamaModelChange, deepseekModel, onDeepseekModelChange, kimiModel, onKimiModelChange, glmModel, onGlmModelChange, claudeModel, onClaudeModelChange, claudeEffort, onClaudeEffortChange, claudeFastMode, onClaudeFastModeChange, claudeThinking, onClaudeThinkingChange, codexModel, onCodexModelChange, codexReasoningEffort, onCodexReasoningEffortChange, grokModel, onGrokModelChange, grokReasoningEffort, onGrokReasoningEffortChange, planMode, onPlanModeChange, noHistory, onNoHistoryChange, isActive, isVisible, isFocused, peerTabId, peerSide, refreshSignal, onDraftChange, onStateChange, onShowGitStatus, onOpenNote, onOpenSession, onContentSearch, onShowFileDiff, onOpenFileLink }: ChatPanelProps) {
+export function ChatPanel({ tabId, cwd, sessionId, engine, onEngineChange, ollamaModel, onOllamaModelChange, deepseekModel, onDeepseekModelChange, kimiModel, onKimiModelChange, glmModel, onGlmModelChange, arkModel, onArkModelChange, claudeModel, onClaudeModelChange, claudeEffort, onClaudeEffortChange, claudeFastMode, onClaudeFastModeChange, claudeThinking, onClaudeThinkingChange, codexModel, onCodexModelChange, codexReasoningEffort, onCodexReasoningEffortChange, grokModel, onGrokModelChange, grokReasoningEffort, onGrokReasoningEffortChange, planMode, onPlanModeChange, noHistory, onNoHistoryChange, isActive, isVisible, isFocused, peerTabId, peerSide, refreshSignal, onDraftChange, onStateChange, onShowGitStatus, onOpenNote, onOpenSession, onContentSearch, onShowFileDiff, onOpenFileLink }: ChatPanelProps) {
   const handleLoadingChange = useCallback((isLoading: boolean) => {
     onStateChange(tabId, { isLoading });
   }, [tabId, onStateChange]);
@@ -109,6 +111,10 @@ export function ChatPanel({ tabId, cwd, sessionId, engine, onEngineChange, ollam
   const handleGlmModelChange = useCallback((model: EngineModelId) => {
     onGlmModelChange?.(tabId, model);
   }, [tabId, onGlmModelChange]);
+
+  const handleArkModelChange = useCallback((model: EngineModelId) => {
+    onArkModelChange?.(tabId, model);
+  }, [tabId, onArkModelChange]);
 
   const handleClaudeModelChange = useCallback((model: ClaudeModelId) => {
     onClaudeModelChange?.(tabId, model);
@@ -165,7 +171,9 @@ export function ChatPanel({ tabId, cwd, sessionId, engine, onEngineChange, ollam
       kimiModel={kimiModel}
       onKimiModelChange={handleKimiModelChange}
       glmModel={glmModel}
+      arkModel={arkModel}
       onGlmModelChange={handleGlmModelChange}
+      onArkModelChange={handleArkModelChange}
       claudeModel={claudeModel}
       onClaudeModelChange={handleClaudeModelChange}
       claudeEffort={claudeEffort}

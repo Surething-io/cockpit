@@ -87,6 +87,10 @@ export const KIMI_CREDENTIALS_FILE = join(KIMI_DIR, 'credentials.json');
 // api.z.ai serve the same account, so switching region must not orphan existing sessions.
 export const GLM_DIR = join(COCKPIT_DIR, 'glm');
 export const GLM_CREDENTIALS_FILE = join(GLM_DIR, 'credentials.json');
+// Volcengine Ark (火山方舟) Coding Plan. An ordinary Ark API key; the Coding Plan endpoint
+// (engines/ark.ts) is what makes a call draw on the plan instead of pay-as-you-go.
+export const ARK_DIR = join(COCKPIT_DIR, 'ark');
+export const ARK_CREDENTIALS_FILE = join(ARK_DIR, 'credentials.json');
 // Ollama connection config (baseUrl + apiKey) lives in its own file, NOT in
 // settings.json — the apiKey must never be returned by GET /api/settings (which
 // ships to the browser). baseUrl and apiKey are kept together because a given
@@ -105,6 +109,7 @@ export const SECRET_FILES: readonly string[] = [
   DEEPSEEK_CREDENTIALS_FILE,
   KIMI_CREDENTIALS_FILE,
   GLM_CREDENTIALS_FILE,
+  ARK_CREDENTIALS_FILE,
   OLLAMA_CONFIG_FILE,
   PUSH_VAPID_FILE,
   REMOTE_ACCESS_CREDENTIALS_FILE,

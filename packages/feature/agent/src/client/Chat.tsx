@@ -81,6 +81,8 @@ interface ChatProps {
   onKimiModelChange?: (model: EngineModelId) => void;
   glmModel?: EngineModelId;
   onGlmModelChange?: (model: EngineModelId) => void;
+  arkModel?: EngineModelId;
+  onArkModelChange?: (model: EngineModelId) => void;
   claudeModel?: ClaudeModelId;
   onClaudeModelChange?: (model: ClaudeModelId) => void;
   claudeEffort?: ClaudeEffort;
@@ -178,7 +180,7 @@ const ENGINE_OPTIONS_ROW = `${COLUMN_HEADER_ROW.replace(' border-b border-border
 const OLLAMA_OPTIONS_ROW = `${ENGINE_OPTIONS_ROW} @max-[420px]/chat:h-auto @max-[420px]/chat:min-h-9 @max-[420px]/chat:flex-wrap @max-[420px]/chat:gap-y-0.5 @max-[420px]/chat:pb-1
   @max-[260px]/chat:pt-7 @max-[260px]/chat:pr-3 @max-[260px]/chat:[&>label>span:last-child]:sr-only [&_button]:min-w-0 [&>div]:max-w-full`;
 
-export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, onEngineChange, ollamaModel, onOllamaModelChange, deepseekModel, onDeepseekModelChange, kimiModel, onKimiModelChange, glmModel, onGlmModelChange, claudeModel, onClaudeModelChange, claudeEffort, onClaudeEffortChange, claudeFastMode, onClaudeFastModeChange, claudeThinking, onClaudeThinkingChange, codexModel, onCodexModelChange, codexReasoningEffort, onCodexReasoningEffortChange, grokModel, onGrokModelChange, grokReasoningEffort, onGrokReasoningEffortChange, planMode: planModeProp, onPlanModeChange, noHistory: noHistoryProp, onNoHistoryChange, hideHeader, hideSidebar, isActive = true, isVisible = isActive, isFocused = isActive, peerTabId, peerSide, refreshSignal, onLoadingChange, onDraftPresenceChange, onSessionIdChange, onTitleChange, onBotChange, onShowGitStatus, onOpenNote, onOpenSession, onContentSearch, onShowFileDiff, onOpenFileLink, onOpenSessionBrowser, onOpenSettings }: ChatProps) {
+export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, onEngineChange, ollamaModel, onOllamaModelChange, deepseekModel, onDeepseekModelChange, kimiModel, onKimiModelChange, glmModel, onGlmModelChange, arkModel, onArkModelChange, claudeModel, onClaudeModelChange, claudeEffort, onClaudeEffortChange, claudeFastMode, onClaudeFastModeChange, claudeThinking, onClaudeThinkingChange, codexModel, onCodexModelChange, codexReasoningEffort, onCodexReasoningEffortChange, grokModel, onGrokModelChange, grokReasoningEffort, onGrokReasoningEffortChange, planMode: planModeProp, onPlanModeChange, noHistory: noHistoryProp, onNoHistoryChange, hideHeader, hideSidebar, isActive = true, isVisible = isActive, isFocused = isActive, peerTabId, peerSide, refreshSignal, onLoadingChange, onDraftPresenceChange, onSessionIdChange, onTitleChange, onBotChange, onShowGitStatus, onOpenNote, onOpenSession, onContentSearch, onShowFileDiff, onOpenFileLink, onOpenSessionBrowser, onOpenSettings }: ChatProps) {
   const { t } = useTranslation();
   const composerSlot = useComposerSlot();
   // Owned here, not in ChatInput: the composer is portalled when this pane is
@@ -301,9 +303,9 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
   // Engines configured by API key rather than by a local CLI login. They share one UI: a
   // key+model picker and a consumption readout, and one Pi runtime.
   const apiKeyEngine: ApiKeyEngine | null =
-    engine === 'deepseek' || engine === 'kimi' || engine === 'glm' ? engine : null;
+    engine === 'deepseek' || engine === 'kimi' || engine === 'glm' || engine === 'ark' ? engine : null;
   const engineModel =
-    apiKeyEngine === 'kimi' ? kimiModel : apiKeyEngine === 'glm' ? glmModel : deepseekModel;
+    apiKeyEngine === 'kimi' ? kimiModel : apiKeyEngine === 'glm' ? glmModel : apiKeyEngine === 'ark' ? arkModel : deepseekModel;
   const liveSessionId = loadedSessionId || sessionId;
   const piThinking = usePiThinking(engine, engine === 'ollama' ? ollamaModel : engineModel, initialCwd, liveSessionId, engineHasKey);
   const onEngineModelChange =
@@ -311,7 +313,9 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
       ? onKimiModelChange
       : apiKeyEngine === 'glm'
         ? onGlmModelChange
-        : onDeepseekModelChange;
+        : apiKeyEngine === 'ark'
+          ? onArkModelChange
+          : onDeepseekModelChange;
   // Pi filters prior model context through its context extension. Claude and Codex
   // retain their native transcript/rollout stashing for independent tasks.
   const supportsNoHistory =
@@ -325,8 +329,8 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
   useEffect(() => {
     if (loadedEngine && engineProp !== loadedEngine) onEngineChange?.(loadedEngine);
   }, [engineProp, loadedEngine, onEngineChange]);
-  const restorePiModelRef = useRef({ ollama: onOllamaModelChange, deepseek: onDeepseekModelChange, kimi: onKimiModelChange, glm: onGlmModelChange });
-  restorePiModelRef.current = { ollama: onOllamaModelChange, deepseek: onDeepseekModelChange, kimi: onKimiModelChange, glm: onGlmModelChange };
+  const restorePiModelRef = useRef({ ollama: onOllamaModelChange, deepseek: onDeepseekModelChange, kimi: onKimiModelChange, glm: onGlmModelChange, ark: onArkModelChange });
+  restorePiModelRef.current = { ollama: onOllamaModelChange, deepseek: onDeepseekModelChange, kimi: onKimiModelChange, glm: onGlmModelChange, ark: onArkModelChange };
   // Reopening and reconciliation restore Pi's native selection into the picker.
   // A user's pending picker change remains local until the next run is saved.
   useEffect(() => {
@@ -927,8 +931,10 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
             {/* Belongs to the key, not to the turn — pushed right so it reads as status
                 rather than as one more control in the sequence. */}
             <div className="ml-auto pl-2">
+              {/* Ark's Coding Plan exposes no quota API, so it shows none. */}
               {apiKeyEngine === 'deepseek'
                 ? <DeepseekBalanceButton hasKey={engineHasKey} />
+                : apiKeyEngine === 'ark' ? null
                 : <EngineQuotaButton engine={apiKeyEngine} hasKey={engineHasKey} />}
             </div>
           </div>

@@ -36,7 +36,7 @@ interface MobileEngineOptionsProps {
 
 export function MobileEngineOptions({ engine, config, onChange, onHasKeyChange, piThinking }: MobileEngineOptionsProps) {
   const isClaude = !engine || engine === 'claude';
-  const apiKeyEngine = engine === 'deepseek' || engine === 'kimi' || engine === 'glm' ? engine : null;
+  const apiKeyEngine = engine === 'deepseek' || engine === 'kimi' || engine === 'glm' || engine === 'ark' ? engine : null;
 
   let body: ReactNode = null;
   if (isClaude || engine === 'codex') {
@@ -75,7 +75,7 @@ export function MobileEngineOptions({ engine, config, onChange, onHasKeyChange, 
       </>
     );
   } else if (apiKeyEngine) {
-    const field = apiKeyEngine === 'kimi' ? 'kimiModel' : apiKeyEngine === 'glm' ? 'glmModel' : 'deepseekModel';
+    const field = apiKeyEngine === 'kimi' ? 'kimiModel' : apiKeyEngine === 'glm' ? 'glmModel' : apiKeyEngine === 'ark' ? 'arkModel' : 'deepseekModel';
     body = (
       <>
         <EngineConfigPicker

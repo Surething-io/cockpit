@@ -95,7 +95,7 @@ it('uses audited DeepSeek aliases without changing the wire ID, and separates li
   expect(model.definition.compat).toMatchObject({ maxTokensField: 'max_tokens', requiresReasoningContentOnAssistantMessages: true });
 });
 it('resolves every audited cloud model, including required thinking and service entitlements', async () => {
-  for (const engine of ['deepseek', 'kimi', 'glm'] as const) {
+  for (const engine of ['deepseek', 'kimi', 'glm', 'ark'] as const) {
     for (const id of Object.keys(PI_MODEL_CAPABILITIES[engine]!)) {
       const model = await resolveModel(engine, id);
       expect(model.definition.contextWindow).toBeGreaterThan(32768);
@@ -108,6 +108,15 @@ it('resolves every audited cloud model, including required thinking and service 
   expect((await resolveModel('kimi', 'k3.1-pro')).definition.contextWindow).toBe(1048576);
   expect((await resolveModel('glm', 'glm-5.3')).capabilities).toMatchObject({ thinking: 'required', defaultThinking: 'high' });
   expect((await resolveModel('kimi', 'k3.1-pro')).definition).not.toHaveProperty('samplingParams');
+});
+it('resolves Ark Coding Plan models from its own table, with no native catalog behind them', async () => {
+  // Same id as the DeepSeek engine's model, but Ark's contract applies, read decimally.
+  const pro = await resolveModel('ark', 'deepseek-v4-pro');
+  expect(pro.definition).toMatchObject({ id: 'deepseek-v4-pro', contextWindow: 1024000, input: ['text'] });
+  expect(pro.definition.compat).toMatchObject({ thinkingFormat: 'zai', requiresReasoningContentOnAssistantMessages: true });
+  expect((await resolveModel('ark', 'glm-latest')).definition).toMatchObject({ id: 'glm-latest', contextWindow: 1024000 });
+  expect((await resolveModel('ark', 'doubao-seed-2.0-mini')).definition.contextWindow).toBe(256000);
+  await expect(resolveModel('ark', 'ark-code-latest')).rejects.toThrow('Model capabilities unavailable');
 });
 it('rejects unknown IDs instead of guessing from the name or using 32K/4K defaults', async () => {
   const count = calls.length;

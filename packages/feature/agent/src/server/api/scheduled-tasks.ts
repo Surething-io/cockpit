@@ -34,6 +34,7 @@ const SCHEDULABLE_ENGINES = [
   "kimi",
   "deepseek",
   "glm",
+  "ark",
 ]
 
 /**
@@ -41,7 +42,7 @@ const SCHEDULABLE_ENGINES = [
  * the task means something. The others resolve their model themselves (claude from
  * the CLI config, codex from its own settings) and would silently ignore the field.
  */
-const MODEL_AWARE_ENGINES = new Set(["ollama", "deepseek", "kimi", "glm"])
+const MODEL_AWARE_ENGINES = new Set(["ollama", "deepseek", "kimi", "glm", "ark"])
 
 /**
  * A task carries its instruction EITHER inline (`message`) OR by reference

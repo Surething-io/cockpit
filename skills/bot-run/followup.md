@@ -16,7 +16,7 @@ EOF_JSON
 - No `x-cockpit-run-id` here, unlike the delegate call: only that endpoint reads the header, to
   record which session started the child. This one continues a session that already has a parent.
 - **Match the route to the engine** the receipt reported: `/api/chat` is claude; codex, ollama,
-  kimi, deepseek and glm each have `/api/chat/<engine>`. Sending to the wrong one starts a
+  kimi, deepseek, glm and ark each have `/api/chat/<engine>`. Sending to the wrong one starts a
   different engine on that transcript.
 - It returns `{ runKey, sessionId }` immediately, exactly like a delegation. **Wait for it the same
   way** — `wait.md`, with the same `cwd` and that `sessionId`.

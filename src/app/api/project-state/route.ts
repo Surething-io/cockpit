@@ -28,6 +28,7 @@ interface ProjectState {
   deepseekModels?: Record<string, string>
   kimiModels?: Record<string, string>
   glmModels?: Record<string, string>
+  arkModels?: Record<string, string>
   claudeModels?: Record<string, string>
   claudeEfforts?: Record<string, string>
   claudeFastModes?: Record<string, boolean>
@@ -130,6 +131,7 @@ export const POST = handler((req) =>
           const deepseekModels = carryOver(existing.deepseekModels, body.deepseekModels)
           const kimiModels = carryOver(existing.kimiModels, body.kimiModels)
           const glmModels = carryOver(existing.glmModels, body.glmModels)
+          const arkModels = carryOver(existing.arkModels, body.arkModels)
           const claudeModels = carryOver(existing.claudeModels, body.claudeModels)
           const claudeEfforts = carryOver(existing.claudeEfforts, body.claudeEfforts)
           const claudeFastModes = carryOver(existing.claudeFastModes, body.claudeFastModes, (v) => !v)
@@ -181,6 +183,7 @@ export const POST = handler((req) =>
             ...(Object.keys(deepseekModels).length ? { deepseekModels } : {}),
             ...(Object.keys(kimiModels).length ? { kimiModels } : {}),
             ...(Object.keys(glmModels).length ? { glmModels } : {}),
+            ...(Object.keys(arkModels).length ? { arkModels } : {}),
             ...(Object.keys(claudeModels).length ? { claudeModels } : {}),
             ...(Object.keys(claudeEfforts).length ? { claudeEfforts } : {}),
             ...(Object.keys(claudeFastModes).length ? { claudeFastModes } : {}),

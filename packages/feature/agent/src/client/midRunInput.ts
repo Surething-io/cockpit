@@ -16,5 +16,6 @@ export function engineAcceptsMidRunInput(engine: string | undefined): boolean {
     || engine === 'ollama'
     || engine === 'deepseek'
     || engine === 'kimi'
-    || engine === 'glm';
+    || engine === 'glm'
+    || engine === 'ark';
 }

@@ -11,6 +11,7 @@ export interface ScheduleSource {
   ollamaModel?: string;
   kimiModel?: EngineModelId;
   glmModel?: EngineModelId;
+  arkModel?: EngineModelId;
   deepseekModel?: EngineModelId;
   claudeModel?: ClaudeModelId;
   codexModel?: CodexModelId;
@@ -29,6 +30,7 @@ export function scheduleTarget(s: ScheduleSource) {
     : engine === 'ollama' ? s.ollamaModel
     : engine === 'kimi' ? s.kimiModel
     : engine === 'glm' ? s.glmModel
+    : engine === 'ark' ? s.arkModel
     : engine === 'deepseek' ? s.deepseekModel
     : engine === 'codex' ? (s.codexModel ?? DEFAULT_CODEX_MODEL)
     : (s.claudeModel ?? DEFAULT_CLAUDE_MODEL);

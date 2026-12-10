@@ -112,7 +112,7 @@ The body is `{ cwd, engine?, model?, title?, prompt? | briefPath? }`:
   session is running on — the `x-cockpit-run-id` header is what tells the server which that is, so
   send the header exactly as written above. Set it only when the `@name` line says which engine to
   use ("用 codex 跑一下", "run this one on glm"); one of `claude`, `codex`, `deepseek`, `kimi`,
-  `glm`, `ollama`. Never open `BOT.md` to invent a preference — a Bot manifest has only `name` and
+  `glm`, `ark`, `ollama`. Never open `BOT.md` to invent a preference — a Bot manifest has only `name` and
   `description`, and it is not where this decision lives.
 - Leave `model` unset. It is not inherited: the engine picks its own default, and a model chosen
   for this conversation would otherwise be multiplied across every child you start.

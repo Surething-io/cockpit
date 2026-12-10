@@ -176,7 +176,7 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
   // Sessions can have a native model before there is a saved picker entry.
   const ollamaModel = config.ollamaModel ?? (loadedEngine === 'ollama' ? loadedModel ?? undefined : undefined);
   const engineModel =
-    engine === 'kimi' ? config.kimiModel : engine === 'glm' ? config.glmModel : config.deepseekModel;
+    engine === 'kimi' ? config.kimiModel : engine === 'glm' ? config.glmModel : engine === 'ark' ? config.arkModel : config.deepseekModel;
   const piThinking = usePiThinking(engine, engine === 'ollama' ? ollamaModel : engineModel, cwd, liveSessionId, engineHasKey);
   const effectiveConfig = useMemo<MobileRunConfig>(() => ({
     ...config,

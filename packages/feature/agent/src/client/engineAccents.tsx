@@ -42,6 +42,7 @@ export const ENGINE_LABELS: Record<EngineAccentId, string> = {
   deepseek: 'DeepSeek',
   kimi: 'Kimi',
   glm: 'GLM',
+  ark: 'Ark',
   ollama: 'Ollama',
 };
 
@@ -49,7 +50,7 @@ export function isEngineAccentId(engine: string | undefined | null): engine is E
   return !!engine && engine in ENGINE_LABELS;
 }
 
-/** Claude first (the default), then alphabetical. Typed as a full Record so a new
+/** Claude first (the default), then alphabetical, except that Ark sits just before Ollama. Typed as a full Record so a new
  *  engine has to be given a slot rather than quietly missing from the menus. */
 const ENGINE_ORDER: Record<EngineAccentId, number> = {
   claude: 0,
@@ -57,6 +58,7 @@ const ENGINE_ORDER: Record<EngineAccentId, number> = {
   deepseek: 2,
   glm: 3,
   kimi: 4,
+  ark: 4.5,
   ollama: 5,
   grok: 3.5,
 };
@@ -106,6 +108,7 @@ export const ENGINE_TEXT_TONES: Record<EngineAccentId, string> = {
   deepseek: 'text-sky-600 dark:text-sky-400',
   kimi: 'text-purple-600 dark:text-purple-400',
   glm: 'text-amber-600 dark:text-amber-400',
+  ark: 'text-teal-600 dark:text-teal-400',
   ollama: 'text-violet-600 dark:text-violet-400',
 };
 

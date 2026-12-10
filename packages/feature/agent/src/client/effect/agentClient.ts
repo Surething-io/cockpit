@@ -89,6 +89,7 @@ export interface SessionEngineState {
   deepseekModels?: Record<string, string>
   kimiModels?: Record<string, string>
   glmModels?: Record<string, string>
+  arkModels?: Record<string, string>
   claudeModels?: Record<string, string>
   claudeEfforts?: Record<string, string>
   claudeFastModes?: Record<string, boolean>
@@ -179,7 +180,7 @@ export const saveAgentSettings = (
 // ─────────────────────────────────────────────────────────
 
 /** Engines configured by API key rather than by a local CLI login. */
-export type ApiKeyEngine = "deepseek" | "kimi" | "glm"
+export type ApiKeyEngine = "deepseek" | "kimi" | "glm" | "ark"
 
 export interface EngineCredentialsInfo {
   hasKey: boolean

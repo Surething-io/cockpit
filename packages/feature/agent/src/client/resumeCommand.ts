@@ -19,6 +19,7 @@ export function buildResumeCommand(engine: ChatEngine | undefined, sessionId: st
       return `grok --resume ${sessionId}`;
     case 'kimi':
     case 'glm':
+    case 'ark':
     case 'deepseek':
     case 'ollama':
       return `${engine} ${sessionId}`;

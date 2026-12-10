@@ -32,6 +32,7 @@ const MODEL_MAP_KEY: Record<string, string> = {
   deepseek: 'deepseekModels',
   kimi: 'kimiModels',
   glm: 'glmModels',
+  ark: 'arkModels',
   claude: 'claudeModels',
   codex: 'codexModels',
 };

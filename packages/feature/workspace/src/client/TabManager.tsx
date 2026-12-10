@@ -233,6 +233,7 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
     handleNewGrokTab,
     handleNewKimiTab,
     handleNewGlmTab,
+    handleNewArkTab,
     handleNewOllamaTab,
     handleNewDeepseekTab,
     handleOpenSession,
@@ -242,6 +243,7 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
     updateTabDeepseekModel,
     updateTabKimiModel,
     updateTabGlmModel,
+    updateTabArkModel,
     updateTabClaudeModel,
     updateTabClaudeEffort,
     updateTabClaudeFastMode,
@@ -873,6 +875,7 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
                     onNewGrokTab={handleNewGrokTab}
                     onNewKimiTab={handleNewKimiTab}
                     onNewGlmTab={handleNewGlmTab}
+                    onNewArkTab={handleNewArkTab}
                     onNewOllamaTab={handleNewOllamaTab}
                     onNewDeepseekTab={handleNewDeepseekTab}
                     onOpenProjectSessions={() => setIsProjectSessionsOpen(true)}
@@ -911,7 +914,9 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
                           kimiModel={tab.kimiModel}
                           onKimiModelChange={updateTabKimiModel}
                           glmModel={tab.glmModel}
+                          arkModel={tab.arkModel}
                           onGlmModelChange={updateTabGlmModel}
+                          onArkModelChange={updateTabArkModel}
                           claudeModel={tab.claudeModel}
                           onClaudeModelChange={updateTabClaudeModel}
                           claudeEffort={tab.claudeEffort}
@@ -1052,6 +1057,7 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
               onNewGrokTab={handleNewGrokTab}
               onNewKimiTab={handleNewKimiTab}
               onNewGlmTab={handleNewGlmTab}
+              onNewArkTab={handleNewArkTab}
               onNewDeepseekTab={handleNewDeepseekTab}
               onDragStart={handleTabDragStart}
               onDragOver={handleTabDragOver}
@@ -1088,7 +1094,9 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
                     kimiModel={tab.kimiModel}
                     onKimiModelChange={updateTabKimiModel}
                     glmModel={tab.glmModel}
+                    arkModel={tab.arkModel}
                     onGlmModelChange={updateTabGlmModel}
+                    onArkModelChange={updateTabArkModel}
                     claudeModel={tab.claudeModel}
                     onClaudeModelChange={updateTabClaudeModel}
                     claudeEffort={tab.claudeEffort}

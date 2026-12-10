@@ -53,7 +53,7 @@ function TabNumberIcon({ number, status, statusLabel, isActive, pinned, bot }: {
 // NewTabButton with engine picker popover
 // ============================================
 
-function NewTabButton({ onNewTab, onNewCodexTab, onNewGrokTab, onNewKimiTab, onNewGlmTab, onNewOllamaTab, onNewDeepseekTab }: { onNewTab: () => void; onNewCodexTab?: () => void; onNewGrokTab?: () => void; onNewKimiTab?: () => void; onNewGlmTab?: () => void; onNewOllamaTab?: () => void; onNewDeepseekTab?: () => void }) {
+function NewTabButton({ onNewTab, onNewCodexTab, onNewGrokTab, onNewKimiTab, onNewGlmTab, onNewArkTab, onNewOllamaTab, onNewDeepseekTab }: { onNewTab: () => void; onNewCodexTab?: () => void; onNewGrokTab?: () => void; onNewKimiTab?: () => void; onNewGlmTab?: () => void; onNewArkTab?: () => void; onNewOllamaTab?: () => void; onNewDeepseekTab?: () => void }) {
   const [open, setOpen] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -113,6 +113,7 @@ function NewTabButton({ onNewTab, onNewCodexTab, onNewGrokTab, onNewKimiTab, onN
     else if (engine === 'grok') onNewGrokTab?.();
     else if (engine === 'kimi') onNewKimiTab?.();
     else if (engine === 'glm') onNewGlmTab?.();
+    else if (engine === 'ark') onNewArkTab?.();
     else if (engine === 'ollama') onNewOllamaTab?.();
     else if (engine === 'deepseek') onNewDeepseekTab?.();
     else onNewTab();
@@ -210,6 +211,7 @@ interface TabBarProps {
   onNewGrokTab?: () => void;
   onNewKimiTab?: () => void;
   onNewGlmTab?: () => void;
+  onNewArkTab?: () => void;
   onNewOllamaTab?: () => void;
   onNewDeepseekTab?: () => void;
   /** Open the current project's session list. Only passed when a project
@@ -392,6 +394,7 @@ export function TabBar({
   onNewGrokTab,
   onNewKimiTab,
   onNewGlmTab,
+  onNewArkTab,
   onNewOllamaTab,
   onNewDeepseekTab,
   onOpenProjectSessions,
@@ -650,7 +653,7 @@ export function TabBar({
             and the new session appears where the button was. Clock, not a chat
             bubble — every row here is a conversation already. */}
         {!globalScope && <div className={`flex items-center justify-center gap-1 pt-1 ${collapsed ? 'flex-col' : ''}`}>
-          <NewTabButton onNewTab={onNewTab} onNewCodexTab={onNewCodexTab} onNewGrokTab={onNewGrokTab} onNewKimiTab={onNewKimiTab} onNewGlmTab={onNewGlmTab} onNewOllamaTab={onNewOllamaTab} onNewDeepseekTab={onNewDeepseekTab} />
+          <NewTabButton onNewTab={onNewTab} onNewCodexTab={onNewCodexTab} onNewGrokTab={onNewGrokTab} onNewKimiTab={onNewKimiTab} onNewGlmTab={onNewGlmTab} onNewArkTab={onNewArkTab} onNewOllamaTab={onNewOllamaTab} onNewDeepseekTab={onNewDeepseekTab} />
           {onOpenProjectSessions && (
             <button
               onClick={onOpenProjectSessions}

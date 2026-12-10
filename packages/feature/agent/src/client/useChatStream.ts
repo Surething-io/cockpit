@@ -866,9 +866,9 @@ export function useChatStream(
 
       const isClaudeEngine = !engine || engine === 'claude';
       // API-key providers share the embedded Pi runtime.
-      const isApiKeyEngine = engine === 'deepseek' || engine === 'kimi' || engine === 'glm';
+      const isApiKeyEngine = engine === 'deepseek' || engine === 'kimi' || engine === 'glm' || engine === 'ark';
       // Independent task: Pi filters prior context (ollama, deepseek,
-      // kimi, glm). Claude and Codex stash their vendor transcript/rollout for the turn.
+      // kimi, glm, ark). Claude and Codex stash their vendor transcript/rollout for the turn.
       // Grok runs an isolated native branch and merges its new turn back afterwards.
       // Keep the supported engines explicit as the contract for future providers.
       const canDropHistory = engine === 'ollama' || isApiKeyEngine || isClaudeEngine || engine === 'codex' || engine === 'grok';
@@ -974,7 +974,7 @@ export function useChatStream(
       const inputId = browserUuid();
       const startedAt = Date.now();
       const messageImages = images?.map((image) => ({ type: 'base64' as const, media_type: image.media_type, data: image.data }));
-      const isPiProvider = engine === 'ollama' || engine === 'deepseek' || engine === 'kimi' || engine === 'glm';
+      const isPiProvider = engine === 'ollama' || engine === 'deepseek' || engine === 'kimi' || engine === 'glm' || engine === 'ark';
       await BrowserRuntime.runPromise(injectChatMessage(engine, {
         prompt: content,
         sessionId: targetSessionId,

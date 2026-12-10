@@ -76,7 +76,8 @@ export const loadPiEngineConfig = (engine: PiEngine): Effect.Effect<PiAgentConfi
     }
     const { readEngineEndpoints } = await import('../server/engines/anthropicCompat');
     const provider = engine === 'deepseek' ? (await import('../server/engines/deepseek')).deepseekProvider
-      : engine === 'kimi' ? (await import('../server/engines/kimi')).kimiProvider : (await import('../server/engines/glm')).glmProvider;
+      : engine === 'kimi' ? (await import('../server/engines/kimi')).kimiProvider
+      : engine === 'ark' ? (await import('../server/engines/ark')).arkProvider : (await import('../server/engines/glm')).glmProvider;
     const apiKey = await provider.apiKey.read();
     if (!apiKey) throw new Error(`No API key configured for ${engine}`);
     return { engine, baseUrl: (await readEngineEndpoints(provider)).openAiBaseUrl, apiKey, temperature: provider.builtinTemperature };

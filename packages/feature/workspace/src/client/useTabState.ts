@@ -43,6 +43,7 @@ export interface TabInfo {
   deepseekModel?: DeepseekModel;
   kimiModel?: EngineModelId;
   glmModel?: EngineModelId;
+  arkModel?: EngineModelId;
   claudeModel?: ClaudeModelId;
   claudeEffort?: ClaudeEffort;
   claudeFastMode?: boolean;
@@ -356,6 +357,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
         const savedDeepseekModels: Record<string, string> = data.deepseekModels || {};
         const savedKimiModels: Record<string, string> = data.kimiModels || {};
         const savedGlmModels: Record<string, string> = data.glmModels || {};
+        const savedArkModels: Record<string, string> = data.arkModels || {};
         const savedClaudeModels: Record<string, string> = data.claudeModels || {};
         const savedClaudeEfforts: Record<string, string> = data.claudeEfforts || {};
         const savedClaudeFastModes: Record<string, boolean> = data.claudeFastModes || {};
@@ -406,6 +408,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
               deepseekModel: (savedDeepseekModels[sessionId] as DeepseekModel) || prev?.deepseekModel || undefined,
               kimiModel: (savedKimiModels[sessionId] as EngineModelId) || prev?.kimiModel || undefined,
               glmModel: (savedGlmModels[sessionId] as EngineModelId) || prev?.glmModel || undefined,
+              arkModel: (savedArkModels[sessionId] as EngineModelId) || prev?.arkModel || undefined,
               claudeModel: (savedClaudeModels[sessionId] as ClaudeModelId) || prev?.claudeModel || undefined,
               claudeEffort: (savedClaudeEfforts[sessionId] as ClaudeEffort) || prev?.claudeEffort || undefined,
               claudeFastMode: savedClaudeFastModes[sessionId] ?? prev?.claudeFastMode,
@@ -532,6 +535,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
     const deepseekModels: Record<string, string> = {};
     const kimiModels: Record<string, string> = {};
     const glmModels: Record<string, string> = {};
+    const arkModels: Record<string, string> = {};
     const claudeModels: Record<string, string> = {};
     const claudeEfforts: Record<string, string> = {};
     const claudeFastModes: Record<string, boolean> = {};
@@ -557,6 +561,9 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       }
       if (tab.sessionId && tab.glmModel) {
         glmModels[tab.sessionId] = tab.glmModel;
+      }
+      if (tab.sessionId && tab.arkModel) {
+        arkModels[tab.sessionId] = tab.arkModel;
       }
       if (tab.sessionId && tab.claudeModel) {
         claudeModels[tab.sessionId] = tab.claudeModel;
@@ -623,6 +630,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       deepseekModels,
       kimiModels,
       glmModels,
+      arkModels,
       claudeModels,
       claudeEfforts,
       claudeFastModes,
@@ -693,6 +701,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       const deepseekModels = (data.deepseekModels || {}) as Record<string, string>;
       const kimiModels = (data.kimiModels || {}) as Record<string, string>;
       const glmModels = (data.glmModels || {}) as Record<string, string>;
+      const arkModels = (data.arkModels || {}) as Record<string, string>;
       const claudeModels = (data.claudeModels || {}) as Record<string, string>;
       const claudeEfforts = (data.claudeEfforts || {}) as Record<string, string>;
       const claudeFastModes = (data.claudeFastModes || {}) as Record<string, boolean>;
@@ -725,6 +734,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
         deepseekModel: (deepseekModels[sid] as DeepseekModel) || undefined,
         kimiModel: (kimiModels[sid] as EngineModelId) || undefined,
         glmModel: (glmModels[sid] as EngineModelId) || undefined,
+        arkModel: (arkModels[sid] as EngineModelId) || undefined,
         claudeModel: (claudeModels[sid] as ClaudeModelId) || undefined,
         claudeEffort: (claudeEfforts[sid] as ClaudeEffort) || undefined,
         claudeFastMode: claudeFastModes[sid] ?? undefined,
@@ -809,6 +819,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       deepseekModel?: DeepseekModel;
       kimiModel?: EngineModelId;
       glmModel?: EngineModelId;
+      arkModel?: EngineModelId;
       claudeModel?: ClaudeModelId;
       claudeEffort?: ClaudeEffort;
       claudeFastMode?: boolean;
@@ -822,7 +833,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       appendToEnd?: boolean;
     }
   ) => {
-    const { engine, ollamaModel, deepseekModel, kimiModel, glmModel, claudeModel, claudeEffort, claudeFastMode, claudeThinking, codexModel, codexReasoningEffort, grokModel, grokReasoningEffort, planMode, noHistory, appendToEnd = false } = opts ?? {};
+    const { engine, ollamaModel, deepseekModel, kimiModel, glmModel, arkModel, claudeModel, claudeEffort, claudeFastMode, claudeThinking, codexModel, codexReasoningEffort, grokModel, grokReasoningEffort, planMode, noHistory, appendToEnd = false } = opts ?? {};
     const newTab: TabInfo = {
       id: `tab-${Date.now()}`,
       cwd,
@@ -833,6 +844,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       deepseekModel,
       kimiModel,
       glmModel,
+      arkModel,
       claudeModel,
       claudeEffort,
       claudeFastMode,
@@ -939,6 +951,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
         deepseekModel: data?.deepseekModels?.[sid] as DeepseekModel | undefined,
         kimiModel: data?.kimiModels?.[sid] as EngineModelId | undefined,
         glmModel: data?.glmModels?.[sid] as EngineModelId | undefined,
+        arkModel: data?.arkModels?.[sid] as EngineModelId | undefined,
         claudeModel: data?.claudeModels?.[sid] as ClaudeModelId | undefined,
         claudeEffort: data?.claudeEfforts?.[sid] as ClaudeEffort | undefined,
         claudeFastMode: data?.claudeFastModes?.[sid],
@@ -979,6 +992,11 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
   // the session and the picker has no value to show until the first round trip.
   const handleNewGlmTab = useCallback(() => {
     addTab(initialCwd, undefined, 'New GLM Chat', { engine: 'glm', glmModel: 'glm-5.3', appendToEnd: true });
+  }, [initialCwd, addTab]);
+
+  // Create new Ark tab, seeded with an explicit model for the same reason as GLM above.
+  const handleNewArkTab = useCallback(() => {
+    addTab(initialCwd, undefined, 'New Ark Chat', { engine: 'ark', arkModel: 'deepseek-v4-pro', appendToEnd: true });
   }, [initialCwd, addTab]);
 
   /**
@@ -1059,6 +1077,15 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
     setTabs((prev) =>
       prev.map((tab) =>
         tab.id === tabId ? { ...tab, glmModel: model } : tab
+      )
+    );
+  }, []);
+
+  // Update Ark model for a tab
+  const updateTabArkModel = useCallback((tabId: string, model: EngineModelId) => {
+    setTabs((prev) =>
+      prev.map((tab) =>
+        tab.id === tabId ? { ...tab, arkModel: model } : tab
       )
     );
   }, []);
@@ -1156,6 +1183,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       deepseekModel: source?.deepseekModel,
       kimiModel: source?.kimiModel,
       glmModel: source?.glmModel,
+      arkModel: source?.arkModel,
       claudeModel: source?.claudeModel,
       claudeEffort: source?.claudeEffort,
       claudeFastMode: source?.claudeFastMode,
@@ -1289,6 +1317,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
     handleNewGrokTab,
     handleNewKimiTab,
     handleNewGlmTab,
+    handleNewArkTab,
     handleNewOllamaTab,
     handleNewDeepseekTab,
     handleOpenSession,
@@ -1298,6 +1327,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
     updateTabDeepseekModel,
     updateTabKimiModel,
     updateTabGlmModel,
+    updateTabArkModel,
     updateTabClaudeModel,
     updateTabClaudeEffort,
     updateTabClaudeFastMode,

@@ -16,6 +16,7 @@ export type SessionEngine =
   | 'ollama'
   | 'deepseek'
   | 'glm'
+  | 'ark'
   | 'grok';
 
 export interface SessionStore {

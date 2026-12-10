@@ -4,6 +4,7 @@ import { deepseekSpec } from './deepseek';
 import { ollamaSpec } from './ollama';
 import { kimiSpec } from './kimi';
 import { glmSpec } from './glm';
+import { arkSpec } from './ark';
 import { grokSpec } from './grok';
 import { codexSpec } from './codex';
 
@@ -15,6 +16,7 @@ const SPECS: Record<string, EngineSpec> = {
   ollama: ollamaSpec,
   kimi: kimiSpec,
   glm: glmSpec,
+  ark: arkSpec,
   codex: codexSpec,
   grok: grokSpec,
 };

@@ -51,6 +51,7 @@ const dispatchChat = (
     case "kimi":
     case "deepseek":
     case "glm":
+    case "ark":
       return claudeChat(req)
   }
 }
@@ -68,6 +69,7 @@ const dispatchStream = (
     case "kimi":
     case "deepseek":
     case "glm":
+    case "ark":
       return claudeStream(req)
   }
 }

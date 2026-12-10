@@ -65,6 +65,13 @@ const ENGINES: Record<ApiKeyEngine, EngineUiConfig> = {
     apiKeysUrl: 'https://www.kimi.com/code/console',
     modelsEndpoint: '/coding/v1/models',
   },
+  ark: {
+    label: 'Ark',
+    // The Coding Plan docs send users to the ordinary Ark key page: the endpoint, not the
+    // key, decides that a call draws on the plan.
+    apiKeysUrl: 'https://ark.volcengine.com/region:cn-beijing/apikey',
+    modelsEndpoint: '/api/ark/models (Coding Plan model table)',
+  },
   glm: {
     label: 'GLM',
     apiKeysUrl: 'https://bigmodel.cn/apikey/platform',

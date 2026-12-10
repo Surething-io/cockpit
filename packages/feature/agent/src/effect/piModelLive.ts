@@ -99,8 +99,9 @@ const resolveWithIntent = (runtime: ModelRuntime, config: PiAgentConfig, id: str
     validateHeaders(explicit?.headers);
     if (config.temperature === null && explicit?.samplingParams) throw error('sampling overrides conflict with the engine sampling policy');
     const canonical = PI_MODEL_ALIASES[config.engine]?.[id] ?? id;
-    const catalog = { ollama: 'ollama', deepseek: 'deepseek', kimi: 'kimi-coding', glm: 'zai' }[config.engine];
-    const native = runtime.getModel(catalog, canonical);
+    // Ark serves other vendors' models under its own contract; Pi has no catalog for it.
+    const catalog = { ollama: 'ollama', deepseek: 'deepseek', kimi: 'kimi-coding', glm: 'zai', ark: undefined }[config.engine];
+    const native = catalog ? runtime.getModel(catalog, canonical) : undefined;
     let caps = PI_MODEL_CAPABILITIES[config.engine]?.[canonical];
     const requestHeaders = { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json', ...provider?.headers, ...explicit?.headers };
     const request = async (url: string, body?: unknown, loadDeadline?: AbortSignal): Promise<Record<string, unknown>> => {

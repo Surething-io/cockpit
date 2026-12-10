@@ -3,6 +3,7 @@ import { resolveEndpoints } from './anthropicCompat';
 import { kimiProvider as kimi } from './kimi';
 import { deepseekProvider as deepseek } from './deepseek';
 import { glmProvider as glm } from './glm';
+import { arkProvider as ark } from './ark';
 
 // These assert the SHIPPED provider configs, not a copy of them — a copy would keep
 // passing after the real one regressed. Every mistake in here is silent at build time and
@@ -15,6 +16,13 @@ describe('resolveEndpoints (multi-region providers)', () => {
 
   it('ships glm-5.3 as the GLM fallback model', () => {
     expect(glm.defaultModel).toBe('glm-5.3');
+  });
+
+  it('ark: draws on the Coding Plan path, never the pay-as-you-go /api/v3', () => {
+    expect(ark.endpoints.openAiBaseUrl).toBe('https://ark.cn-beijing.volces.com/api/coding/v3');
+    expect(ark.defaultModel).toBe('deepseek-v4-pro');
+    // A gateway for several vendors' sampling contracts (Kimi accepts only 1.0): send none.
+    expect(ark.builtinTemperature).toBeNull();
   });
 
   it('glm: English UI defaults to the international host, everything else to mainland', () => {
@@ -43,7 +51,7 @@ describe('resolveEndpoints (multi-region providers)', () => {
   });
 
   it('every endpoint is the OpenAI-compatible one — the Anthropic SDK path is gone', () => {
-    for (const p of [kimi, deepseek, glm]) {
+    for (const p of [kimi, deepseek, glm, ark]) {
       expect(p.endpoints.openAiBaseUrl.startsWith('https://')).toBe(true);
       expect(p.endpoints.openAiBaseUrl).not.toContain('/anthropic');
     }

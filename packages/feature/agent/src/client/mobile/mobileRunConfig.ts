@@ -20,6 +20,7 @@ export interface MobileRunConfig {
   deepseekModel?: EngineModelId;
   kimiModel?: EngineModelId;
   glmModel?: EngineModelId;
+  arkModel?: EngineModelId;
   claudeModel?: ClaudeModelId;
   claudeEffort?: ClaudeEffort;
   claudeFastMode?: boolean;
@@ -37,6 +38,7 @@ const MAP_KEYS = {
   deepseekModel: 'deepseekModels',
   kimiModel: 'kimiModels',
   glmModel: 'glmModels',
+  arkModel: 'arkModels',
   claudeModel: 'claudeModels',
   claudeEffort: 'claudeEfforts',
   claudeFastMode: 'claudeFastModes',
@@ -82,6 +84,7 @@ export function newChatRunConfig(engine: ChatEngine): MobileRunConfig {
   switch (engine) {
     case 'kimi': return { engine, kimiModel: 'k3' };
     case 'glm': return { engine, glmModel: 'glm-5.3' };
+    case 'ark': return { engine, arkModel: 'deepseek-v4-pro' };
     case 'deepseek': return { engine, deepseekModel: 'deepseek-v4-pro' };
     default: return { engine };
   }

@@ -2,6 +2,8 @@ import { Effect } from 'effect';
 import type { Api, Model } from '@earendil-works/pi-ai';
 import { AgentError } from '@cockpit/effect-core';
 import { resolveOllamaConnection, type PiEngine } from '@cockpit/shared-utils';
+import type { ApiKeyEngine } from '@cockpit/shared-utils/piEngines';
+import type { AnthropicCompatProvider } from '../server/engines/anthropicCompat';
 import type { PiAgentConfig } from './piAgentLive';
 import type { PiModelCapabilities } from '../server/engines/shared/piModelCapabilities';
 import { PI_THINKING_LEVELS, type PiThinkingLevel, type PiThinkingOptions } from '../shared/piThinking';
@@ -67,6 +69,17 @@ export function resolvePiThinking(options: PiThinkingOptions, requested: unknown
   return options.levels.includes(saved as PiThinkingLevel) ? saved as PiThinkingLevel : options.defaultLevel;
 }
 
+/**
+ * The provider behind each API-key engine, loaded lazily (the engine modules pull in server
+ * code). A full Record over the registry: a new engine fails to compile without an entry.
+ */
+const PROVIDERS: Record<ApiKeyEngine, () => Promise<AnthropicCompatProvider>> = {
+  deepseek: async () => (await import('../server/engines/deepseek')).deepseekProvider,
+  kimi: async () => (await import('../server/engines/kimi')).kimiProvider,
+  glm: async () => (await import('../server/engines/glm')).glmProvider,
+  ark: async () => (await import('../server/engines/ark')).arkProvider,
+};
+
 /** Chat and model controls read the same configured endpoints and credentials. */
 export const loadPiEngineConfig = (engine: PiEngine): Effect.Effect<PiAgentConfig, AgentError> => Effect.tryPromise({
   try: async () => {
@@ -75,9 +88,7 @@ export const loadPiEngineConfig = (engine: PiEngine): Effect.Effect<PiAgentConfi
       return { engine, baseUrl: `${connection.baseUrl}/v1`, apiKey: connection.apiKey || 'ollama' };
     }
     const { readEngineEndpoints } = await import('../server/engines/anthropicCompat');
-    const provider = engine === 'deepseek' ? (await import('../server/engines/deepseek')).deepseekProvider
-      : engine === 'kimi' ? (await import('../server/engines/kimi')).kimiProvider
-      : engine === 'ark' ? (await import('../server/engines/ark')).arkProvider : (await import('../server/engines/glm')).glmProvider;
+    const provider = await PROVIDERS[engine]();
     const apiKey = await provider.apiKey.read();
     if (!apiKey) throw new Error(`No API key configured for ${engine}`);
     return { engine, baseUrl: (await readEngineEndpoints(provider)).openAiBaseUrl, apiKey };

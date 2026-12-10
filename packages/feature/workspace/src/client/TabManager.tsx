@@ -230,20 +230,14 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
     handleSelectSession,
     handleNewTab,
     handleNewCodexTab,
+    handleNewEngineTab,
     handleNewGrokTab,
-    handleNewKimiTab,
-    handleNewGlmTab,
-    handleNewArkTab,
     handleNewOllamaTab,
-    handleNewDeepseekTab,
     handleOpenSession,
     updateTabState,
     updateTabEngine,
     updateTabOllamaModel,
-    updateTabDeepseekModel,
-    updateTabKimiModel,
-    updateTabGlmModel,
-    updateTabArkModel,
+    updateTabEngineModel,
     updateTabClaudeModel,
     updateTabClaudeEffort,
     updateTabClaudeFastMode,
@@ -872,12 +866,9 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
                     onCloseAllTabs={closeAllTabs}
                     onNewTab={handleNewTab}
                     onNewCodexTab={handleNewCodexTab}
+                    onNewEngineTab={handleNewEngineTab}
                     onNewGrokTab={handleNewGrokTab}
-                    onNewKimiTab={handleNewKimiTab}
-                    onNewGlmTab={handleNewGlmTab}
-                    onNewArkTab={handleNewArkTab}
                     onNewOllamaTab={handleNewOllamaTab}
-                    onNewDeepseekTab={handleNewDeepseekTab}
                     onOpenProjectSessions={() => setIsProjectSessionsOpen(true)}
                     onDragStart={handleTabDragStart}
                     onDragOver={handleTabDragOver}
@@ -909,14 +900,8 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
                           onEngineChange={updateTabEngine}
                           ollamaModel={tab.ollamaModel}
                           onOllamaModelChange={updateTabOllamaModel}
-                          deepseekModel={tab.deepseekModel}
-                          onDeepseekModelChange={updateTabDeepseekModel}
-                          kimiModel={tab.kimiModel}
-                          onKimiModelChange={updateTabKimiModel}
-                          glmModel={tab.glmModel}
-                          arkModel={tab.arkModel}
-                          onGlmModelChange={updateTabGlmModel}
-                          onArkModelChange={updateTabArkModel}
+                          engineModels={tab.engineModels}
+                          onEngineModelChange={updateTabEngineModel}
                           claudeModel={tab.claudeModel}
                           onClaudeModelChange={updateTabClaudeModel}
                           claudeEffort={tab.claudeEffort}
@@ -1054,11 +1039,8 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
               onCloseAllTabs={closeAllTabs}
               onNewTab={handleNewTab}
               onNewCodexTab={handleNewCodexTab}
+              onNewEngineTab={handleNewEngineTab}
               onNewGrokTab={handleNewGrokTab}
-              onNewKimiTab={handleNewKimiTab}
-              onNewGlmTab={handleNewGlmTab}
-              onNewArkTab={handleNewArkTab}
-              onNewDeepseekTab={handleNewDeepseekTab}
               onDragStart={handleTabDragStart}
               onDragOver={handleTabDragOver}
               onDrop={handleTabDrop}
@@ -1089,14 +1071,8 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
                     onEngineChange={updateTabEngine}
                     ollamaModel={tab.ollamaModel}
                     onOllamaModelChange={updateTabOllamaModel}
-                    deepseekModel={tab.deepseekModel}
-                    onDeepseekModelChange={updateTabDeepseekModel}
-                    kimiModel={tab.kimiModel}
-                    onKimiModelChange={updateTabKimiModel}
-                    glmModel={tab.glmModel}
-                    arkModel={tab.arkModel}
-                    onGlmModelChange={updateTabGlmModel}
-                    onArkModelChange={updateTabArkModel}
+                    engineModels={tab.engineModels}
+                    onEngineModelChange={updateTabEngineModel}
                     claudeModel={tab.claudeModel}
                     onClaudeModelChange={updateTabClaudeModel}
                     claudeEffort={tab.claudeEffort}

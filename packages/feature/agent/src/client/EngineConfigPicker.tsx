@@ -15,6 +15,7 @@ import {
 } from './engineAccents';
 import type { EngineModelId } from './types';
 import { defaultRegionForLanguage } from '@cockpit/shared-utils';
+import { API_KEY_ENGINE_UI } from './apiKeyEngines';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import {
   loadAgentSettings,
@@ -29,59 +30,14 @@ import {
 
 /**
  * API key + model picker for the engines configured by key rather than by a local
- * CLI login (DeepSeek, Kimi, GLM). They have the same shape — one key, one
+ * CLI login (DeepSeek, Kimi, GLM, Ark). They have the same shape — one key, one
  * OpenAI-compatible endpoint driven by the Built-in Agent loop — so they share this
- * component and differ only in ENGINES below.
+ * component and differ only in their API_KEY_ENGINE_UI entry.
  *
- * The model list is always live: all three gate models by plan, so a hardcoded list
- * would offer models the account cannot call. The one real behavioural difference left
+ * The model list comes from the server: live where the provider lists models (they gate
+ * models by plan, so a hardcoded list would offer models the account cannot call). The one real behavioural difference left
  * is whether the provider is served from more than one host (GLM's `regions`).
  */
-
-interface EngineUiConfig {
-  /** Human-readable provider name, used in every label and tooltip. */
-  label: string;
-  /** Console page where keys are created — the only place a user can get the value
-   *  this menu asks for, so the field links straight to it. */
-  apiKeysUrl: string;
-  /** Listing endpoint path, quoted in the empty-state message. */
-  modelsEndpoint: string;
-  /**
-   * Providers served from more than one host. The same key works on all of them, so this
-   * is a routing preference: the UI language picks the initial one, and this row exists so
-   * a user whose language and account do not line up is not stuck.
-   */
-  regions?: { id: string; label: string; hint: string }[];
-}
-
-const ENGINES: Record<ApiKeyEngine, EngineUiConfig> = {
-  deepseek: {
-    label: 'DeepSeek',
-    apiKeysUrl: 'https://platform.deepseek.com/api_keys',
-    modelsEndpoint: '/v1/models',
-  },
-  kimi: {
-    label: 'Kimi',
-    apiKeysUrl: 'https://www.kimi.com/code/console',
-    modelsEndpoint: '/coding/v1/models',
-  },
-  ark: {
-    label: 'Ark',
-    // The Coding Plan docs send users to the ordinary Ark key page: the endpoint, not the
-    // key, decides that a call draws on the plan.
-    apiKeysUrl: 'https://ark.volcengine.com/region:cn-beijing/apikey',
-    modelsEndpoint: '/api/ark/models (Coding Plan model table)',
-  },
-  glm: {
-    label: 'GLM',
-    apiKeysUrl: 'https://bigmodel.cn/apikey/platform',
-    modelsEndpoint: '/coding/paas/v4/models',
-    regions: [
-      { id: 'cn', label: '中国大陆', hint: 'open.bigmodel.cn' },
-      { id: 'global', label: 'International', hint: 'api.z.ai' },
-    ],
-  },
-};
 
 /** 1048576 → '1M', 262144 → '256K'. */
 function formatContext(tokens?: number): string | null {
@@ -111,7 +67,7 @@ export function EngineConfigPicker({
   onModelChange,
   onHasKeyChange,
 }: EngineConfigPickerProps) {
-  const config = ENGINES[engine];
+  const config = API_KEY_ENGINE_UI[engine];
 
   const [open, setOpen] = useState(false);
   const [hasKey, setHasKey] = useState(false); // whether a key is persisted

@@ -83,13 +83,10 @@ const httpPutJson = <A>(
 // /api/project-state (slice: per-session engine + model)
 // ─────────────────────────────────────────────────────────
 
-export interface SessionEngineState {
+/** The per-engine model maps (deepseekModels, kimiModels, …) come from the engine registry. */
+export interface SessionEngineState extends EngineModelMaps {
   engines?: Record<string, string>
   ollamaModels?: Record<string, string>
-  deepseekModels?: Record<string, string>
-  kimiModels?: Record<string, string>
-  glmModels?: Record<string, string>
-  arkModels?: Record<string, string>
   claudeModels?: Record<string, string>
   claudeEfforts?: Record<string, string>
   claudeFastModes?: Record<string, boolean>
@@ -180,7 +177,9 @@ export const saveAgentSettings = (
 // ─────────────────────────────────────────────────────────
 
 /** Engines configured by API key rather than by a local CLI login. */
-export type ApiKeyEngine = "deepseek" | "kimi" | "glm" | "ark"
+export type { ApiKeyEngine } from "@cockpit/shared-utils/piEngines"
+import type { ApiKeyEngine } from "@cockpit/shared-utils/piEngines"
+import type { EngineModelMaps } from "@cockpit/shared-utils/piEngines"
 
 export interface EngineCredentialsInfo {
   hasKey: boolean

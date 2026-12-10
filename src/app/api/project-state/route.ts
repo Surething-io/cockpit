@@ -14,9 +14,11 @@ import {
 import { handler, ok, parseJsonRaw } from "@cockpit/effect-runtime/server"
 import { FSError, ValidationError } from "@cockpit/effect-core"
 import { broadcastToGlobalState } from "../../../lib/globalStateBroadcast"
+import { API_KEY_ENGINES, engineModelMapKey, type EngineModelMaps } from "@cockpit/shared-utils/piEngines"
 export { GET } from "@cockpit/feature-workspace/server/api/project-state"
 
-interface ProjectState {
+/** The API-key engines' model maps (deepseekModels, …) come from the engine registry. */
+interface ProjectState extends EngineModelMaps {
   sessions: string[]
   /** `null` means the active tab is a blank New Chat. */
   activeSessionId?: string | null
@@ -25,10 +27,6 @@ interface ProjectState {
   paneSessionIds?: (string | null)[]
   engines?: Record<string, string>
   ollamaModels?: Record<string, string>
-  deepseekModels?: Record<string, string>
-  kimiModels?: Record<string, string>
-  glmModels?: Record<string, string>
-  arkModels?: Record<string, string>
   claudeModels?: Record<string, string>
   claudeEfforts?: Record<string, string>
   claudeFastModes?: Record<string, boolean>
@@ -128,10 +126,12 @@ export const POST = handler((req) =>
           }
           const engines = carryOver(existingEngines, incomingEngines, (v) => v === "claude")
           const ollamaModels = carryOver(existing.ollamaModels, body.ollamaModels)
-          const deepseekModels = carryOver(existing.deepseekModels, body.deepseekModels)
-          const kimiModels = carryOver(existing.kimiModels, body.kimiModels)
-          const glmModels = carryOver(existing.glmModels, body.glmModels)
-          const arkModels = carryOver(existing.arkModels, body.arkModels)
+          const engineModelMaps: EngineModelMaps = {}
+          for (const engine of API_KEY_ENGINES) {
+            const key = engineModelMapKey(engine)
+            const map = carryOver(existing[key], body[key])
+            if (Object.keys(map).length) engineModelMaps[key] = map
+          }
           const claudeModels = carryOver(existing.claudeModels, body.claudeModels)
           const claudeEfforts = carryOver(existing.claudeEfforts, body.claudeEfforts)
           const claudeFastModes = carryOver(existing.claudeFastModes, body.claudeFastModes, (v) => !v)
@@ -180,10 +180,7 @@ export const POST = handler((req) =>
             ...(panes && panes.length > 1 ? { paneSessionIds: panes } : {}),
             ...(Object.keys(engines).length ? { engines } : {}),
             ...(Object.keys(ollamaModels).length ? { ollamaModels } : {}),
-            ...(Object.keys(deepseekModels).length ? { deepseekModels } : {}),
-            ...(Object.keys(kimiModels).length ? { kimiModels } : {}),
-            ...(Object.keys(glmModels).length ? { glmModels } : {}),
-            ...(Object.keys(arkModels).length ? { arkModels } : {}),
+            ...engineModelMaps,
             ...(Object.keys(claudeModels).length ? { claudeModels } : {}),
             ...(Object.keys(claudeEfforts).length ? { claudeEfforts } : {}),
             ...(Object.keys(claudeFastModes).length ? { claudeFastModes } : {}),

@@ -11,13 +11,14 @@
  */
 import { Effect } from "effect"
 import { AppError } from "@cockpit/effect-core"
-import { acceptSessionTitles, type SessionTitleChange } from "@cockpit/feature-agent"
+import { acceptSessionTitles, type EngineModelMaps, type SessionTitleChange } from "@cockpit/feature-agent"
 
 // ─────────────────────────────────────────────────────────
 // project-state
 // ─────────────────────────────────────────────────────────
 
-export interface LoadedProjectState {
+/** The API-key engines' model maps (deepseekModels, …) come from the engine registry. */
+export interface LoadedProjectState extends EngineModelMaps {
   sessions: string[]
   /** Persisted labels arrive in the same response as the rows they name. */
   sessionTitles?: SessionTitleChange[]
@@ -31,10 +32,6 @@ export interface LoadedProjectState {
   paneSessionIds?: (string | null)[]
   engines?: Record<string, string>
   ollamaModels?: Record<string, string>
-  deepseekModels?: Record<string, string>
-  kimiModels?: Record<string, string>
-  glmModels?: Record<string, string>
-  arkModels?: Record<string, string>
   claudeModels?: Record<string, string>
   claudeEfforts?: Record<string, string>
   claudeFastModes?: Record<string, boolean>
@@ -62,7 +59,7 @@ export const loadProjectState = (
       new AppError({ message: "loadProjectState failed", cause }),
   }).pipe(Effect.tap((state) => Effect.sync(() => acceptSessionTitles(state.sessionTitles ?? []))))
 
-export interface ProjectStateSave {
+export interface ProjectStateSave extends EngineModelMaps {
   cwd: string
   sessions: string[]
   /** Always sent. `null` clears a previously active session for a blank tab. */
@@ -75,10 +72,6 @@ export interface ProjectStateSave {
   paneSessionIds?: (string | null)[]
   engines?: Record<string, string>
   ollamaModels?: Record<string, string>
-  deepseekModels?: Record<string, string>
-  kimiModels?: Record<string, string>
-  glmModels?: Record<string, string>
-  arkModels?: Record<string, string>
   claudeModels?: Record<string, string>
   claudeEfforts?: Record<string, string>
   claudeFastModes?: Record<string, boolean>

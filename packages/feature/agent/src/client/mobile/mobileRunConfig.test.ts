@@ -30,7 +30,7 @@ describe('mobileRunConfig', () => {
   });
 
   it('seeds new chats like the desktop new-tab handlers', () => {
-    expect(newChatRunConfig('kimi')).toEqual({ engine: 'kimi', kimiModel: 'k3' });
+    expect(newChatRunConfig('kimi')).toEqual({ engine: 'kimi', engineModels: { kimi: 'k3' } });
     expect(newChatRunConfig('claude')).toEqual({ engine: 'claude' });
   });
 });

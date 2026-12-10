@@ -4,9 +4,9 @@ import type {
   ClaudeModelId,
   CodexModelId,
   CodexReasoningEffort,
-  EngineModelId,
 } from '../types';
 import type { SessionEngineState } from '../effect/agentClient';
+import { API_KEY_ENGINE_UI, isApiKeyEngine, readEngineModels, writeEngineModels, type EngineModels } from '../apiKeyEngines';
 
 /**
  * Everything the mobile chat sends a turn with, per session. The same fields the
@@ -17,10 +17,8 @@ import type { SessionEngineState } from '../effect/agentClient';
 export interface MobileRunConfig {
   engine?: ChatEngine;
   ollamaModel?: string;
-  deepseekModel?: EngineModelId;
-  kimiModel?: EngineModelId;
-  glmModel?: EngineModelId;
-  arkModel?: EngineModelId;
+  /** Model per API-key engine, persisted as session.json's per-engine maps. */
+  engineModels?: EngineModels;
   claudeModel?: ClaudeModelId;
   claudeEffort?: ClaudeEffort;
   claudeFastMode?: boolean;
@@ -35,10 +33,6 @@ export interface MobileRunConfig {
 const MAP_KEYS = {
   engine: 'engines',
   ollamaModel: 'ollamaModels',
-  deepseekModel: 'deepseekModels',
-  kimiModel: 'kimiModels',
-  glmModel: 'glmModels',
-  arkModel: 'arkModels',
   claudeModel: 'claudeModels',
   claudeEffort: 'claudeEfforts',
   claudeFastMode: 'claudeFastModes',
@@ -47,7 +41,7 @@ const MAP_KEYS = {
   codexReasoningEffort: 'codexReasoningEfforts',
   grokModel: 'grokModels',
   grokReasoningEffort: 'grokReasoningEfforts',
-} as const satisfies Record<keyof MobileRunConfig, keyof SessionEngineState>;
+} as const satisfies Record<Exclude<keyof MobileRunConfig, 'engineModels'>, keyof SessionEngineState>;
 
 type Field = keyof typeof MAP_KEYS;
 const FIELDS = Object.keys(MAP_KEYS) as Field[];
@@ -60,6 +54,8 @@ export function runConfigFromState(state: SessionEngineState, sessionId: string)
     const value = map?.[sessionId];
     if (value !== undefined) out[field] = value;
   }
+  const engineModels = readEngineModels(state, sessionId);
+  if (Object.keys(engineModels).length) out.engineModels = engineModels;
   return out as MobileRunConfig;
 }
 
@@ -71,7 +67,9 @@ export function runConfigToState(sessionId: string, config: MobileRunConfig): Se
     const value = config[field];
     if (value !== undefined) out[MAP_KEYS[field]] = { [sessionId]: value };
   }
-  return out as SessionEngineState;
+  const state = out as SessionEngineState;
+  writeEngineModels(state, sessionId, config.engineModels);
+  return state;
 }
 
 /**
@@ -81,11 +79,6 @@ export function runConfigToState(sessionId: string, config: MobileRunConfig): Se
  * machine pulled, so its seed comes from /api/ollama/default-model instead.
  */
 export function newChatRunConfig(engine: ChatEngine): MobileRunConfig {
-  switch (engine) {
-    case 'kimi': return { engine, kimiModel: 'k3' };
-    case 'glm': return { engine, glmModel: 'glm-5.3' };
-    case 'ark': return { engine, arkModel: 'deepseek-v4-pro' };
-    case 'deepseek': return { engine, deepseekModel: 'deepseek-v4-pro' };
-    default: return { engine };
-  }
+  if (isApiKeyEngine(engine)) return { engine, engineModels: { [engine]: API_KEY_ENGINE_UI[engine].defaultModel } };
+  return { engine };
 }

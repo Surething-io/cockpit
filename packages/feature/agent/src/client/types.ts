@@ -163,14 +163,12 @@ export interface RateLimitInfo {
 // the agent feature instead of a generic tab-state hook.
 export type ChatEngine = 'claude' | 'codex' | 'kimi' | 'ollama' | 'deepseek' | 'glm' | 'ark' | 'grok';
 /**
- * A model id for the API-key engines (deepseek, kimi, glm). Deliberately a plain string, not a
+ * A model id for the API-key engines (deepseek, kimi, glm, ark). Deliberately a plain string, not a
  * union: the pickers fill their lists live from /api/<engine>/models, so any id the account
  * has can appear — including ones shipped after this release. There is no server-side
  * whitelist; an unknown id is rejected by the provider with its own message.
  */
 export type EngineModelId = string;
-/** @deprecated Use EngineModelId — kept so existing deepseek-named props still read naturally. */
-export type DeepseekModel = EngineModelId;
 export type ClaudeModelId = string;
 export type ClaudeEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode' | 'ultrathink';
 export type CodexModelId = string;

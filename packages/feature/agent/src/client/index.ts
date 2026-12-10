@@ -100,13 +100,13 @@ export type {
   RateLimitInfo,
   ChatEngine,
   EngineModelId,
-  DeepseekModel,
   ClaudeModelId,
   ClaudeEffort,
   CodexModelId,
   CodexReasoningEffort,
 } from './types';
 
+export { API_KEY_ENGINE_UI, API_KEY_ENGINE_IDS, API_KEY_ENGINES, isApiKeyEngine, readEngineModels, writeEngineModels, type ApiKeyEngine, type ApiKeyEngineUi, type EngineModels, type EngineModelMaps } from './apiKeyEngines';
 export { SessionTitle, SessionTitlesBridge, useSessionTitleOverrides, effectiveTitle } from './SessionTitle';
 export { loadSessionTitles } from './effect/sessionTitlesClient';
 export { markSessionRead, updateSessionStatus, markScheduledTasksReadBySession, matchesReadSession, normalizeCodexSessionId } from './effect/sessionReadClient';

@@ -44,6 +44,11 @@ const CONSOLE_URLS: Record<QuotaEngine, string> = {
   glm: 'https://bigmodel.cn/coding-plan/personal/usage',
 };
 
+/** Engines with a /api/<engine>/usage route behind this button. */
+export function isQuotaEngine(engine: string): engine is QuotaEngine {
+  return Object.prototype.hasOwnProperty.call(CONSOLE_URLS, engine);
+}
+
 /** '2026-08-12T07:55:59Z' → '8/12 15:55' in the viewer's own timezone. The API reports
  *  UTC, and a reset time is only actionable if you can compare it to your own clock. */
 function formatReset(iso: string | null): string | null {

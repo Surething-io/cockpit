@@ -2,7 +2,8 @@
 
 import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { usePageVisible, useWebSocket } from '@cockpit/shared-ui';
-import type { ChatEngine, DeepseekModel, EngineModelId, ClaudeModelId, ClaudeEffort, CodexModelId, CodexReasoningEffort } from '@cockpit/feature-agent';
+import { API_KEY_ENGINE_UI, readEngineModels, writeEngineModels, type ApiKeyEngine, type EngineModelMaps, type EngineModels } from '@cockpit/feature-agent';
+import type { ChatEngine, EngineModelId, ClaudeModelId, ClaudeEffort, CodexModelId, CodexReasoningEffort } from '@cockpit/feature-agent';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
 import { Effect, Fiber } from 'effect';
@@ -40,10 +41,8 @@ export interface TabInfo {
    *  (see shared/botSession.ts). Derived, never persisted: every reopen re-reads it. */
   bot?: string;
   ollamaModel?: string;
-  deepseekModel?: DeepseekModel;
-  kimiModel?: EngineModelId;
-  glmModel?: EngineModelId;
-  arkModel?: EngineModelId;
+  /** Model per API-key engine (deepseek, kimi, glm, ark), keyed by the engine registry. */
+  engineModels?: EngineModels;
   claudeModel?: ClaudeModelId;
   claudeEffort?: ClaudeEffort;
   claudeFastMode?: boolean;
@@ -354,10 +353,6 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
           ? normalizeCodexSessionId(data.activeSessionId)
           : data.activeSessionId;
         const savedOllamaModels: Record<string, string> = data.ollamaModels || {};
-        const savedDeepseekModels: Record<string, string> = data.deepseekModels || {};
-        const savedKimiModels: Record<string, string> = data.kimiModels || {};
-        const savedGlmModels: Record<string, string> = data.glmModels || {};
-        const savedArkModels: Record<string, string> = data.arkModels || {};
         const savedClaudeModels: Record<string, string> = data.claudeModels || {};
         const savedClaudeEfforts: Record<string, string> = data.claudeEfforts || {};
         const savedClaudeFastModes: Record<string, boolean> = data.claudeFastModes || {};
@@ -405,10 +400,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
               titleReady: true,
               engine: (savedEngines[sessionId] as ChatEngine) || prev?.engine || undefined,
               ollamaModel: savedOllamaModels[sessionId] || prev?.ollamaModel || undefined,
-              deepseekModel: (savedDeepseekModels[sessionId] as DeepseekModel) || prev?.deepseekModel || undefined,
-              kimiModel: (savedKimiModels[sessionId] as EngineModelId) || prev?.kimiModel || undefined,
-              glmModel: (savedGlmModels[sessionId] as EngineModelId) || prev?.glmModel || undefined,
-              arkModel: (savedArkModels[sessionId] as EngineModelId) || prev?.arkModel || undefined,
+              engineModels: { ...prev?.engineModels, ...readEngineModels(data, sessionId) },
               claudeModel: (savedClaudeModels[sessionId] as ClaudeModelId) || prev?.claudeModel || undefined,
               claudeEffort: (savedClaudeEfforts[sessionId] as ClaudeEffort) || prev?.claudeEffort || undefined,
               claudeFastMode: savedClaudeFastModes[sessionId] ?? prev?.claudeFastMode,
@@ -532,10 +524,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
     // Build engine map for tabs that have a non-default engine
     const engines: Record<string, string> = {};
     const ollamaModels: Record<string, string> = {};
-    const deepseekModels: Record<string, string> = {};
-    const kimiModels: Record<string, string> = {};
-    const glmModels: Record<string, string> = {};
-    const arkModels: Record<string, string> = {};
+    const engineModelMaps: EngineModelMaps = {};
     const claudeModels: Record<string, string> = {};
     const claudeEfforts: Record<string, string> = {};
     const claudeFastModes: Record<string, boolean> = {};
@@ -553,18 +542,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       if (tab.sessionId && tab.ollamaModel) {
         ollamaModels[tab.sessionId] = tab.ollamaModel;
       }
-      if (tab.sessionId && tab.deepseekModel) {
-        deepseekModels[tab.sessionId] = tab.deepseekModel;
-      }
-      if (tab.sessionId && tab.kimiModel) {
-        kimiModels[tab.sessionId] = tab.kimiModel;
-      }
-      if (tab.sessionId && tab.glmModel) {
-        glmModels[tab.sessionId] = tab.glmModel;
-      }
-      if (tab.sessionId && tab.arkModel) {
-        arkModels[tab.sessionId] = tab.arkModel;
-      }
+      if (tab.sessionId) writeEngineModels(engineModelMaps, tab.sessionId, tab.engineModels);
       if (tab.sessionId && tab.claudeModel) {
         claudeModels[tab.sessionId] = tab.claudeModel;
       }
@@ -627,10 +605,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       paneSessionIds,
       engines,
       ollamaModels,
-      deepseekModels,
-      kimiModels,
-      glmModels,
-      arkModels,
+      ...engineModelMaps,
       claudeModels,
       claudeEfforts,
       claudeFastModes,
@@ -698,10 +673,6 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
         if (!saved.includes(normalized)) saved.push(normalized);
       }
       const ollamaModels = (data.ollamaModels || {}) as Record<string, string>;
-      const deepseekModels = (data.deepseekModels || {}) as Record<string, string>;
-      const kimiModels = (data.kimiModels || {}) as Record<string, string>;
-      const glmModels = (data.glmModels || {}) as Record<string, string>;
-      const arkModels = (data.arkModels || {}) as Record<string, string>;
       const claudeModels = (data.claudeModels || {}) as Record<string, string>;
       const claudeEfforts = (data.claudeEfforts || {}) as Record<string, string>;
       const claudeFastModes = (data.claudeFastModes || {}) as Record<string, boolean>;
@@ -731,10 +702,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
         title: placeholderTitle(sid),
         engine: (engines[sid] as ChatEngine) || undefined,
         ollamaModel: ollamaModels[sid] || undefined,
-        deepseekModel: (deepseekModels[sid] as DeepseekModel) || undefined,
-        kimiModel: (kimiModels[sid] as EngineModelId) || undefined,
-        glmModel: (glmModels[sid] as EngineModelId) || undefined,
-        arkModel: (arkModels[sid] as EngineModelId) || undefined,
+        engineModels: readEngineModels(data, sid),
         claudeModel: (claudeModels[sid] as ClaudeModelId) || undefined,
         claudeEffort: (claudeEfforts[sid] as ClaudeEffort) || undefined,
         claudeFastMode: claudeFastModes[sid] ?? undefined,
@@ -816,10 +784,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
     opts?: {
       engine?: ChatEngine;
       ollamaModel?: string;
-      deepseekModel?: DeepseekModel;
-      kimiModel?: EngineModelId;
-      glmModel?: EngineModelId;
-      arkModel?: EngineModelId;
+      engineModels?: EngineModels;
       claudeModel?: ClaudeModelId;
       claudeEffort?: ClaudeEffort;
       claudeFastMode?: boolean;
@@ -833,7 +798,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       appendToEnd?: boolean;
     }
   ) => {
-    const { engine, ollamaModel, deepseekModel, kimiModel, glmModel, arkModel, claudeModel, claudeEffort, claudeFastMode, claudeThinking, codexModel, codexReasoningEffort, grokModel, grokReasoningEffort, planMode, noHistory, appendToEnd = false } = opts ?? {};
+    const { engine, ollamaModel, engineModels, claudeModel, claudeEffort, claudeFastMode, claudeThinking, codexModel, codexReasoningEffort, grokModel, grokReasoningEffort, planMode, noHistory, appendToEnd = false } = opts ?? {};
     const newTab: TabInfo = {
       id: `tab-${Date.now()}`,
       cwd,
@@ -841,10 +806,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       title: title || (sessionId ? placeholderTitle(sessionId) : 'New Chat'),
       engine,
       ollamaModel,
-      deepseekModel,
-      kimiModel,
-      glmModel,
-      arkModel,
+      engineModels,
       claudeModel,
       claudeEffort,
       claudeFastMode,
@@ -948,10 +910,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       addTab(initialCwd, sid, title, {
         engine: data?.engines?.[sid] as ChatEngine | undefined,
         ollamaModel: data?.ollamaModels?.[sid],
-        deepseekModel: data?.deepseekModels?.[sid] as DeepseekModel | undefined,
-        kimiModel: data?.kimiModels?.[sid] as EngineModelId | undefined,
-        glmModel: data?.glmModels?.[sid] as EngineModelId | undefined,
-        arkModel: data?.arkModels?.[sid] as EngineModelId | undefined,
+        engineModels: readEngineModels(data ?? undefined, sid),
         claudeModel: data?.claudeModels?.[sid] as ClaudeModelId | undefined,
         claudeEffort: data?.claudeEfforts?.[sid] as ClaudeEffort | undefined,
         claudeFastMode: data?.claudeFastModes?.[sid],
@@ -981,22 +940,12 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
     addTab(initialCwd, undefined, 'New Grok Chat', { engine: 'grok', appendToEnd: true });
   }, [initialCwd, addTab]);
 
-  // Create new Kimi tab (appended to end). Seed the tab with the preferred model so the
-  // picker and the first request agree before any session state has been persisted.
-  const handleNewKimiTab = useCallback(() => {
-    addTab(initialCwd, undefined, 'New Kimi Chat', { engine: 'kimi', kimiModel: 'k3', appendToEnd: true });
-  }, [initialCwd, addTab]);
-
-  // Create new GLM tab (appended to end). Seeded with an explicit model for the same reason
-  // kimi is: the tab's model must be DECIDED at creation, otherwise nothing is persisted for
-  // the session and the picker has no value to show until the first round trip.
-  const handleNewGlmTab = useCallback(() => {
-    addTab(initialCwd, undefined, 'New GLM Chat', { engine: 'glm', glmModel: 'glm-5.3', appendToEnd: true });
-  }, [initialCwd, addTab]);
-
-  // Create new Ark tab, seeded with an explicit model for the same reason as GLM above.
-  const handleNewArkTab = useCallback(() => {
-    addTab(initialCwd, undefined, 'New Ark Chat', { engine: 'ark', arkModel: 'deepseek-v4-pro', appendToEnd: true });
+  // Create a new tab on an API-key engine (appended to end). Seeded with the engine's
+  // default model: the tab's model must be DECIDED at creation, otherwise nothing is
+  // persisted for the session and the picker has no value to show until the first round trip.
+  const handleNewEngineTab = useCallback((engine: ApiKeyEngine) => {
+    const ui = API_KEY_ENGINE_UI[engine];
+    addTab(initialCwd, undefined, `New ${ui.label} Chat`, { engine, engineModels: { [engine]: ui.defaultModel }, appendToEnd: true });
   }, [initialCwd, addTab]);
 
   /**
@@ -1049,43 +998,11 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
     );
   }, []);
 
-  // Create new DeepSeek tab (defaults to v4-pro; picker in chat header lets user switch later) (appended to end)
-  const handleNewDeepseekTab = useCallback(() => {
-    addTab(initialCwd, undefined, 'New DeepSeek Chat', { engine: 'deepseek', deepseekModel: 'deepseek-v4-pro', appendToEnd: true });
-  }, [initialCwd, addTab]);
-
-  // Update DeepSeek model for a tab
-  const updateTabDeepseekModel = useCallback((tabId: string, model: DeepseekModel) => {
+  // Update a tab's model on one API-key engine
+  const updateTabEngineModel = useCallback((tabId: string, engine: ApiKeyEngine, model: EngineModelId) => {
     setTabs((prev) =>
       prev.map((tab) =>
-        tab.id === tabId ? { ...tab, deepseekModel: model } : tab
-      )
-    );
-  }, []);
-
-  // Update Kimi model for a tab
-  const updateTabKimiModel = useCallback((tabId: string, model: EngineModelId) => {
-    setTabs((prev) =>
-      prev.map((tab) =>
-        tab.id === tabId ? { ...tab, kimiModel: model } : tab
-      )
-    );
-  }, []);
-
-  // Update GLM model for a tab
-  const updateTabGlmModel = useCallback((tabId: string, model: EngineModelId) => {
-    setTabs((prev) =>
-      prev.map((tab) =>
-        tab.id === tabId ? { ...tab, glmModel: model } : tab
-      )
-    );
-  }, []);
-
-  // Update Ark model for a tab
-  const updateTabArkModel = useCallback((tabId: string, model: EngineModelId) => {
-    setTabs((prev) =>
-      prev.map((tab) =>
-        tab.id === tabId ? { ...tab, arkModel: model } : tab
+        tab.id === tabId ? { ...tab, engineModels: { ...tab.engineModels, [engine]: model } } : tab
       )
     );
   }, []);
@@ -1180,10 +1097,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
     addTab(initialCwd, sid, title, {
       engine: source?.engine,
       ollamaModel: source?.ollamaModel,
-      deepseekModel: source?.deepseekModel,
-      kimiModel: source?.kimiModel,
-      glmModel: source?.glmModel,
-      arkModel: source?.arkModel,
+      engineModels: source?.engineModels,
       claudeModel: source?.claudeModel,
       claudeEffort: source?.claudeEffort,
       claudeFastMode: source?.claudeFastMode,
@@ -1314,20 +1228,14 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
     handleSelectSession,
     handleNewTab,
     handleNewCodexTab,
+    handleNewEngineTab,
     handleNewGrokTab,
-    handleNewKimiTab,
-    handleNewGlmTab,
-    handleNewArkTab,
     handleNewOllamaTab,
-    handleNewDeepseekTab,
     handleOpenSession,
     updateTabState,
     updateTabEngine,
     updateTabOllamaModel,
-    updateTabDeepseekModel,
-    updateTabKimiModel,
-    updateTabGlmModel,
-    updateTabArkModel,
+    updateTabEngineModel,
     updateTabClaudeModel,
     updateTabClaudeEffort,
     updateTabClaudeFastMode,

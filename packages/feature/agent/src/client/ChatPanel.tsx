@@ -3,6 +3,7 @@
 import { useCallback } from 'react';
 import { Chat } from './Chat';
 import type { ChatEngine, EngineModelId, ToolCallInfo, ClaudeModelId, ClaudeEffort, CodexModelId, CodexReasoningEffort } from './types';
+import type { ApiKeyEngine, EngineModels } from './apiKeyEngines';
 
 // Migrated from src/components/project/ChatPanel.tsx.
 
@@ -19,14 +20,8 @@ interface ChatPanelProps {
   onEngineChange?: (tabId: string, engine: ChatEngine) => void;
   ollamaModel?: string;
   onOllamaModelChange?: (tabId: string, model: string) => void;
-  deepseekModel?: EngineModelId;
-  onDeepseekModelChange?: (tabId: string, model: EngineModelId) => void;
-  kimiModel?: EngineModelId;
-  onKimiModelChange?: (tabId: string, model: EngineModelId) => void;
-  glmModel?: EngineModelId;
-  arkModel?: EngineModelId;
-  onGlmModelChange?: (tabId: string, model: EngineModelId) => void;
-  onArkModelChange?: (tabId: string, model: EngineModelId) => void;
+  engineModels?: EngineModels;
+  onEngineModelChange?: (tabId: string, engine: ApiKeyEngine, model: EngineModelId) => void;
   claudeModel?: ClaudeModelId;
   onClaudeModelChange?: (tabId: string, model: ClaudeModelId) => void;
   claudeEffort?: ClaudeEffort;
@@ -69,7 +64,7 @@ interface ChatPanelProps {
   onOpenFileLink?: (target: { path: string; lineNumber?: number }) => void;
 }
 
-export function ChatPanel({ tabId, cwd, sessionId, engine, onEngineChange, ollamaModel, onOllamaModelChange, deepseekModel, onDeepseekModelChange, kimiModel, onKimiModelChange, glmModel, onGlmModelChange, arkModel, onArkModelChange, claudeModel, onClaudeModelChange, claudeEffort, onClaudeEffortChange, claudeFastMode, onClaudeFastModeChange, claudeThinking, onClaudeThinkingChange, codexModel, onCodexModelChange, codexReasoningEffort, onCodexReasoningEffortChange, grokModel, onGrokModelChange, grokReasoningEffort, onGrokReasoningEffortChange, planMode, onPlanModeChange, noHistory, onNoHistoryChange, isActive, isVisible, isFocused, peerTabId, peerSide, refreshSignal, onDraftChange, onStateChange, onShowGitStatus, onOpenNote, onOpenSession, onContentSearch, onShowFileDiff, onOpenFileLink }: ChatPanelProps) {
+export function ChatPanel({ tabId, cwd, sessionId, engine, onEngineChange, ollamaModel, onOllamaModelChange, engineModels, onEngineModelChange, claudeModel, onClaudeModelChange, claudeEffort, onClaudeEffortChange, claudeFastMode, onClaudeFastModeChange, claudeThinking, onClaudeThinkingChange, codexModel, onCodexModelChange, codexReasoningEffort, onCodexReasoningEffortChange, grokModel, onGrokModelChange, grokReasoningEffort, onGrokReasoningEffortChange, planMode, onPlanModeChange, noHistory, onNoHistoryChange, isActive, isVisible, isFocused, peerTabId, peerSide, refreshSignal, onDraftChange, onStateChange, onShowGitStatus, onOpenNote, onOpenSession, onContentSearch, onShowFileDiff, onOpenFileLink }: ChatPanelProps) {
   const handleLoadingChange = useCallback((isLoading: boolean) => {
     onStateChange(tabId, { isLoading });
   }, [tabId, onStateChange]);
@@ -100,21 +95,9 @@ export function ChatPanel({ tabId, cwd, sessionId, engine, onEngineChange, ollam
     onOllamaModelChange?.(tabId, model);
   }, [tabId, onOllamaModelChange]);
 
-  const handleDeepseekModelChange = useCallback((model: EngineModelId) => {
-    onDeepseekModelChange?.(tabId, model);
-  }, [tabId, onDeepseekModelChange]);
-
-  const handleKimiModelChange = useCallback((model: EngineModelId) => {
-    onKimiModelChange?.(tabId, model);
-  }, [tabId, onKimiModelChange]);
-
-  const handleGlmModelChange = useCallback((model: EngineModelId) => {
-    onGlmModelChange?.(tabId, model);
-  }, [tabId, onGlmModelChange]);
-
-  const handleArkModelChange = useCallback((model: EngineModelId) => {
-    onArkModelChange?.(tabId, model);
-  }, [tabId, onArkModelChange]);
+  const handleEngineModelChange = useCallback((engine: ApiKeyEngine, model: EngineModelId) => {
+    onEngineModelChange?.(tabId, engine, model);
+  }, [tabId, onEngineModelChange]);
 
   const handleClaudeModelChange = useCallback((model: ClaudeModelId) => {
     onClaudeModelChange?.(tabId, model);
@@ -166,14 +149,8 @@ export function ChatPanel({ tabId, cwd, sessionId, engine, onEngineChange, ollam
       onEngineChange={handleEngineChange}
       ollamaModel={ollamaModel}
       onOllamaModelChange={handleOllamaModelChange}
-      deepseekModel={deepseekModel}
-      onDeepseekModelChange={handleDeepseekModelChange}
-      kimiModel={kimiModel}
-      onKimiModelChange={handleKimiModelChange}
-      glmModel={glmModel}
-      arkModel={arkModel}
-      onGlmModelChange={handleGlmModelChange}
-      onArkModelChange={handleArkModelChange}
+      engineModels={engineModels}
+      onEngineModelChange={handleEngineModelChange}
       claudeModel={claudeModel}
       onClaudeModelChange={handleClaudeModelChange}
       claudeEffort={claudeEffort}

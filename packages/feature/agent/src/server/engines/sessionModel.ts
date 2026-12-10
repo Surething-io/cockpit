@@ -22,17 +22,16 @@
  */
 import { open } from 'node:fs/promises';
 import { getSessionFilePath, mutateJsonFile, readJsonFile } from '@cockpit/shared-utils';
+import { API_KEY_ENGINES, engineModelMapKey } from '@cockpit/shared-utils/piEngines';
 
 /**
- * Engine id → its map key in session.json. Keep in sync with the ProjectState interface in
- * src/app/api/project-state/route.ts, which is the same file's other writer.
+ * Engine id → its map key in session.json. The API-key engines' keys come from the engine
+ * registry (piEngines), which src/app/api/project-state/route.ts — the file's other
+ * writer — derives from too.
  */
 const MODEL_MAP_KEY: Record<string, string> = {
   ollama: 'ollamaModels',
-  deepseek: 'deepseekModels',
-  kimi: 'kimiModels',
-  glm: 'glmModels',
-  ark: 'arkModels',
+  ...Object.fromEntries(API_KEY_ENGINES.map((engine) => [engine, engineModelMapKey(engine)])),
   claude: 'claudeModels',
   codex: 'codexModels',
 };

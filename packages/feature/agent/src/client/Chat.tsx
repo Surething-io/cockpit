@@ -52,6 +52,8 @@ import { DeepseekBalanceButton } from './DeepseekBalanceButton';
 import { EngineQuotaButton } from './EngineQuotaButton';
 import { COLUMN_HEADER_ROW } from './columnHeaderRow';
 import type { ApiKeyEngine, UserMessageIndexEntry } from './effect/agentClient';
+import { API_KEY_ENGINE_UI, isApiKeyEngine, type EngineModels } from './apiKeyEngines';
+import { isQuotaEngine } from './EngineQuotaButton';
 import { CommentsListModal, useHasComments } from '@cockpit/feature-comments';
 import { stripDecisionContext } from '../shared/decisionContext';
 import { humanUserText } from '../shared/commandPrompt';
@@ -75,14 +77,9 @@ interface ChatProps {
   onEngineChange?: (engine: ChatEngine) => void;
   ollamaModel?: string;
   onOllamaModelChange?: (model: string) => void;
-  deepseekModel?: EngineModelId;
-  onDeepseekModelChange?: (model: EngineModelId) => void;
-  kimiModel?: EngineModelId;
-  onKimiModelChange?: (model: EngineModelId) => void;
-  glmModel?: EngineModelId;
-  onGlmModelChange?: (model: EngineModelId) => void;
-  arkModel?: EngineModelId;
-  onArkModelChange?: (model: EngineModelId) => void;
+  /** The tab's model per API-key engine (see apiKeyEngines). */
+  engineModels?: EngineModels;
+  onEngineModelChange?: (engine: ApiKeyEngine, model: EngineModelId) => void;
   claudeModel?: ClaudeModelId;
   onClaudeModelChange?: (model: ClaudeModelId) => void;
   claudeEffort?: ClaudeEffort;
@@ -180,7 +177,7 @@ const ENGINE_OPTIONS_ROW = `${COLUMN_HEADER_ROW.replace(' border-b border-border
 const OLLAMA_OPTIONS_ROW = `${ENGINE_OPTIONS_ROW} @max-[420px]/chat:h-auto @max-[420px]/chat:min-h-9 @max-[420px]/chat:flex-wrap @max-[420px]/chat:gap-y-0.5 @max-[420px]/chat:pb-1
   @max-[260px]/chat:pt-7 @max-[260px]/chat:pr-3 @max-[260px]/chat:[&>label>span:last-child]:sr-only [&_button]:min-w-0 [&>div]:max-w-full`;
 
-export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, onEngineChange, ollamaModel, onOllamaModelChange, deepseekModel, onDeepseekModelChange, kimiModel, onKimiModelChange, glmModel, onGlmModelChange, arkModel, onArkModelChange, claudeModel, onClaudeModelChange, claudeEffort, onClaudeEffortChange, claudeFastMode, onClaudeFastModeChange, claudeThinking, onClaudeThinkingChange, codexModel, onCodexModelChange, codexReasoningEffort, onCodexReasoningEffortChange, grokModel, onGrokModelChange, grokReasoningEffort, onGrokReasoningEffortChange, planMode: planModeProp, onPlanModeChange, noHistory: noHistoryProp, onNoHistoryChange, hideHeader, hideSidebar, isActive = true, isVisible = isActive, isFocused = isActive, peerTabId, peerSide, refreshSignal, onLoadingChange, onDraftPresenceChange, onSessionIdChange, onTitleChange, onBotChange, onShowGitStatus, onOpenNote, onOpenSession, onContentSearch, onShowFileDiff, onOpenFileLink, onOpenSessionBrowser, onOpenSettings }: ChatProps) {
+export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, onEngineChange, ollamaModel, onOllamaModelChange, engineModels, onEngineModelChange, claudeModel, onClaudeModelChange, claudeEffort, onClaudeEffortChange, claudeFastMode, onClaudeFastModeChange, claudeThinking, onClaudeThinkingChange, codexModel, onCodexModelChange, codexReasoningEffort, onCodexReasoningEffortChange, grokModel, onGrokModelChange, grokReasoningEffort, onGrokReasoningEffortChange, planMode: planModeProp, onPlanModeChange, noHistory: noHistoryProp, onNoHistoryChange, hideHeader, hideSidebar, isActive = true, isVisible = isActive, isFocused = isActive, peerTabId, peerSide, refreshSignal, onLoadingChange, onDraftPresenceChange, onSessionIdChange, onTitleChange, onBotChange, onShowGitStatus, onOpenNote, onOpenSession, onContentSearch, onShowFileDiff, onOpenFileLink, onOpenSessionBrowser, onOpenSettings }: ChatProps) {
   const { t } = useTranslation();
   const composerSlot = useComposerSlot();
   // Owned here, not in ChatInput: the composer is portalled when this pane is
@@ -302,20 +299,13 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
   const effectiveCodexReasoningEffort = resolveCodexReasoningEffortForModel(effectiveCodexModel, codexReasoningEffort);
   // Engines configured by API key rather than by a local CLI login. They share one UI: a
   // key+model picker and a consumption readout, and one Pi runtime.
-  const apiKeyEngine: ApiKeyEngine | null =
-    engine === 'deepseek' || engine === 'kimi' || engine === 'glm' || engine === 'ark' ? engine : null;
-  const engineModel =
-    apiKeyEngine === 'kimi' ? kimiModel : apiKeyEngine === 'glm' ? glmModel : apiKeyEngine === 'ark' ? arkModel : deepseekModel;
+  const apiKeyEngine: ApiKeyEngine | null = isApiKeyEngine(engine) ? engine : null;
+  const engineModel = apiKeyEngine ? engineModels?.[apiKeyEngine] : undefined;
   const liveSessionId = loadedSessionId || sessionId;
   const piThinking = usePiThinking(engine, engine === 'ollama' ? ollamaModel : engineModel, initialCwd, liveSessionId, engineHasKey);
-  const onEngineModelChange =
-    apiKeyEngine === 'kimi'
-      ? onKimiModelChange
-      : apiKeyEngine === 'glm'
-        ? onGlmModelChange
-        : apiKeyEngine === 'ark'
-          ? onArkModelChange
-          : onDeepseekModelChange;
+  const onApiKeyModelChange = useCallback((model: EngineModelId) => {
+    if (apiKeyEngine) onEngineModelChange?.(apiKeyEngine, model);
+  }, [apiKeyEngine, onEngineModelChange]);
   // Pi filters prior model context through its context extension. Claude and Codex
   // retain their native transcript/rollout stashing for independent tasks.
   const supportsNoHistory =
@@ -329,14 +319,15 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
   useEffect(() => {
     if (loadedEngine && engineProp !== loadedEngine) onEngineChange?.(loadedEngine);
   }, [engineProp, loadedEngine, onEngineChange]);
-  const restorePiModelRef = useRef({ ollama: onOllamaModelChange, deepseek: onDeepseekModelChange, kimi: onKimiModelChange, glm: onGlmModelChange, ark: onArkModelChange });
-  restorePiModelRef.current = { ollama: onOllamaModelChange, deepseek: onDeepseekModelChange, kimi: onKimiModelChange, glm: onGlmModelChange, ark: onArkModelChange };
+  const restorePiModelRef = useRef({ ollama: onOllamaModelChange, apiKey: onEngineModelChange });
+  restorePiModelRef.current = { ollama: onOllamaModelChange, apiKey: onEngineModelChange };
   // Reopening and reconciliation restore Pi's native selection into the picker.
   // A user's pending picker change remains local until the next run is saved.
   useEffect(() => {
     if (!loadedModel || !loadedEngine) return;
     const restore = restorePiModelRef.current;
-    if (loadedEngine in restore) restore[loadedEngine as keyof typeof restore]?.(loadedModel);
+    if (loadedEngine === 'ollama') restore.ollama?.(loadedModel);
+    else if (isApiKeyEngine(loadedEngine)) restore.apiKey?.(loadedEngine, loadedModel);
   }, [loadedSessionId, loadedModel, loadedEngine]);
   // Stream hook
   const {
@@ -922,7 +913,7 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
               <EngineConfigPicker
                 engine={apiKeyEngine}
                 currentModel={engineModel}
-                onModelChange={onEngineModelChange}
+                onModelChange={onApiKeyModelChange}
                 onHasKeyChange={setEngineHasKey}
               />
             )}
@@ -931,11 +922,11 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
             {/* Belongs to the key, not to the turn — pushed right so it reads as status
                 rather than as one more control in the sequence. */}
             <div className="ml-auto pl-2">
-              {/* Ark's Coding Plan exposes no quota API, so it shows none. */}
-              {apiKeyEngine === 'deepseek'
+              {API_KEY_ENGINE_UI[apiKeyEngine].allowance === 'balance'
                 ? <DeepseekBalanceButton hasKey={engineHasKey} />
-                : apiKeyEngine === 'ark' ? null
-                : <EngineQuotaButton engine={apiKeyEngine} hasKey={engineHasKey} />}
+                : API_KEY_ENGINE_UI[apiKeyEngine].allowance === 'quota' && isQuotaEngine(apiKeyEngine)
+                  ? <EngineQuotaButton engine={apiKeyEngine} hasKey={engineHasKey} />
+                  : null}
             </div>
           </div>
         )}

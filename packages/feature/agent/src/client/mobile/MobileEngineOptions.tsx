@@ -10,6 +10,7 @@ import { PiThinkingPicker } from '../PiThinkingPicker';
 import type { OllamaRunContext, PiThinkingLevel, PiThinkingOptions } from '../../shared/piThinking';
 import type { ChatEngine, ClaudeEffort, CodexReasoningEffort, EngineModelId } from '../types';
 import type { MobileRunConfig } from './mobileRunConfig';
+import { isApiKeyEngine } from '../apiKeyEngines';
 
 /**
  * The mobile counterpart of Chat.tsx's engine options row: the same pickers, laid out
@@ -36,7 +37,7 @@ interface MobileEngineOptionsProps {
 
 export function MobileEngineOptions({ engine, config, onChange, onHasKeyChange, piThinking }: MobileEngineOptionsProps) {
   const isClaude = !engine || engine === 'claude';
-  const apiKeyEngine = engine === 'deepseek' || engine === 'kimi' || engine === 'glm' || engine === 'ark' ? engine : null;
+  const apiKeyEngine = isApiKeyEngine(engine) ? engine : null;
 
   let body: ReactNode = null;
   if (isClaude || engine === 'codex') {
@@ -75,13 +76,12 @@ export function MobileEngineOptions({ engine, config, onChange, onHasKeyChange, 
       </>
     );
   } else if (apiKeyEngine) {
-    const field = apiKeyEngine === 'kimi' ? 'kimiModel' : apiKeyEngine === 'glm' ? 'glmModel' : apiKeyEngine === 'ark' ? 'arkModel' : 'deepseekModel';
     body = (
       <>
         <EngineConfigPicker
           engine={apiKeyEngine}
-          currentModel={config[field]}
-          onModelChange={(model: EngineModelId) => onChange({ [field]: model })}
+          currentModel={config.engineModels?.[apiKeyEngine]}
+          onModelChange={(model: EngineModelId) => onChange({ engineModels: { ...config.engineModels, [apiKeyEngine]: model } })}
           onHasKeyChange={onHasKeyChange}
         />
         <PiThinkingPicker {...piThinking} />

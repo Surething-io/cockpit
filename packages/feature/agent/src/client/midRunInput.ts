@@ -1,3 +1,5 @@
+import { isPiEngine } from '@cockpit/shared-utils/piEngines';
+
 /**
  * Engines whose live run takes further messages: the dispatcher injects them
  * into the running session (the claude CLI folds one in at the turn's next tool
@@ -13,9 +15,5 @@ export function engineAcceptsMidRunInput(engine: string | undefined): boolean {
     || engine === 'claude'
     || engine === 'codex'
     || engine === 'grok'
-    || engine === 'ollama'
-    || engine === 'deepseek'
-    || engine === 'kimi'
-    || engine === 'glm'
-    || engine === 'ark';
+    || isPiEngine(engine);
 }

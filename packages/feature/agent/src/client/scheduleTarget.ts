@@ -1,6 +1,7 @@
 import { browserUuid } from '@cockpit/shared-utils/browserUuid';
 import { DEFAULT_CLAUDE_MODEL, DEFAULT_CODEX_MODEL } from './AgentModelTraitsPicker';
-import type { ChatEngine, EngineModelId, ClaudeModelId, CodexModelId } from './types';
+import type { ChatEngine, ClaudeModelId, CodexModelId } from './types';
+import { isApiKeyEngine, type EngineModels } from './apiKeyEngines';
 
 /** The per-tab settings a scheduled task inherits — a subset of the tab record. */
 export interface ScheduleSource {
@@ -9,10 +10,7 @@ export interface ScheduleSource {
   sessionId?: string;
   engine?: ChatEngine;
   ollamaModel?: string;
-  kimiModel?: EngineModelId;
-  glmModel?: EngineModelId;
-  arkModel?: EngineModelId;
-  deepseekModel?: EngineModelId;
+  engineModels?: EngineModels;
   claudeModel?: ClaudeModelId;
   codexModel?: CodexModelId;
   grokModel?: string;
@@ -28,10 +26,7 @@ export function scheduleTarget(s: ScheduleSource) {
   const model =
     engine === 'grok' ? s.grokModel
     : engine === 'ollama' ? s.ollamaModel
-    : engine === 'kimi' ? s.kimiModel
-    : engine === 'glm' ? s.glmModel
-    : engine === 'ark' ? s.arkModel
-    : engine === 'deepseek' ? s.deepseekModel
+    : isApiKeyEngine(engine) ? s.engineModels?.[engine]
     : engine === 'codex' ? (s.codexModel ?? DEFAULT_CODEX_MODEL)
     : (s.claudeModel ?? DEFAULT_CLAUDE_MODEL);
   return {

@@ -4,7 +4,7 @@ import React, { useState, useRef, useEffect, useCallback, useLayoutEffect, useMe
 
 import { TabInfo } from './useTabState';
 import { SessionNumberChip, sessionNumberRing, sessionNumberWash, type SessionNumberStatus } from '@cockpit/shared-ui';
-import { SessionTitle, useSessionTitleOverrides, effectiveTitle, orderScheduledTasks, COLUMN_HEADER_ROW, EngineBadge, EngineIcon, ENGINE_IDS, ENGINE_LABELS, ScheduleTaskPopover, type EngineAccentId, type ScheduleTaskParams } from '@cockpit/feature-agent';
+import { SessionTitle, useSessionTitleOverrides, effectiveTitle, orderScheduledTasks, COLUMN_HEADER_ROW, EngineBadge, EngineIcon, ENGINE_IDS, ENGINE_LABELS, ScheduleTaskPopover, isApiKeyEngine, type ApiKeyEngine, type EngineAccentId, type ScheduleTaskParams } from '@cockpit/feature-agent';
 import { Portal, usePanelPortalTarget, useLocalFlag, usePageVisible } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
 import { AlarmClock, BrushCleaning, History, PanelLeftClose, PanelLeftOpen, Plus, Search, Star, X } from 'lucide-react';
@@ -53,7 +53,7 @@ function TabNumberIcon({ number, status, statusLabel, isActive, pinned, bot }: {
 // NewTabButton with engine picker popover
 // ============================================
 
-function NewTabButton({ onNewTab, onNewCodexTab, onNewGrokTab, onNewKimiTab, onNewGlmTab, onNewArkTab, onNewOllamaTab, onNewDeepseekTab }: { onNewTab: () => void; onNewCodexTab?: () => void; onNewGrokTab?: () => void; onNewKimiTab?: () => void; onNewGlmTab?: () => void; onNewArkTab?: () => void; onNewOllamaTab?: () => void; onNewDeepseekTab?: () => void }) {
+function NewTabButton({ onNewTab, onNewCodexTab, onNewGrokTab, onNewEngineTab, onNewOllamaTab }: { onNewTab: () => void; onNewCodexTab?: () => void; onNewGrokTab?: () => void; onNewEngineTab?: (engine: ApiKeyEngine) => void; onNewOllamaTab?: () => void }) {
   const [open, setOpen] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -111,11 +111,8 @@ function NewTabButton({ onNewTab, onNewCodexTab, onNewGrokTab, onNewKimiTab, onN
     setOpen(false);
     if (engine === 'codex') onNewCodexTab?.();
     else if (engine === 'grok') onNewGrokTab?.();
-    else if (engine === 'kimi') onNewKimiTab?.();
-    else if (engine === 'glm') onNewGlmTab?.();
-    else if (engine === 'ark') onNewArkTab?.();
+    else if (isApiKeyEngine(engine)) onNewEngineTab?.(engine);
     else if (engine === 'ollama') onNewOllamaTab?.();
-    else if (engine === 'deepseek') onNewDeepseekTab?.();
     else onNewTab();
   };
 
@@ -209,11 +206,9 @@ interface TabBarProps {
   onNewTab: () => void;
   onNewCodexTab?: () => void;
   onNewGrokTab?: () => void;
-  onNewKimiTab?: () => void;
-  onNewGlmTab?: () => void;
-  onNewArkTab?: () => void;
+  /** New tab on an API-key engine (deepseek, kimi, glm, ark). */
+  onNewEngineTab?: (engine: ApiKeyEngine) => void;
   onNewOllamaTab?: () => void;
-  onNewDeepseekTab?: () => void;
   /** Open the current project's session list. Only passed when a project
    *  (cwd) is open — when omitted, the entry button is not rendered. */
   onOpenProjectSessions?: () => void;
@@ -392,11 +387,8 @@ export function TabBar({
   onNewTab,
   onNewCodexTab,
   onNewGrokTab,
-  onNewKimiTab,
-  onNewGlmTab,
-  onNewArkTab,
+  onNewEngineTab,
   onNewOllamaTab,
-  onNewDeepseekTab,
   onOpenProjectSessions,
   onDragStart,
   onDragOver,
@@ -653,7 +645,7 @@ export function TabBar({
             and the new session appears where the button was. Clock, not a chat
             bubble — every row here is a conversation already. */}
         {!globalScope && <div className={`flex items-center justify-center gap-1 pt-1 ${collapsed ? 'flex-col' : ''}`}>
-          <NewTabButton onNewTab={onNewTab} onNewCodexTab={onNewCodexTab} onNewGrokTab={onNewGrokTab} onNewKimiTab={onNewKimiTab} onNewGlmTab={onNewGlmTab} onNewArkTab={onNewArkTab} onNewOllamaTab={onNewOllamaTab} onNewDeepseekTab={onNewDeepseekTab} />
+          <NewTabButton onNewTab={onNewTab} onNewCodexTab={onNewCodexTab} onNewGrokTab={onNewGrokTab} onNewEngineTab={onNewEngineTab} onNewOllamaTab={onNewOllamaTab} />
           {onOpenProjectSessions && (
             <button
               onClick={onOpenProjectSessions}

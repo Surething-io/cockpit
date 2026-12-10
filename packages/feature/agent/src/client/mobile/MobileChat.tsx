@@ -37,6 +37,7 @@ import {
   type MobileRunConfig,
 } from './mobileRunConfig';
 import type { ChatEngine, LiveOutputTokens, BackgroundTaskInfo } from '../types';
+import { isApiKeyEngine } from '../apiKeyEngines';
 
 // Mobile chat surface for /m. Reuses the proven streaming orchestration from
 // Chat.tsx (history + stream + live viewer) but with a touch-only shell: a back
@@ -175,8 +176,7 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
   const grokModel = config.grokModel ?? (loadedEngine === 'grok' ? loadedModel ?? undefined : undefined);
   // Sessions can have a native model before there is a saved picker entry.
   const ollamaModel = config.ollamaModel ?? (loadedEngine === 'ollama' ? loadedModel ?? undefined : undefined);
-  const engineModel =
-    engine === 'kimi' ? config.kimiModel : engine === 'glm' ? config.glmModel : engine === 'ark' ? config.arkModel : config.deepseekModel;
+  const engineModel = isApiKeyEngine(engine) ? config.engineModels?.[engine] : undefined;
   const piThinking = usePiThinking(engine, engine === 'ollama' ? ollamaModel : engineModel, cwd, liveSessionId, engineHasKey);
   const effectiveConfig = useMemo<MobileRunConfig>(() => ({
     ...config,

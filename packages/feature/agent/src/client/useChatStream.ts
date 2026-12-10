@@ -31,6 +31,7 @@ import { useLiveStream } from './useLiveStream';
 import i18n from '@cockpit/shared-i18n';
 import { useWebSocket, toast } from '@cockpit/shared-ui';
 import { browserUuid } from '@cockpit/shared-utils/browserUuid';
+import { isApiKeyEngine as isApiKeyEngineId, isPiEngine } from '@cockpit/shared-utils/piEngines';
 
 // Stable identity for "no background tasks" so clearing never churns the prop and defeats memo.
 // Exported so the viewer path (Chat/MobileChat, fed by useLiveStream) clears to the SAME
@@ -866,7 +867,7 @@ export function useChatStream(
 
       const isClaudeEngine = !engine || engine === 'claude';
       // API-key providers share the embedded Pi runtime.
-      const isApiKeyEngine = engine === 'deepseek' || engine === 'kimi' || engine === 'glm' || engine === 'ark';
+      const isApiKeyEngine = isApiKeyEngineId(engine);
       // Independent task: Pi filters prior context (ollama, deepseek,
       // kimi, glm, ark). Claude and Codex stash their vendor transcript/rollout for the turn.
       // Grok runs an isolated native branch and merges its new turn back afterwards.
@@ -974,7 +975,7 @@ export function useChatStream(
       const inputId = browserUuid();
       const startedAt = Date.now();
       const messageImages = images?.map((image) => ({ type: 'base64' as const, media_type: image.media_type, data: image.data }));
-      const isPiProvider = engine === 'ollama' || engine === 'deepseek' || engine === 'kimi' || engine === 'glm' || engine === 'ark';
+      const isPiProvider = isPiEngine(engine);
       await BrowserRuntime.runPromise(injectChatMessage(engine, {
         prompt: content,
         sessionId: targetSessionId,

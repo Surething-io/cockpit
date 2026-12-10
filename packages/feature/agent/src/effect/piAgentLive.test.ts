@@ -868,7 +868,7 @@ describe('embedded Pi runtime', () => {
   it('preserves known Kimi protocol metadata when registering the Cockpit endpoint', async () => {
     const run = context('kimi-catalog-session', 'check catalog configuration');
     run.ctx.params.model = 'k3';
-    await Effect.runPromise(runPiAgent(run.ctx, { engine: 'kimi', baseUrl, apiKey: 'test', temperature: null }));
+    await Effect.runPromise(runPiAgent(run.ctx, { engine: 'kimi', baseUrl, apiKey: 'test' }));
     // Kimi requires max_tokens; an unrecognized provider alias would send max_completion_tokens.
     expect(requests.at(-1)).toHaveProperty('max_tokens');
     expect(requests.at(-1)).not.toHaveProperty('max_completion_tokens');
@@ -878,7 +878,7 @@ describe('embedded Pi runtime', () => {
   it('omits previous context for independent tasks while retaining display history', async () => {
     const run = context('unused', 'independent task', 'switch-session');
     run.ctx.params.noHistory = true;
-    await Effect.runPromise(runPiAgent(run.ctx, { engine: 'kimi', baseUrl, apiKey: 'test', temperature: null }));
+    await Effect.runPromise(runPiAgent(run.ctx, { engine: 'kimi', baseUrl, apiKey: 'test' }));
     const sent = JSON.stringify(requests.at(-1)?.messages);
     expect(sent).toContain('independent task');
     expect(sent).not.toContain('first task');

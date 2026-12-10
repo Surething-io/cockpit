@@ -32,7 +32,7 @@ export const glmProvider: AnthropicCompatProvider = {
   },
   defaultModel: DEFAULT_MODEL,
   apiKey: glmApiKey,
-  // No builtinTemperature override: temperature 0 with tools is accepted here (verified),
+  // Sampling is per model (piModelCapabilities): temperature 0 with tools is accepted (verified),
   // unlike Kimi's thinking-only models.
 };
 

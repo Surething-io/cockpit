@@ -13,10 +13,7 @@ export const kimiProvider: AnthropicCompatProvider = {
   endpoints: { openAiBaseUrl: KIMI_OPENAI_BASE_URL },
   defaultModel: DEFAULT_MODEL,
   apiKey: kimiApiKey,
-  // Kimi's coding models are thinking-only and reject any temperature but 1 with
-  // `invalid temperature: only 1 is allowed for this model`, which fails the turn before a
-  // token streams. Omit the field and take the provider default.
-  builtinTemperature: null,
+  // Sampling is per model; Kimi's fixed contract lives in piModelCapabilities.
 };
 
 export const kimiSpec = makeAnthropicCompatSpec(kimiProvider);

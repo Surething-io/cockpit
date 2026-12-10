@@ -25,7 +25,6 @@ export interface PiAgentConfig {
   engine: PiEngine;
   baseUrl: string;
   apiKey: string;
-  temperature?: number | null;
   contextWindow?: number;
   outputBudget?: number;
   modelDefinitions?: Record<string, PiModelOverride>;

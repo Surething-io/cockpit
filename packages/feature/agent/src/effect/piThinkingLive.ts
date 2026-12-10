@@ -80,7 +80,7 @@ export const loadPiEngineConfig = (engine: PiEngine): Effect.Effect<PiAgentConfi
       : engine === 'ark' ? (await import('../server/engines/ark')).arkProvider : (await import('../server/engines/glm')).glmProvider;
     const apiKey = await provider.apiKey.read();
     if (!apiKey) throw new Error(`No API key configured for ${engine}`);
-    return { engine, baseUrl: (await readEngineEndpoints(provider)).openAiBaseUrl, apiKey, temperature: provider.builtinTemperature };
+    return { engine, baseUrl: (await readEngineEndpoints(provider)).openAiBaseUrl, apiKey };
   },
   catch: (cause) => new AgentError({ provider: engine, kind: 'protocol', cause }),
 });

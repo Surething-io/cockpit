@@ -22,9 +22,6 @@ export const arkProvider: AnthropicCompatProvider = {
   endpoints: { openAiBaseUrl: ARK_OPENAI_BASE_URL },
   defaultModel: DEFAULT_MODEL,
   apiKey: arkApiKey,
-  // A gateway for several vendors, each with its own sampling contract (Kimi accepts only
-  // temperature 1.0). Send none and let every model use its service default.
-  builtinTemperature: null,
 };
 
 export const arkSpec = makeAnthropicCompatSpec(arkProvider);

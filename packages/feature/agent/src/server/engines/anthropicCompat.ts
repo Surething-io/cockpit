@@ -58,8 +58,6 @@ export interface AnthropicCompatProvider {
   /** Fallback when a request carries no model and settings hold none. */
   defaultModel: string;
   apiKey: ApiKeyStore;
-  /** Sampling temperature; `null` omits the field. See PiAgentConfig. */
-  builtinTemperature?: number | null;
 }
 
 async function readSettings(): Promise<CockpitSettings> {
@@ -121,7 +119,6 @@ function buildConfig(
     engine: p.name,
     baseUrl: endpoints.openAiBaseUrl,
     apiKey,
-    ...(p.builtinTemperature !== undefined && { temperature: p.builtinTemperature }),
   };
 }
 

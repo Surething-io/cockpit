@@ -84,7 +84,6 @@ const resolveWithIntent = (runtime: ModelRuntime, config: PiAgentConfig, id: str
     if (explicit?.api && explicit.api !== 'openai-completions') throw error('managed models require api=openai-completions');
     if (explicit?.baseUrl && explicit.baseUrl.replace(/\/$/, '') !== config.baseUrl.replace(/\/$/, '')) throw error('model baseUrl must match the Cockpit engine endpoint');
     if (explicit && (!validLimit(explicit.contextWindow) || !validLimit(explicit.maxTokens) || (!Array.isArray(explicit.input) || !explicit.input.includes('text') || explicit.input.some((input) => !['text', 'image'].includes(input))) || typeof explicit.reasoning !== 'boolean')) throw error('explicit definition needs contextWindow, maxTokens, input and reasoning');
-    if (config.engine === 'kimi' && explicit?.samplingParams) throw error('Kimi sampling overrides are unsupported; the service requires its fixed sampling contract');
     const validateHeaders = (headers: Record<string, string> | undefined): void => {
       for (const [name, value] of Object.entries(headers ?? {})) {
         if (typeof value !== 'string' || value.startsWith('!') || value.includes('$')) throw error(`header ${name} must be literal; command and environment interpolation are unsupported in managed runs`);
@@ -97,7 +96,6 @@ const resolveWithIntent = (runtime: ModelRuntime, config: PiAgentConfig, id: str
     };
     validateHeaders(provider?.headers);
     validateHeaders(explicit?.headers);
-    if (config.temperature === null && explicit?.samplingParams) throw error('sampling overrides conflict with the engine sampling policy');
     const canonical = PI_MODEL_ALIASES[config.engine]?.[id] ?? id;
     // Ark serves other vendors' models under its own contract; Pi has no catalog for it.
     const catalog = { ollama: 'ollama', deepseek: 'deepseek', kimi: 'kimi-coding', glm: 'zai', ark: undefined }[config.engine];
@@ -184,6 +182,7 @@ const resolveWithIntent = (runtime: ModelRuntime, config: PiAgentConfig, id: str
         compat: caps?.compat ?? {}, thinkingLevelMap: explicit.thinkingLevelMap ?? caps?.thinkingLevelMap };
     }
     if (!caps) throw error('unknown model ID; no audited definition or native catalog entry');
+    if (caps.samplingFixed && explicit?.samplingParams) throw error('sampling overrides are unsupported; the service requires its fixed sampling contract');
     caps = { ...caps, compat: mergeCompat(mergeCompat(caps.compat, provider?.compat), explicit?.compat) };
     if (config.engine === 'kimi' && !explicit) {
       const metadata = await request(`${config.baseUrl.replace(/\/$/, '')}/models`);
@@ -206,10 +205,13 @@ const resolveWithIntent = (runtime: ModelRuntime, config: PiAgentConfig, id: str
       headers: explicit?.headers ?? native?.headers,
       promptCache: explicit?.promptCache ?? native?.promptCache,
       cost: explicit?.cost ?? native?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      // Ollama ships each model's sampling in its Modelfile; overriding it with greedy
-      // decoding sends thinking models (Qwen3, R1 distills) into endless repetition.
-      // An explicit definition's samplingParams still reach the request via `...explicit`.
-      ...(config.engine === 'kimi' || config.engine === 'ollama' || config.temperature === null ? {} : { samplingParams: { temperature: config.temperature ?? 0, ...explicit?.samplingParams } }),
+      // Sampling follows the model's contract (caps.temperature); without one the model runs
+      // at its service default. That default matters: Ollama ships each model's sampling in
+      // its Modelfile, and greedy decoding sends thinking models into endless repetition.
+      // An explicit definition's samplingParams still win.
+      ...(caps.temperature !== undefined || explicit?.samplingParams
+        ? { samplingParams: { ...(caps.temperature !== undefined && { temperature: caps.temperature }), ...explicit?.samplingParams } }
+        : {}),
     };
     return { definition, capabilities: caps, providerHeaders: provider?.headers };
   }, catch: (cause) => new AgentError({ provider: config.engine, kind: 'protocol', cause }),

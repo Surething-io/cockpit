@@ -21,8 +21,6 @@ describe('resolveEndpoints (multi-region providers)', () => {
   it('ark: draws on the Coding Plan path, never the pay-as-you-go /api/v3', () => {
     expect(ark.endpoints.openAiBaseUrl).toBe('https://ark.cn-beijing.volces.com/api/coding/v3');
     expect(ark.defaultModel).toBe('deepseek-v4-pro');
-    // A gateway for several vendors' sampling contracts (Kimi accepts only 1.0): send none.
-    expect(ark.builtinTemperature).toBeNull();
   });
 
   it('glm: English UI defaults to the international host, everything else to mainland', () => {

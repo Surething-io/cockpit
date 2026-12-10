@@ -20,6 +20,14 @@ export interface PiModelCapabilities {
   thinkingBoolean?: boolean;
   compat: Compat;
   thinkingLevelMap?: PiChatDefinition['thinkingLevelMap'];
+  /**
+   * The temperature Cockpit sends, when the service contract calls for one. Absent means
+   * none is sent and the model runs at its service default; sampling belongs to each
+   * model's contract, not to the engine that reaches it.
+   */
+  temperature?: number;
+  /** The service accepts only its own sampling; explicit overrides are rejected. */
+  samplingFixed?: true;
   source: string;
   verifiedAt: string;
 }
@@ -29,7 +37,7 @@ const common: Compat = { supportsStore: false, supportsDeveloperRole: false, max
 const effort: PiChatDefinition['thinkingLevelMap'] = { off: null, minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: 'max' };
 const deepseek = (vision: boolean): PiModelCapabilities => ({
   contextWindow: 1000000, maxOutputTokens: 384000, input: vision ? ['text', 'image'] : ['text'], tools: true,
-  thinking: 'optional', defaultThinking: 'high', verifiedAt,
+  thinking: 'optional', defaultThinking: 'high', verifiedAt, temperature: 0,
   source: 'https://api-docs.deepseek.com/quick_start/pricing/',
   compat: { ...common, thinkingFormat: 'deepseek', requiresReasoningContentOnAssistantMessages: true, supportsStrictMode: true },
   thinkingLevelMap: { minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: 'max' },
@@ -37,6 +45,9 @@ const deepseek = (vision: boolean): PiModelCapabilities => ({
 const kimi = (contextWindow: number, highspeed = false, contextCeiling = contextWindow): PiModelCapabilities => ({
   contextWindow, contextCeiling, maxOutputTokens: null, input: ['text', 'image'], tools: true,
   thinking: 'required', defaultThinking: 'high', verifiedAt,
+  // Thinking-only models reject any temperature but 1 (`invalid temperature: only 1 is
+  // allowed for this model`), failing the turn before a token streams.
+  samplingFixed: true,
   // Coding Plan does not publish an independent output maximum here. The explicit
   // request budget above is policy, not a claim about the model's maximum output.
   source: 'https://www.kimi.com/code/docs/kimi-code/models.html',
@@ -46,7 +57,8 @@ const kimi = (contextWindow: number, highspeed = false, contextCeiling = context
 });
 const glm = (contextWindow: number, output: number, version: string, required = false, vision = false): PiModelCapabilities => ({
   contextWindow, maxOutputTokens: output, input: vision ? ['text', 'image'] : ['text'], tools: true,
-  thinking: required ? 'required' : 'optional', defaultThinking: 'high', verifiedAt,
+  // Temperature 0 with tools is accepted (verified).
+  thinking: required ? 'required' : 'optional', defaultThinking: 'high', verifiedAt, temperature: 0,
   source: `https://docs.z.ai/guides/${vision ? 'vlm' : 'llm'}/${version}`,
   compat: { ...common, thinkingFormat: 'zai', supportsReasoningEffort: required || version === 'glm-5.2', supportsStrictMode: true, zaiToolStream: true },
   thinkingLevelMap: required ? effort : version === 'glm-5.2'
@@ -57,7 +69,8 @@ const glm = (contextWindow: number, output: number, version: string, required = 
  * Ark Coding Plan: limits and input modalities from the plan's model table. The plan
  * does not name its thinking switch; Ark's chat API takes `thinking.type`
  * (enabled/disabled), which is the 'zai' format. Reasoning is replayed on assistant
- * messages because DeepSeek and Kimi require it in tool loops and others ignore it.
+ * messages because DeepSeek and Kimi require it in tool loops and others ignore it. No
+ * temperature: the gateway serves several vendors, and Kimi accepts only its own.
  */
 const ark = (contextWindow: number, output: number, vision: boolean): PiModelCapabilities => ({
   contextWindow, maxOutputTokens: output, input: vision ? ['text', 'image'] : ['text'], tools: true,

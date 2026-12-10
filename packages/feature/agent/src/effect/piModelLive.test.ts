@@ -146,6 +146,18 @@ it('leaves Ollama sampling to the deployed Modelfile unless the model definition
   expect(explicit.definition.samplingParams).toEqual({ temperature: 0.6 });
   expect((await resolveModel('deepseek', 'deepseek-flash')).definition.samplingParams).toEqual({ temperature: 0 });
 });
+it('takes sampling from each model contract, not from the engine', async () => {
+  expect((await resolveModel('glm', 'glm-5.3')).definition.samplingParams).toEqual({ temperature: 0 });
+  // Kimi accepts only its own sampling, wherever it is reached: no field, and no overrides.
+  expect((await resolveModel('kimi', 'k3')).definition).not.toHaveProperty('samplingParams');
+  await expect(resolveModel('kimi', 'k3', { modelDefinitions: {
+    k3: { id: 'k3', contextWindow: 262144, maxTokens: 8192, reasoning: true, input: ['text'], samplingParams: { temperature: 0.5 } },
+  } })).rejects.toThrow('fixed sampling contract');
+  // A gateway serving several vendors sends none for any of them.
+  for (const id of ['deepseek-v4-pro', 'kimi-k3.1-pro', 'glm-5.3']) {
+    expect((await resolveModel('ark', id)).definition).not.toHaveProperty('samplingParams');
+  }
+});
 it('uses the served context before a larger configured limit or a runner loaded with another override', async () => {
   const count = calls.length;
   const result = await resolveModel('ollama', 'modern', { modelDefinitions: {

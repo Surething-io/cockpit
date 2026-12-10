@@ -91,6 +91,9 @@ export const GLM_CREDENTIALS_FILE = join(GLM_DIR, 'credentials.json');
 // (engines/ark.ts) is what makes a call draw on the plan instead of pay-as-you-go.
 export const ARK_DIR = join(COCKPIT_DIR, 'ark');
 export const ARK_CREDENTIALS_FILE = join(ARK_DIR, 'credentials.json');
+// Alibaba Cloud Bailian (百炼) Token Plan. Its sk-sp- key belongs to the plan's own endpoint.
+export const BAILIAN_DIR = join(COCKPIT_DIR, 'bailian');
+export const BAILIAN_CREDENTIALS_FILE = join(BAILIAN_DIR, 'credentials.json');
 // Ollama connection config (baseUrl + apiKey) lives in its own file, NOT in
 // settings.json — the apiKey must never be returned by GET /api/settings (which
 // ships to the browser). baseUrl and apiKey are kept together because a given
@@ -110,6 +113,7 @@ export const SECRET_FILES: readonly string[] = [
   KIMI_CREDENTIALS_FILE,
   GLM_CREDENTIALS_FILE,
   ARK_CREDENTIALS_FILE,
+  BAILIAN_CREDENTIALS_FILE,
   OLLAMA_CONFIG_FILE,
   PUSH_VAPID_FILE,
   REMOTE_ACCESS_CREDENTIALS_FILE,

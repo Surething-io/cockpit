@@ -10,6 +10,7 @@ import {
   DEEPSEEK_CREDENTIALS_FILE,
   GLM_CREDENTIALS_FILE,
   ARK_CREDENTIALS_FILE,
+  BAILIAN_CREDENTIALS_FILE,
   KIMI_CREDENTIALS_FILE,
   readJsonFile,
   writeJsonFile,
@@ -46,8 +47,13 @@ export const deepseekApiKey = createApiKeyStore(DEEPSEEK_CREDENTIALS_FILE);
 export const kimiApiKey = createApiKeyStore(KIMI_CREDENTIALS_FILE);
 export const glmApiKey = createApiKeyStore(GLM_CREDENTIALS_FILE);
 export const arkApiKey = createApiKeyStore(ARK_CREDENTIALS_FILE);
+export const bailianApiKey = createApiKeyStore(BAILIAN_CREDENTIALS_FILE);
 
-/** Mask all but the last 4 chars, e.g. sk-1234abcd → sk-•••••bcd */
+/**
+ * Mask all but the first 3 and last 4 chars, e.g. sk-1234abcd → sk-••••abcd. The run of
+ * dots is capped: it reveals nothing about the key, and a 100-char key (Bailian's sk-sp-…)
+ * would otherwise stretch the content-sized key field across the screen.
+ */
 export function maskApiKey(key: string): string {
   if (!key) return '';
   if (key.length <= 8) return key.replace(/./g, '•');

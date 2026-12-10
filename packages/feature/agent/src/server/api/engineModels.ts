@@ -16,6 +16,8 @@ import { handler, ok } from '@cockpit/effect-runtime/server';
 import { AgentError } from '@cockpit/effect-core';
 import type { ApiKeyStore } from '../engines/credentials';
 import { agentErrorKind, getJsonWithKey } from './engineHttp';
+import { PI_MODEL_CAPABILITIES } from '../engines/shared/piModelCapabilities';
+import type { ApiKeyEngine } from '@cockpit/shared-utils/piEngines';
 
 export interface EngineModelInfo {
   id: string;
@@ -76,4 +78,18 @@ export function makeModelsRoute(opts: {
       return ok({ models });
     })
   );
+}
+
+/**
+ * GET handler for a plan that documents no /models listing (Ark, Bailian): the list is the
+ * audited capability table, since a model outside it could not run anyway — its limits
+ * would be unknown.
+ */
+export function makeTableModelsRoute(engine: ApiKeyEngine, hiddenModelIds: readonly string[] = []) {
+  const hidden = new Set(hiddenModelIds);
+  return handler(() => Effect.succeed(ok({
+    models: Object.entries(PI_MODEL_CAPABILITIES[engine] ?? {})
+      .filter(([id]) => !hidden.has(id))
+      .map(([id, caps]): EngineModelInfo => ({ id, contextTokens: caps.contextWindow })),
+  })));
 }

@@ -5,6 +5,7 @@ import { ollamaSpec } from './ollama';
 import { kimiSpec } from './kimi';
 import { glmSpec } from './glm';
 import { arkSpec } from './ark';
+import { bailianSpec } from './bailian';
 import { grokSpec } from './grok';
 import { codexSpec } from './codex';
 
@@ -17,6 +18,7 @@ const SPECS: Record<string, EngineSpec> = {
   kimi: kimiSpec,
   glm: glmSpec,
   ark: arkSpec,
+  bailian: bailianSpec,
   codex: codexSpec,
   grok: grokSpec,
 };

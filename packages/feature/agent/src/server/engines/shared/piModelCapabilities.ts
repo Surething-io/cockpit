@@ -83,6 +83,24 @@ const ark = (contextWindow: number, output: number, vision: boolean, thinkingReq
 // The table writes sizes as "1024K"; read decimally (1024K = 1,024,000), the smaller
 // reading, so compaction starts before the real window and never after it.
 const K = 1000;
+/**
+ * Bailian Token Plan (personal edition). Limits and modalities follow the pi-ai
+ * `qwen-token-plan-cn` catalog and, for qwen4-max, the official model page. Thinking comes
+ * from a live probe of every model (2026-12-10), which overrules the catalog: `enable_thinking`
+ * ('qwen' format) switches it, only GLM 5.3/5.4 refuse it off, and each model's accepted
+ * reasoning_effort values are listed below (others answer 400). Reasoning need not be
+ * replayed in tool rounds, and strict tool schemas are accepted. No temperature: the
+ * gateway serves several vendors' sampling contracts.
+ */
+type Levels = NonNullable<PiChatDefinition['thinkingLevelMap']>;
+const levels = (...on: PiThinkingLevel[]): Levels => Object.fromEntries(
+  (['minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const).map((level) => [level, on.includes(level) ? level : null]));
+const bailian = (contextWindow: number, output: number, vision: boolean, map: Levels, defaultThinking: PiThinkingLevel = 'high', thinkingRequired = false, source = 'https://help.aliyun.com/zh/model-studio/token-plan-personal-overview'): PiModelCapabilities => ({
+  contextWindow, maxOutputTokens: output, input: vision ? ['text', 'image'] : ['text'], tools: true,
+  thinking: thinkingRequired ? 'required' : 'optional', defaultThinking, verifiedAt: '2026-12-10', source,
+  compat: { ...common, thinkingFormat: 'qwen', supportsStrictMode: true, supportsReasoningEffort: true },
+  thinkingLevelMap: thinkingRequired ? { off: null, ...map } : map,
+});
 /** Kimi's 256K entry is the documented lower-tier entitlement, enlarged only by live service metadata or an explicit override. */
 export const PI_MODEL_CAPABILITIES: Partial<Record<PiEngine, Readonly<Record<string, PiModelCapabilities>>>> = {
   deepseek: { 'deepseek-flash': deepseek(true), 'deepseek-v4-pro': deepseek(false) },
@@ -98,6 +116,27 @@ export const PI_MODEL_CAPABILITIES: Partial<Record<PiEngine, Readonly<Record<str
     // FlashX shares the documented Flash architecture/capabilities; output ceiling
     // remains unknown until its service contract publishes it (no inferred limit).
     'glm-5.3-flashx': { ...glm(1000000, 131072, 'glm-5.3-flash', true, true), maxOutputTokens: null },
+  },
+  bailian: {
+    // Official page: 1M window, 131072 output (262144 while thinking); medium reads as high, max as xhigh.
+    'qwen4-max': bailian(1000000, 131072, true, levels('low', 'high', 'xhigh'), 'high', false, 'https://help.aliyun.com/zh/model-studio/qwen4-max'),
+    'qwen3.8-max': bailian(1000000, 131072, true, levels('low', 'medium', 'xhigh'), 'medium'),
+    'qwen3.8-flash': bailian(1000000, 131072, true, levels('low', 'medium', 'xhigh'), 'medium'),
+    // These refuse `max` (400) but take low…xhigh.
+    'qwen3.7-max': bailian(1000000, 131072, false, levels('low', 'medium', 'high', 'xhigh')),
+    'qwen3.7-plus': bailian(1000000, 65536, true, levels('low', 'medium', 'high', 'xhigh')),
+    'qwen3.6-flash': bailian(1000000, 65536, true, levels('low', 'medium', 'high', 'xhigh')),
+    'deepseek-v4.1-flash': bailian(1000000, 384000, true, levels('low', 'high', 'max')),
+    'deepseek-v4.1-flash-1017': bailian(1000000, 384000, true, levels('low', 'high', 'max')),
+    'deepseek-v4-pro': bailian(1000000, 384000, false, levels('high', 'max')),
+    'deepseek-v4-pro-0813': bailian(1000000, 384000, false, levels('high', 'max')),
+    'deepseek-v4-flash-0731': bailian(1000000, 384000, false, levels('high', 'max')),
+    // GLM 5.3/5.4 refuse thinking off, and medium/xhigh (400).
+    'glm-5.3': bailian(1000000, 131072, false, levels('low', 'high', 'max'), 'high', true),
+    // Not in the catalog; the plan lists it with vision. Limits taken from glm-5.3 on the same
+    // plan, the conservative reading (Ark documents 1024K for it).
+    'glm-5.4': bailian(1000000, 131072, true, levels('low', 'high', 'max'), 'high', true),
+    'glm-5.2': bailian(1000000, 131072, false, levels('high', 'max')),
   },
   ark: {
     'deepseek-v4-pro': ark(1024 * K, 384 * K, false), 'deepseek-v4-flash': ark(1024 * K, 384 * K, false),

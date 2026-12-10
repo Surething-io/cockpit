@@ -56,7 +56,7 @@ export class FSError extends Data.TaggedError("FSError")<{
   readonly cause: unknown
 }> {}
 
-export type AgentProvider = "claude" | "codex" | "ollama" | "kimi" | "deepseek" | "glm" | "ark" | "grok"
+export type AgentProvider = "claude" | "codex" | "ollama" | "kimi" | "deepseek" | "glm" | "ark" | "bailian" | "grok"
 
 export type AgentErrorKind =
   | "auth"

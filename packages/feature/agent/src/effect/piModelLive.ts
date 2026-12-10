@@ -97,8 +97,9 @@ const resolveWithIntent = (runtime: ModelRuntime, config: PiAgentConfig, id: str
     validateHeaders(provider?.headers);
     validateHeaders(explicit?.headers);
     const canonical = PI_MODEL_ALIASES[config.engine]?.[id] ?? id;
-    // Ark serves other vendors' models under its own contract; Pi has no catalog for it.
-    const catalog = { ollama: 'ollama', deepseek: 'deepseek', kimi: 'kimi-coding', glm: 'zai', ark: undefined }[config.engine];
+    // Ark and Bailian are gateways serving other vendors' models under their own contracts,
+    // which the capability table carries; no native catalog stands in for them.
+    const catalog = { ollama: 'ollama', deepseek: 'deepseek', kimi: 'kimi-coding', glm: 'zai', ark: undefined, bailian: undefined }[config.engine];
     const native = catalog ? runtime.getModel(catalog, canonical) : undefined;
     let caps = PI_MODEL_CAPABILITIES[config.engine]?.[canonical];
     const requestHeaders = { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json', ...provider?.headers, ...explicit?.headers };

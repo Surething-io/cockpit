@@ -61,15 +61,12 @@ const providerEnvFor = (
         baseUrl: "https://open.bigmodel.cn/api/anthropic",
         apiKey: apiKeyOverride,
       }
-    case "ark":
-      // The Coding Plan's Anthropic-compatible host; the general Ark host bills separately.
-      return {
-        baseUrl: "https://ark.cn-beijing.volces.com/api/coding",
-        apiKey: apiKeyOverride,
-      }
     case "grok":
     case "ollama":
-      // Ollama uses its own adapter; this function should not be reached for ollama.
+    case "ark":
+    case "bailian":
+      // Ollama uses its own adapter, and Grok, Ark and Bailian are refused before the SDK
+      // path (agentLive); this function is not reached for them.
       return {}
   }
 }

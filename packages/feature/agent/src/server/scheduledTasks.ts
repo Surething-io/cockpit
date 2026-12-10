@@ -334,7 +334,7 @@ export const sendChatMessageEff = (task: ScheduledTask): Effect.Effect<boolean, 
   Effect.gen(function* () {
     const engine = task.engine ?? 'claude';
 
-    if (!['claude', 'ollama', 'codex', 'kimi', 'deepseek', 'glm', 'ark', 'grok'].includes(engine)) {
+    if (!['claude', 'ollama', 'codex', 'kimi', 'deepseek', 'glm', 'ark', 'bailian', 'grok'].includes(engine)) {
       return yield* Effect.fail(
         new AgentError({
           provider: 'claude',

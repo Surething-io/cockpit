@@ -95,7 +95,7 @@ it('uses audited DeepSeek aliases without changing the wire ID, and separates li
   expect(model.definition.compat).toMatchObject({ maxTokensField: 'max_tokens', requiresReasoningContentOnAssistantMessages: true });
 });
 it('resolves every audited cloud model, including required thinking and service entitlements', async () => {
-  for (const engine of ['deepseek', 'kimi', 'glm', 'ark'] as const) {
+  for (const engine of ['deepseek', 'kimi', 'glm', 'ark', 'bailian'] as const) {
     for (const id of Object.keys(PI_MODEL_CAPABILITIES[engine]!)) {
       const model = await resolveModel(engine, id);
       expect(model.definition.contextWindow).toBeGreaterThan(32768);
@@ -122,6 +122,20 @@ it('resolves Ark Coding Plan models from its own table, with no native catalog b
   expect((await resolveModel('ark', 'glm-latest')).definition).toMatchObject({ id: 'glm-latest', contextWindow: 1024000 });
   expect((await resolveModel('ark', 'doubao-seed-2.0-mini')).definition.contextWindow).toBe(256000);
   await expect(resolveModel('ark', 'ark-code-latest')).rejects.toThrow('Model capabilities unavailable');
+});
+it('resolves Bailian Token Plan models with the qwen thinking switch and their effort levels', async () => {
+  const max = await resolveModel('bailian', 'qwen4-max');
+  expect(max.definition).toMatchObject({ id: 'qwen4-max', contextWindow: 1000000, input: ['text', 'image'] });
+  expect(max.definition.compat).toMatchObject({ thinkingFormat: 'qwen', supportsReasoningEffort: true });
+  expect(max.capabilities).toMatchObject({ thinking: 'optional', defaultThinking: 'high' });
+  expect(max.definition).not.toHaveProperty('samplingParams');
+  // From the live probe: thinking can be switched off except on GLM 5.3/5.4, and qwen3.7
+  // takes effort levels the catalog does not list (but refuses max).
+  expect((await resolveModel('bailian', 'qwen3.8-max')).capabilities).toMatchObject({ thinking: 'optional', defaultThinking: 'medium' });
+  expect((await resolveModel('bailian', 'glm-5.4')).capabilities).toMatchObject({ thinking: 'required' });
+  const plus = (await resolveModel('bailian', 'qwen3.7-plus')).capabilities.thinkingLevelMap;
+  expect(plus).toMatchObject({ low: 'low', xhigh: 'xhigh', max: null });
+  await expect(resolveModel('bailian', 'auto')).rejects.toThrow('Model capabilities unavailable');
 });
 it('rejects unknown IDs instead of guessing from the name or using 32K/4K defaults', async () => {
   const count = calls.length;

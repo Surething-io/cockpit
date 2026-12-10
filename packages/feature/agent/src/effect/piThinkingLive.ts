@@ -78,6 +78,7 @@ const PROVIDERS: Record<ApiKeyEngine, () => Promise<AnthropicCompatProvider>> = 
   kimi: async () => (await import('../server/engines/kimi')).kimiProvider,
   glm: async () => (await import('../server/engines/glm')).glmProvider,
   ark: async () => (await import('../server/engines/ark')).arkProvider,
+  bailian: async () => (await import('../server/engines/bailian')).bailianProvider,
 };
 
 /** Chat and model controls read the same configured endpoints and credentials. */

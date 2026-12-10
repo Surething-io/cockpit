@@ -12,7 +12,7 @@
 import { Context, Effect } from "effect"
 import type { AgentError, AppError, NotFoundError, ValidationError } from "@cockpit/effect-core"
 
-export type DelegationEngine = "claude" | "codex" | "deepseek" | "kimi" | "glm" | "ark" | "ollama" | "grok"
+export type DelegationEngine = "claude" | "codex" | "deepseek" | "kimi" | "glm" | "ark" | "bailian" | "ollama" | "grok"
 
 export interface DelegateRequest {
   readonly cwd: string

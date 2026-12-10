@@ -45,6 +45,6 @@ describe('every engine is fully registered', () => {
     const out: EngineModelMaps = {};
     writeEngineModels(out, 's1', { glm: 'glm-5.3', ark: 'deepseek-v4-pro', kimi: '' });
     expect(out).toEqual({ glmModels: { s1: 'glm-5.3' }, arkModels: { s1: 'deepseek-v4-pro' } });
-    expect(API_KEY_ENGINES.map(engineModelMapKey)).toEqual(['deepseekModels', 'kimiModels', 'glmModels', 'arkModels']);
+    expect(API_KEY_ENGINES.map(engineModelMapKey)).toEqual(['deepseekModels', 'kimiModels', 'glmModels', 'arkModels', 'bailianModels']);
   });
 });

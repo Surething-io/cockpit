@@ -5,7 +5,7 @@
  * the registry the client and session.json derive from — adding an engine here is what
  * gives it a model slot on every tab and a model map in session.json.
  */
-export const API_KEY_ENGINES = ['deepseek', 'kimi', 'glm', 'ark'] as const;
+export const API_KEY_ENGINES = ['deepseek', 'kimi', 'glm', 'ark', 'bailian'] as const;
 export type ApiKeyEngine = typeof API_KEY_ENGINES[number];
 
 export const PI_ENGINES = ['ollama', ...API_KEY_ENGINES] as const;

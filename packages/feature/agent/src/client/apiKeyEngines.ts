@@ -71,8 +71,19 @@ export const API_KEY_ENGINE_UI: Record<ApiKeyEngine, ApiKeyEngineUi> = {
     apiKeysUrl: 'https://ark.volcengine.com/region:cn-beijing/apikey',
     modelsEndpoint: '/api/ark/models (Coding Plan model table)',
     defaultModel: 'deepseek-v4-pro',
-    // The plan exposes no quota API.
+    // The plan exposes no quota API; its console page is the only view of what is left.
     allowance: 'none',
+    consoleUrl: 'https://ark.volcengine.com/region:cn-beijing/subscription/coding-plan',
+  },
+  bailian: {
+    label: 'Bailian',
+    // Token Plan keys (sk-sp-…) are created on the plan's own page, not Bailian's general key page.
+    apiKeysUrl: 'https://bailian.console.aliyun.com/cn-beijing/subscription/token-plan/personal',
+    modelsEndpoint: '/api/bailian/models (Token Plan model table)',
+    defaultModel: 'qwen4-max',
+    // Credits are shown only on the plan page; there is no quota API.
+    allowance: 'none',
+    consoleUrl: 'https://bailian.console.aliyun.com/cn-beijing/subscription/token-plan/personal',
   },
 };
 

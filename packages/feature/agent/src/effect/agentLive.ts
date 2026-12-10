@@ -51,10 +51,19 @@ const dispatchChat = (
     case "kimi":
     case "deepseek":
     case "glm":
-    case "ark":
       return claudeChat(req)
+    case "ark":
+    case "bailian":
+      return Effect.fail(piOnly(req.provider))
   }
 }
+
+/**
+ * Coding-plan gateways run only on the Pi runtime (/api/chat/<engine>), which reads their
+ * saved key and audited model table. This service's SDK path would do neither.
+ */
+const piOnly = (provider: "ark" | "bailian") =>
+  new AgentError({ provider, kind: "unsupported-engine", cause: `Use the ${provider} chat engine (Pi runtime)` })
 
 const dispatchStream = (
   req: AgentRequest
@@ -69,8 +78,10 @@ const dispatchStream = (
     case "kimi":
     case "deepseek":
     case "glm":
-    case "ark":
       return claudeStream(req)
+    case "ark":
+    case "bailian":
+      return Stream.fail(piOnly(req.provider))
   }
 }
 

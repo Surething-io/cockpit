@@ -4,7 +4,7 @@ description: "Delegate a sub-task to a new Cockpit session in any project on any
 argument-hint: "[--wait] <what to delegate, and optionally which engine / project>"
 ---
 
-Hand a sub-task to a brand-new session that runs on its own — in another project directory and/or on another engine (codex, deepseek, kimi, glm, ark, ollama, claude). By default you do NOT wait for it: you get a receipt back at once, and the child notifies the user when it finishes.
+Hand a sub-task to a brand-new session that runs on its own — in another project directory and/or on another engine (codex, deepseek, kimi, glm, ark, bailian, ollama, claude). By default you do NOT wait for it: you get a receipt back at once, and the child notifies the user when it finishes.
 
 **`--wait`** — when the arguments contain `--wait`, wait for the child to finish and carry on with its result in this same turn. Strip `--wait` from the task itself. Only the flag decides this: without it, never wait, even when later steps look like they depend on the result — delegate, restate the receipt, and say the result can be checked later.
 

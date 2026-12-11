@@ -56,7 +56,7 @@ export const posts: Post[] = [
     ],
     content: {
       en: {
-        title: 'One Commit, Three Planted Bugs: Which Coding Plan Model Finds Them?',
+        title: 'Three Planted Bugs: Which Coding Plan Model Finds Them?',
         description:
           'Five models on Bailian and Ark, plus a local 27B model on Ollama, review the same 45-file commit with three planted defects. Every model caught at least one; only one caught all three.',
         readingTime: '4 min read',

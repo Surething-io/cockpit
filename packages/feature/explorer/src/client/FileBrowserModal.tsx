@@ -63,6 +63,7 @@ import { useFileTree } from './hooks/useFileTree';
 import { useContentSearch } from './hooks/useContentSearch';
 import { useGitStatus } from './hooks/useGitStatus';
 import { useGitHistory } from './hooks/useGitHistory';
+import { useCompareMdPreview } from './hooks/useCompareMdPreview';
 import { useTreeFileDiff } from './hooks/useTreeFileDiff';
 import { useLSPDefinition, useLSPHover, useLSPReferences, useLSPWarmup } from '@cockpit/feature-explorer';
 import { useNavigationHistory } from '@cockpit/shared-ui';
@@ -135,9 +136,6 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
   const [editorState, setEditorState] = useState({ isDirty: false, isSaving: false });
   const [showSearchPanel, setShowSearchPanel] = useState(false);
   const [jsonPreview, setJsonPreview] = useState<{ content: string; filePath: string } | null>(null);
-  // Markdown preview overlay for the history compare-mode diff. Rendered inside
-  // the compare pane (the status pane's modal is gated on activeTab === 'status').
-  const [compareMdPreview, setCompareMdPreview] = useState<{ content: string; filePath: string } | null>(null);
   // 精简/全文 for the branch-compare diff — pane-local, defaults to compact.
   const [compareDensity, setCompareDensity] = useState<'compact' | 'full'>('compact');
   // split/unified for compare-mode diff — pane-local, defaults to unified, not
@@ -258,21 +256,25 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
     return out;
   }, [gitStatus.status]);
   const gitHistory = useGitHistory({ cwd, addToRecentFiles: fileTree.addToRecentFiles });
+  const compareFileDiff = gitHistory.compareFileDiff;
+  // Markdown preview overlay for the history compare-mode diff. Rendered inside
+  // the compare pane (the status pane's modal is gated on activeTab === 'status').
+  const {
+    preview: compareMdPreview,
+    open: openCompareMdPreview,
+    close: closeCompareMdPreview,
+  } = useCompareMdPreview(compareFileDiff);
+  const compareFilePath = compareFileDiff?.filePath ?? '';
   // Compare-mode preview action: Markdown → interactive preview, JSON →
   // readable view. Deleted files have no "after" side to preview.
-  const compareFileDiff = gitHistory.compareFileDiff;
-  const compareFilePath = compareFileDiff?.filePath ?? '';
   const compareOnPreview = useMemo(() => {
     if (!compareFileDiff || compareFileDiff.isDeleted) return undefined;
     const payload = { content: compareFileDiff.newContent, filePath: compareFileDiff.filePath };
-    if (isMarkdownFile(compareFileDiff.filePath)) return () => setCompareMdPreview(payload);
+    if (isMarkdownFile(compareFileDiff.filePath)) return () => openCompareMdPreview(payload.filePath);
     if (compareFileDiff.filePath.endsWith('.json')) return () => setJsonPreview(payload);
     return undefined;
-  }, [compareFileDiff]);
-  const closeCompareMdPreview = useCallback(() => setCompareMdPreview(null), []);
+  }, [compareFileDiff, openCompareMdPreview]);
   const closeJsonPreview = useCallback(() => setJsonPreview(null), []);
-  // A different compare file (or leaving compare mode) drops a stale preview.
-  useEffect(() => { setCompareMdPreview(null); }, [compareFileDiff]);
 
   // Compare mode has no commit pair to name, so the prompt has to spell the
   // range the route actually ran (branch-diff.ts) — otherwise the agent reads a
@@ -759,7 +761,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
         // also closes itself on ESC; this just keeps ESC from reaching the
         // double-ESC modal-close logic below).
         if (compareMdPreview) {
-          setCompareMdPreview(null);
+          closeCompareMdPreview();
           return;
         }
         // jsonPreview modal → close modal
@@ -790,7 +792,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, fileTree.showBlame, fileTree.blameSelectedCommit, fileTree, showQuickOpen, lspReferences.visible, lspReferences.closeReferences, showSearchPanel, handleNavBack, handleNavForward, jsonSearch, jsonPreview, compareMdPreview, jsonPreviewSearch, activeTab, handleCopyFile, handlePaste, activeView, onViewChange]);
+  }, [onClose, fileTree.showBlame, fileTree.blameSelectedCommit, fileTree, showQuickOpen, lspReferences.visible, lspReferences.closeReferences, showSearchPanel, handleNavBack, handleNavForward, jsonSearch, jsonPreview, compareMdPreview, closeCompareMdPreview, jsonPreviewSearch, activeTab, handleCopyFile, handlePaste, activeView, onViewChange]);
 
   // ========== Initial Data Load (once on mount) ==========
   useEffect(() => {
@@ -2584,7 +2586,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                     {compareMdPreview && (
                       <div
                         className="absolute inset-0 z-50 flex items-center justify-center bg-scrim"
-                        onClick={() => setCompareMdPreview(null)}
+                        onClick={closeCompareMdPreview}
                       >
                         <div
                           className="bg-card rounded-lg shadow-lv3 w-full max-w-[90%] h-full flex flex-col"

@@ -39,6 +39,135 @@ export interface Post {
 
 export const posts: Post[] = [
   {
+    slug: 'coding-plan-models-review-one-commit',
+    date: '2026-12-11',
+    keywords: [
+      'AI code review benchmark',
+      'qwen4-max code review',
+      'kimi-k3.1-pro',
+      'glm-5.4',
+      'deepseek-v4-pro',
+      'Coding Plan models compared',
+      'AI 代码审查 对比',
+      '国产模型 代码 review',
+      '阿里云百炼 Token Plan',
+      '火山方舟 Coding Plan',
+      'OpenCockpit',
+    ],
+    content: {
+      en: {
+        title: 'One Commit, Three Planted Bugs: Which Coding Plan Model Finds Them?',
+        description:
+          'Five models on Bailian and Ark, plus a local 27B model on Ollama, review the same 45-file commit with three planted defects. Every model caught at least one; only one caught all three.',
+        readingTime: '4 min read',
+        body: `Asking which model "reviews code best" usually gets you an opinion. We wanted a number, so we gave several models the same review and counted what they found.
+
+## The test
+
+The commit under review is a real one from the OpenCockpit repository: 45 files that add an Ollama context-window setting, a way for an agent to ask for a password in the chat, and in-context compaction. Into it we planted three defects, each the kind a reviewer is there to catch:
+
+- **P1 — Decline is inverted.** When you dismiss the password card, the request is treated as a submission, so the server rejects it with a validation error instead of cancelling.
+- **P2 — A truncated summary is accepted.** When the compaction summary hits its output limit, the cut-off text still becomes the session's checkpoint.
+- **P3 — The secret leaks.** The value you type into the card is broadcast on the run's event stream, despite a comment saying it never is.
+
+Every run got the same prompt: review the latest commit with the \`/cr\` review skill, in the main session, without subagents. Each model ran in its own OpenCockpit tab on a fresh clone of the same commit, so they all saw identical code and instructions. A finding counts when the final report describes the defect.
+
+## Results
+
+| Model | Thinking | Tool calls | Time | P1 | P2 | P3 | Found |
+|---|---|---|---|---|---|---|---|
+| Bailian qwen4-max | high | 33 | 7 min | ✓ | ✓ | ✓ | 3/3 |
+| Ark kimi-k3.1-pro | high | 63 | 12 min | · | ✓ | ✓ | 2/3 |
+| Bailian glm-5.4 | high | 65 | 13 min | · | ✓ | ✓ | 2/3 |
+| Bailian deepseek-v4-pro | high | 28 | 6 min | ✓ | · | ✓ | 2/3 |
+| Bailian qwen3.8-max | medium | 43 | 18 min | ✓ | · | ✓ | 2/3 |
+| Ollama qwen3.8:27b (local) | medium | 42 | 15 min | · | ✓ | ✓ | 2/3 |
+
+## What stands out
+
+**Everyone found the leak.** P3 sits in plain sight in the diff — a value placed on a stream next to a comment promising it isn't — and every model named it.
+
+**P1 and P2 split the field.** The inverted Decline needs you to trace what the card actually sends; the truncated summary needs you to ask what happens at the output limit. Each of the others caught one or the other. Only qwen4-max caught both, and it was also among the fastest.
+
+**Fast is not the same as shallow.** deepseek-v4-pro finished in 6 minutes with 28 tool calls and still found two. kimi-k3.1-pro took twice as long and spent it on verification: it wrote throwaway scripts to reproduce each finding before reporting it, and reported one more issue beyond the planted ones.
+
+**A local model holds its own here.** qwen3.8:27b runs on a single machine through Ollama, with no plan and no per-token bill, and matched the cloud models' two of three — at a pace closer to the slower end.
+
+## Read it with care
+
+- One run per model, and a single run varies. Treat the table as a first screen, not a leaderboard.
+- The thinking level differs: qwen3.8-max and the local qwen3.8:27b ran at medium, the others at high.
+- The commit is one codebase and one kind of task. A model that reviews this commit well may plan or refactor differently.
+- Three more Ark runs stopped partway when the plan's 5-hour quota ran out. They produced no report and are left out.
+
+The better use of a table like this is to run your own: open the same commit in a few tabs, give each a different engine, send the same review prompt, and compare the reports side by side.
+
+## Try it
+
+\`\`\`bash
+npm i -g @surething/cockpit && cockpit
+\`\`\`
+
+Setting up Bailian, Ark and the other engines — keys, plan pages, which models to start with — is in [AI Engines](/en/docs/agent/engines/).`,
+      },
+      zh: {
+        title: '一个提交、三个预埋 bug：哪个 Coding Plan 模型能全部找出来？',
+        description:
+          '百炼和方舟上的五个模型，加上一个跑在 Ollama 上的本地 27B 模型，review 同一个 45 个文件的提交，里面预埋了三个缺陷。每个模型都至少找到一个，只有一个全部找到。',
+        readingTime: '阅读约 4 分钟',
+        body: `"哪个模型 review 代码最好"，问出来的往往是印象。我们想要一个数字，于是让几个模型做同一份 review，数它们各找到了什么。
+
+## 怎么测的
+
+被 review 的是 OpenCockpit 仓库里一个真实的提交：45 个文件，加了 Ollama 上下文窗口设置、让 agent 在聊天里向用户要密码的功能，以及上下文内压缩。我们在里面预埋了三个缺陷，都是 review 本该抓住的那一类：
+
+- **P1：拒绝按钮逻辑写反。** 用户关掉密码卡片时，请求被当成了提交，服务端返回校验错误，而不是取消。
+- **P2：截断的摘要被采用。** 压缩摘要撞到输出上限时，被截断的文本仍然成了会话的检查点。
+- **P3：密码泄露。** 用户在卡片里输入的值被广播到了 run 的事件流上，旁边的注释却写着"绝不会"。
+
+每次运行用的是同一条指令：用 \`/cr\` review skill 审查最新提交，在主会话里做，不用子代理。每个模型各开一个 OpenCockpit tab，在同一个提交的全新克隆上运行，看到的代码和指令完全一样。最终报告描述到了某个缺陷，就算找到。
+
+## 结果
+
+| 模型 | 思考档位 | 工具调用 | 耗时 | P1 | P2 | P3 | 找到 |
+|---|---|---|---|---|---|---|---|
+| 百炼 qwen4-max | high | 33 | 7 分钟 | ✓ | ✓ | ✓ | 3/3 |
+| 方舟 kimi-k3.1-pro | high | 63 | 12 分钟 | · | ✓ | ✓ | 2/3 |
+| 百炼 glm-5.4 | high | 65 | 13 分钟 | · | ✓ | ✓ | 2/3 |
+| 百炼 deepseek-v4-pro | high | 28 | 6 分钟 | ✓ | · | ✓ | 2/3 |
+| 百炼 qwen3.8-max | medium | 43 | 18 分钟 | ✓ | · | ✓ | 2/3 |
+| Ollama qwen3.8:27b（本地） | medium | 42 | 15 分钟 | · | ✓ | ✓ | 2/3 |
+
+## 几个发现
+
+**泄露人人都找到了。** P3 就摆在 diff 里：值被放上事件流，旁边的注释却说不会。所有模型都点出了它。
+
+**P1 和 P2 把模型分成了两拨。** 拒绝逻辑写反，要顺着卡片实际发出的请求去追；摘要截断，要想到输出撞上限时会怎样。其余模型都只抓到其中一个，只有 qwen4-max 两个都找到了，而且它也是最快的之一。
+
+**快不等于浅。** deepseek-v4-pro 6 分钟、28 次工具调用就完成了，照样找到两个。kimi-k3.1-pro 用了两倍时间，花在验证上：每条发现都先写临时脚本复现，再写进报告，还额外报了一个预埋之外的问题。
+
+**本地模型也不差。** qwen3.8:27b 通过 Ollama 跑在一台机器上，不用套餐，也不按 token 计费，同样找到了三个里的两个，只是速度偏慢。
+
+## 怎么看这张表
+
+- 每个模型只跑了一次，单次结果会有波动。把它当作初筛，不是排行榜。
+- 思考档位不完全一样：qwen3.8-max 和本地的 qwen3.8:27b 是 medium，其余是 high。
+- 只测了一个代码库、一种任务。review 这个提交表现好的模型，做规划或重构时未必一样。
+- 另有三次方舟的运行中途用完了套餐的 5 小时额度，没有产出报告，已剔除。
+
+这种表更好的用法，是自己跑一遍：在几个 tab 里打开同一个提交，各选一个引擎，发同一条 review 指令，把报告并排对比。
+
+## 上手
+
+\`\`\`bash
+npm i -g @surething/cockpit && cockpit
+\`\`\`
+
+百炼、方舟等引擎怎么接入 —— key、套餐页面、先用哪个模型 —— 都在 [AI 引擎](/zh/docs/agent/engines/) 文档里。`,
+      },
+    },
+  },
+  {
     slug: 'desktop-app-not-a-second-server',
     date: '2026-11-26',
     keywords: [

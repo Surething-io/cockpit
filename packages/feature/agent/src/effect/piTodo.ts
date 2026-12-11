@@ -15,8 +15,13 @@
  *     item still in progress when everything else is done is not forgotten: it is the
  *     work the final answer delivers (a report, a summary), so it earns none;
  *   - a long run (NUDGE_AFTER_CALLS tool calls) with no list earns one line in a tool
- *     result, not an extra turn.
- * - Both nudges arrive as <system-reminder> blocks (shared/systemReminder), so the model
+ *     result, not an extra turn;
+ *   - a list with open items left untouched for STALE_AFTER_CALLS tool calls earns one line
+ *     the same way, so it is brought up to date during the work rather than at the end.
+ * - The follow-up asks the model to check the items against the user's request, not to do
+ *   them: the items are the model's own words, and "finish them" once turned an "append a
+ *   fix plan" item in a review into edits nobody asked for.
+ * - The nudges arrive as <system-reminder> blocks (shared/systemReminder), so the model
  *   reads them as Cockpit's, not as tool output or the user's words.
  * - Closing the last item returns one line asking to re-read the request and the
  *   instructions — in the tool result the model is reading anyway, no extra turn.
@@ -27,6 +32,8 @@ import { systemReminder } from '../shared/systemReminder';
 export const TODO_TOOL = 'TodoWrite';
 /** Tool calls in one run, without a checklist, before the one-line hint. */
 export const NUDGE_AFTER_CALLS = 10;
+/** Tool calls since the last update of a list with open items, before the one-line hint. */
+export const STALE_AFTER_CALLS = 30;
 /** Custom message that carries the open-items follow-up (in model context, not displayed). */
 export const TODO_FOLLOW_UP_MESSAGE = 'cockpit.todo-open';
 
@@ -63,9 +70,14 @@ export function openItemsFollowUp(open: readonly TodoItem[]): string {
   return [
     'Your checklist still has open items:',
     ...open.map((t) => `- ${t.content}`),
-    'Finish them, mark those already done as completed, or remove those that no longer apply. Then reply only with what this adds; do not repeat your earlier answer.',
+    "Check each against the user's request. Do what the request still needs, and nothing it did not ask for (a review stays a review: no edits). "
+      + 'Mark done what your answer already covers, and remove what no longer applies. '
+      + 'If an item is the answer itself (a report, a summary), give that answer in full; otherwise reply only with what changed.',
   ].join('\n');
 }
+
+export const staleListHint = (calls: number, open: readonly TodoItem[]): string =>
+  `${calls} tool calls since your checklist was last updated, and it still has open items: ${open.map((t) => t.content).join('; ')}. Update it with ${TODO_TOOL}: mark what is done, and adjust what has changed.`;
 
 export const longRunHint = (calls: number): string =>
   `${calls} tool calls so far without a checklist. If this task has several parts, record them with ${TODO_TOOL}, including the rules in any instructions you were given, so none is missed.`;
@@ -94,6 +106,10 @@ export async function makeTodoExtension(): Promise<ExtensionFactory> {
     let calls = 0;
     let usedThisRun = false;
     let hinted = false;
+    // The list as last written in this run, and the tool calls made since.
+    let current: TodoItem[] = [];
+    let sinceUpdate = 0;
+    let staleHinted = false;
     let followedUp = false;
 
     pi.registerTool({
@@ -105,17 +121,28 @@ export async function makeTodoExtension(): Promise<ExtensionFactory> {
       async execute(_callId, input) {
         const todos = ((input as { todos?: TodoItem[] }).todos ?? []).map((t) => ({ content: t.content, status: t.status, ...(t.activeForm && { activeForm: t.activeForm }) }));
         usedThisRun = true;
+        current = todos;
+        sinceUpdate = 0;
         return { content: [{ type: 'text', text: todoResultText(todos) }], details: { todos } };
       },
     });
 
-    // A long run with no checklist: one line in the result the model is about to read.
+    // A long run with no checklist, or a list left behind by the work: one line in the
+    // result the model is about to read.
     pi.on('tool_result', (event) => {
       if (event.parentToolCallId || event.toolName === TODO_TOOL) return undefined;
       calls += 1;
-      if (usedThisRun || hinted || calls < NUDGE_AFTER_CALLS) return undefined;
-      hinted = true;
-      return { content: [...event.content, { type: 'text', text: systemReminder(longRunHint(calls)) }] };
+      sinceUpdate += 1;
+      const hint = (text: string) => ({ content: [...event.content, { type: 'text' as const, text: systemReminder(text) }] });
+      if (!usedThisRun) {
+        if (hinted || calls < NUDGE_AFTER_CALLS) return undefined;
+        hinted = true;
+        return hint(longRunHint(calls));
+      }
+      const open = openItems(current);
+      if (staleHinted || !open.length || sinceUpdate < STALE_AFTER_CALLS) return undefined;
+      staleHinted = true;
+      return hint(staleListHint(sinceUpdate, open));
     });
 
     // Finishing with open items: one follow-up turn that names them.

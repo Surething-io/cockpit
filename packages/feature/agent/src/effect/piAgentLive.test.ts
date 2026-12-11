@@ -109,6 +109,9 @@ beforeAll(async () => {
       else if (text.includes('todo-last') && rounds === 0) todo([{ content: 'Gather data', status: 'completed' }, { content: 'Write the report', status: 'in_progress' }]);
       else if (text.includes('todo-done') && rounds === 0) todo([{ content: 'Write the report', status: 'completed' }]);
       else if (text.includes('todo-long') && rounds < 12) bash();
+      else if (text.includes('todo-stale') && rounds === 0) todo([{ content: 'Read the code', status: 'in_progress' }, { content: 'Write the report', status: 'pending' }]);
+      else if (text.includes('todo-stale') && rounds < 33) bash();
+      else if (text.includes('todo-stale') && rounds === 33) todo([{ content: 'Read the code', status: 'completed' }, { content: 'Write the report', status: 'in_progress' }]);
       else { send({ content: 'Finished.' }); send({}, 'stop'); }
       return finish(10);
     }
@@ -540,6 +543,18 @@ describe('embedded Pi runtime', () => {
     const sent = requests.slice(start);
     expect(sent).toHaveLength(2);
     expect(JSON.stringify(sent.at(-1)!.messages)).not.toContain('still has open items');
+  }, 30000);
+
+  it('hints once when a list with open items goes untouched for a long stretch', async () => {
+    const run = context('todo-stale', 'todo-stale');
+    const start = requests.length;
+    await Effect.runPromise(runPiAgent(run.ctx, { engine: 'ollama', baseUrl, apiKey: 'test' }));
+    const results = requests.slice(start).at(-1)!.messages.filter((m) => m.role === 'tool').map((m) => JSON.stringify(m.content));
+    const hinted = results.flatMap((r, i) => r.includes('since your checklist was last updated') ? [i] : []);
+    // Result 0 is the list itself; the 30th call after it carries the hint, naming the open items.
+    expect(hinted).toEqual([30]);
+    expect(results[30]).toContain('Read the code; Write the report');
+    expect(results.some((r) => r.includes('without a checklist'))).toBe(false);
   }, 30000);
 
   it('hints at a checklist once in a long run without one, inside a tool result', async () => {

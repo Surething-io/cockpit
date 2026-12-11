@@ -113,7 +113,7 @@ npm i -g @surething/cockpit && cockpit
 Setting up Bailian, Ark and the other engines — keys, plan pages, which models to start with — is in [AI Engines](/en/docs/agent/engines/).`,
       },
       zh: {
-        title: '一个提交、三个预埋 bug：哪个 Coding Plan 模型能全部找出来？',
+        title: '三个预埋 bug：哪个 Coding Plan 模型能全部找出来？',
         description:
           '百炼和方舟上的五个模型，加上一个跑在 Ollama 上的本地 27B 模型，review 同一个 45 个文件的提交，里面预埋了三个缺陷。每个模型都至少找到一个，只有一个全部找到。',
         readingTime: '阅读约 4 分钟',

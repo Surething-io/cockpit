@@ -12,7 +12,7 @@ describe('groupByProject', () => {
   });
 
   // The recent-sessions board relies on this: grouping a status-sorted list puts
-  // the project holding an unread session first, then one with a running session.
+  // the project holding a running session first, then one with an unread session.
   it('floats the project with the most urgent session to the top of a status-sorted list', () => {
     const sorted = sortSessionsForDisplay([
       row('/recent', 'r', 'normal', 300),
@@ -20,6 +20,6 @@ describe('groupByProject', () => {
       row('/unread', 'u', 'unread', 50),
       row('/recent', 'r2', 'normal', 200),
     ]);
-    expect(groupByProject(sorted).map((g) => g.cwd)).toEqual(['/unread', '/running', '/recent']);
+    expect(groupByProject(sorted).map((g) => g.cwd)).toEqual(['/running', '/unread', '/recent']);
   });
 });

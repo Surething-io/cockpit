@@ -5,8 +5,13 @@
  * slices the top 20 in getGlobalSessionsSnapshot), which buries the two rows
  * that are actually asking for attention: the run that is still going and the
  * run that finished while you were elsewhere. So the lists group by status
- * first — done-but-unread, then running, then everything else — and keep
- * newest-first inside each group.
+ * first — running, then done-but-unread, then everything else — and keep
+ * newest-first inside each group. Running leads because it is the live state
+ * of the list: a run that ends drops into the unread group right below it,
+ * so the two attention groups read top-down as "still going, just finished".
+ *
+ * Used by every cross-project list: the recent-sessions board, /m, and the
+ * session column's All scope (feature-workspace).
  *
  * This is presentation only. It reorders what was received; the server already
  * appends running/unread sessions that fall outside its top-20 slice (a long run
@@ -21,9 +26,9 @@ interface OrderableSession {
   lastActive: number;
 }
 
-/** unread → loading → the rest. */
+/** loading → unread → the rest. */
 const statusRank = (status?: string): number =>
-  status === 'unread' ? 0 : status === 'loading' ? 1 : 2;
+  status === 'loading' ? 0 : status === 'unread' ? 1 : 2;
 
 /** Returns a new array; the input (a WS payload / fetch result) is never mutated. */
 export function sortSessionsForDisplay<T extends OrderableSession>(sessions: readonly T[]): T[] {

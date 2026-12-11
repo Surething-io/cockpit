@@ -35,9 +35,9 @@ interface RecentSessionsModalProps {
  * every persisted recent session (week-bounded, 20–100) on the left, grouped
  * by project, and the selected session's transcript on the right.
  *
- * Grouping runs over the status-sorted list (sessionOrder: unread → running →
- * most recent) in order of first appearance, so a project holding an unread
- * session floats to the top, then one with a running session, then by recency;
+ * Grouping runs over the status-sorted list (sessionOrder: running → unread →
+ * most recent) in order of first appearance, so a project holding a running
+ * session floats to the top, then one with an unread session, then by recency;
  * rows inside a group follow the same order. The urgent-first property of the
  * old status groups survives without a second level of nesting. Same shell and split as PinnedSessionsPanel and
  * ScheduledTasksPanel — look first, then open.

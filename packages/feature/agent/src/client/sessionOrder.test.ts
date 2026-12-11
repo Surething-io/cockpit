@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { sortSessionsForDisplay } from './sessionOrder';
 
 describe('sortSessionsForDisplay', () => {
-  it('puts completed unread sessions before running sessions', () => {
+  it('puts running sessions before completed unread ones, then the rest', () => {
     const sessions = [
       { id: 'running-newer', status: 'loading', lastActive: 400 },
       { id: 'normal-newest', status: 'normal', lastActive: 500 },
@@ -12,10 +12,10 @@ describe('sortSessionsForDisplay', () => {
     ];
 
     expect(sortSessionsForDisplay(sessions).map((session) => session.id)).toEqual([
-      'done-newer',
-      'done-older',
       'running-newer',
       'running-older',
+      'done-newer',
+      'done-older',
       'normal-newest',
     ]);
     expect(sessions.map((session) => session.id)).toEqual([

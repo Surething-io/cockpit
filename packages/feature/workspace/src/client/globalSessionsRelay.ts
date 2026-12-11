@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useLocalChoice, useWebSocket, writeLocalChoice } from '@cockpit/shared-ui';
-import { MOBILE_GLOBAL_STATE_FEED_URL, loadRecentSessions, type GlobalSession, type RecentSessionInfo } from '@cockpit/feature-agent';
+import { MOBILE_GLOBAL_STATE_FEED_URL, loadRecentSessions, sortSessionsForDisplay, type GlobalSession, type RecentSessionInfo } from '@cockpit/feature-agent';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
@@ -193,7 +193,7 @@ export function useGlobalSessionsRelay(
 }
 
 /**
- * Project iframe side: the relayed snapshot, sessions newest first. Mounted
+ * Project iframe side: the relayed snapshot, sessions in display order. Mounted
  * only while a cross-project scope is shown. Outside the workspace (no parent
  * window) it subscribes directly, so the column still works when a project
  * page is opened on its own (no tab coordinates, no PRs there).
@@ -224,8 +224,6 @@ export function useGlobalSessions(): GlobalSessionsSnapshot {
   );
   useWebSocket({ url: MOBILE_GLOBAL_STATE_FEED_URL, onMessage, enabled: standalone });
 
-  return useMemo(
-    () => ({ ...snapshot, sessions: [...snapshot.sessions].sort((a, b) => b.lastActive - a.lastActive) }),
-    [snapshot],
-  );
+  // Same order as the board and /m: running, then unread, then newest first.
+  return useMemo(() => ({ ...snapshot, sessions: sortSessionsForDisplay(snapshot.sessions) }), [snapshot]);
 }

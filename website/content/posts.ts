@@ -81,7 +81,9 @@ Every run got the same prompt: review the latest commit with the \`/cr\` review 
 | Bailian glm-5.4 | high | 65 | 13 min | · | ✓ | ✓ | 2/3 |
 | Bailian deepseek-v4-pro | high | 28 | 6 min | ✓ | · | ✓ | 2/3 |
 | Bailian qwen3.8-max | medium | 43 | 18 min | ✓ | · | ✓ | 2/3 |
-| Ollama qwen3.8:27b (local) | medium | 42 | 15 min | · | ✓ | ✓ | 2/3 |
+| Ollama qwen3.8:27b (local)¹ | medium | 57 | 13 min | · | ✓ | ✓ | 2/3 |
+
+¹ The local model ran 4 times on the current version. The row is its latest run; two runs found 2/3, the other two only P3 (1/3). One more run at xhigh thinking also found 2/3 (P2 and P3), with 139 tool calls in 18 minutes.
 
 ## What stands out
 
@@ -91,11 +93,11 @@ Every run got the same prompt: review the latest commit with the \`/cr\` review 
 
 **Fast is not the same as shallow.** deepseek-v4-pro finished in 6 minutes with 28 tool calls and still found two. kimi-k3.1-pro took twice as long and spent it on verification: it wrote throwaway scripts to reproduce each finding before reporting it, and reported one more issue beyond the planted ones.
 
-**A local model holds its own here.** qwen3.8:27b runs on a single machine through Ollama, with no plan and no per-token bill, and matched the cloud models' two of three — at a pace closer to the slower end.
+**A local model catches the obvious, not yet the subtle.** qwen3.8:27b runs on a single machine through Ollama, with no plan and no per-token bill. It named the leak in all 4 runs and found a second defect in half of them — a good first pass on your own hardware, not yet a replacement for a cloud model on a review that matters.
 
 ## Read it with care
 
-- One run per model, and a single run varies. Treat the table as a first screen, not a leaderboard.
+- One run per cloud model, and a single run varies. Treat the table as a first screen, not a leaderboard.
 - The thinking level differs: qwen3.8-max and the local qwen3.8:27b ran at medium, the others at high.
 - The commit is one codebase and one kind of task. A model that reviews this commit well may plan or refactor differently.
 - Three more Ark runs stopped partway when the plan's 5-hour quota ran out. They produced no report and are left out.
@@ -136,7 +138,9 @@ Setting up Bailian, Ark and the other engines — keys, plan pages, which models
 | 百炼 glm-5.4 | high | 65 | 13 分钟 | · | ✓ | ✓ | 2/3 |
 | 百炼 deepseek-v4-pro | high | 28 | 6 分钟 | ✓ | · | ✓ | 2/3 |
 | 百炼 qwen3.8-max | medium | 43 | 18 分钟 | ✓ | · | ✓ | 2/3 |
-| Ollama qwen3.8:27b（本地） | medium | 42 | 15 分钟 | · | ✓ | ✓ | 2/3 |
+| Ollama qwen3.8:27b（本地）¹ | medium | 57 | 13 分钟 | · | ✓ | ✓ | 2/3 |
+
+¹ 本地模型在当前版本上跑了 4 次。这一行是最近一次；其中 2 次找到 2/3，另外 2 次只找到 P3（1/3）。另用 xhigh 思考档位跑了 1 次，同样找到 2/3（P2 和 P3），用了 139 次工具调用、18 分钟。
 
 ## 几个发现
 
@@ -146,11 +150,11 @@ Setting up Bailian, Ark and the other engines — keys, plan pages, which models
 
 **快不等于浅。** deepseek-v4-pro 6 分钟、28 次工具调用就完成了，照样找到两个。kimi-k3.1-pro 用了两倍时间，花在验证上：每条发现都先写临时脚本复现，再写进报告，还额外报了一个预埋之外的问题。
 
-**本地模型也不差。** qwen3.8:27b 通过 Ollama 跑在一台机器上，不用套餐，也不按 token 计费，同样找到了三个里的两个，只是速度偏慢。
+**本地模型能抓住明显的问题，隐蔽的还不行。** qwen3.8:27b 通过 Ollama 跑在一台机器上，不用套餐，也不按 token 计费。4 次运行每次都找到了泄露，其中一半多找到一个缺陷。在自己的机器上做第一遍筛查不错，重要的 review 还替代不了云端模型。
 
 ## 怎么看这张表
 
-- 每个模型只跑了一次，单次结果会有波动。把它当作初筛，不是排行榜。
+- 云端模型各只跑了一次，单次结果会有波动。把它当作初筛，不是排行榜。
 - 思考档位不完全一样：qwen3.8-max 和本地的 qwen3.8:27b 是 medium，其余是 high。
 - 只测了一个代码库、一种任务。review 这个提交表现好的模型，做规划或重构时未必一样。
 - 另有三次方舟的运行中途用完了套餐的 5 小时额度，没有产出报告，已剔除。

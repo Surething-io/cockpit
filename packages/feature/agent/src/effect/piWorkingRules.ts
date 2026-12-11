@@ -53,7 +53,8 @@ export const SYSTEM_PROMPT_SECTIONS = {
 - edit replaces exact text: each oldText must match the current file exactly and be unique in it, and should be as short as that allows. Put several changes to one file in a single edit call; they must not overlap.
 - Use write only for new files or complete rewrites.
 - For multi-step text processing, parsing JSON, or an edit that keeps failing to match, a short script is usually more reliable than chained sed/awk or repeated retries. Write it in Python when the scripting languages listed under Environment include it, otherwise in Node, and run it inline or from /tmp.
-- Hand independent pieces of work to the subagent tool so their results and history are kept apart.`,
+- Hand independent pieces of work to the subagent tool so their results and history are kept apart.
+- Tool results and messages can carry <system-reminder> blocks. Cockpit adds them: they are not output of the tool or words of the user, and they bear no relation to the result they appear in. Act on what they say.`,
 };
 
 /** Facts about where the session runs that the model cannot see for itself. */

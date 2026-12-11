@@ -16,6 +16,7 @@ import { resolvePiModel } from './piModelLive';
 import { makePiSubagentExtension } from './piSubagentLive';
 import { compactionReserveTokens, summarizeInContext } from './piInContextCompaction';
 import { makeFailureLoopGuard } from './piFailureLoopGuard';
+import { makeTodoExtension, TODO_TOOL } from './piTodo';
 import { currentEnvironment, systemPrompt } from './piWorkingRules';
 import { ENVIRONMENT_BASELINE_ENTRY, ENVIRONMENT_UPDATE_MESSAGE, planEnvironment } from './piEnvironmentSnapshot';
 import { piThinkingOptions, resolvePiThinking } from './piThinkingLive';
@@ -111,6 +112,8 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
       };
       const environment = tellEnvironment();
       if (environment.recordBaseline) manager.appendCustomEntry(ENVIRONMENT_BASELINE_ENTRY, { block: environment.prompt });
+      // Task checklist + its state-triggered nudges, fresh per run (see piTodo).
+      const todo = await makeTodoExtension();
       const subagents = await Effect.runPromise(makePiSubagentExtension(config, runtime, modelId, ctx.signal, manager.getSessionId(), manager.getSessionFile()!, resolved));
       const resources = new DefaultResourceLoader({
         cwd, agentDir: PI_AGENT_DIR, settingsManager: settings,
@@ -118,7 +121,7 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
         // Replaces Pi's preamble, tool list, rules and docs; Pi still appends project
         // instructions, skills and the working directory (see piWorkingRules).
         systemPrompt: systemPrompt(environment.prompt),
-        extensionFactories: [subagents, (pi) => {
+        extensionFactories: [subagents, todo, (pi) => {
           // Calls a tool makes on its own (parentToolCallId) belong to that tool, not to the model's loop.
           pi.on('tool_result', (event) => {
             if (event.parentToolCallId) return;
@@ -158,7 +161,7 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
       const created = await createAgentSession({ cwd, agentDir: PI_AGENT_DIR, modelRuntime: runtime, model,
         sessionManager: manager, settingsManager: settings, resourceLoader: resources,
         thinkingLevel,
-        tools: ['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls', 'subagent'],
+        tools: ['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls', 'subagent', TODO_TOOL],
         // The SDK erases tool schema generics at its registry boundary.
         customTools: [createBashToolDefinition(cwd, { spawnHook: (spawn) => ({ ...spawn, env: sanitizedSpawnEnv({ COCKPIT_RUN_ID: manager.getSessionId(), COCKPIT_CWD: cwd }, spawn.env) }) }) as unknown as ToolDefinition],
       });

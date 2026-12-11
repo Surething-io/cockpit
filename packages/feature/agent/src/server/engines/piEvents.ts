@@ -2,6 +2,7 @@
 import type { AgentSessionEvent, SessionEntry } from '@earendil-works/pi-coding-agent';
 import type { AssistantMessage, Message, Usage } from '@earendil-works/pi-ai';
 import type { RunEvent } from './types';
+import { displayedToolText } from '../../shared/systemReminder';
 import type { TranscriptMessage } from '../api/session/transcriptToMessages';
 import { join, resolve } from 'path';
 import { homedir } from 'node:os';
@@ -65,7 +66,7 @@ export function createPiRunUsage(): { record: (message: AssistantMessage) => Run
 export function piMessage(message: Message, id: string, timestamp: string, cwd?: string): TranscriptMessage[] {
   const base = { uuid: id, timestamp };
   if (message.role === 'system') return [];
-  if (message.role === 'toolResult') return [{ ...base, type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: message.toolCallId, content: message.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n'), is_error: message.isError }] } }];
+  if (message.role === 'toolResult') return [{ ...base, type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: message.toolCallId, content: displayedToolText(message.content), is_error: message.isError }] } }];
   if (message.role === 'user') return [{ ...base, type: 'user', message: { role: 'user', content: typeof message.content === 'string' ? message.content : message.content.map((b) => b.type === 'image' ? { type: 'image', source: { type: 'base64', media_type: b.mimeType, data: b.data } } : { type: 'text', text: b.text }) } }];
   const result: TranscriptMessage[] = message.content.flatMap<TranscriptMessage>((block) => {
     if (block.type === 'text') return [{ ...base, type: 'assistant', message: { content: [{ type: 'text', text: block.text }] } }];
@@ -132,7 +133,7 @@ export function piRunEvents(event: AgentSessionEvent, cwd?: string): RunEvent[] 
     return [{ type: 'tool_progress', tool_call_id: event.toolCallId,
       progress_text: event.partialResult.content.filter((block: { type: string }) => block.type === 'text').map((block: { text?: string }) => block.text ?? '').join('\n') }];
   }
-  if (event.type === 'tool_execution_end') return [{ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: event.toolCallId, content: event.result.content.filter((b: { type: string }) => b.type === 'text').map((b: { text?: string }) => b.text ?? '').join('\n'), is_error: event.isError }] } }];
+  if (event.type === 'tool_execution_end') return [{ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: event.toolCallId, content: displayedToolText(event.result.content), is_error: event.isError }] } }];
   if (event.type === 'auto_retry_start') return [{ type: 'system', subtype: 'api_retry', attempt: event.attempt, max_retries: event.maxAttempts, retry_delay_ms: event.delayMs, error: event.errorMessage }];
   if (event.type === 'compaction_start') return [{ type: 'system', subtype: 'status', status: 'compacting' }];
   if (event.type === 'compaction_end') return [{ type: 'system', subtype: 'status', status: null }];

@@ -93,6 +93,25 @@ beforeAll(async () => {
       send({ content: 'Done.' }); send({}, 'stop');
       return finish(100);
     }
+    if (text.includes('todo-')) {
+      // Checklist scenarios: a list left open, a list closed, and a long run with no list.
+      const rounds = body.messages.filter((m: { role: string }) => m.role === 'tool').length;
+      const todo = (todos: Array<{ content: string; status: string }>) => {
+        send({ tool_calls: [{ index: 0, id: `todo-${rounds}`, type: 'function', function: { name: 'TodoWrite', arguments: JSON.stringify({ todos }) } }] });
+        send({}, 'tool_calls');
+      };
+      const bash = () => {
+        send({ tool_calls: [{ index: 0, id: `todo-bash-${rounds}`, type: 'function', function: { name: 'bash', arguments: JSON.stringify({ command: `printf step-${rounds}` }) } }] });
+        send({}, 'tool_calls');
+      };
+      if (text.includes('todo-open') && rounds === 0) todo([{ content: 'Write the report', status: 'completed' }, { content: 'Use local time', status: 'pending' }]);
+      else if (text.includes('todo-open') && rounds === 1 && text.includes('still has open items')) todo([{ content: 'Write the report', status: 'completed' }, { content: 'Use local time', status: 'completed' }]);
+      else if (text.includes('todo-last') && rounds === 0) todo([{ content: 'Gather data', status: 'completed' }, { content: 'Write the report', status: 'in_progress' }]);
+      else if (text.includes('todo-done') && rounds === 0) todo([{ content: 'Write the report', status: 'completed' }]);
+      else if (text.includes('todo-long') && rounds < 12) bash();
+      else { send({ content: 'Finished.' }); send({}, 'stop'); }
+      return finish(10);
+    }
     if (text.includes('loop-forever')) {
       // A model that keeps calling the same failing command, whatever the result says.
       const calls = body.messages.filter((m: { role: string }) => m.role === 'tool').length;
@@ -483,6 +502,65 @@ describe('embedded Pi runtime', () => {
     expect(system).not.toContain('operating inside pi');
     expect(system).not.toContain('Pi documentation');
     expect(system).not.toContain('PI_*');
+  }, 30000);
+
+  it('follows up once on checklist items left open, then closes after the model finishes them', async () => {
+    const run = context('todo-open', 'todo-open');
+    const start = requests.length;
+    await Effect.runPromise(runPiAgent(run.ctx, { engine: 'ollama', baseUrl, apiKey: 'test' }));
+    const sent = requests.slice(start);
+    const followUps = sent.filter((r) => JSON.stringify(r.messages).includes('still has open items'));
+    // The open item is named once; the model closes it and the run ends with no second follow-up.
+    expect(JSON.stringify(followUps[0].messages)).toContain('- Use local time');
+    const last = JSON.stringify(sent.at(-1)!.messages);
+    expect(last.split('still has open items')).toHaveLength(2);
+    expect(last).toContain('All items are completed');
+    expect(run.events.some((e) => e.type === 'result')).toBe(true);
+    // The list is a TodoWrite call the chat renders, with the same input shape as Claude's.
+    const file = await Effect.runPromise(sessions.findPiSession(home, 'todo-open'));
+    const parsed = await parser.parseTranscriptFile(file!.path);
+    const calls = parsed.messages.flatMap((m) => m.toolCalls ?? []).filter((t) => t.name === 'TodoWrite');
+    expect(calls).toHaveLength(2);
+    expect((calls[1].input as { todos: Array<{ status: string }> }).todos.every((t) => t.status === 'completed')).toBe(true);
+  }, 30000);
+
+  it('adds no turn when the checklist is closed, and asks for one re-read in that result', async () => {
+    const run = context('todo-done', 'todo-done');
+    const start = requests.length;
+    await Effect.runPromise(runPiAgent(run.ctx, { engine: 'ollama', baseUrl, apiKey: 'test' }));
+    const sent = requests.slice(start);
+    expect(sent).toHaveLength(2);
+    expect(JSON.stringify(sent[1].messages)).toContain('All items are completed');
+  }, 30000);
+
+  it('takes the final answer as the work of the one item still in progress', async () => {
+    const run = context('todo-last', 'todo-last');
+    const start = requests.length;
+    await Effect.runPromise(runPiAgent(run.ctx, { engine: 'ollama', baseUrl, apiKey: 'test' }));
+    const sent = requests.slice(start);
+    expect(sent).toHaveLength(2);
+    expect(JSON.stringify(sent.at(-1)!.messages)).not.toContain('still has open items');
+  }, 30000);
+
+  it('hints at a checklist once in a long run without one, inside a tool result', async () => {
+    const run = context('todo-long', 'todo-long');
+    const start = requests.length;
+    await Effect.runPromise(runPiAgent(run.ctx, { engine: 'ollama', baseUrl, apiKey: 'test' }));
+    const sent = requests.slice(start);
+    const results = sent.at(-1)!.messages.filter((m) => m.role === 'tool').map((m) => JSON.stringify(m.content));
+    expect(results).toHaveLength(12);
+    const hinted = results.flatMap((r, i) => r.includes('tool calls so far without a checklist') ? [i] : []);
+    expect(hinted).toEqual([9]);
+    // Its own block, tagged as Cockpit's, after the command's output; the chat shows only the output.
+    // The provider joins text blocks with a newline: the output, then the reminder on its own lines.
+    expect(JSON.parse(results[9])).toMatch(/^step-9\n<system-reminder>\n10 tool calls so far without a checklist.*\n<\/system-reminder>$/);
+    const file = await Effect.runPromise(sessions.findPiSession(home, 'todo-long'));
+    const shown = (await parser.parseTranscriptFile(file!.path)).messages.flatMap((m) => m.toolCalls ?? []).map((t) => t.result ?? '');
+    expect(shown).toHaveLength(12);
+    expect(shown.join('\n')).not.toContain('system-reminder');
+    expect(shown[9]).toBe('step-9');
+    // No extra turn: one request per tool round plus the final answer.
+    expect(sent).toHaveLength(13);
   }, 30000);
 
   it('does not report a reply with neither an answer nor a tool call as success', async () => {

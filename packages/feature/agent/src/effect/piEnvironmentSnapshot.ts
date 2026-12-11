@@ -17,6 +17,7 @@
  * summary, so an update that fell into the summarized part no longer counts; a run
  * that sends no earlier history (noHistory) sees only the system prompt's block.
  */
+import { systemReminder } from '../shared/systemReminder';
 
 /** Custom entry (outside model context) holding the block the session started with. */
 export const ENVIRONMENT_BASELINE_ENTRY = 'cockpit.environment';
@@ -66,7 +67,7 @@ export function environmentState(branch: readonly EnvironmentEntry[], isolated =
 /** The message telling the model the environment is now `current`; undefined when it already knows. */
 export function environmentUpdate(told: string, current: string): string | undefined {
   if (told === current) return undefined;
-  return `The environment has changed since this session started. This replaces the Environment section of the system prompt:\n\n${current}`;
+  return systemReminder(`The environment has changed since this session started. This replaces the Environment section of the system prompt:\n\n${current}`);
 }
 
 /** What a run should do with a session's environment before it starts. */

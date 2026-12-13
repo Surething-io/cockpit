@@ -10,11 +10,10 @@ import { loadSessionsByProject } from '../effect/agentClient';
 import { SessionTitle, effectiveTitle, useSessionTitleOverrides } from '../SessionTitle';
 import { EngineBadge } from '../EngineBadge';
 import { formatRelativeTime, statusLabelOf } from '../SessionRowParts';
-import { SessionNumberChip, sessionNumberRing, sessionNumberWash } from '@cockpit/shared-ui';
 import { dateGroupOf, type DateGroupKey } from '../ProjectSessionsModal';
 import type { SessionListItem } from '../../shared/sessionDto';
 import type { GlobalSession } from '../GlobalSessionMonitor';
-import type { OpenableSession } from './MobileSessionList';
+import { MobileStatusChip, type OpenableSession } from './MobileSessionList';
 
 const DATE_GROUPS: ReadonlyArray<{ key: DateGroupKey; labelKey: string }> = [
   { key: 'today', labelKey: 'sessions.dateToday' },
@@ -136,13 +135,7 @@ export function MobileProjectSessionsSheet({ cwd, currentSessionId, globalSessio
               <SessionTitle editable={false} cwd={cwd} sessionId={sessionId} title={s.title} titleRevision={s.titleRevision} />
             </span>
             {status === 'loading' || status === 'unread' ? (
-              <SessionNumberChip
-                wash={sessionNumberWash(status, false)}
-                ring={sessionNumberRing(status)}
-                ariaLabel={statusLabelOf(t, status)}
-              >
-                {null}
-              </SessionNumberChip>
+              <MobileStatusChip status={status} label={statusLabelOf(t, status)} />
             ) : null}
             <span className="flex-shrink-0 text-xs text-muted-foreground">
               {formatRelativeTime(t, Date.parse(s.modifiedAt))}

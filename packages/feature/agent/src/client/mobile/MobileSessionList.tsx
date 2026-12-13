@@ -5,7 +5,7 @@ import { SessionTitle } from '../SessionTitle';
 import { useState, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pin, Bell, BellOff, Sun, Moon } from 'lucide-react';
-import { useTheme, SessionNumberChip, sessionNumberRing, sessionNumberWash } from '@cockpit/shared-ui';
+import { useTheme, SessionNumberChip, sessionNumberRing, type SessionNumberStatus } from '@cockpit/shared-ui';
 import { EngineBadge } from '../EngineBadge';
 import { badgeStatus } from '../SessionNumberBadge';
 import { statusLabelOf } from '../SessionRowParts';
@@ -37,6 +37,34 @@ interface MobileSessionListProps {
 }
 
 type Tab = 'recent' | 'pinned';
+
+/**
+ * The /m session chip ("会话圈"): status only, no digit.
+ *
+ * Desktop paints a faint wash so its numeral stays readable; with nothing to
+ * read, the colour itself carries the state — a small solid dot, orange while
+ * running (plus the spinning ring) and when done-unread, grey once seen.
+ * Running vs unread is told apart by the ring alone, as on desktop.
+ *
+ * The chip box stays 12px so the ring (a ::after at inset:-2px around the box)
+ * keeps its size; the dot inside is what shrinks. A Bot chip has no room for
+ * an inner dot — the robot silhouette IS the fill — so it is painted solid.
+ * `!` because SessionNumberChip sets its own h-4/w-4.
+ */
+export function MobileStatusChip({ status, bot, label }: { status: SessionNumberStatus; bot?: string; label?: string }) {
+  const fill = status === 'normal' ? 'bg-muted-foreground/30' : 'bg-orange-11';
+  return (
+    <SessionNumberChip
+      wash={bot ? `border-transparent ${fill}` : 'border-transparent'}
+      ring={sessionNumberRing(status)}
+      bot={bot}
+      className={bot ? '' : 'h-3! w-3!'}
+      ariaLabel={label}
+    >
+      {bot ? null : <span className={`h-2 w-2 rounded-full ${fill}`} />}
+    </SessionNumberChip>
+  );
+}
 
 export function MobileSessionList({ onOpen, onUseDesktop, sessions, now }: MobileSessionListProps) {
   const { t } = useTranslation();
@@ -133,20 +161,12 @@ export function MobileSessionList({ onOpen, onUseDesktop, sessions, now }: Mobil
                 session={{ cwd: session.cwd, sessionId: session.sessionId, title: session.title }}
                 onOpen={onOpen}
               >
-                {/* Same round status chip as the desktop lists (RecentSessionsModal
-                    with no coordinate): orange wash + spinning ring while running,
-                    the wash alone once done-but-unread, neutral after it is seen.
-                    Empty: /m has no session numbers, and desktop's `·` stand-in
-                    for a missing number would read as content here. */}
+                {/* Same round status chip as the desktop lists, as a solid dot
+                    (MobileStatusChip): orange + spinning ring while running, orange
+                    alone once done-but-unread, grey after it is seen. No digit:
+                    /m has no session numbers. */}
                 <span className="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center">
-                  <SessionNumberChip
-                    wash={sessionNumberWash(badgeStatus(session.status), false)}
-                    ring={sessionNumberRing(badgeStatus(session.status))}
-                    bot={session.bot}
-                    ariaLabel={statusLabelOf(t, session.status)}
-                  >
-                    {null}
-                  </SessionNumberChip>
+                  <MobileStatusChip status={badgeStatus(session.status)} bot={session.bot} label={statusLabelOf(t, session.status)} />
                 </span>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">

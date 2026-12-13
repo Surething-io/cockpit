@@ -14,6 +14,7 @@ import {
   getRunningCommands,
 } from "../../terminal/RunningCommandRegistry"
 import { broadcastConsoleDelta } from "../../terminal/consoleBroadcast"
+import { getTerminalShortId } from "../../terminal/TerminalBridge"
 import {
   appendHistoryEntry,
   removeHistoryEntry,
@@ -89,6 +90,14 @@ export const GET = handler((req) =>
         const entries = allEntries.slice(start, end)
 
         for (const entry of entries) {
+          // AI access is a live grant (TerminalBridge), not a stored field:
+          // report it as it stands, so the badge never shows a grant the
+          // server has forgotten (restart) or hides one it still honours.
+          const isCommand = !entry.type || entry.type === "command"
+          if (isCommand) {
+            if (getTerminalShortId(entry.id)) entry.aiAuthorized = true
+            else delete entry.aiAuthorized
+          }
           if (entry.outputFile) {
             try {
               entry.output = await fs.readFile(entry.outputFile, "utf-8")

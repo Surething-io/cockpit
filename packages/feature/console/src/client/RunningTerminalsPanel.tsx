@@ -260,6 +260,7 @@ export function RunningTerminalsPanel({ collapsed, currentCwd, projectOrder, onF
           <ShortIdBadge
             shortId={term.shortId}
             type="terminal"
+            defaultRegistered={!!term.aiAuthorized}
             onRegister={() => {
               BrowserRuntime.runFork(
                 registerRunningCommand({

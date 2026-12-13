@@ -34,6 +34,8 @@ interface CommandBubbleProps {
   onRerun?: () => void;
   timestamp?: string;
   usePty?: boolean;
+  /** Server-reported AI access (connected badge) — see ShortIdBadge.defaultRegistered */
+  aiAuthorized?: boolean;
   /** Subscribe to PTY output for direct xterm writes (bypass React state) */
   subscribePtyOutput?: (commandId: string, writer: (data: string) => void) => () => void;
   /** Subscribe to PTY reset signal (rerun clears xterm) */
@@ -182,6 +184,7 @@ export const CommandBubble = memo(function CommandBubble({
   onRerun,
   timestamp,
   usePty,
+  aiAuthorized,
   subscribePtyOutput,
   subscribePtyReset,
   subscribePtyRefresh,
@@ -510,6 +513,7 @@ export const CommandBubble = memo(function CommandBubble({
                 <ShortIdBadge
                   shortId={shortId}
                   type="terminal"
+                  defaultRegistered={!!aiAuthorized}
                   onRegister={() => {
                     BrowserRuntime.runFork(
                       registerRunningCommand({ tabId, commandId, command, projectCwd }).pipe(

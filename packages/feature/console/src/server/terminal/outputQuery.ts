@@ -281,3 +281,55 @@ export function grepOutput(
     truncated: since < view.firstLineGlobal,
   };
 }
+
+/* ───────────────────────────────────────────────────────────────────────── */
+/* Streaming line matcher — `cockpit terminal <id> wait --pattern`            */
+/* ───────────────────────────────────────────────────────────────────────── */
+
+/** Cap on the carried-over partial line (a `\r` progress bar never ends). */
+const MATCHER_PARTIAL_MAX = 64 * 1024;
+
+/** How long output must pause before an unfinished line is matched. */
+export const PARTIAL_LINE_SETTLE_MS = 200;
+
+export interface LineMatcher {
+  /** Feed a chunk; returns the first complete line that matches, or null. */
+  push(chunk: string): string | null;
+  /**
+   * Match the unfinished line, if any. Call it only once output has paused
+   * (PARTIAL_LINE_SETTLE_MS): a prompt (`Password:`, `Continue? [y/N]`) never
+   * gets its newline, but mid-stream the same text is just a fragment —
+   * `^Ready$` must not fire on the `Ready` of `Ready-ish` cut after 5 bytes.
+   */
+  flush(): string | null;
+}
+
+/**
+ * Match a regex against a live output stream LINE BY LINE, whatever the chunk
+ * boundaries. Output arrives in arbitrary pieces — a line, an ANSI sequence or
+ * a multi-byte char can be split anywhere — so matching each chunk on its own
+ * misses `Ready in 2s` delivered as `Rea` + `dy in 2s\n`. The unfinished tail
+ * is carried into the next chunk; cleaning (strip-ansi + `\r` collapse, the
+ * same view `output` gives) runs only on reassembled text, so a split escape
+ * sequence cannot leak into it.
+ */
+export function createLineMatcher(re: RegExp): LineMatcher {
+  let partial = '';
+  const clean = (s: string) => collapseCarriageReturn(stripAnsi(s));
+  return {
+    push(chunk) {
+      const parts = (partial + chunk).split('\n');
+      partial = parts.pop() ?? '';
+      if (partial.length > MATCHER_PARTIAL_MAX) partial = partial.slice(-MATCHER_PARTIAL_MAX);
+      for (const line of parts) {
+        const text = clean(line);
+        if (re.test(text)) return text;
+      }
+      return null;
+    },
+    flush() {
+      const text = clean(partial);
+      return text && re.test(text) ? text : null;
+    },
+  };
+}

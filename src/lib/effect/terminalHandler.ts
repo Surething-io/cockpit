@@ -135,13 +135,68 @@ function resolvePreferredPtyShell(cwd: string): PtySpawnTarget {
  * shell goes through resolvePreferredPtyShell() and can fall back to
  * PowerShell, so it must not be blocked by a missing bash.
  */
-function resolveCommandShell(): string {
+export function resolveCommandShell(): string {
   if (!isWindows) return getDefaultShell()
   const bash = resolveBashShell()
   if (bash) return bash
   throw new Error(
     "bash not found — install Git Bash or WSL on Windows to run commands"
   )
+}
+
+/**
+ * The environment every console command runs in, plus the caller's `env`.
+ * Shared by the UI spawn (`exec` over /ws/terminal) and `cockpit terminal
+ * open`, so a command started either way sees the same PATH / locale / data dir.
+ */
+export function buildChildEnv(env?: Record<string, string>): Record<string, string> {
+  const childEnv: Record<string, string | undefined> = {
+    // The server's own PATH — i.e. the one the user's interactive shell
+    // exported when they launched cockpit. It must be set HERE, not only on
+    // the pty branch: childEnv is rebuilt from scratch, and `zsh --login -c`
+    // is NON-interactive, so it never sources ~/.zshrc. Without this, a pipe
+    // command only sees the system PATH that /etc/zprofile's path_helper
+    // builds, and every tool installed via an rc-file PATH edit (Android
+    // platform-tools, ~/.local/bin, ~/.cargo/bin, nvm/pyenv shims) reports
+    // `command not found` — while the exact same command works in a pty
+    // bubble. Placed before ...env so a user-supplied PATH still wins.
+    PATH: getDefaultPath(),
+    HOME: process.env.HOME,
+    USER: process.env.USER,
+    SHELL: process.env.SHELL,
+    TERM: "xterm-256color",
+    // UTF-8 locale so the pty renders multi-byte text (CJK, emoji) correctly.
+    // childEnv is rebuilt from scratch (not inherited from process.env), and a
+    // macOS `--login` shell does NOT restore LANG (Terminal.app/iTerm inject it,
+    // not the rc files) — so without this, vim/less open UTF-8 files in the
+    // C/POSIX locale and mojibake every non-ASCII char. Pass the real locale
+    // through when present, else fall back to a UTF-8 default; LC_ALL/LC_CTYPE
+    // stay undefined (and are skipped below) unless the server actually has them.
+    LANG: process.env.LANG ?? "en_US.UTF-8",
+    LC_ALL: process.env.LC_ALL,
+    LC_CTYPE: process.env.LC_CTYPE,
+    FORCE_COLOR: "1",
+    CLICOLOR: "1",
+    CLICOLOR_FORCE: "1",
+    PYTHONUNBUFFERED: "1",
+    npm_config_color: "always",
+    // Propagate the cockpit data dir + server port so CLI bridges
+    // (cock-terminal/browser/connection) run inside the PTY resolve the
+    // SAME data dir and hit THIS server, not a sibling dev/prod instance.
+    // (childEnv is rebuilt from scratch, so these must be explicit.)
+    COCKPIT_HOME: process.env.COCKPIT_HOME,
+    COCKPIT_PORT: process.env.COCKPIT_PORT,
+    ...env,
+  }
+
+  // node-pty's env type rejects undefined values (child_process just skips
+  // them), and JSON to the pty-host would drop them anyway — so drop the
+  // unset keys here.
+  const definedEnv: Record<string, string> = {}
+  for (const [k, v] of Object.entries(childEnv)) {
+    if (v !== undefined) definedEnv[k] = v
+  }
+  return definedEnv
 }
 
 // ─────────────────────────────────────────────────────────
@@ -312,52 +367,7 @@ const dispatchMessage = (
         return
       }
 
-      const childEnv: Record<string, string | undefined> = {
-        // The server's own PATH — i.e. the one the user's interactive shell
-        // exported when they launched cockpit. It must be set HERE, not only on
-        // the pty branch: childEnv is rebuilt from scratch, and `zsh --login -c`
-        // is NON-interactive, so it never sources ~/.zshrc. Without this, a pipe
-        // command only sees the system PATH that /etc/zprofile's path_helper
-        // builds, and every tool installed via an rc-file PATH edit (Android
-        // platform-tools, ~/.local/bin, ~/.cargo/bin, nvm/pyenv shims) reports
-        // `command not found` — while the exact same command works in a pty
-        // bubble. Placed before ...env so a user-supplied PATH still wins.
-        PATH: getDefaultPath(),
-        HOME: process.env.HOME,
-        USER: process.env.USER,
-        SHELL: process.env.SHELL,
-        TERM: "xterm-256color",
-        // UTF-8 locale so the pty renders multi-byte text (CJK, emoji) correctly.
-        // childEnv is rebuilt from scratch (not inherited from process.env), and a
-        // macOS `--login` shell does NOT restore LANG (Terminal.app/iTerm inject it,
-        // not the rc files) — so without this, vim/less open UTF-8 files in the
-        // C/POSIX locale and mojibake every non-ASCII char. Pass the real locale
-        // through when present, else fall back to a UTF-8 default; LC_ALL/LC_CTYPE
-        // stay undefined (and are skipped below) unless the server actually has them.
-        LANG: process.env.LANG ?? "en_US.UTF-8",
-        LC_ALL: process.env.LC_ALL,
-        LC_CTYPE: process.env.LC_CTYPE,
-        FORCE_COLOR: "1",
-        CLICOLOR: "1",
-        CLICOLOR_FORCE: "1",
-        PYTHONUNBUFFERED: "1",
-        npm_config_color: "always",
-        // Propagate the cockpit data dir + server port so CLI bridges
-        // (cock-terminal/browser/connection) run inside the PTY resolve the
-        // SAME data dir and hit THIS server, not a sibling dev/prod instance.
-        // (childEnv is rebuilt from scratch, so these must be explicit.)
-        COCKPIT_HOME: process.env.COCKPIT_HOME,
-        COCKPIT_PORT: process.env.COCKPIT_PORT,
-        ...env,
-      }
-
-      // node-pty's env type rejects undefined values (child_process just skips
-      // them), and JSON to the pty-host would drop them anyway — so drop the
-      // unset keys here.
-      const definedEnv: Record<string, string> = {}
-      for (const [k, v] of Object.entries(childEnv)) {
-        if (v !== undefined) definedEnv[k] = v
-      }
+      const definedEnv = buildChildEnv(env)
 
       // One process per commandId. A rerun of a command that is still running (double-
       // clicked rerun, or one that ignored the client's SIGINT) must retire the old

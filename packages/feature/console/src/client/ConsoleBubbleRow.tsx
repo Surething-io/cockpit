@@ -122,6 +122,7 @@ export const ConsoleBubbleRow = memo(function ConsoleBubbleRow({
           onRerun={() => onRerun(cmd.id)}
           timestamp={cmd.timestamp}
           usePty={cmd.usePty}
+          aiAuthorized={cmd.aiAuthorized}
           subscribePtyOutput={cmd.usePty ? subscribePtyOutput : undefined}
           subscribePtyReset={cmd.usePty ? subscribePtyReset : undefined}
           subscribePtyRefresh={cmd.usePty ? subscribePtyRefresh : undefined}

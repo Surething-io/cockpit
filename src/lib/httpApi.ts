@@ -35,6 +35,8 @@ import {
   readAround,
   grepOutput,
   stripAnsi as stripAnsiText,
+  createLineMatcher,
+  PARTIAL_LINE_SETTLE_MS,
   registerBrowser,
   unregisterBrowser,
   getBrowserByShortId,
@@ -53,7 +55,13 @@ import {
   findBrowserBubbleByShortId,
   resolveProjectCwd,
   CONSOLE_TAB_ID,
+  newCommandId,
+  terminalShortId,
+  readConsoleEnv,
+  findAuthorizedTerminal,
+  closeTerminalBubble,
 } from "@cockpit/feature-console/server"
+import { spawnDetachedCommand } from "./effect/terminalDetached"
 import type { ReadResult } from "@cockpit/feature-console/server"
 
 // Re-exported so the top-level server (server.mjs) can flush live PTY scrollback
@@ -127,6 +135,8 @@ const HANDLED_TERMINAL_ACTIONS = new Set([
   "stdin",
   "meta",
   "wait",
+  "open",
+  "close",
 ])
 
 export async function handleTerminalApi(
@@ -147,10 +157,15 @@ export async function handleTerminalApi(
   let body: {
     id?: string
     data?: string
+    /** stdin: follow `data` with Enter in the terminal's own convention */
+    enter?: boolean
     tabId?: string
     commandId?: string
     command?: string
     projectCwd?: string
+    // ── open ────────────────────────────────────────────────────────
+    cwd?: string
+    pty?: boolean
     // ── output (read / filter / context) ────────────────────────────
     since?: number
     tail?: number
@@ -210,15 +225,71 @@ export async function handleTerminalApi(
     return true
   }
 
+  // `open` creates a terminal rather than addressing one. The process runs
+  // server-side whether or not a console is open; an open console attaches to
+  // it through the placeholder broadcast (see spawnDetachedCommand).
+  if (action === "open") {
+    const command = typeof body.command === "string" ? body.command.trim() : ""
+    if (!command) {
+      sendJson(400, { ok: false, error: "Missing command" })
+      return true
+    }
+    // The command runs where the caller stands; the bubble lands in the
+    // project that owns that directory.
+    const cwd = resolvePath(body.cwd || process.cwd())
+    const projectCwd = resolveProjectCwd(cwd)
+    const tabId = CONSOLE_TAB_ID
+    const commandId = newCommandId()
+    try {
+      const env = await readConsoleEnv(projectCwd, tabId)
+      const { pid } = await spawnDetachedCommand({
+        commandId, command, cwd, projectCwd, tabId, usePty: !!body.pty, env,
+      })
+      sendJson(200, {
+        ok: true,
+        data: { shortId: terminalShortId(tabId, commandId), commandId, command, cwd, projectCwd, pid, usePty: !!body.pty },
+      })
+    } catch (err) {
+      sendJson(500, { ok: false, error: (err as Error).message })
+    }
+    return true
+  }
+
   const { id } = body
   if (!id) {
     sendJson(400, { ok: false, error: "Missing terminal id" })
     return true
   }
 
+  // The registry is the AI-access grant: a terminal the user has not
+  // connected (grey dot on its badge) is reported as not found, whatever the
+  // action. See RunningCommand.aiAuthorized.
   const entry = getTerminalByShortId(id)
   if (!entry) {
-    sendJson(404, { ok: false, error: `Terminal "${id}" not found` })
+    sendJson(404, {
+      ok: false,
+      error:
+        `Terminal "${id}" not found or not connected.\n` +
+        `  A terminal the user started is off-limits until they click its id badge\n` +
+        `  in the Console (green dot = connected). Terminals you started with\n` +
+        `  \`cockpit terminal open\` are connected from the start.\n` +
+        `  Run: cockpit terminal list`,
+    })
+    return true
+  }
+
+  if (action === "close") {
+    const target = findAuthorizedTerminal(id)
+    if (!target) {
+      sendJson(409, { ok: false, error: `Terminal "${id}" has no project recorded; close it from the Console.` })
+      return true
+    }
+    try {
+      const r = await closeTerminalBubble(target)
+      sendJson(200, { ok: true, data: { shortId: id, commandId: target.commandId, ...r } })
+    } catch (err) {
+      sendJson(500, { ok: false, error: (err as Error).message })
+    }
     return true
   }
 
@@ -329,11 +400,15 @@ export async function handleTerminalApi(
       sendJson(404, { ok: false, error: "Command no longer running" })
       return true
     }
-    const { data } = body
-    if (data === undefined) {
+    const { enter } = body
+    if (body.data === undefined && !enter) {
       sendJson(400, { ok: false, error: "Missing data" })
       return true
     }
+    // Enter is `\r` on a PTY (what a keyboard sends; the line discipline turns
+    // it into a newline) and `\n` on a pipe (no line discipline to translate).
+    // Resolved here because only the server knows which mode the command is in.
+    const data = (body.data ?? "") + (enter ? (cmd.usePty ? "\r" : "\n") : "")
     // Shared with WS /ws/terminal stdin handler — pipe-mode control chars
     // (\x03 / \x1a / \x04) are decoded into SIGINT / SIGTSTP / EOF here so
     // `cockpit terminal <id> stdin "$(printf '\x03')"` actually interrupts a
@@ -343,7 +418,7 @@ export async function handleTerminalApi(
       sendJson(500, { ok: false, error: "stdin not writable" })
       return true
     }
-    sendJson(200, { ok: true })
+    sendJson(200, { ok: true, data: { usePty: !!cmd.usePty } })
     return true
   }
 
@@ -445,6 +520,7 @@ async function waitForCondition(
     let unsubOutput: (() => void) | undefined
     let unsubExit: (() => void) | undefined
     let idleHandle: NodeJS.Timeout | undefined
+    let settleHandle: NodeJS.Timeout | undefined
 
     // Accumulate output text for the optional `printOutput` echo.
     const buf: string[] = []
@@ -454,6 +530,7 @@ async function waitForCondition(
       if (unsubExit) unsubExit()
       clearTimeout(timeoutHandle)
       if (idleHandle) clearTimeout(idleHandle)
+      if (settleHandle) clearTimeout(settleHandle)
     }
     const finish = (result: {
       outcome: "pattern" | "idle" | "exit" | "timeout"
@@ -490,20 +567,25 @@ async function waitForCondition(
       )
     }
 
+    const matcher = patternRe ? createLineMatcher(patternRe) : undefined
     if (patternRe || typeof opts.idle === "number" || opts.printOutput) {
       unsubOutput = addOutputListener(commandId, (data: string) => {
         if (opts.printOutput) buf.push(data)
-        if (patternRe) {
-          // Strip ANSI before matching so patterns don't need to fight
-          // colour codes (mirrors the CLI's grep convention).
-          const stripped = stripAnsiText(data)
-          const lines = stripped.split("\n")
-          for (const line of lines) {
-            if (patternRe.test(line)) {
-              finish({ outcome: "pattern", match: line })
-              return
-            }
+        if (matcher) {
+          // Reassembles lines across chunk boundaries and matches the same
+          // cleaned view `output` returns (see createLineMatcher).
+          const line = matcher.push(data)
+          if (line !== null) {
+            finish({ outcome: "pattern", match: line })
+            return
           }
+          // An unfinished line is matched only once output pauses — a prompt
+          // waiting for input, not a fragment of a line still arriving.
+          if (settleHandle) clearTimeout(settleHandle)
+          settleHandle = setTimeout(() => {
+            const tail = matcher.flush()
+            if (tail !== null) finish({ outcome: "pattern", match: tail })
+          }, PARTIAL_LINE_SETTLE_MS)
         }
         scheduleIdle()
       })

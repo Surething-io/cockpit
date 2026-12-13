@@ -380,6 +380,8 @@ export interface RunningTerminal {
   pid: number
   timestamp: string
   usePty?: boolean
+  /** Registered for AI access right now */
+  aiAuthorized?: boolean
 }
 
 export const loadRunningTerminals = (): Effect.Effect<RunningTerminal[], AppError> =>

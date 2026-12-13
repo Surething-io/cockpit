@@ -34,6 +34,8 @@ export interface Command {
   timestamp: string;
   cwd?: string;
   usePty?: boolean;
+  /** AI may operate it — server truth at load / attach (see ShortIdBadge.defaultRegistered) */
+  aiAuthorized?: boolean;
 }
 
 export type ConsoleItem =
@@ -332,6 +334,7 @@ export function useConsoleState({ cwd, initialShellCwd, tabId, onCwdChange }: Us
             exitCode?: number;
             cwd?: string;
             usePty?: boolean;
+            aiAuthorized?: boolean;
           };
           const plugin = getPlugin(entry.type);
           if (plugin) {
@@ -359,6 +362,7 @@ export function useConsoleState({ cwd, initialShellCwd, tabId, onCwdChange }: Us
               timestamp: entry.timestamp,
               cwd: entry.cwd,
               usePty: entry.usePty,
+              aiAuthorized: !!entry.aiAuthorized,
             });
           }
         }
@@ -425,7 +429,7 @@ export function useConsoleState({ cwd, initialShellCwd, tabId, onCwdChange }: Us
           const existing = prev.find(c => c.id === commandId);
           if (existing) {
             return prev.map(c => c.id === commandId
-              ? { ...c, isRunning: true, exitCode: undefined, pid: cmd.pid as number, ...(cmd.usePty ? { usePty: true } : {}) }
+              ? { ...c, isRunning: true, exitCode: undefined, pid: cmd.pid as number, aiAuthorized: !!cmd.aiAuthorized, ...(cmd.usePty ? { usePty: true } : {}) }
               : c
             );
           }
@@ -437,6 +441,7 @@ export function useConsoleState({ cwd, initialShellCwd, tabId, onCwdChange }: Us
             pid: cmd.pid as number,
             timestamp: cmd.timestamp as string,
             cwd: cmd.cwd as string,
+            aiAuthorized: !!cmd.aiAuthorized,
             ...(cmd.usePty ? { usePty: true } : {}),
           }];
         });
@@ -542,6 +547,7 @@ export function useConsoleState({ cwd, initialShellCwd, tabId, onCwdChange }: Us
         timestamp: (entry.timestamp as string) ?? new Date().toISOString(),
         cwd: entry.cwd as string | undefined,
         usePty: entry.usePty as boolean | undefined,
+        aiAuthorized: !!entry.aiAuthorized,
       }]);
       if (running) attachRunningCommand(id, !!entry.usePty);
     }

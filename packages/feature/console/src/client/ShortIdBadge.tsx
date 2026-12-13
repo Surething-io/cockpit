@@ -38,6 +38,13 @@ interface ShortIdBadgeProps {
    * use it.
    */
   registered?: boolean;
+  /**
+   * Uncontrolled mode only: what the server says right now (terminal bubbles
+   * — `aiAuthorized` from history / the running query). Seeds the dot and
+   * re-seeds it whenever the server's answer changes, so an agent-opened
+   * terminal shows connected and a grant lost to a restart shows grey.
+   */
+  defaultRegistered?: boolean;
 }
 
 export const ShortIdBadge = memo(function ShortIdBadge({
@@ -49,9 +56,13 @@ export const ShortIdBadge = memo(function ShortIdBadge({
   projectCwd,
   tabId,
   registered: registeredProp,
+  defaultRegistered,
 }: ShortIdBadgeProps) {
   const { t } = useTranslation();
-  const [localRegistered, setLocalRegistered] = useState(false);
+  const [localRegistered, setLocalRegistered] = useState(!!defaultRegistered);
+  useEffect(() => {
+    if (defaultRegistered !== undefined) setLocalRegistered(defaultRegistered);
+  }, [defaultRegistered]);
   const registered = registeredProp ?? localRegistered;
   const [title, setTitle] = useState('');
   const [editing, setEditing] = useState(false);

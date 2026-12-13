@@ -1,10 +1,19 @@
 #!/usr/bin/env node
 
 /**
- * cockpit terminal — read-only analysis CLI for running terminal bubbles.
+ * cockpit terminal — lifecycle, output analysis and prompt answering for
+ * terminal bubbles.
  *
- * 4 subcommands (read-only by design; write side belongs to Bash tool / web UI):
+ * Like `cockpit browser`, a terminal can be created and destroyed from here.
+ * Input is limited to what a script asks for — answer a prompt, Ctrl-C;
+ * driving a full-screen TUI blind is not a goal:
  *
+ *   cockpit terminal open "<cmd>" [--pty]     Start a command as a console bubble
+ *   cockpit terminal <id> send [text]         Answer a prompt (text + Enter) / Ctrl-C
+ *   cockpit terminal <id> close               Kill it and remove the bubble
+ *
+ * Every <id> action only reaches terminals connected for AI access (badge
+ * clicked, or started via `open`) — the server answers 404 for the rest.
  *   cockpit terminal list                     Discover terminals
  *   cockpit terminal <id> [--json]            Status / meta
  *   cockpit terminal <id> output [flags]      Read + filter + global lineno
@@ -105,17 +114,29 @@ function parseFlags(argv, spec) {
 /* ───────────────────────────────────────────────────────────────────────── */
 
 function printTopHelp() {
-  console.log(`Analyse output of long-running terminal bubbles inside Cockpit.
+  console.log(`Long-running terminal bubbles inside Cockpit.
 
-This CLI is READ-ONLY by design — the write side (stdin, signals, kill) is
-covered by the Bash tool (spawn your own process) or the Cockpit web UI
-(human types into the bubble). cockpit terminal only reads, filters, and waits.
+Create and close terminals, read / filter / wait on their output, and answer
+simple prompts (y/N, a line of text, Ctrl-C). Not for driving full-screen TUIs.
 
-Usage: cockpit terminal <id> <action> [flags]
+Usage: cockpit terminal open "<command>" [--pty] [--cwd PATH] [--json]
+       cockpit terminal <id> <action> [flags]
        cockpit terminal list
 
 Subcommands:
-  list                        List all terminals (use --json for structured)
+  open "<command>"            Start a long-running command (dev server, watcher,
+                              build…) as a bubble in the Console of the project
+                              that owns --cwd (default: shell cwd). It runs
+                              server-side, so it keeps going whether or not a
+                              Cockpit window is open; prints the new <id>.
+                              --pty for programs that need a real TTY.
+  <id> send [text]            Type text + Enter (answer a prompt); see send --help
+  <id> close                  Kill the command and remove its bubble
+  list                        List the terminals you may operate (--json)
+
+Access: a terminal the user started is off-limits until they connect it
+(click its id badge in the Console; green dot = connected). Terminals you
+start with \`open\` are connected from the start.
   <id>                        Show terminal status + FULL action cheat sheet
                               ← start here when you don't know what flags exist
   <id> output [flags]         Read buffered output (filter / context / cursor)
@@ -143,7 +164,9 @@ async function cmdList(rest) {
     return;
   }
   if (list.length === 0) {
-    console.log('No running terminals');
+    console.log('No connected terminals.');
+    console.log('Start one with: cockpit terminal open "<command>"  — or ask the user to');
+    console.log('connect an existing one (click its id badge in the Console).');
     return;
   }
   for (const t of list) {
@@ -155,6 +178,110 @@ async function cmdList(rest) {
   // entry point — list alone doesn't tell you how to act on any of these ids.
   console.log('');
   console.log(`Next: cockpit terminal <shortId>   (status + full action cheat sheet)`);
+}
+
+/* ───────────────────────────────────────────────────────────────────────── */
+/* open / close                                                              */
+/* ───────────────────────────────────────────────────────────────────────── */
+
+// Dev server (3456) is only reachable via `cockpit-dev`, which has no alias.
+const cockBin = String(port) === '3456' ? 'cockpit-dev' : 'cockpit';
+
+async function cmdOpen(rest) {
+  if (rest.includes('--help') || rest.includes('-h')) {
+    console.log(`Usage: cockpit terminal open "<command>" [--pty] [--cwd PATH] [--json]
+
+Start <command> as a terminal bubble in the Console of the project that owns
+--cwd (default: the shell's cwd, which is also where the command runs).
+Quote the command as ONE argument. The process runs server-side and keeps
+running with no Cockpit window open; close it with \`<id> close\`.
+
+  --pty        Run in a pseudo-terminal (TUIs, programs that check isatty)
+  --cwd PATH   Directory to run in (default: current directory)
+  --json       JSON envelope on stdout`);
+    return;
+  }
+  const { flags, positional } = parseFlags(rest, { pty: 'boolean', cwd: 'string', json: 'boolean' });
+  const command = positional.join(' ').trim();
+  if (!command) {
+    console.error('open requires a command, e.g.: cockpit terminal open "npm run dev"');
+    process.exit(2);
+  }
+  const data = await post('/api/terminal/open', {
+    command,
+    cwd: flags.cwd || process.cwd(),
+    ...(flags.pty ? { pty: true } : {}),
+  }, 30000);
+  if (flags.json) {
+    process.stdout.write(JSON.stringify(data) + '\n');
+    return;
+  }
+  console.log(`${data.shortId}  →  started (pid ${data.pid}${data.usePty ? ', pty' : ''})`);
+  console.log(`  command: ${data.command}`);
+  console.log(`  cwd:     ${data.cwd}`);
+  console.log(`  project: ${data.projectCwd}`);
+  console.log(`  wait:    ${cockBin} terminal ${data.shortId} wait --pattern '<ready text>' --timeout 60 --print`);
+  console.log(`  read:    ${cockBin} terminal ${data.shortId} output --tail 50`);
+  console.log(`  close:   ${cockBin} terminal ${data.shortId} close`);
+}
+
+function printSendHelp() {
+  console.log(`Usage: cockpit terminal <id> send [text] [--no-enter | --ctrl-c | --ctrl-d]
+
+Type into a running command — for the prompts a script asks: y/N, a name,
+"press Enter to continue". Not for driving full-screen TUIs (vim, menus):
+you cannot see the screen, only its text.
+
+  send y              Type "y" and press Enter
+  send                Press Enter alone
+  send abc --no-enter Type without Enter
+  send --ctrl-c       Interrupt (SIGINT); the bubble stays, unlike close
+  send --ctrl-d       End of input (EOF)
+
+Enter is sent the way this terminal expects (\\r on a PTY, \\n on a pipe).
+Typical loop:
+  cockpit terminal <id> wait --pattern '\\[y/N\\]' --timeout 60
+  cockpit terminal <id> send y
+  cockpit terminal <id> output --tail 20`);
+}
+
+async function cmdSend(id, rest) {
+  if (rest.includes('--help') || rest.includes('-h')) {
+    printSendHelp();
+    return;
+  }
+  const { flags, positional } = parseFlags(rest, {
+    ['no-enter']: 'boolean', ['ctrl-c']: 'boolean', ['ctrl-d']: 'boolean',
+  });
+  const text = positional.join(' ');
+  const control = flags['ctrl-c'] ? '\x03' : flags['ctrl-d'] ? '\x04' : null;
+  if (control !== null) {
+    if (text || flags['no-enter'] || (flags['ctrl-c'] && flags['ctrl-d'])) {
+      console.error('--ctrl-c / --ctrl-d are sent alone; no text, no other flag');
+      process.exit(2);
+    }
+    await post('/api/terminal/stdin', { id, data: control });
+    console.log(`sent ${flags['ctrl-c'] ? 'Ctrl-C' : 'Ctrl-D'} to ${id}`);
+    return;
+  }
+  const enter = !flags['no-enter'];
+  if (!text && !enter) {
+    console.error('Nothing to send: give text, or drop --no-enter to press Enter');
+    process.exit(2);
+  }
+  await post('/api/terminal/stdin', { id, data: text, enter });
+  console.log(`sent ${JSON.stringify(text)}${enter ? ' + Enter' : ''} to ${id}`);
+  console.log(`  check: ${cockBin} terminal ${id} output --tail 20`);
+}
+
+async function cmdClose(id, rest) {
+  const { flags } = parseFlags(rest, { json: 'boolean' });
+  const data = await post('/api/terminal/close', { id });
+  if (flags.json) {
+    process.stdout.write(JSON.stringify(data) + '\n');
+    return;
+  }
+  console.log(`closed ${data.shortId}${data.killed ? ' (process killed)' : ''}`);
 }
 
 /* ───────────────────────────────────────────────────────────────────────── */
@@ -181,6 +308,8 @@ function actionsCheatSheet(id) {
 
   cockpit terminal ${id} output [flags]      Read buffered output (filter + global lineno)
   cockpit terminal ${id} wait <mode> [flags] Block until pattern / idle / exit / timeout
+  cockpit terminal ${id} send [text]         Type text + Enter / --ctrl-c / --no-enter
+  cockpit terminal ${id} close               Kill the command and remove its bubble
 
 Output — read mode (pick one, default = entire buffer):
   --since <N>         Continue from global line number N (cursor from previous call).
@@ -227,6 +356,10 @@ Common workflows:
 
   # Wait until build settles (3s idle)
   cockpit terminal ${id} wait --idle 3 --timeout 60
+
+  # Answer a confirmation prompt
+  cockpit terminal ${id} wait --pattern 'Continue\\?' --timeout 60
+  cockpit terminal ${id} send y
 
   # Wait until dev server announces ready
   cockpit terminal ${id} wait --pattern 'Ready in' --timeout 90 --print
@@ -423,7 +556,10 @@ function printWaitHelp() {
   console.log(`Usage: cockpit terminal <id> wait [flags]
 
 Modes (exactly one):
-  --pattern <regex>   Wait until output line matches regex
+  --pattern <regex>   Wait until an output line matches regex. Lines are
+                      matched whole (ANSI stripped, \\r collapsed) however the
+                      output was chunked; a line with no newline yet (a
+                      prompt) is matched once output pauses for 200ms
   --idle <s>          Wait until s seconds elapse without new output
   --exit              Wait until the command exits
 
@@ -487,9 +623,15 @@ async function run() {
     return;
   }
 
-  // list is the only id-less subcommand.
+  // list / open are the id-less subcommands. (A shortId is four lowercase
+  // letters, so a terminal literally named `open` is shadowed — the same
+  // trade-off `list` and `cockpit browser open` already make.)
   if (args[0] === 'list') {
     await cmdList(args.slice(1));
+    return;
+  }
+  if (args[0] === 'open') {
+    await cmdOpen(args.slice(1));
     return;
   }
 
@@ -511,6 +653,16 @@ async function run() {
 
   if (action === 'wait') {
     await cmdWait(id, rest);
+    return;
+  }
+
+  if (action === 'send') {
+    await cmdSend(id, rest);
+    return;
+  }
+
+  if (action === 'close') {
+    await cmdClose(id, rest);
     return;
   }
 

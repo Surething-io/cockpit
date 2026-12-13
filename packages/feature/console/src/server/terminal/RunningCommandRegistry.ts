@@ -8,7 +8,7 @@ import fs from 'fs/promises';
 import { writeFileSync, mkdirSync } from 'fs';
 import { dirname } from 'path';
 import { getTerminalHistoryPath, getTerminalOutputPath, ensureParentDir, withFileLock } from '@cockpit/shared-utils';
-import { registerTerminal, finalizeTerminal, notifyOutputListeners, notifyExitListeners } from './TerminalBridge';
+import { registerTerminal, getTerminalShortId, finalizeTerminal, notifyOutputListeners, notifyExitListeners } from './TerminalBridge';
 import { broadcastConsoleDelta, broadcastRunningChanged } from './consoleBroadcast';
 import { interruptPidTree } from './processTree';
 import { removeEntryOutput, sweepOrphanOutputs } from './historyStore';
@@ -160,6 +160,14 @@ export interface RunningCommand {
   /** Whether PTY mode is enabled */
   usePty?: boolean;
   /**
+   * Started by an agent (`cockpit terminal open`), so it is AI-operable from
+   * birth — the terminal counterpart of a tab Cockpit opened itself. Every
+   * other terminal starts NOT connected: the user grants AI access by clicking
+   * the bubble's shortId badge. Rides in the pty-host meta so an adopted
+   * session keeps it across a restart.
+   */
+  aiAuthorized?: boolean;
+  /**
    * PTY mode: the size the PTY currently has — set at spawn, updated on every
    * resize. Read-only viewers (the sidebar terminals board) render at exactly
    * this size, since the output was laid out for it. Unknown (undefined) for a
@@ -235,7 +243,7 @@ export function registerCommand(cmd: NewCommand): void {
   console.log(`[registry] register: id=${cmd.commandId}, cmd="${cmd.command}", pid=${cmd.pid}, pty=${!!cmd.ptyProcess}, server=${getServerId()}`);
   trackCommand(cmd);
   // Write placeholder entry to disk (no output, marked as running)
-  writeHistoryPlaceholder(cmd.commandId, cmd.command, cmd.timestamp, cmd.cwd, cmd.projectCwd, cmd.tabId, !!cmd.usePty, cmd.sourceId).catch(() => {});
+  writeHistoryPlaceholder(cmd.commandId, cmd.command, cmd.timestamp, cmd.cwd, cmd.projectCwd, cmd.tabId, !!cmd.usePty, cmd.sourceId, !!cmd.aiAuthorized).catch(() => {});
 }
 
 function trackCommand(cmd: NewCommand, seedOutput?: string): void {
@@ -253,8 +261,11 @@ function trackCommand(cmd: NewCommand, seedOutput?: string): void {
   }
   getRegistry().set(cmd.commandId, entry);
 
-  // Register in TerminalBridge (for CLI access)
-  registerTerminal(cmd.tabId, cmd.commandId, cmd.command, cmd.projectCwd);
+  // TerminalBridge is the AI-access grant (`cockpit terminal <id>` resolves
+  // only what is registered there), so only an agent-started terminal enters
+  // it here. Anything else waits for the user's click on the shortId badge
+  // (/api/terminal/register) — the grey dot means exactly "AI cannot touch this".
+  if (cmd.aiAuthorized) registerTerminal(cmd.tabId, cmd.commandId, cmd.command, cmd.projectCwd);
   broadcastRunningChanged();
 
   if (cmd.ptyProcess) {
@@ -441,6 +452,7 @@ export function getRunningCommands(projectCwd: string): Array<{
   pid: number;
   timestamp: string;
   usePty?: boolean;
+  aiAuthorized?: boolean;
 }> {
   const results: ReturnType<typeof getRunningCommands> = [];
   for (const cmd of getRegistry().values()) {
@@ -453,6 +465,7 @@ export function getRunningCommands(projectCwd: string): Array<{
         pid: cmd.pid,
         timestamp: cmd.timestamp,
         ...(cmd.usePty ? { usePty: true } : {}),
+        ...(getTerminalShortId(cmd.commandId) ? { aiAuthorized: true } : {}),
       });
     }
   }
@@ -533,6 +546,8 @@ export interface RunningTerminalInfo {
   pid: number;
   timestamp: string;
   usePty?: boolean;
+  /** Registered for AI access right now (see RunningCommand.aiAuthorized). */
+  aiAuthorized?: boolean;
 }
 
 /**
@@ -552,6 +567,7 @@ export function listAllRunning(): RunningTerminalInfo[] {
       pid: cmd.pid,
       timestamp: cmd.timestamp,
       ...(cmd.usePty ? { usePty: true } : {}),
+      ...(getTerminalShortId(cmd.commandId) ? { aiAuthorized: true } : {}),
     });
   }
   return results;
@@ -596,6 +612,7 @@ async function writeHistoryPlaceholder(
   commandId: string, command: string, timestamp: string,
   cwd: string, projectCwd: string, tabId: string, usePty: boolean,
   sourceId?: string,
+  aiAuthorized?: boolean,
 ): Promise<void> {
   const historyPath = getTerminalHistoryPath(projectCwd, tabId);
   // Enqueue on the history lock synchronously, before the first await: a fast
@@ -606,6 +623,10 @@ async function writeHistoryPlaceholder(
     const entry: Record<string, unknown> = {
       id: commandId, command, output: '', timestamp, cwd,
       ...(usePty ? { usePty: true } : {}),
+      // Lets a console learning of the bubble through this delta show the
+      // badge connected. Not authoritative on reload: history GET and the
+      // running query report the live registry instead.
+      ...(aiAuthorized ? { aiAuthorized: true } : {}),
       running: true,
     };
 

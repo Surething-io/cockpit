@@ -66,6 +66,7 @@ export interface PtySessionMeta {
   tabId: string;
   timestamp: string;
   sourceId?: string;
+  aiAuthorized?: boolean;
 }
 
 interface AdoptedBase {

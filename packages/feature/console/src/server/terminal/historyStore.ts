@@ -42,6 +42,8 @@ export interface HistoryEntry {
    * UI reload mid-automation brings the bubble back still drivable.
    */
   autoConnect?: boolean
+  /** Command bubbles: AI may operate it (see RunningCommand.aiAuthorized). */
+  aiAuthorized?: boolean
 }
 
 /**

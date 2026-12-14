@@ -105,7 +105,14 @@ const CODEX_MODELS: ReadonlyArray<{
   // Model order and supported efforts mirror the Codex model catalog; Cockpit
   // defaults Sol and Astra models to high and other GPT models to medium.
   // Ultra enables automatic delegation and is encoded as an effort by Codex.
-  // Luna does not support ultra.
+  // Luna does not support ultra. GPT-6.3 Astra also offers a `persistent`
+  // effort (long-running work with its own deadline/budget); not exposed yet.
+  {
+    id: 'gpt-6.3-astra',
+    label: 'GPT-6.3 Astra',
+    reasoning: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+    defaultReasoning: 'high',
+  },
   {
     id: 'gpt-6.2-sol',
     label: 'GPT-6.2 Sol',

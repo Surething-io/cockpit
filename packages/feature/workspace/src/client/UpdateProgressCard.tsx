@@ -10,10 +10,8 @@
  * sidebar collapsing, and a page reload — so this renders from Providers,
  * outside the three-panel container, and never auto-dismisses.
  *
- * No progress BAR by design. npm reports no percentage, and the only numbers we
- * could invent (elapsed / last-run duration) stall at 99% exactly when the user
- * is most anxious. Elapsed time next to the previous run's duration gives the
- * same "how much longer" anchor without ever contradicting itself.
+ * Only the managed archive transfer can report a percentage. Installation and
+ * restart still show elapsed time and the previous installation's duration.
  *
  * This is also the single place in the app that offers a reload. It absorbs
  * useServerBuildGuard — an update this tab never started (`cockpit update` from
@@ -28,6 +26,7 @@ import {
   dismissUpdateProgress,
   getUpdateProgress,
   restoreUpdateProgress,
+  startSelfUpdate,
   subscribeUpdateProgress,
   type UpdateProgressState,
 } from './updateProgressStore';
@@ -35,11 +34,19 @@ import { useServerBuildGuard } from './useServerBuildGuard';
 
 const IN_FLIGHT: ReadonlySet<UpdateProgressState['stage']> = new Set([
   'preparing',
+  'downloading',
+  'verifying',
   'installing',
   'repairing',
   'rolling-back',
   'restarting',
 ]);
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1_000) return `${bytes} B`;
+  if (bytes < 1_000_000) return `${(bytes / 1_000).toFixed(1)} KB`;
+  return `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
 
 function Spinner() {
   return (
@@ -121,6 +128,11 @@ export function UpdateProgressCard() {
   const succeeded = stalePrompt || progress.stage === 'done';
   const terminal = stalePrompt || !IN_FLIGHT.has(progress.stage);
   const showReload = stalePrompt || (progress.stage === 'done' && !progress.upToDate);
+  const download = progress.stage === 'downloading' ? progress.download : null;
+  const totalBytes = download?.totalBytes;
+  const percent = download && totalBytes && download.receivedBytes <= totalBytes
+    ? Math.floor(download.receivedBytes * 100 / totalBytes)
+    : null;
 
   const title = (() => {
     if (stalePrompt) {
@@ -129,8 +141,12 @@ export function UpdateProgressCard() {
     switch (progress.stage) {
       case 'preparing':
         return t('workspace.updateCardPreparing');
+      case 'downloading':
+        return t('workspace.updateCardDownloading');
+      case 'verifying':
+        return t('workspace.updateCardVerifying');
       case 'installing':
-        return t('workspace.updateCardInstalling');
+        return t(progress.managed ? 'workspace.updateCardInstallingRelease' : 'workspace.updateCardInstalling');
       case 'repairing':
         return t('workspace.updateCardRepairing');
       case 'rolling-back':
@@ -144,6 +160,8 @@ export function UpdateProgressCard() {
           : t('workspace.updateCardDone', { version: progress.installedVersion });
       case 'failed':
         return t('workspace.updateFailed');
+      case 'unconfirmed':
+        return t('workspace.updateCardUnconfirmed');
     }
   })();
 
@@ -158,7 +176,7 @@ export function UpdateProgressCard() {
       // command, so if the two ever meet the card must be the one on top.
       // Toasts are also capped at 26rem so they stop short of this column on
       // any normal window — see ToastContainer in shared-ui.
-      className="fixed top-4 right-4 z-[110] w-80 rounded-lg border border-border
+      className="fixed top-4 right-4 z-[110] w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-border
                  bg-background/95 p-3 shadow-lv2 backdrop-blur"
       role="status"
       aria-live="polite"
@@ -171,13 +189,39 @@ export function UpdateProgressCard() {
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
           </svg>
         ) : (
-          <svg className="h-4 w-4 flex-shrink-0 text-destructive" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg
+            className={`h-4 w-4 flex-shrink-0 ${progress.stage === 'unconfirmed' ? 'text-muted-foreground' : 'text-destructive'}`}
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
           </svg>
         )}
 
         <div className="min-w-0 flex-1">
           <div className="text-sm text-foreground">{title}</div>
+
+          {download && (
+            <div className="mt-1.5 text-[11px] text-muted-foreground" aria-live="off">
+              {percent !== null && totalBytes != null && (
+                <progress
+                  className="block h-1.5 w-full accent-brand"
+                  aria-label={t('workspace.updateCardDownloading')}
+                  value={download.receivedBytes}
+                  max={totalBytes}
+                />
+              )}
+              <div className="mt-1 tabular-nums">
+                {percent !== null && totalBytes != null
+                  ? `${formatBytes(download.receivedBytes)} / ${formatBytes(totalBytes)} (${percent}%)`
+                  : t('workspace.updateCardDownloadedSize', { size: formatBytes(download.receivedBytes) })}
+                {progress.live && download.bytesPerSecond !== null && (
+                  <> · {t('workspace.updateCardDownloadSpeed', { speed: formatBytes(download.bytesPerSecond) })}</>
+                )}
+              </div>
+            </div>
+          )}
 
           {inFlight && (
             <div className="mt-1 text-[11px] leading-snug text-muted-foreground">
@@ -189,9 +233,8 @@ export function UpdateProgressCard() {
           )}
 
           {inFlight && !progress.live && (
-            // Says the progress detail is missing, not that the update is.
             <div className="mt-1 text-[11px] leading-snug text-muted-foreground/80">
-              {t('workspace.updateCardNoLiveStatus')}
+              {t(progress.managed ? 'workspace.updateCardWaitingForConnection' : 'workspace.updateCardNoLiveStatus')}
             </div>
           )}
 
@@ -210,13 +253,22 @@ export function UpdateProgressCard() {
           {!stalePrompt && progress.stage === 'failed' && (
             <>
               <div className="mt-1 break-words text-[11px] leading-snug text-muted-foreground">
-                {progress.error}
+                {progress.errorCode === 'download-stalled'
+                  ? t('workspace.updateCardDownloadStalled') : progress.error}
               </div>
               {progress.rolledBack && (
                 <div className="mt-1 text-[11px] leading-snug text-muted-foreground">
                   {t('workspace.updateCardRolledBack')}
                 </div>
               )}
+              <button
+                type="button"
+                onClick={() => void startSelfUpdate()}
+                className="mt-2 w-full rounded-md bg-primary px-2.5 py-1.5 text-xs
+                           text-primary-foreground transition-opacity hover:opacity-90"
+              >
+                {t('common.retry')}
+              </button>
               <div className="mt-2 text-[11px] leading-snug text-muted-foreground">
                 {t('workspace.updateCardManualHint')}
               </div>
@@ -236,12 +288,13 @@ export function UpdateProgressCard() {
               >
                 {t('workspace.updateCardCopyFix')}
               </button>
-              {progress.logPath && (
-                <div className="mt-1.5 break-all text-[11px] leading-snug text-muted-foreground/80">
-                  {t('workspace.updateCardLogHint', { path: progress.logPath })}
-                </div>
-              )}
             </>
+          )}
+
+          {!stalePrompt && progress.logPath && (progress.stage === 'failed' || progress.stage === 'unconfirmed') && (
+            <div className="mt-1.5 break-all text-[11px] leading-snug text-muted-foreground/80">
+              {t('workspace.updateCardLogHint', { path: progress.logPath })}
+            </div>
           )}
 
           {showReload && (

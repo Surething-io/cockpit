@@ -175,8 +175,10 @@ Set the user-level `opencockpit.service` to use the absolute path to
 `managed-npm-updater.mjs`, `update-control.mjs`, and `instanceLock.mjs` from the
 same release's `lib/node_modules/@surething/cockpit/bin/` into a stable
 directory outside `releases/`. Set the updater unit's `ExecStart` to
-`/absolute/path/to/node /absolute/path/to/managed-npm-updater.mjs`. Replace
-all three files together and restart the updater unit when upgrading the updater.
+`/absolute/path/to/node /absolute/path/to/managed-npm-updater.mjs`. The web
+update switches the application release. To upgrade the separate updater, wait
+for any update in progress to finish, replace all three files from the target
+npm release, and restart the updater unit.
 Give both services the same `COCKPIT_TOKEN` and absolute `COCKPIT_HOME`.
 Set `COCKPIT_UPDATE_ORIGIN` to the Tailscale HTTPS origin you looked up after deployment. Include the port if shown and use only the origin.
 The updater uses the Node binary in `ExecStart` and the npm beside it.
@@ -185,6 +187,8 @@ The updater uses the Node binary in `ExecStart` and the npm beside it.
 Sign in at the Tailscale HTTPS address to request an update from the web interface.
 Cockpit submits updates through a private Unix socket in the installation directory.
 Over SSH within the tailnet, `current/bin/cockpit update` uses the same updater, even when Cockpit is stopped.
+The web interface shows download progress. An archive download can continue as
+long as data arrives. The updater stops the download after 90 seconds without data.
 
 Managed updates use distinct npm user and global configuration paths, and
 reuse cached dependencies when available. See `~/.cockpit/logs/updater.log`

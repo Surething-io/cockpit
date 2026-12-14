@@ -172,13 +172,15 @@ npm install -g --prefix "$release" --include=optional @surething/cockpit@latest 
 并加上 `--port 3457 --no-open`。从同一 npm 版本的 `lib/node_modules/@surething/cockpit/bin/` 复制
 `managed-npm-updater.mjs`、`update-control.mjs` 和 `instanceLock.mjs` 到 `releases/` 以外的同一个
 固定目录。更新服务的 `ExecStart` 设为
-`/绝对路径/node /绝对路径/managed-npm-updater.mjs`。升级更新器时同时替换这三个
-文件，再重启更新服务。两个服务使用相同的 `COCKPIT_TOKEN` 和绝对
+`/绝对路径/node /绝对路径/managed-npm-updater.mjs`。网页更新会切换应用版本。
+要升级独立更新器，先等正在进行的更新完成，再从目标 npm 版本同时替换这三个
+文件并重启更新服务。两个服务使用相同的 `COCKPIT_TOKEN` 和绝对
 `COCKPIT_HOME`。更新器的 `COCKPIT_UPDATE_ORIGIN` 填部署后查到的 Tailscale HTTPS 源地址，格式为 `https://域名`，有端口时一并填写。
 更新器默认使用 `ExecStart` 中的 Node 和同目录下的 npm，可通过
 `COCKPIT_NODE` 指定其他 Node 路径。
 
 从 Tailscale HTTPS 入口登录后可在网页发起更新。Cockpit 使用安装目录里的私有 Unix 套接字提交任务。通过 Tailnet 内的 SSH 执行 `current/bin/cockpit update` 也会使用同一更新服务，即使 Cockpit 本身已停止。
+网页会显示下载进度。只要安装包数据持续到达，下载就可以继续。连续 90 秒未收到数据时，更新器会停止下载。
 
 更新器为 npm 的用户配置和全局配置使用不同路径，并优先使用已有的依赖缓存。
 更新日志位于服务账户的 `~/.cockpit/logs/updater.log`，或 `COCKPIT_HOME` 下

@@ -9,17 +9,19 @@ import { createServer, get } from 'node:http';
 import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import {
   canonicalPath, checkUpdateBinaries, createUpdateRecord, managedControlSocket,
-  MANAGED_PACKAGE_PATH as PACKAGE_PATH, resolveCockpitHome, UPDATE_PROTOCOL, updateJob, updatePaths,
+  MANAGED_PACKAGE_PATH as PACKAGE_PATH, resolveCockpitHome, UPDATE_PROTOCOL, UPDATE_WAIT_MS, updateJob, updatePaths,
   authenticatedUpdateHealth, waitForUpdateHealth,
 } from './update-control.mjs';
 
 const PACKAGE = '@surething/cockpit';
 const REGISTRY = 'https://registry.npmjs.org';
-const NPM_ARCHIVE_TIMEOUT_MS = 180_000;
+const NPM_ARCHIVE_IDLE_MS = 90_000;
+const DOWNLOAD_STATUS_INTERVAL_MS = 1_000;
 const NPM_INSTALL_TIMEOUT_MS = 420_000;
 const RUNTIME_KEYS = [
   'dependencies', 'optionalDependencies', 'peerDependencies', 'peerDependenciesMeta',
@@ -28,6 +30,8 @@ const RUNTIME_KEYS = [
 const exec = promisify(execFile);
 
 const readJson = async (path) => JSON.parse(await readFile(path, 'utf8'));
+
+class DownloadStalledError extends Error {}
 
 function parseVersion(version) {
   if (typeof version !== 'string' || version !== version.trim() || !/^\d+\.\d+\.\d+$/.test(version)) {
@@ -203,7 +207,7 @@ export async function createManagedUpdater(env = process.env, { fetch: fetchImpl
     return { version, url, expected: Buffer.from(integrity, 'base64') };
   }
 
-  async function downloadArchive({ version, url, expected }, staging) {
+  async function downloadArchive({ version, url, expected }, staging, record) {
     const cache = join(root, 'cache', `cockpit-${version}.tgz`);
     const cached = await archiveMatches(cache, expected).catch((error) => {
       if (error.code === 'ENOENT') return false;
@@ -211,22 +215,68 @@ export async function createManagedUpdater(env = process.env, { fetch: fetchImpl
     });
     if (cached) return cache;
     const archive = join(staging, 'cockpit.tgz');
-    const response = await fetchImpl(url, { redirect: 'error', signal: AbortSignal.timeout(NPM_ARCHIVE_TIMEOUT_MS) });
-    if (!response.ok || !response.body) {
-      await response.body?.cancel();
-      throw new Error(`npm download failed (HTTP ${response.status})`);
+    const controller = new AbortController();
+    const idle = setTimeout(() => controller.abort(
+      new DownloadStalledError(`No npm archive data received for ${NPM_ARCHIVE_IDLE_MS / 1_000} seconds.`),
+    ), NPM_ARCHIVE_IDLE_MS);
+    let receivedBytes = 0;
+    let lastBytes = 0;
+    let lastReported = performance.now();
+    let totalBytes = null;
+    // Clients can keep waiting while bytes arrive, even past the first job deadline.
+    const reportDownload = (bytesPerSecond) => record.write({
+      phase: 'downloading',
+      download: { receivedBytes, totalBytes, bytesPerSecond },
+      deadlineAt: Date.now() + UPDATE_WAIT_MS,
+    });
+    try {
+      reportDownload(null);
+      const response = await fetchImpl(url, { redirect: 'error', signal: controller.signal });
+      if (!response.ok || !response.body) {
+        await response.body?.cancel();
+        throw new Error(`npm download failed (HTTP ${response.status})`);
+      }
+      const length = Number(response.headers.get('content-length'));
+      const encoding = response.headers.get('content-encoding');
+      // Fetch can decode the body, in which case the wire length is not its size.
+      if ((!encoding || encoding === 'identity') && Number.isSafeInteger(length) && length > 0) totalBytes = length;
+      lastReported = performance.now();
+      reportDownload(null);
+      const meter = new Transform({
+        transform(chunk, _encoding, callback) {
+          if (chunk.length > 0) {
+            idle.refresh();
+            receivedBytes += chunk.length;
+            const now = performance.now();
+            if (now - lastReported >= DOWNLOAD_STATUS_INTERVAL_MS) {
+              reportDownload(Math.round((receivedBytes - lastBytes) * 1_000 / (now - lastReported)));
+              lastBytes = receivedBytes;
+              lastReported = now;
+            }
+          }
+          callback(null, chunk);
+        },
+      });
+      await pipeline(response.body, meter, createWriteStream(archive, { flags: 'wx', mode: 0o600 }), {
+        signal: controller.signal,
+      });
+    } catch (error) {
+      throw controller.signal.reason ?? error;
+    } finally {
+      clearTimeout(idle);
     }
-    await pipeline(response.body, createWriteStream(archive, { flags: 'wx', mode: 0o600 }));
+    record.write({ phase: 'verifying', download: null, deadlineAt: Date.now() + UPDATE_WAIT_MS });
     if (!await archiveMatches(archive, expected)) throw new Error('The downloaded package failed npm integrity verification');
     return archive;
   }
 
-  async function prepareRelease(previous, metadata) {
+  async function prepareRelease(previous, metadata, record) {
     const release = await mkdtemp(join(releases, `${metadata.version}-`));
     try {
       const wanted = join(release, PACKAGE_PATH);
       await mkdir(dirname(wanted), { recursive: true });
-      const archive = await downloadArchive(metadata, release);
+      const archive = await downloadArchive(metadata, release, record);
+      record.write({ phase: 'installing' });
       await unpackArchive(archive, wanted, run);
       const installed = join(previous, PACKAGE_PATH);
       const before = await readJson(join(installed, 'package.json'));
@@ -384,11 +434,11 @@ export async function createManagedUpdater(env = process.env, { fetch: fetchImpl
     try {
       const previous = await realpath(join(root, 'current'));
       const { version: from } = await readJson(join(previous, PACKAGE_PATH, 'package.json'));
-      const job = updateJob(from);
-      record = createUpdateRecord(data, { ...job, mode: 'managed' },
+      const job = { ...updateJob(from), mode: 'managed' };
+      record = createUpdateRecord(data, job,
         (error) => void log(`Could not record update status: ${error.message}`));
       const accepted = { ok: true, ...job, ...paths, statusPort: null };
-      record.write({ phase: 'installing', installed: from });
+      record.write({ phase: 'preparing', installed: from });
       if (!legacy) reply(response, 202, accepted);
       const metadata = await releaseMetadata();
       if (!isNewer(metadata.version, from)) {
@@ -398,14 +448,16 @@ export async function createManagedUpdater(env = process.env, { fetch: fetchImpl
       }
       await log(`Preparing official npm release ${metadata.version}`);
       const installStartedAt = Date.now();
-      const candidate = await prepareRelease(previous, metadata);
+      const candidate = await prepareRelease(previous, metadata, record);
       record.write({ installMs: Date.now() - installStartedAt });
       if (legacy && !response.destroyed) reply(response, 202, accepted);
       await activate(previous, candidate, metadata.version, record);
     } catch (error) {
       await log(`Update failed: ${error.message}`);
-      const message = 'Could not install the official Cockpit package. Check the updater log.';
-      record?.write({ phase: 'failed', finishedAt: Date.now(), error: message });
+      const downloadStalled = error instanceof DownloadStalledError;
+      const message = downloadStalled ? error.message : 'Could not install the official Cockpit package. Check the updater log.';
+      record?.write({ phase: 'failed', finishedAt: Date.now(), download: null, error: message,
+        ...(downloadStalled && { errorCode: 'download-stalled' }) });
       if (!response.headersSent) reply(response, 502, { error: message });
     } finally {
       updating = false;

@@ -30,6 +30,7 @@ export function useSelfUpdate() {
   const isUpdating =
     progress.visible &&
     progress.stage !== 'done' &&
+    progress.stage !== 'unconfirmed' &&
     progress.stage !== 'failed';
 
   return { isUpdating, start };

@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
 import { createManagedUpdater } from './managed-npm-updater.mjs';
-import { acquireLocalUpdate, canonicalPath, MANAGED_PACKAGE_PATH, managedInstallRoot, registerLocalUpdatePeer, requestManagedUpdate } from './update-control.mjs';
+import { acquireLocalUpdate, canonicalPath, MANAGED_PACKAGE_PATH, managedInstallRoot, readUpdateState, registerLocalUpdatePeer, requestManagedUpdate } from './update-control.mjs';
 
 it('checks the public origin and preserves the host and client IP for Cockpit authentication', async () => {
   const data = await mkdtemp(join(tmpdir(), 'cockpit-managed-auth-'));
@@ -130,6 +130,93 @@ it.skipIf(process.platform === 'win32')('accepts a managed CLI request while Coc
     });
     expect(run).not.toHaveBeenCalled();
   } finally {
+    if (control?.listening) await new Promise((resolve) => control.close(resolve));
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it.skipIf(process.platform === 'win32').each([
+  { title: 'keeps a slow archive download alive and stops after 90 seconds without data', slowHeaders: false },
+  { title: 'counts time spent waiting for response headers toward the first-byte timeout', slowHeaders: true },
+])('$title', async ({ slowHeaders }) => {
+  const root = await mkdtemp(join(tmpdir(), 'cockpit-download-'));
+  const data = join(root, 'data');
+  const current = join(root, 'current');
+  const previous = join(root, 'releases', '1.1.9-original');
+  const packageRoot = join(previous, MANAGED_PACKAGE_PATH);
+  const archiveURL = 'https://registry.npmjs.org/@surething/cockpit/-/cockpit-1.2.0.tgz';
+  let control;
+  let stream;
+  let downloadSignal;
+  try {
+    await mkdir(packageRoot, { recursive: true });
+    await writeFile(join(packageRoot, 'package.json'), '{"version":"1.1.9"}');
+    await symlink(previous, current);
+    const run = vi.fn();
+    const updater = await createManagedUpdater({
+      COCKPIT_INSTALL_BASE: root, COCKPIT_HOME: data,
+      COCKPIT_UPDATE_ORIGIN: 'https://cockpit.example.com',
+      COCKPIT_TOKEN: 'managed-updater-test-token-01234567',
+    }, {
+      run,
+      fetch: async (url, { signal }) => {
+        if (url === archiveURL) {
+          downloadSignal = signal;
+          if (slowHeaders) await new Promise((resolve) => setTimeout(resolve, 60_000));
+          return new Response(new ReadableStream({
+            start(controller) {
+              stream = controller;
+              signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+            },
+          }), {
+            headers: { 'Content-Length': '12000' },
+          });
+        }
+        return Response.json({
+          name: '@surething/cockpit', version: '1.2.0',
+          dist: { tarball: archiveURL, integrity: 'sha512-' + Buffer.alloc(64).toString('base64') },
+        });
+      },
+    });
+    control = updater.control;
+    await mkdir(dirname(updater.socket), { mode: 0o700 });
+    control.listen(updater.socket);
+    await once(control, 'listening');
+    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout'] });
+
+    const accepted = await requestManagedUpdate(root);
+    expect(accepted.status).toBe(202);
+    const { updateId, deadlineAt } = accepted.body;
+    const read = () => readUpdateState(data, updateId);
+    await vi.waitFor(() => expect(downloadSignal).toBeDefined(), { interval: 5 });
+    if (slowHeaders) await vi.advanceTimersByTimeAsync(60_000);
+    await vi.waitFor(() => expect(read()?.download?.totalBytes).toBe(12_000), { interval: 5 });
+
+    if (!slowHeaders) {
+      const chunk = new Uint8Array(600);
+      for (let receivedBytes = chunk.length; receivedBytes <= 9600; receivedBytes += chunk.length) {
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(downloadSignal.aborted).toBe(false);
+        stream.enqueue(chunk);
+        await vi.waitFor(() => expect(read()?.download?.receivedBytes).toBe(receivedBytes), { interval: 5 });
+      }
+      expect(Date.now()).toBeGreaterThan(deadlineAt);
+      expect(read()).toMatchObject({
+        phase: 'downloading', download: { receivedBytes: 9600, totalBytes: 12_000, bytesPerSecond: 10 },
+      });
+      expect(read().deadlineAt).toBeGreaterThan(Date.now());
+    }
+
+    await vi.advanceTimersByTimeAsync(slowHeaders ? 28_000 : 88_000);
+    expect(downloadSignal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(downloadSignal.aborted).toBe(true);
+    await vi.waitFor(() => expect(read()).toMatchObject({ phase: 'failed', errorCode: 'download-stalled', download: null }),
+      { interval: 5 });
+    expect(await readFile(join(current, MANAGED_PACKAGE_PATH, 'package.json'), 'utf8')).toBe('{"version":"1.1.9"}');
+    expect(run).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
     if (control?.listening) await new Promise((resolve) => control.close(resolve));
     await rm(root, { recursive: true, force: true });
   }

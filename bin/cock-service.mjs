@@ -425,9 +425,12 @@ export async function update() {
 async function waitForUpdateResult(job, data, mode = 'update') {
   const restarting = mode === 'restart';
   console.log(restarting ? 'Restart accepted. Waiting for Cockpit...' : 'Update accepted. Preparing the release...');
-  const deadline = job.deadlineAt ?? Date.now() + UPDATE_WAIT_MS;
-  while (Date.now() < deadline) {
+  let deadline = job.deadlineAt ?? Date.now() + UPDATE_WAIT_MS;
+  while (true) {
     const state = readUpdateState(data, job.updateId);
+    if (state?.updateId === job.updateId && state.mode === 'managed' && Number.isFinite(state.deadlineAt)) {
+      deadline = state.deadlineAt;
+    }
     if (state?.updateId === job.updateId && state.phase === 'done') {
       if (restarting) console.log('Cockpit restarted.');
       else console.log(state.unchanged ? `Cockpit ${state.installed} is already up to date.`
@@ -440,9 +443,12 @@ async function waitForUpdateResult(job, data, mode = 'update') {
       if (state.fixCommand) console.error(`Fix: ${state.fixCommand}`);
       break;
     }
+    if (Date.now() >= deadline) {
+      console.error(`Timed out waiting for the ${mode} result.`);
+      break;
+    }
     await sleep(1000);
   }
-  if (Date.now() >= deadline) console.error(`Timed out waiting for the ${mode} result.`);
   if (job.logPath) console.error(`Log: ${job.logPath}`);
   return 1;
 }

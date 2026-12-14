@@ -10,6 +10,7 @@
 import { IncomingMessage } from 'http';
 import { Duplex } from 'stream';
 import { WebSocketServer, WebSocket } from 'ws';
+import { WS_PER_MESSAGE_DEFLATE } from './wsCompression';
 import { parse } from 'url';
 import { runGlobalStateHandler } from './effect/globalStateHandler';
 import { runFileWatchHandler } from './effect/fileWatchHandler';
@@ -114,7 +115,7 @@ export function startConnectedDeviceTracking() {
 }
 
 const wss: WebSocketServer = g_ws.__cockpitWss ?? (() => {
-  const server = new WebSocketServer({ noServer: true });
+  const server = new WebSocketServer({ noServer: true, perMessageDeflate: WS_PER_MESSAGE_DEFLATE });
   g_ws.__cockpitWss = server;
 
   // Listener registered exactly once — re-registering on a second module load

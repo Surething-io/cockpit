@@ -11,3 +11,4 @@ lands in the same commit as the code that carries it; dates are UTC. Copy `pdr/_
 | ADR | Title | Status |
 |---|---|---|
 | [ADR-0001](adr/ADR-0001-builtin-skill-scripts-copied-verbatim.md) | Builtin skills ship script files copied byte for byte | accepted 2026-12-14 |
+| [ADR-0002](adr/ADR-0002-run-snapshot-keeps-only-replayed-events.md) | The run-snapshot keeps only what clients replay, and large WS frames are deflated | accepted 2026-12-14 |

@@ -232,6 +232,55 @@ function isTransientRunEvent(message: unknown): boolean {
   );
 }
 
+type DeltaFrame = {
+  type: 'stream_event';
+  parent_tool_use_id?: string | null;
+  event: { type: 'content_block_delta'; index?: number; delta: { type?: string; text?: string } };
+};
+
+function asDelta(message: unknown): DeltaFrame | null {
+  const frame = message as DeltaFrame | null;
+  return frame?.type === 'stream_event' && frame.event?.type === 'content_block_delta' && frame.event.delta
+    ? frame : null;
+}
+
+/**
+ * Append to the replay log a (re)connecting client gets in its run-snapshot.
+ *
+ * Every client replays a streamed delta for its text and nothing else
+ * (applyStreamEvent / useChatStream / useLiveStream read only `text_delta`), so
+ * the log keeps exactly that: consecutive text deltas of one block are merged
+ * into a single event, and thinking / tool-input / signature deltas are not
+ * kept. Live subscribers are untouched — fanout still sends every frame as is.
+ *
+ * Without this the log grew by one event per token: a long run reached 7.6k
+ * events / 3.5MB, re-sent whole on every connect, which on a phone link held
+ * the chat on "idle" for seconds before it could show the run.
+ */
+function retainEvent(events: unknown[], message: unknown): void {
+  const frame = asDelta(message);
+  if (!frame) {
+    events.push(message);
+    return;
+  }
+  if (frame.event.delta.type !== 'text_delta') return;
+  const last = asDelta(events[events.length - 1]);
+  if (
+    last
+    && last.event.delta.type === 'text_delta'
+    && last.event.index === frame.event.index
+    && (last.parent_tool_use_id ?? null) === (frame.parent_tool_use_id ?? null)
+  ) {
+    // A copy: `last` may be the very object a live subscriber already received.
+    events[events.length - 1] = {
+      ...last,
+      event: { ...last.event, delta: { ...last.event.delta, text: (last.event.delta.text ?? '') + (frame.event.delta.text ?? '') } },
+    };
+    return;
+  }
+  events.push(message);
+}
+
 function getUsageUpdateOutputTokens(message: unknown): number | null {
   if (
     typeof message !== 'object' ||
@@ -338,9 +387,7 @@ export function appendRun(key: string, message: unknown): void {
   if (outputTokens !== null) {
     r.outputTokens = Math.max(r.outputTokens ?? 0, outputTokens);
   }
-  if (!isTransientRunEvent(message)) {
-    r.events.push(message);
-  }
+  if (!isTransientRunEvent(message)) retainEvent(r.events, message);
   r.updatedAt = Date.now();
   fanout(r, { seq: r.seq, message });
 }

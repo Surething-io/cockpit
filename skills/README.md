@@ -31,6 +31,10 @@ sets `COCKPIT_ROOT` to the package root), then:
    A SKILL.md points at `{{COCKPIT_DIR}}/skills/<cmd>/<file>.md` to defer the
    part most invocations do not need (`bot-turn` keeps its write lock and its
    review checklist out of every ordinary Bot turn this way).
+   Script files (`.mjs`, `.cjs`, `.js`, `.py`, `.sh`) are copied the same way but
+   **byte for byte, without substitution** — code may contain `{{` — so a skill can
+   ship a tool the agent runs or installs (`/xdr` ships `xdr-check.mjs`) without
+   wrapping it in Markdown.
 4. A user-registered skill with the same `name` shadows the builtin.
 
 Edits take effect on the next dispatch — no rebuild, no restart.
@@ -66,4 +70,4 @@ Edits take effect on the next dispatch — no rebuild, no restart.
 The `name` must match the directory name: the directory name is what `/<cmd>`
 matches and where the file is written under `~/.cockpit/skills/`, while
 `name` is what the agent reads in the file. A mismatch is caught by
-`skills.test.ts`.
+`packages/feature/agent/src/server/lib/builtinSkills.test.ts`.

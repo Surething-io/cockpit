@@ -207,6 +207,12 @@ The `v*` tag push triggers `.github/workflows/publish.yml` which:
   (headless Chrome, throttled CPU + mobile network; run it against a
   production build — see its header)
 
+## Decision records
+
+- Everything lives in `docs/xdr/`: product decisions → PDR (`docs/xdr/pdr/`), architecture → ADR (`docs/xdr/adr/`), index + templates in `docs/xdr/README.md` — in the same commit as the decision. Dates are UTC.
+- Misread words → `docs/xdr/GLOSSARY.md`; cross-module acceptance matrices → `docs/xdr/acceptance/`.
+- `node docs/xdr/check.mjs` checks all of it (CI runs it); `node docs/xdr/check.mjs affected --base <ref>` lists the @p0 scenarios a change touches.
+
 ## Claude Code Usage Guidelines
 
 - **Browser testing**: Use `evaluate_script` for DOM manipulation; avoid `take_screenshot` (consumes excessive tokens)

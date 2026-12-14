@@ -574,7 +574,10 @@ function writeBuiltinSkill(cmd: string, content: string, baseUrl: string): strin
       const extra = readBuiltinSkillExtra(cmd, file);
       if (extra === null) continue;
       try {
-        writeFileSync(join(dir, file), substitute(extra, baseUrl), 'utf-8');
+        // .md references are substituted; scripts are copied byte for byte (code may contain `{{`,
+        // and need not be UTF-8)
+        if (typeof extra === 'string') writeFileSync(join(dir, file), substitute(extra, baseUrl), 'utf-8');
+        else writeFileSync(join(dir, file), extra);
       } catch (err) {
         console.error(`[skills] builtin "${cmd}": cannot write reference file ${file}:`, err);
       }

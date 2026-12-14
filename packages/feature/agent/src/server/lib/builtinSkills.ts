@@ -69,10 +69,22 @@ export function builtinSkillPath(name: string): string {
 }
 
 /**
+ * Script files a builtin may ship beside its SKILL.md (e.g. /xdr's checker). Unlike the
+ * .md references they are copied byte for byte — never placeholder-substituted, because
+ * code may legitimately contain `{{` — so the copy the agent installs is the file the
+ * package tested.
+ */
+// ADR-0001: script files are copied byte for byte, never placeholder-substituted
+export const BUILTIN_SKILL_SCRIPT_EXTS = ['.mjs', '.cjs', '.js', '.py', '.sh'] as const;
+export const isBuiltinSkillScript = (file: string): boolean =>
+  BUILTIN_SKILL_SCRIPT_EXTS.some((ext) => file.endsWith(ext));
+
+/**
  * Reference files a builtin ships NEXT TO its SKILL.md, for progressive loading:
- * `skills/<cmd>/*.md` other than SKILL.md. They are copied to the resolved
- * directory alongside it (see writeBuiltinSkill), so a SKILL.md can point at
- * `<dir>/writing.md` for the part most turns never need.
+ * `skills/<cmd>/*.md` other than SKILL.md, plus script files (see above). They are
+ * copied to the resolved directory alongside it (see writeBuiltinSkill), so a SKILL.md
+ * can point at `<dir>/writing.md` for the part most turns never need, or at
+ * `<dir>/<tool>.mjs` for a tool the agent runs or installs.
  *
  * They are NOT commands: listBuiltinSkillNames keys on directories holding a
  * SKILL.md, so adding one here never registers a new verb.
@@ -80,7 +92,7 @@ export function builtinSkillPath(name: string): string {
 export function listBuiltinSkillExtras(name: string): string[] {
   try {
     return readdirSync(join(BUILTIN_SKILLS_SRC_DIR, name), { withFileTypes: true })
-      .filter((e) => e.isFile() && e.name.endsWith('.md') && e.name !== 'SKILL.md')
+      .filter((e) => e.isFile() && e.name !== 'SKILL.md' && (e.name.endsWith('.md') || isBuiltinSkillScript(e.name)))
       .map((e) => e.name)
       .sort();
   } catch {
@@ -88,10 +100,12 @@ export function listBuiltinSkillExtras(name: string): string[] {
   }
 }
 
-/** Raw text of one such reference file, or null if unreadable. */
-export function readBuiltinSkillExtra(name: string, file: string): string | null {
+/** One such reference file: text for .md (to be substituted), raw bytes for scripts (copied as-is,
+ *  whatever their encoding), or null if unreadable. */
+export function readBuiltinSkillExtra(name: string, file: string): string | Buffer | null {
   try {
-    return readFileSync(join(BUILTIN_SKILLS_SRC_DIR, name, file), 'utf-8');
+    const p = join(BUILTIN_SKILLS_SRC_DIR, name, file);
+    return isBuiltinSkillScript(file) ? readFileSync(p) : readFileSync(p, 'utf-8');
   } catch {
     return null;
   }

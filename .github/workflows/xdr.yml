@@ -1,0 +1,19 @@
+name: Decision records
+
+# ci.yml skips docs/** and *.md — exactly the files this check reads — so it runs on its own,
+# with no path filter. No dependencies: the script is plain Node.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  xdr-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node docs/xdr/check.mjs

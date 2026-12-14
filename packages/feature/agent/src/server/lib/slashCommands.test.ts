@@ -127,6 +127,15 @@ describe('resolveCommandPrompt', () => {
     expect(read('pair', 'SKILL.md')).toContain(`${cockpitHome}/skills/pair/planning.md`);
   });
 
+  // Script files ride along like .md references but byte for byte: a placeholder
+  // substitution inside code would corrupt it, and the agent installs this exact copy.
+  it("copies a builtin's script files verbatim next to its resolved SKILL.md", () => {
+    resolveCommandPrompt('/xdr');
+    const src = fs.readFileSync(path.join(process.env.COCKPIT_ROOT!, 'skills', 'xdr', 'xdr-check.mjs'), 'utf-8');
+    const out = fs.readFileSync(path.join(cockpitHome, 'skills', 'xdr', 'xdr-check.mjs'), 'utf-8');
+    expect(out).toBe(src);
+  });
+
   // The Skills table names a registered skill rather than pointing at a file, so
   // a Bot survives being handed to someone else. That only works if the session
   // can turn a name back into a path, which it does over the local API — so the

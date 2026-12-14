@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useMemo } from 'react';
 import { buildGitFileTree, collectGitTreeDirPaths, type GitFileNode } from '../GitFileTree';
 import type { Branch, Commit, FileChange, FileDiff } from '../fileBrowser/types';
 import { COMMITS_PER_PAGE } from '../fileBrowser/utils';
@@ -45,7 +45,11 @@ export function useGitHistory({ cwd, addToRecentFiles }: UseGitHistoryOptions) {
   const [compareBaseBranch, setCompareBaseBranch] = useState<string>(''); // Base branch to compare HEAD against
   const [compareFiles, setCompareFiles] = useState<FileChange[]>([]);
   const [compareFileTree, setCompareFileTree] = useState<GitFileNode<unknown>[]>([]);
-  const [compareExpandedPaths, setCompareExpandedPaths] = useState<Set<string>>(new Set());
+  // Track only user-collapsed directories (blacklist), same as useGitStatus:
+  // a worktree-mode refresh rebuilds the tree on every file-watcher event, and
+  // an expanded-set whitelist cannot tell "collapsed by the user" from "newly
+  // appeared", so every refresh re-expanded what the user had folded.
+  const [compareCollapsedPaths, setCompareCollapsedPaths] = useState<Set<string>>(new Set());
   const [compareSelectedFile, setCompareSelectedFile] = useState<FileChange | null>(null);
   const [compareFileDiff, setCompareFileDiff] = useState<FileDiff | null>(null);
   const [isLoadingCompareFiles, setIsLoadingCompareFiles] = useState(false);
@@ -217,7 +221,7 @@ export function useGitHistory({ cwd, addToRecentFiles }: UseGitHistoryOptions) {
             setCompareFiles(fileList);
             const tree = buildGitFileTree(fileList);
             setCompareFileTree(tree);
-            setCompareExpandedPaths(new Set(collectGitTreeDirPaths(tree)));
+            setCompareCollapsedPaths(new Set());
           },
           onFailure: (err) => {
             console.error(err);
@@ -267,15 +271,9 @@ export function useGitHistory({ cwd, addToRecentFiles }: UseGitHistoryOptions) {
             setCompareFiles(fileList);
             const tree = buildGitFileTree(fileList);
             setCompareFileTree(tree);
-            // Newly appeared directories start expanded; anything the user
-            // collapsed by hand is left alone.
-            setCompareExpandedPaths(prev => {
-              const next = new Set(prev);
-              for (const dir of collectGitTreeDirPaths(tree)) {
-                if (!prev.has(dir)) next.add(dir);
-              }
-              return next;
-            });
+            // Fold state is untouched: compareExpandedPaths is derived as
+            // (all dirs − user-collapsed), so new dirs start expanded and a
+            // refresh cannot reopen a folder the user collapsed.
           },
           onFailure: (err) => console.error(err),
         })
@@ -303,15 +301,18 @@ export function useGitHistory({ cwd, addToRecentFiles }: UseGitHistoryOptions) {
     if (compareModeRef.current && baseBranch) loadCompareFiles(baseBranch, mode);
   }, [loadCompareFiles]);
 
+  const compareExpandedPaths = useMemo(() => {
+    const expanded = new Set<string>(collectGitTreeDirPaths(compareFileTree));
+    for (const p of compareCollapsedPaths) expanded.delete(p);
+    return expanded;
+  }, [compareFileTree, compareCollapsedPaths]);
+
   // Toggle directory expansion in comparison mode
   const handleCompareToggle = useCallback((path: string) => {
-    setCompareExpandedPaths(prev => {
+    setCompareCollapsedPaths(prev => {
       const next = new Set(prev);
-      if (next.has(path)) {
-        next.delete(path);
-      } else {
-        next.add(path);
-      }
+      if (next.has(path)) next.delete(path); // user re-expands
+      else next.add(path);                   // user collapses
       return next;
     });
   }, []);

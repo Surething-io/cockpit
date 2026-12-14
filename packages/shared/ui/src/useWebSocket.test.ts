@@ -32,7 +32,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 function setup() {
-  vi.stubGlobal('window', { location: { protocol: 'http:', host: 'localhost' } });
+  const win = Object.assign(new EventTarget(), { location: { protocol: 'http:', host: 'localhost' } });
+  vi.stubGlobal('window', win);
   vi.stubGlobal('WebSocket', Socket);
   const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
   vi.stubGlobal('document', page);
@@ -122,5 +123,61 @@ describe('WebSocket subscription readiness', () => {
     setVisibility('hidden');
     setVisibility('visible');
     expect(Socket.instances).toHaveLength(2);
+  });
+
+  it('reconnects on pageshow / online when the page resumes without a visibilitychange', () => {
+    setup();
+    useWebSocket({ url: '/ws/session-stream', onMessage: vi.fn(), reconnectOnResume: true });
+    Socket.instances[0].open();
+    window.dispatchEvent(new Event('pageshow'));
+    expect(Socket.instances).toHaveLength(2);
+    expect(Socket.instances[0].readyState).toBe(3);
+    Socket.instances[1].open();
+    window.dispatchEvent(new Event('online'));
+    expect(Socket.instances).toHaveLength(3);
+  });
+
+  it('replaces a socket that went silent past a missed ping, but only while visible', () => {
+    const setVisibility = setup();
+    vi.useFakeTimers();
+    useWebSocket({ url: '/ws/session-stream', onMessage: vi.fn(), reconnectOnResume: true });
+    useWebSocket({ url: '/ws/watch', onMessage: vi.fn() });
+    const [stream, watch] = Socket.instances;
+    stream.open();
+    watch.open();
+
+    // Pings keep it alive.
+    vi.advanceTimersByTime(30_000);
+    stream.onmessage?.({ data: JSON.stringify({ type: 'ping' }) });
+    vi.advanceTimersByTime(30_000);
+    expect(Socket.instances).toHaveLength(2);
+
+    // Hidden: a frozen page misses pings legitimately, so nothing is replaced.
+    setVisibility('hidden');
+    vi.advanceTimersByTime(200_000);
+    expect(Socket.instances).toHaveLength(2);
+
+    // Back in front with no event and still no frames: the zombie is replaced.
+    Object.assign(document, { visibilityState: 'visible' });
+    vi.advanceTimersByTime(45_000);
+    expect(Socket.instances).toHaveLength(3);
+    expect(stream.readyState).toBe(3);
+    // Feeds that did not opt into resume are never touched.
+    expect(watch.readyState).toBe(Socket.OPEN);
+  });
+
+  it('reconnects on the first tick after the page was frozen, with no event at all', () => {
+    setup();
+    vi.useFakeTimers();
+    useWebSocket({ url: '/ws/session-stream', onMessage: vi.fn(), reconnectOnResume: true });
+    Socket.instances[0].open();
+    // Awake: ticks arrive on time, nothing happens.
+    vi.advanceTimersByTime(30_000);
+    expect(Socket.instances).toHaveLength(1);
+    // Asleep: the clock jumps while no timer runs; the next tick sees the gap.
+    vi.setSystemTime(Date.now() + 5 * 60_000);
+    vi.advanceTimersByTime(3_000);
+    expect(Socket.instances).toHaveLength(2);
+    expect(Socket.instances[0].readyState).toBe(3);
   });
 });

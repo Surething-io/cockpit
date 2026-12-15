@@ -30,6 +30,34 @@ export interface RunEvent {
 }
 type RunListener = (ev: RunEvent) => void;
 
+/**
+ * What a finished run looked like once its writer lease is released — the moment
+ * the session can take its next turn. `keys` are all its aliases (the provisional
+ * runId and the real sessionId once revealed).
+ */
+export interface RunSettled {
+  keys: string[];
+  sessionId: string | null;
+  status: RunStatus;
+  /** Ended by an explicit Stop. */
+  stopped: boolean;
+  /** The turn ended by presenting a plan (claude ExitPlanMode): it awaits the user's approval. */
+  presentedPlan: boolean;
+}
+
+/**
+ * Session lifecycle events for in-process followers (the session queue).
+ *  - 'settled':    a run released its writer lease — carries how it ended;
+ *  - 'lease-free': nothing holds the writer lease of `keys` any more, whoever held it
+ *                  (an engine run OR a transcript edit) — the moment a next turn can start;
+ *  - 'rekey':      a run's provisional key gained its real session id.
+ */
+export type SessionLifecycleEvent =
+  | ({ type: 'settled' } & RunSettled)
+  | { type: 'lease-free'; keys: string[] }
+  | { type: 'rekey'; from: string; to: string };
+type SessionLifecycleListener = (event: SessionLifecycleEvent) => void;
+
 interface RunState {
   keys: Set<string>; // all aliases for this run (provisional runId + real sessionId)
   cwd: string;
@@ -113,12 +141,23 @@ const g = globalThis as unknown as {
   __cockpitTranscriptEdits?: Map<string, Promise<void>>;
   __cockpitFailedRuns?: Set<RunState>;
   __cockpitRecoveryJournal?: { order: number; byKey: Map<string, RecoveryJournal> };
+  __cockpitSessionLifecycleListeners?: Set<SessionLifecycleListener>;
 };
 const registry: Map<string, RunState> =
   g.__cockpitRunRegistry ?? (g.__cockpitRunRegistry = new Map());
 // Failed event buffers survive successor runs for the existing reconnect window.
 // They never retain writer ownership and are not a second transcript.
 const failedRuns = g.__cockpitFailedRuns ?? (g.__cockpitFailedRuns = new Set<RunState>());
+// Pinned like the registry: the realm that releases a run must reach a listener
+// registered from another realm (the session queue, see sessionQueue.ts).
+const lifecycleListeners: Set<SessionLifecycleListener> =
+  g.__cockpitSessionLifecycleListeners ?? (g.__cockpitSessionLifecycleListeners = new Set());
+
+function emitLifecycle(event: SessionLifecycleEvent): void {
+  for (const listener of lifecycleListeners) {
+    try { listener(event); } catch (error) { console.error('[sessionRunHub] lifecycle listener failed:', error); }
+  }
+}
 const listeners: Map<string, Set<RunListener>> =
   g.__cockpitRunListeners ?? (g.__cockpitRunListeners = new Map());
 // Last seq seen per key — SURVIVES eviction (registry entries are dropped after the grace
@@ -408,6 +447,7 @@ export function rekeyRun(oldId: string, newId: string): void {
   if (oldId !== newId) {
     r.keys.add(newId);
     registry.set(newId, r);
+    emitLifecycle({ type: 'rekey', from: oldId, to: newId });
   }
 }
 
@@ -480,6 +520,47 @@ export function releaseRun(key: string): void {
     fanout(r, { seq: r.seq, message: { type: 'run-settled', status: r.status, runId: r.runId } });
   }
   if (r.status !== 'running') scheduleEvict(r);
+  // The lease is free, so a listener may start the session's next turn right here.
+  // Only a run that has really ended counts: a lease released while `running` cannot happen
+  // through the orchestrator, which marks the terminal state before releasing.
+  if (r.status !== 'running') {
+    emitLifecycle({ type: 'settled', ...runOutcome(r) });
+    emitLifecycle({ type: 'lease-free', keys: [...r.keys] });
+  }
+}
+
+function runOutcome(r: RunState): RunSettled {
+  return {
+    keys: [...r.keys],
+    sessionId: r.sessionId ?? null,
+    status: r.status,
+    stopped: !!r.stopped,
+    presentedPlan: r.events.some(isPlanPresentation),
+  };
+}
+
+/**
+ * How the run retained under `key` ended, while it is still retained (the post-run
+ * grace window). Null while it is still running or holding its lease, or once evicted.
+ */
+export function getSettledRunOutcome(key: string): RunSettled | null {
+  const r = registry.get(key);
+  if (!r || r.status === 'running' || r.writer) return null;
+  return runOutcome(r);
+}
+
+/** True for an assistant event that calls claude's ExitPlanMode (the plan card). */
+function isPlanPresentation(event: unknown): boolean {
+  const message = (event as { type?: string; message?: { content?: unknown } } | null);
+  if (message?.type !== 'assistant' || !Array.isArray(message.message?.content)) return false;
+  return message.message.content.some((block: { type?: string; name?: string }) =>
+    block?.type === 'tool_use' && block.name === 'ExitPlanMode');
+}
+
+/** Follow session lifecycle events (see SessionLifecycleEvent); returns an unsubscribe fn. */
+export function addSessionLifecycleListener(listener: SessionLifecycleListener): () => void {
+  lifecycleListeners.add(listener);
+  return () => { lifecycleListeners.delete(listener); };
 }
 
 /**
@@ -529,8 +610,11 @@ export function beginTranscriptEdit(key: string): (() => void) | null {
   const finished = new Promise<void>((resolve) => { done = resolve; });
   edits.set(key, finished);
   return () => {
-    if (edits.get(key) === finished) edits.delete(key);
+    const held = edits.get(key) === finished;
+    if (held) edits.delete(key);
     done();
+    // The edit was a writer too: whatever waited for the lease may go now.
+    if (held && !isSessionBusy(key)) emitLifecycle({ type: 'lease-free', keys: [key] });
   };
 }
 

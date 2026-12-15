@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useCallback, useRef, useLayoutEffect, type KeyboardEvent } from 'react';
-import { Send, Square, TextCursorInput } from 'lucide-react';
+import { useState, useCallback, useRef, useLayoutEffect, type KeyboardEvent, type MutableRefObject } from 'react';
+import { ListOrdered, ListPlus, Send, Square, TextCursorInput, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { CommandAutocompleteMenu, useCommandAutocomplete } from '../commandAutocomplete';
 import { CommandTextarea } from '../CommandTextarea';
@@ -13,18 +13,26 @@ interface MobileChatInputProps {
   sessionId?: string;
   isActive: boolean;
   // May reject (a mid-run injection the server refused): the text is handed back.
+  // While a run is live it joins that run, or waits for the next turn where it cannot.
   onSend: (content: string) => void | Promise<void>;
+  // Run messages one after another, each after the previous turn has finished
+  // (the queue button, and a quick-instruction group's remaining steps).
+  onQueue: (steps: string[]) => void | Promise<void>;
+  // Filled in here: hands a message the queue refused back to the box.
+  restoreDraftRef: MutableRefObject<(text: string) => void>;
   onStop: () => void;
   // True while a run is active (this session is streaming or running elsewhere).
   isRunning: boolean;
-  // True when sending is not allowed — running on an engine that cannot take
-  // mid-run input. Engines that can keep the composer live during a run.
-  disabled: boolean;
 }
 
-export function MobileChatInput({ cwd, sessionId, isActive, onSend, onStop, isRunning, disabled }: MobileChatInputProps) {
+export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, restoreDraftRef, onStop, isRunning }: MobileChatInputProps) {
   const { t } = useTranslation();
   const [input, setInput] = useState('');
+  restoreDraftRef.current = (text: string) => setInput((prev) => prev || text);
+  // A quick-instruction group picked from the sheet: its first step is in the box,
+  // the rest wait here and follow it in order once the box is sent. A tap only ever
+  // fills on /m (see MobileQuickInstructionsSheet); sending stays an explicit act.
+  const [armedSteps, setArmedSteps] = useState<string[]>([]);
   const [focus, setFocus] = useState<'initial' | 'focused' | 'blurred'>('initial');
   const [quickOpen, setQuickOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -47,15 +55,30 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onStop, isRu
     el.style.height = `${Math.min(el.scrollHeight + borderHeight, 140)}px`;
   }, [input]);
 
-  const submit = useCallback(() => {
+  const submit = useCallback((mode: 'send' | 'queue' = 'send') => {
     const content = input.trim();
-    if (!content || disabled) return;
+    if (!content) return;
     setInput('');
-    void Promise.resolve(onSend(content)).catch(() => {
+    const armed = armedSteps;
+    setArmedSteps([]);
+    const delivery = armed.length > 0 || mode === 'queue' ? onQueue([content, ...armed]) : onSend(content);
+    void Promise.resolve(delivery).catch(() => {
       // Never overwrite something typed meanwhile.
       setInput((prev) => prev || content);
     });
-  }, [input, disabled, onSend]);
+  }, [input, armedSteps, onSend, onQueue]);
+
+  const runGroup = useCallback((steps: string[]) => {
+    setQuickOpen(false);
+    setInput(steps[0] ?? '');
+    setArmedSteps(steps.slice(1));
+    requestAnimationFrame(() => {
+      const ta = textareaRef.current;
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  }, []);
 
   // Same as the desktop ChatInput: APPEND on a new line, never overwrite what is
   // half-typed, and allowed mid-run since it sends nothing.
@@ -87,6 +110,20 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onStop, isRu
 
   return (
     <div className="border-t border-border bg-card px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      {armedSteps.length > 0 && (
+        <div className="mb-1.5 flex items-center gap-1.5 rounded-lg bg-brand/10 px-2.5 py-1.5 text-xs text-brand">
+          <ListOrdered className="h-3.5 w-3.5 flex-shrink-0" />
+          <span className="min-w-0 flex-1 truncate">{t('chat.queueArmed', { count: armedSteps.length })}</span>
+          <button
+            type="button"
+            onClick={() => setArmedSteps([])}
+            aria-label={t('common.cancel')}
+            className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded text-muted-foreground active:bg-active"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
       <div className="relative flex items-end gap-1.5">
         <CommandAutocompleteMenu
           ac={autocomplete}
@@ -122,9 +159,20 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onStop, isRu
           colorClassName="bg-background text-foreground"
           className="scrollbar-hide resize-none outline-none focus:border-brand"
         />
+        {/* Running with text: queue it for after this turn, beside Send (which joins the turn). */}
+        {isRunning && input.trim() && (
+          <button
+            type="button"
+            onClick={() => submit('queue')}
+            aria-label={t('chat.queueMessage')}
+            className="flex h-11 w-10 flex-shrink-0 items-center justify-center rounded-full text-brand active:bg-active"
+          >
+            <ListPlus className="h-5 w-5" />
+          </button>
+        )}
         {/* Running: Stop, until there is text that can join the run — then Send
             takes the slot (Stop is back as soon as the box is empty again). */}
-        {isRunning && (disabled || !input.trim()) ? (
+        {isRunning && !input.trim() ? (
           <button
             type="button"
             onClick={onStop}
@@ -136,8 +184,8 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onStop, isRu
         ) : (
           <button
             type="button"
-            onClick={submit}
-            disabled={disabled || !input.trim()}
+            onClick={() => submit()}
+            disabled={!input.trim()}
             aria-label={t('mobile.send')}
             className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-brand text-white active:scale-95 disabled:opacity-40"
           >
@@ -149,6 +197,7 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onStop, isRu
         <MobileQuickInstructionsSheet
           cwd={cwd}
           onInsert={insertInstruction}
+          onRunGroup={runGroup}
           onClose={() => setQuickOpen(false)}
         />
       )}

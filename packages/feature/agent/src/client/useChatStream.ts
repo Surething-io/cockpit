@@ -89,6 +89,12 @@ interface UseChatStreamOptions {
   taskStore?: TaskStore;
 }
 
+/** Per-send options: a plan-mode override, and the rest of a sequence started by this send. */
+export interface SendOverrides {
+  permissionMode?: 'plan' | null;
+  followUps?: import('./effect/agentClient').ChatQueueMessage[];
+}
+
 interface UseChatStreamReturn {
   drainingSubscriptions: ReactNode;
   isLoading: boolean;
@@ -104,12 +110,18 @@ interface UseChatStreamReturn {
   handleSend: (
     content: string,
     images?: ImageInfo[],
-    overrides?: { permissionMode?: 'plan' | null }
+    overrides?: SendOverrides
   ) => Promise<void>;
   handleStop: () => void;
   /** Send a message into the session's live run (claude only) instead of starting one. The
    *  bubble arrives over the run stream like any other event. Rejects with the server's reason. */
   injectMessage: (content: string, images: ImageInfo[] | undefined, sessionId: string) => Promise<void>;
+  /** Engine + turn params for a message queued now and dispatched by the server later. */
+  queuedParams: (forcePlanMode?: boolean) => { engine: string; params: Record<string, unknown> };
+  /** Key of the run this window started (its provisional id before the session has one). */
+  liveRunKey: () => string | null;
+  /** Run id of the last turn this window launched, live or not. */
+  lastLaunchKey: () => string | null;
   abortControllerRef: React.RefObject<AbortController | null>;
 }
 
@@ -784,12 +796,49 @@ export function useChatStream(
   const [globalStateUrl] = useState(globalStateFeedUrlForPage);
   useWebSocket({ url: globalStateUrl, enabled: engine === 'codex', onMessage: onGlobalStateMessage });
 
+  /**
+   * The per-turn dispatch fields every send carries — the selected model, effort,
+   * plan mode, independent-task flag — shared by a hand send and a queued one so a
+   * queued message runs exactly as it would have if typed at the moment it was queued.
+   */
+  const turnParams = useCallback((usePlanMode: boolean | undefined): Record<string, unknown> => {
+    const isClaudeEngine = !engine || engine === 'claude';
+    // API-key providers share the embedded Pi runtime.
+    const isApiKeyEngine = isApiKeyEngineId(engine);
+    // Independent task: Pi filters prior context (ollama, deepseek,
+    // kimi, glm, ark). Claude and Codex stash their vendor transcript/rollout for the turn.
+    // Grok runs an isolated native branch and merges its new turn back afterwards.
+    // Keep the supported engines explicit as the contract for future providers.
+    const canDropHistory = engine === 'ollama' || isApiKeyEngine || isClaudeEngine || engine === 'codex' || engine === 'grok';
+    return {
+      language: i18n.language,
+      ...(engine === 'ollama' && ollamaModel && { model: ollamaModel }),
+      ...(isApiKeyEngine && engineModel && { model: engineModel }),
+      ...((isApiKeyEngine || engine === 'ollama') && piThinkingLevel !== undefined && { piThinkingLevel }),
+      ...(isClaudeEngine && claudeModel && { model: claudeModel }),
+      ...(isClaudeEngine && claudeEffort && { claudeEffort }),
+      ...(isClaudeEngine && claudeFastMode !== undefined && { claudeFastMode }),
+      ...(isClaudeEngine && claudeThinking !== undefined && { claudeThinking }),
+      ...(engine === 'codex' && codexModel && { model: codexModel }),
+      ...(engine === 'codex' && codexReasoningEffort && { codexReasoningEffort }),
+      // Ask for a predicted next prompt; the server honours settings.json's toggle.
+      ...(engine === 'codex' && { promptSuggestions: true }),
+      ...(engine === 'grok' && { model: grokModel && grokModel !== 'grok-build' ? grokModel : GROK_DEFAULT_MODEL }),
+      ...(engine === 'grok' && { grokReasoningEffort: grokReasoningEffort || GROK_DEFAULT_REASONING }),
+      // Plan mode: only meaningful on a claude engine.
+      // When unchecked, omit → server defaults to bypassPermissions.
+      ...(usePlanMode && isClaudeEngine && { permissionMode: 'plan' }),
+      // Independent task (see canDropHistory). Omitted when off.
+      ...(canDropHistory && noHistory && { noHistory: true }),
+    };
+  }, [engine, noHistory, ollamaModel, engineModel, piThinkingLevel, claudeModel, claudeEffort, claudeFastMode, claudeThinking, codexModel, codexReasoningEffort, grokModel, grokReasoningEffort]);
+
   // Send message
   const handleSend = useCallback(
     async (
       content: string,
       images?: ImageInfo[],
-      overrides?: { permissionMode?: 'plan' | null }
+      overrides?: SendOverrides
     ) => {
       // Per-send permission override. `overrides` is an ARGUMENT (not closure state),
       // so it is always current — unlike `planMode`, which a same-tick setPlanMode(false)
@@ -865,15 +914,6 @@ export function useChatStream(
       turnActiveRef.current = false;
       splitPendingRef.current = false;
 
-      const isClaudeEngine = !engine || engine === 'claude';
-      // API-key providers share the embedded Pi runtime.
-      const isApiKeyEngine = isApiKeyEngineId(engine);
-      // Independent task: Pi filters prior context (ollama, deepseek,
-      // kimi, glm, ark). Claude and Codex stash their vendor transcript/rollout for the turn.
-      // Grok runs an isolated native branch and merges its new turn back afterwards.
-      // Keep the supported engines explicit as the contract for future providers.
-      const canDropHistory = engine === 'ollama' || isApiKeyEngine || isClaudeEngine || engine === 'codex' || engine === 'grok';
-
       try {
         // No client-side model guard for ollama. Dispatch resolves one itself — this session's,
         // else the last used, else the first installed — and when it cannot, it answers with
@@ -892,25 +932,10 @@ export function useChatStream(
             runId,
             images: messageImages,
             cwd,
-            language: i18n.language,
-            ...(engine === 'ollama' && ollamaModel && { model: ollamaModel }),
-            ...(isApiKeyEngine && engineModel && { model: engineModel }),
-            ...((isApiKeyEngine || engine === 'ollama') && piThinkingLevel !== undefined && { piThinkingLevel }),
-            ...(isClaudeEngine && claudeModel && { model: claudeModel }),
-            ...(isClaudeEngine && claudeEffort && { claudeEffort }),
-            ...(isClaudeEngine && claudeFastMode !== undefined && { claudeFastMode }),
-            ...(isClaudeEngine && claudeThinking !== undefined && { claudeThinking }),
-            ...(engine === 'codex' && codexModel && { model: codexModel }),
-            ...(engine === 'codex' && codexReasoningEffort && { codexReasoningEffort }),
-            // Ask for a predicted next prompt; the server honours settings.json's toggle.
-            ...(engine === 'codex' && { promptSuggestions: true }),
-            ...(engine === 'grok' && { model: grokModel && grokModel !== 'grok-build' ? grokModel : GROK_DEFAULT_MODEL }),
-            ...(engine === 'grok' && { grokReasoningEffort: grokReasoningEffort || GROK_DEFAULT_REASONING }),
-            // Plan mode: only meaningful on a claude engine.
-            // When unchecked, omit → server defaults to bypassPermissions.
-            ...(usePlanMode && isClaudeEngine && { permissionMode: 'plan' }),
-            // Independent task (see canDropHistory). Omitted when off.
-            ...(canDropHistory && noHistory && { noHistory: true }),
+            ...turnParams(usePlanMode),
+            // The rest of a sequence started with this turn: the server queues it behind
+            // this run in the same tick the run starts (server/sessionQueue.ts).
+            ...(overrides?.followUps?.length && { followUps: overrides.followUps }),
           }),
         });
 
@@ -966,8 +991,25 @@ export function useChatStream(
         setActiveRun(null);
       }
     },
-    [cwd, engine, planMode, noHistory, ollamaModel, engineModel, piThinkingLevel, claudeModel, claudeEffort, claudeFastMode, claudeThinking, codexModel, codexReasoningEffort, grokModel, grokReasoningEffort, setMessages, endRun, onSendStart, onRunAccepted, onSendFailure]
+    [cwd, engine, planMode, turnParams, setMessages, endRun, onSendStart, onRunAccepted, onSendFailure]
   );
+
+  // A queued message (server/sessionQueue.ts) is dispatched by the server later, so it
+  // captures NOW what a hand send would carry: the engine and every turn parameter.
+  const queuedParams = useCallback((forcePlanMode?: boolean) => ({
+    engine: engine || 'claude',
+    params: turnParams(forcePlanMode || planMode),
+  }), [engine, planMode, turnParams]);
+
+  // Key of the run this window started, for queueing behind it before the session has an
+  // id: the run is registered under its provisional id (= the run id) until then.
+  const liveRunKey = useCallback(
+    () => activeRunRef.current?.runKey ?? (isLoadingRef.current ? launchTurnIdRef.current : null),
+    [],
+  );
+  // The run id of the last turn this window launched, live or not: a new chat whose first
+  // turn failed still reaches the sequence held under it (server/sessionQueue.ts, contract D).
+  const lastLaunchKey = useCallback(() => launchTurnIdRef.current, []);
 
   const injectMessage = useCallback(
     async (content: string, images: ImageInfo[] | undefined, targetSessionId: string) => {
@@ -1014,6 +1056,9 @@ export function useChatStream(
     handleSend,
     handleStop,
     injectMessage,
+    queuedParams,
+    liveRunKey,
+    lastLaunchKey,
     abortControllerRef,
   };
 }

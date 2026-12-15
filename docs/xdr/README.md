@@ -7,6 +7,7 @@ lands in the same commit as the code that carries it; dates are UTC. Copy `pdr/_
 | PDR | Title | Status |
 |---|---|---|
 | [PDR-0001](pdr/PDR-0001-xdr-two-commands.md) | /xdr has two commands, split by whether they act on the real world | accepted 2026-12-14 |
+| [PDR-0002](pdr/PDR-0002-queue-next-turn-beside-inject.md) | A message can wait for the next turn as well as join the current one, and a quick-instruction group runs as such a queue | accepted 2026-12-15 |
 
 | ADR | Title | Status |
 |---|---|---|

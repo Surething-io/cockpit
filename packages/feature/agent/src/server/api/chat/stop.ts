@@ -1,5 +1,6 @@
 import { Effect } from 'effect';
 import { requestStop } from '../../sessionRunHub';
+import { stopQueue } from '../../sessionQueue';
 import { handler, parseJsonRaw } from '@cockpit/effect-runtime/server';
 
 export const runtime = 'nodejs';
@@ -15,6 +16,11 @@ export const POST = handler((request) =>
     const stopped =
       (!!body.sessionId && requestStop(body.sessionId)) ||
       (!!body.runId && requestStop(body.runId));
-    return Response.json({ ok: stopped });
+    // Stop also pauses the session's queue — including while its next turn is still being
+    // prepared and no run exists yet to stop (sessionQueue, contract A').
+    const paused =
+      (!!body.sessionId && stopQueue(body.sessionId)) ||
+      (!!body.runId && stopQueue(body.runId));
+    return Response.json({ ok: stopped || paused });
   })
 );

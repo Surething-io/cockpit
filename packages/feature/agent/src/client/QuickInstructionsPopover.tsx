@@ -6,7 +6,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, DragEvent as ReactDragEvent, 
 import { useTranslation } from 'react-i18next';
 import {
   Plus, X, Pencil, Send, GripVertical, TextCursorInput,
-  FolderPlus, Folder, ChevronRight, ChevronDown, Check,
+  FolderPlus, Folder, ChevronRight, ChevronDown, Check, Play,
 } from 'lucide-react';
 import { Tooltip, confirm } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
@@ -25,7 +25,7 @@ import {
   type InstructionGroup,
 } from './effect/agentClient';
 import { QuickInstructionsManager } from './QuickInstructionsManager';
-import { stripPinMarker } from './pinnedInstructions';
+import { groupSteps, stripPinMarker } from './pinnedInstructions';
 
 type Scope = 'global' | 'project';
 
@@ -487,12 +487,12 @@ const GroupRow = memo(function GroupRow({
         type="button"
         onClick={() => { const r = rect(); if (r) onToggle(group.id, r); }}
         className="flex-1 min-w-0 flex items-center gap-2 px-2 py-1.5 text-left text-sm rounded hover:bg-hover transition-colors"
-        title={group.name}
+        title={stripPinMarker(group.name)}
       >
         <Folder className="w-3 h-3 flex-shrink-0 text-muted-foreground" />
         {/* flex-1 min-w-0: without a shrinkable box `truncate` never engages and
             a long name pushes the count and chevron out of the row. */}
-        <span className="flex-1 min-w-0 truncate">{group.name}</span>
+        <span className="flex-1 min-w-0 truncate">{stripPinMarker(group.name)}</span>
         <span className="ml-auto flex items-center gap-1 flex-shrink-0 text-[10px] text-muted-foreground">
           {group.items.length > 0 && group.items.length}
           <ChevronRight className="w-3 h-3" />
@@ -536,6 +536,7 @@ function GroupFlyout({
   onMouseLeave,
   onSelect,
   onInsert,
+  onRunGroup,
   onStartEdit,
   onCommitEdit,
   onCancelEdit,
@@ -561,6 +562,8 @@ function GroupFlyout({
   isDragActive: boolean;
   onSelect: (text: string) => void;
   onInsert: (text: string) => void;
+  /** Run every instruction of the group in order (through the session queue). */
+  onRunGroup?: (steps: string[]) => void;
   onStartEdit: (id: string) => void;
   onCommitEdit: (id: string, text: string, groupId: string | null) => void;
   onCancelEdit: () => void;
@@ -575,6 +578,7 @@ function GroupFlyout({
   management?: boolean;
 }) {
   const { t } = useTranslation();
+  const steps = groupSteps(group.items);
 
   return createPortal(
     <div
@@ -592,8 +596,19 @@ function GroupFlyout({
       // z-50 matches the popover and stays under confirm()'s z-[200] overlay.
       className="fixed z-50 p-2 bg-popover border border-border rounded-lg shadow-lv2 overflow-y-auto"
     >
-      <div className="flex items-center justify-between mb-1">
-        <span className="text-xs font-medium text-muted-foreground px-1 truncate">{group.name}</span>
+      <div className="flex items-center gap-1 mb-1">
+        <span className="flex-1 min-w-0 text-xs font-medium text-muted-foreground px-1 truncate">{stripPinMarker(group.name)}</span>
+        {onRunGroup && steps.length > 0 && (
+          <button
+            type="button"
+            onClick={() => onRunGroup(steps)}
+            className="flex items-center gap-1 px-1.5 py-0.5 text-xs text-brand rounded hover:bg-brand/10 transition-colors flex-shrink-0"
+            title={t('chat.groupStepCount', { count: steps.length })}
+          >
+            <Play className="w-3 h-3 flex-shrink-0" fill="currentColor" />
+            <span>{t('chat.runGroupInOrder')}</span>
+          </button>
+        )}
         {management && (
           <button
             type="button"
@@ -666,6 +681,7 @@ function InstructionSection({
   onSave,
   onSelect,
   onInsert,
+  onRunGroup,
   management = true,
   onManage,
 }: {
@@ -680,6 +696,7 @@ function InstructionSection({
   onSave: (scope: Scope, nodes: InstructionNode[]) => void;
   onSelect: (text: string) => void;
   onInsert: (text: string) => void;
+  onRunGroup?: (steps: string[]) => void;
   management?: boolean;
   onManage?: () => void;
 }) {
@@ -1017,6 +1034,7 @@ function InstructionSection({
           onMouseLeave={onCloseFlyout}
           onSelect={onSelect}
           onInsert={onInsert}
+          onRunGroup={onRunGroup}
           onStartEdit={setEditId}
           onCommitEdit={commitEditInOpenGroup}
           onCancelEdit={() => setEditId(null)}
@@ -1056,6 +1074,8 @@ interface QuickInstructionsPopoverProps {
    * and it must not clobber whatever the user has half-typed.
    */
   onInsert: (instruction: string) => void;
+  /** Fires with a group's instructions in order; the caller queues them. Omitted → no "run all". */
+  onRunGroup?: (steps: string[]) => void;
 }
 
 /** Hover-in grace: long enough that sliding across the list does not flash a
@@ -1064,7 +1084,7 @@ const HOVER_OPEN_DELAY = 150;
 /** Hover-out grace: covers the diagonal from the group row to the submenu. */
 const HOVER_CLOSE_DELAY = 300;
 
-export function QuickInstructionsPopover({ cwd, anchorRef, onClose, onSelect, onInsert }: QuickInstructionsPopoverProps) {
+export function QuickInstructionsPopover({ cwd, anchorRef, onClose, onSelect, onInsert, onRunGroup }: QuickInstructionsPopoverProps) {
   const { t } = useTranslation();
   const [globalNodes, setGlobalNodes] = useState<InstructionNode[]>([]);
   const [projectNodes, setProjectNodes] = useState<InstructionNode[]>([]);
@@ -1198,6 +1218,13 @@ export function QuickInstructionsPopover({ cwd, anchorRef, onClose, onSelect, on
     onInsert(instruction);
   }, [onClose, onInsert]);
 
+  const handleRunGroup = useCallback((steps: string[]) => {
+    clearTimers();
+    setFlyout(null);
+    onClose();
+    onRunGroup?.(steps);
+  }, [clearTimers, onClose, onRunGroup]);
+
   const saveManagedInstructions = useCallback(async (nodes: InstructionNode[]) => {
     if (!managerScope) return false;
     return saveInstructions(managerScope, nodes);
@@ -1218,6 +1245,7 @@ export function QuickInstructionsPopover({ cwd, anchorRef, onClose, onSelect, on
           onSave={saveInstructions}
           onSelect={handleSelect}
           onInsert={handleInsert}
+          onRunGroup={onRunGroup ? handleRunGroup : undefined}
           management={false}
           onManage={() => { clearTimers(); setFlyout(null); setManagerScope('global'); }}
         />
@@ -1236,6 +1264,7 @@ export function QuickInstructionsPopover({ cwd, anchorRef, onClose, onSelect, on
               onSave={saveInstructions}
               onSelect={handleSelect}
               onInsert={handleInsert}
+              onRunGroup={onRunGroup ? handleRunGroup : undefined}
               management={false}
               onManage={() => { clearTimers(); setFlyout(null); setManagerScope('project'); }}
             />

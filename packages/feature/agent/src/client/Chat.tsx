@@ -16,6 +16,9 @@ import {
   deleteSessionTurn,
   loadSessionContextSummary,
 } from './effect/agentClient';
+import { useQueuedSend } from './useSessionQueue';
+import { parseComposerCommand, toQueuedForm } from './composerCommand';
+import { QueueBar } from './QueueBar';
 import { readSessionTitle } from './effect/sessionTitlesClient';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
@@ -51,7 +54,7 @@ import {
 import { DeepseekBalanceButton } from './DeepseekBalanceButton';
 import { EngineConsoleLink, EngineQuotaButton, isQuotaEngine } from './EngineQuotaButton';
 import { COLUMN_HEADER_ROW } from './columnHeaderRow';
-import type { ApiKeyEngine, UserMessageIndexEntry } from './effect/agentClient';
+import type { ApiKeyEngine, ChatQueueMessage, UserMessageIndexEntry } from './effect/agentClient';
 import { API_KEY_ENGINE_UI, isApiKeyEngine, type EngineModels } from './apiKeyEngines';
 import { CommentsListModal, useHasComments } from '@cockpit/feature-comments';
 import { stripDecisionContext } from '../shared/decisionContext';
@@ -342,6 +345,9 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
     handleSend: streamHandleSend,
     handleStop,
     injectMessage,
+    queuedParams,
+    liveRunKey,
+    lastLaunchKey,
   } = useChatStream(messages, setRunMessages, {
     sessionId,
     cwd: initialCwd,
@@ -402,58 +408,96 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
 
 
   const wrappedHandleSend = useCallback(async (content: string, images?: ImageInfo[]) => {
-    const firstLine = content.split('\n')[0];
-
-    // /plan [task] — client-side plan-mode control (mirrors Claude Code's /plan).
-    // Consumed locally; never sent to the agent as literal text. Only meaningful on a
-    // claude engine (where the plan checkbox lives).
-    //   /plan        → enable plan mode (no send)
-    //   /plan off    → disable plan mode (no send; cockpit convenience — Claude Code uses Shift+Tab)
+    // Composer commands, parsed in ONE place (composerCommand.ts) shared with the queue,
+    // so a message means the same thing sent now or queued.
+    //   /plan        → enable plan mode (no send)       — claude engine only, mirrors Claude Code
+    //   /plan off    → disable plan mode (no send)
     //   /plan <task> → enable plan mode AND send <task> (runs in plan mode)
-    if (isClaudeEngine) {
-      const planCmd = /^\/plan(?:\s+([\s\S]*))?$/.exec(content.trim());
-      if (planCmd) {
-        const rest = (planCmd[1] ?? '').trim();
-        if (rest.toLowerCase() === 'off') {
-          setPlanMode(false);
-          toast(t('chat.planModeOff', { defaultValue: 'Plan mode off' }), 'info');
-        } else if (rest === '') {
-          setPlanMode(true);
-          toast(t('chat.planModeOn', { defaultValue: 'Plan mode on' }), 'success');
+    //   !<command>   → run it in the project, send its output (+ the note lines)
+    const command = parseComposerCommand(content, isClaudeEngine);
+    switch (command.kind) {
+      case 'plan-off':
+        setPlanMode(false);
+        toast(t('chat.planModeOff', { defaultValue: 'Plan mode off' }), 'info');
+        return;
+      case 'plan-on':
+        setPlanMode(true);
+        toast(t('chat.planModeOn', { defaultValue: 'Plan mode on' }), 'success');
+        return;
+      case 'plan-task':
+        setPlanMode(true);
+        // Explicit override: setPlanMode(true) above won't be reflected in handleSend's
+        // closure this tick (React state is async), so force plan mode for this send.
+        await handleSend(command.task, images, { permissionMode: 'plan' });
+        return;
+      case 'bash': {
+        const exit = await BrowserRuntime.runPromiseExit(
+          runBashCommand({ command: command.command, cwd: initialCwd })
+        );
+        if (exit._tag === 'Success') {
+          const data = exit.value;
+          const output = [data.stdout, data.stderr].filter(Boolean).join('\n') || '(no output)';
+          const exitInfo = data.exitCode ? ` (exit code: ${data.exitCode})` : '';
+          let message = t('chat.executedCommand', { command: command.command, exitInfo, output });
+          if (command.note) message += `\n\n${command.note}`;
+          await handleSend(message, images);
         } else {
-          setPlanMode(true);
-          // Explicit override: setPlanMode(true) above won't be reflected in handleSend's
-          // closure this tick (React state is async), so force plan mode for this send.
-          handleSend(rest, images, { permissionMode: 'plan' });
+          await handleSend(t('chat.executedCommandFailed', { command: command.command, error: exit.cause }), images);
         }
         return;
       }
+      case 'text':
+        // Awaited so a caller knows the run has started.
+        await handleSend(content, images);
     }
-
-    const isBangCmd = firstLine.startsWith('!') && firstLine.length > 1;
-    if (isBangCmd) {
-      const command = firstLine.slice(1).trim();
-      if (!command) { handleSend(content, images); return; }
-
-      const userNote = content.split('\n').slice(1).join('\n').trim();
-
-      const exit = await BrowserRuntime.runPromiseExit(
-        runBashCommand({ command, cwd: initialCwd })
-      );
-      if (exit._tag === 'Success') {
-        const data = exit.value;
-        const output = [data.stdout, data.stderr].filter(Boolean).join('\n') || '(no output)';
-        const exitInfo = data.exitCode ? ` (exit code: ${data.exitCode})` : '';
-        let message = t('chat.executedCommand', { command, exitInfo, output });
-        if (userNote) message += `\n\n${userNote}`;
-        handleSend(message, images);
-      } else {
-        handleSend(t('chat.executedCommandFailed', { command, error: exit.cause }), images);
-      }
-      return;
-    }
-    handleSend(content, images);
   }, [handleSend, initialCwd, t, isClaudeEngine, setPlanMode]);
+
+  // ── Queue: messages that wait for the live turn to finish (server/sessionQueue.ts) ──
+  const isLoadingRef = useRef(isLoading);
+  isLoadingRef.current = isLoading;
+  const acceptsMidRunInputRef = useRef(acceptsMidRunInput);
+  acceptsMidRunInputRef.current = acceptsMidRunInput;
+  const isBusy = useCallback(() => isLoadingRef.current || liveRunningRef.current, []);
+  // Never overwrites something typed or attached meanwhile.
+  const restoreDraft = useCallback((text: string, images?: ImageInfo[]) => {
+    setDraft((prev) => prev || text);
+    if (images?.length) setDraftImages((prev) => (prev.length ? prev : images));
+  }, []);
+  const sendWithFollowUps = useCallback(
+    (text: string, images: ImageInfo[] | undefined, extra: { planMode?: boolean; followUps: ChatQueueMessage[] }) =>
+      handleSend(text, images, { ...(extra.planMode && { permissionMode: 'plan' as const }), followUps: extra.followUps }),
+    [handleSend],
+  );
+  const toQueued = useCallback((text: string) => toQueuedForm(parseComposerCommand(text, isClaudeEngine)), [isClaudeEngine]);
+  const { queue, queueMessages } = useQueuedSend({
+    sessionId: loadedSessionId || sessionId || null,
+    cwd: initialCwd,
+    queuedParams,
+    sendNow: wrappedHandleSend,
+    sendWithFollowUps,
+    isBusy,
+    liveRunKey,
+    lastLaunchKey,
+    toQueued,
+    restoreDraft,
+  });
+
+  const handleQueue = useCallback((content: string, images?: ImageInfo[]) => {
+    void queueMessages([{ text: content, images }]);
+  }, [queueMessages]);
+  const handleRunGroup = useCallback((steps: string[]) => {
+    void queueMessages(steps.map((text) => ({ text })));
+  }, [queueMessages]);
+
+  /**
+   * The composer's Enter. Into the live turn when the engine takes mid-run input
+   * (handleSend), otherwise — a run that cannot take it, e.g. a new session whose id
+   * is not known yet — the message is queued for the next turn instead of refused.
+   */
+  const composerSend = useCallback((content: string, images?: ImageInfo[]) => {
+    if (isBusy() && !acceptsMidRunInputRef.current) return void queueMessages([{ text: content, images }]);
+    return void wrappedHandleSend(content, images);
+  }, [queueMessages, wrappedHandleSend, isBusy]);
 
   // Plan-card "approve & run": the user's approval for the presented plan. Persistent off —
   // the Plan toggle visibly turns off and stays off for subsequent turns (mirrors native
@@ -644,8 +688,8 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
     setComposerFocusRequest((n) => n + 1);
   }, []);
   const sendPinnedInstruction = useCallback((text: string) => {
-    void wrappedHandleSend(text);
-  }, [wrappedHandleSend]);
+    composerSend(text);
+  }, [composerSend]);
 
   // ESC key listener: stop generation when hovering the chat area. Tabs are symmetric —
   // works whether THIS tab is the originator (isLoading) or a viewer of a run that's live
@@ -974,9 +1018,10 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
         )}
         <PinnedInstructionsDock
           cwd={initialCwd}
-          disabled={(isLoading || liveRunning) && !acceptsMidRunInput}
+          disabled={false}
           onSend={sendPinnedInstruction}
           onInsert={insertPinnedInstruction}
+          onRunGroup={handleRunGroup}
         />
         </div>
 
@@ -997,10 +1042,14 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
             because the draft lives on Chat, not inside ChatInput. */}
         {composerSlot && !isFocused ? null : (() => {
           const composer = (
+            <>
+            <QueueBar items={queue.items} paused={queue.paused} onEdit={queue.edit} />
             <ChatInput
-              onSend={wrappedHandleSend}
-              // Claude and Pi accept mid-run input; other engines keep the composer locked.
-              disabled={(isLoading || liveRunning) && !acceptsMidRunInput}
+              // Enter joins the live turn where the engine allows it and queues otherwise
+              // (composerSend); Cmd/Ctrl+Enter always queues for after it.
+              onSend={composerSend}
+              onQueue={handleQueue}
+              onRunGroup={handleRunGroup}
               running={isLoading || liveRunning}
               onStop={handleStop}
               cwd={initialCwd}
@@ -1017,6 +1066,7 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
               sessionId={loadedSessionId || sessionId || undefined}
               focusRequest={composerFocusRequest}
             />
+            </>
           );
           return composerSlot ? createPortal(composer, composerSlot) : composer;
         })()}

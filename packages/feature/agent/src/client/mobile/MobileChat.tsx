@@ -24,6 +24,9 @@ import {
 } from '../AgentModelTraitsPicker';
 import { ENGINE_IDS, ENGINE_LABELS, EngineIcon } from '../engineAccents';
 import { MobileChatInput } from './MobileChatInput';
+import { QueueBar } from '../QueueBar';
+import { useQueuedSend } from '../useSessionQueue';
+import type { ChatQueueMessage } from '../effect/agentClient';
 import { MobileEngineOptions } from './MobileEngineOptions';
 import { MobileProjectSessionsSheet } from './MobileProjectSessionsSheet';
 import { useMarkReadWhileViewing } from './useMarkReadWhileViewing';
@@ -218,6 +221,9 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
     handleSend,
     handleStop,
     injectMessage,
+    queuedParams,
+    liveRunKey,
+    lastLaunchKey,
   } = useChatStream(messages, setRunMessages, {
     sessionId,
     cwd,
@@ -296,14 +302,50 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
   // rejected injection already lands as an error bubble (onInputRejected); the
   // rejection is rethrown so the composer can hand the text back.
   const acceptsMidRunInput = engineAcceptsMidRunInput(engine) && !!liveSessionId;
-  const onSend = useCallback(async (content: string) => {
+
+  // Queue (server/sessionQueue.ts): the same hook as the desktop Chat, so both agree on
+  // how a queue starts. Rejections surface as a toast; a single message is handed back
+  // through `restoreDraft`, which the composer owns, so it is forwarded there.
+  const isRunningRef = useRef(isRunning);
+  isRunningRef.current = isRunning;
+  const isBusy = useCallback(() => isRunningRef.current, []);
+  const plainSend = useCallback(async (content: string) => {
     messageListRef.current?.pinNextUserMessage();
+    await handleSend(content);
+  }, [handleSend]);
+  const restoreDraftRef = useRef<(text: string) => void>(() => {});
+  const restoreDraft = useCallback((text: string) => restoreDraftRef.current(text), []);
+  // No `toQueued`: /m has no composer commands — a message is sent as typed, now or queued.
+  const sendWithFollowUps = useCallback(
+    async (text: string, _images: unknown, extra: { followUps: ChatQueueMessage[] }) => {
+      messageListRef.current?.pinNextUserMessage();
+      await handleSend(text, undefined, { followUps: extra.followUps });
+    },
+    [handleSend],
+  );
+  const { queue, queueMessages } = useQueuedSend({
+    sessionId: liveSessionId ?? null,
+    cwd,
+    queuedParams,
+    sendNow: plainSend,
+    sendWithFollowUps,
+    isBusy,
+    liveRunKey,
+    lastLaunchKey,
+    restoreDraft,
+  });
+  const onQueue = useCallback((steps: string[]) => queueMessages(steps.map((text) => ({ text }))), [queueMessages]);
+
+  const onSend = useCallback(async (content: string) => {
     if (isRunning && acceptsMidRunInput && liveSessionId) {
+      messageListRef.current?.pinNextUserMessage();
       await injectMessage(content, undefined, liveSessionId);
       return;
     }
-    handleSend(content);
-  }, [handleSend, injectMessage, isRunning, acceptsMidRunInput, liveSessionId]);
+    // A run that cannot take input (a new chat whose id is not known yet): wait for the next turn.
+    if (isRunning) return queueMessages([{ text: content }]);
+    await plainSend(content);
+  }, [plainSend, injectMessage, queueMessages, isRunning, acceptsMidRunInput, liveSessionId]);
 
   return (
     <TaskStoreContext.Provider value={taskStore}>
@@ -383,15 +425,18 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
         />
       )}
 
+      <QueueBar items={queue.items} paused={queue.paused} onEdit={queue.edit} />
+
       {/* Composer */}
       <MobileChatInput
         cwd={cwd}
         sessionId={liveSessionId ?? initialSessionId}
         isActive={isActive}
         onSend={onSend}
+        onQueue={onQueue}
+        restoreDraftRef={restoreDraftRef}
         onStop={handleStop}
         isRunning={isRunning}
-        disabled={isRunning && !acceptsMidRunInput}
       />
     </div>
     </TaskStoreContext.Provider>

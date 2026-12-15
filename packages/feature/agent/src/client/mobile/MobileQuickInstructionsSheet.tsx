@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, ChevronRight, Folder, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Folder, ListOrdered, Pin, Play, X } from 'lucide-react';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
-import { stripPinMarker } from '../pinnedInstructions';
+import { collectPinned, groupSteps, pinKey, stripPinMarker } from '../pinnedInstructions';
 import {
   loadGlobalInstructionsConfig,
   loadProjectInstructionsConfig,
@@ -17,6 +17,9 @@ interface MobileQuickInstructionsSheetProps {
   cwd: string;
   // Fill the composer (append, never overwrite). Always allowed — it sends nothing.
   onInsert: (text: string) => void;
+  // A group's "run in order": its first step fills the composer, the rest follow it
+  // once it is sent — still a fill, never a send, for the same stray-tap reason.
+  onRunGroup?: (steps: string[]) => void;
   onClose: () => void;
 }
 
@@ -33,7 +36,7 @@ interface MobileQuickInstructionsSheetProps {
  *
  * `absolute`, not `fixed`: MobileApp's page track is transformed (see MobileChat).
  */
-export function MobileQuickInstructionsSheet({ cwd, onInsert, onClose }: MobileQuickInstructionsSheetProps) {
+export function MobileQuickInstructionsSheet({ cwd, onInsert, onRunGroup, onClose }: MobileQuickInstructionsSheetProps) {
   const { t } = useTranslation();
   const [global, setGlobal] = useState<InstructionNode[] | null>(null);
   const [project, setProject] = useState<InstructionNode[] | null>(null);
@@ -87,6 +90,7 @@ export function MobileQuickInstructionsSheet({ cwd, onInsert, onClose }: MobileQ
             if (!isInstructionGroup(node)) return renderItem(node, false);
             const key = `${scope}:${node.id}`;
             const open = expanded.has(key);
+            const steps = groupSteps(node.items);
             return (
               <div key={node.id}>
                 <button
@@ -96,10 +100,21 @@ export function MobileQuickInstructionsSheet({ cwd, onInsert, onClose }: MobileQ
                   className="flex w-full items-center gap-2 border-b border-border/50 px-4 py-3 text-left text-sm font-medium active:bg-active"
                 >
                   <Folder className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 truncate">{node.name}</span>
+                  <span className="min-w-0 flex-1 truncate">{stripPinMarker(node.name)}</span>
                   <span className="text-xs text-muted-foreground">{node.items.length}</span>
                   {open ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
                 </button>
+                {open && onRunGroup && steps.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onRunGroup(steps)}
+                    className="flex w-full items-center gap-2 border-b border-border/50 px-4 py-3 pl-10 text-left text-sm text-brand active:bg-active"
+                  >
+                    <Play className="h-3.5 w-3.5 flex-shrink-0" fill="currentColor" />
+                    <span className="min-w-0 flex-1 truncate">{t('chat.runGroupInOrder')}</span>
+                    <span className="text-xs text-muted-foreground">{t('chat.groupStepCount', { count: steps.length })}</span>
+                  </button>
+                )}
                 {open && node.items.map((item) => renderItem(item, true))}
               </div>
             );
@@ -110,6 +125,10 @@ export function MobileQuickInstructionsSheet({ cwd, onInsert, onClose }: MobileQ
   };
 
   const bothEmpty = global?.length === 0 && project?.length === 0;
+  // The same pinned list the desktop dock shows (collectPinned), on top. A tap fills, as
+  // everywhere on /m: an instruction goes into the box, a group puts its first step there
+  // and the rest follow once it is sent.
+  const pinned = global && project ? collectPinned(global, project) : [];
 
   return (
     <div className="absolute inset-0 z-50 flex flex-col justify-end">
@@ -134,6 +153,31 @@ export function MobileQuickInstructionsSheet({ cwd, onInsert, onClose }: MobileQ
             <div className="px-4 py-8 text-center text-sm text-muted-foreground">{t('chat.noQuickInstructions')}</div>
           ) : (
             <>
+              {pinned.length > 0 && (
+                <section>
+                  <div className="sticky top-0 z-10 border-b border-border/60 bg-card px-4 py-1.5 text-xs font-medium text-muted-foreground">
+                    {t('chat.pinnedInstructions')}
+                  </div>
+                  {pinned.map((entry) => (
+                    <button
+                      key={pinKey(entry)}
+                      type="button"
+                      onClick={() => (entry.kind === 'group' ? onRunGroup?.(entry.steps) : onInsert(entry.text))}
+                      className="flex w-full items-center gap-2 border-b border-border/50 px-4 py-3 text-left text-sm active:bg-active"
+                    >
+                      {entry.kind === 'group'
+                        ? <ListOrdered className="h-4 w-4 flex-shrink-0 text-brand" />
+                        : <Pin className="h-4 w-4 flex-shrink-0 text-brand" />}
+                      <span className="min-w-0 flex-1 line-clamp-2 whitespace-pre-wrap break-words">
+                        {entry.kind === 'group' ? entry.name : entry.text}
+                      </span>
+                      {entry.kind === 'group' && (
+                        <span className="flex-shrink-0 text-xs text-muted-foreground">{t('chat.groupStepCount', { count: entry.steps.length })}</span>
+                      )}
+                    </button>
+                  ))}
+                </section>
+              )}
               {renderScope('global', t('chat.globalInstructions'), global)}
               {renderScope('project', t('chat.projectInstructions'), project)}
             </>

@@ -3,7 +3,7 @@
 import { useState, useEffect, useLayoutEffect, useRef, KeyboardEvent, ClipboardEvent, useCallback, useMemo, memo } from 'react';
 import type { ImageInfo, ChatEngine } from './types';
 import { useTranslation } from 'react-i18next';
-import { Square, TextCursorInput } from 'lucide-react';
+import { ListPlus, Square, TextCursorInput } from 'lucide-react';
 import { ImagePreview } from '@cockpit/shared-ui';
 import { QuickInstructionsPopover } from './QuickInstructionsPopover';
 import { useCommandAutocomplete, CommandAutocompleteMenu, type CommandInfo } from './commandAutocomplete';
@@ -16,6 +16,14 @@ const MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5MB
 
 interface ChatInputProps {
   onSend: (message: string, images?: ImageInfo[]) => void;
+  /**
+   * Queue instead of send (Cmd/Ctrl+Enter, or the button shown while running): the
+   * message waits for the live turn to finish and then starts the next one. Enter
+   * keeps sending — into the live turn when the engine takes mid-run input.
+   */
+  onQueue?: (message: string, images?: ImageInfo[]) => void;
+  /** Queue a quick-instruction group's steps in order (its "run all"). */
+  onRunGroup?: (steps: string[]) => void;
   disabled?: boolean;
   /** A run is live but takes messages: Enter sends into it (see Chat's handleSend). */
   running?: boolean;
@@ -49,7 +57,7 @@ interface ChatInputProps {
   focusRequest?: number;
 }
 
-export const ChatInput = memo(function ChatInput({ onSend, disabled, running, onStop, cwd, engine: _engine, onShowGitStatus, onShowComments, hasComments, onOpenNote, draft, setDraft, draftImages, setDraftImages, suggestion, sessionId, focusRequest }: ChatInputProps) {
+export const ChatInput = memo(function ChatInput({ onSend, onQueue, onRunGroup, disabled, running, onStop, cwd, engine: _engine, onShowGitStatus, onShowComments, hasComments, onOpenNote, draft, setDraft, draftImages, setDraftImages, suggestion, sessionId, focusRequest }: ChatInputProps) {
   const { t } = useTranslation();
   const localInput = useState('');
   const localImages = useState<ImageInfo[]>([]);
@@ -132,23 +140,30 @@ export const ChatInput = memo(function ChatInput({ onSend, disabled, running, on
     selfSessionId: sessionId,
   });
 
-  const handleSend = useCallback(() => {
+  const handleSend = useCallback((mode: 'send' | 'queue' = 'send') => {
     const trimmed = input.trim();
     const hasContent = trimmed || images.length > 0;
-    if (!hasContent || disabled) return;
+    if (!hasContent) return;
+    // Queueing is never gated on `disabled`: a run that takes no input is exactly
+    // when a message has to wait for the next turn.
+    const deliver = mode === 'queue' && onQueue ? onQueue : disabled ? null : onSend;
+    if (!deliver) return;
 
-    // Slash/at commands (/qa, @new-branch, user skills, multi-line) are resolved
-    // server-side by resolveCommandPrompt — send the raw text so the displayed
-    // message stays readable and a single resolver handles builtins + skills +
-    // sequential multi-command.
-    onSend(trimmed, images.length > 0 ? images : undefined);
+    // Clear BEFORE delivering: a delivery that is refused hands the text and images back
+    // synchronously (useQueuedSend's restoreDraft), and a clear after it would erase that.
+    const attached = images.length > 0 ? images : undefined;
     setInput('');
     setImages([]);
     // Reset textarea height
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
-  }, [input, images, disabled, onSend]);
+    // Slash/at commands (/qa, @new-branch, user skills, multi-line) are resolved
+    // server-side by resolveCommandPrompt — send the raw text so the displayed
+    // message stays readable and a single resolver handles builtins + skills +
+    // sequential multi-command.
+    deliver(trimmed, attached);
+  }, [input, images, disabled, onSend, onQueue]);
 
   // Quick instructions send immediately and bypass `input` entirely, so whatever the
   // user has half-typed in the textarea is left untouched. Gated on `disabled`
@@ -197,12 +212,12 @@ export const ChatInput = memo(function ChatInput({ onSend, disabled, running, on
       return;
     }
 
-    // Normal send (excluding IME composition state)
+    // Cmd/Ctrl+Enter queues for after the live turn; plain Enter sends (excluding IME composition state)
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
-      handleSend();
+      handleSend((e.metaKey || e.ctrlKey) && onQueue ? 'queue' : 'send');
     }
-  }, [commandAutocomplete, handleSend, suggestion, input, setInput]);
+  }, [commandAutocomplete, handleSend, suggestion, input, setInput, onQueue]);
 
   const handlePaste = useCallback((e: ClipboardEvent<HTMLTextAreaElement>) => {
     const items = e.clipboardData?.items;
@@ -329,6 +344,7 @@ export const ChatInput = memo(function ChatInput({ onSend, disabled, running, on
               onClose={() => setShowQuickInstructions(false)}
               onSelect={handleQuickInstruction}
               onInsert={handleInsertQuickInstruction}
+              onRunGroup={onRunGroup}
             />
           )}
         </div>
@@ -344,13 +360,26 @@ export const ChatInput = memo(function ChatInput({ onSend, disabled, running, on
           onSelect={(e) => commandAutocomplete.trackCaret(e.currentTarget)}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
-          placeholder={disabled ? t('chat.placeholderDisabled') : running ? t('chat.placeholderRunning') : suggestion || t('chat.placeholder')}
+          placeholder={disabled && !onQueue ? t('chat.placeholderDisabled') : running ? t(onQueue ? 'chat.placeholderRunningQueue' : 'chat.placeholderRunning') : suggestion || t('chat.placeholder')}
           rows={1}
           wrapperClassName="flex-1 min-w-0"
           boxClassName="px-4 py-2 border border-border rounded-lg"
           colorClassName="bg-card text-foreground"
           className="resize-none focus:outline-none focus:ring-2 focus:ring-ring"
         />
+
+        {/* Queue button - the clickable twin of Cmd/Ctrl+Enter, only while a run is live */}
+        {running && onQueue && (
+          <button
+            onClick={() => handleSend('queue')}
+            disabled={!input.trim() && images.length === 0}
+            className="p-2 text-muted-foreground hover:text-foreground hover:bg-hover active:bg-muted active:scale-95 rounded-lg transition-all disabled:opacity-40 disabled:pointer-events-none"
+            title={t('chat.queueMessage')}
+            aria-label={t('chat.queueMessage')}
+          >
+            <ListPlus className="w-5 h-5" />
+          </button>
+        )}
 
         {/* Stop button - the clickable twin of ESC, only while a run is live */}
         {running && onStop && (

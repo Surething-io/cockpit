@@ -8,7 +8,7 @@
  * Complements scheduledTasksClient.ts: this file covers chat-adjacent IO for
  * session / skills / bash / ollama / settings / file / claude-stats endpoints.
  */
-import { Effect, Option, Stream } from "effect"
+import { Data, Effect, Option, Stream } from "effect"
 import type { GlobalSessionInfo } from "../../shared/sessionDto"
 import { AppError, forgetInFlight, shareInFlight } from "@cockpit/effect-core"
 import { notifyInstructionsChanged, onInstructionsChanged } from "@cockpit/shared-api"
@@ -30,6 +30,76 @@ export const injectChatMessage = (engine: ChatEngine | undefined, body: Record<s
     },
     catch: (cause) => new AppError({ message: cause instanceof Error ? cause.message : 'Cannot deliver chat input', cause }),
   });
+
+/** A session's queued messages as the server shows them (server/sessionQueue.ts). */
+export interface ChatQueueView {
+  sessionId: string;
+  /** Earlier keys of the same session (e.g. the provisional run id a new chat started under). */
+  aliases: string[];
+  cwd: string;
+  /** Grows with every change, across server restarts too; keep the newest view seen. */
+  revision: number;
+  items: Array<{ id: string; text: string; imageCount: number; engine: string }>;
+  paused: { reason: 'stopped' | 'error' | 'plan' | 'dispatch'; error?: string } | null;
+}
+
+export type ChatQueueEdit =
+  | { action: 'remove'; id: string }
+  | { action: 'update'; id: string; text: string }
+  | { action: 'reorder'; ids: string[] }
+  | { action: 'resume' }
+  | { action: 'clear' };
+
+/** One message to queue: its own id (a retry with it adds nothing), text, images, turn params. */
+export interface ChatQueueMessage {
+  id: string;
+  text: string;
+  engine: string;
+  images?: Array<{ type: 'base64'; media_type: string; data: string }>;
+  params: Record<string, unknown>;
+}
+
+/**
+ * A queue request failed. `refused`: the server answered and did not take it, so the
+ * caller may hand the text back. Otherwise the outcome is unknown — it may well have been
+ * queued — and handing the text back would invite a second copy.
+ */
+export class ChatQueueError extends Data.TaggedError("ChatQueueError")<{
+  readonly message: string
+  readonly refused: boolean
+  readonly cause?: unknown
+}> {}
+
+const postQueue = (body: Record<string, unknown>): Effect.Effect<ChatQueueView, ChatQueueError> =>
+  Effect.tryPromise({
+    try: async () => {
+      const response = await fetch('/api/chat/queue', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      });
+      const payload = await response.json().catch(() => ({})) as { queue?: ChatQueueView; error?: string };
+      // A 4xx is the server's answer (not taken); a 5xx may have failed after the change.
+      if (!response.ok) throw new ChatQueueError({ message: payload.error ?? `HTTP ${response.status}`, refused: response.status < 500 });
+      if (!payload.queue) throw new ChatQueueError({ message: 'Malformed queue response', refused: false });
+      return payload.queue;
+    },
+    catch: (cause) => cause instanceof ChatQueueError
+      ? cause
+      : new ChatQueueError({ message: cause instanceof Error ? cause.message : 'Cannot reach the queue', refused: false, cause }),
+  });
+
+/**
+ * Append messages to a session's queue. `key` is the session id, or the live run's
+ * provisional id while a new session has none. `afterLiveRun`: queued behind the run
+ * that is live now — if it has already ended by arrival, its outcome decides.
+ */
+export const enqueueChatMessages = (key: string, cwd: string | undefined, messages: ChatQueueMessage[], afterLiveRun: boolean) =>
+  postQueue({ key, cwd: cwd ?? '', messages, afterLiveRun });
+
+export const editChatQueue = (sessionId: string, edit: ChatQueueEdit) => postQueue({ sessionId, edit });
+
+export const loadChatQueue = (sessionId: string): Effect.Effect<ChatQueueView, AppError> =>
+  httpJson<{ queue: ChatQueueView }>(`/api/chat/queue?sessionId=${encodeURIComponent(sessionId)}`, { cache: 'no-store' })
+    .pipe(Effect.map((body) => body.queue));
 
 // ─────────────────────────────────────────────────────────
 // HTTP primitives

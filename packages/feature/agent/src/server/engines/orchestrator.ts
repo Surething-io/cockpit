@@ -11,6 +11,9 @@ import { randomUUID } from 'crypto';
 import type { DispatchParams, DispatchOutcome, RunCtx, RunEvent, EngineSpec } from './types';
 import { formatProviderError } from './shared/providerError';
 import { isRecoverySettlement } from '../../shared/recoveryCopy';
+import {
+  attachFollowUps, enqueue, holdSequence, parseIncomingMessages, setQueueDispatcher, type IncomingMessage,
+} from '../sessionQueue';
 
 /**
  * How long a new turn waits for a stopped turn's engine to exit before giving up with 409.
@@ -37,7 +40,54 @@ export async function dispatchChat(
   body: DispatchParams,
   request?: Request,
 ): Promise<DispatchOutcome> {
-  const { sessionId, images, cwd, language } = body;
+  // Contract A (server/sessionQueue.ts): a sequence is accepted or refused WHOLE here, at the
+  // one entry, before any lease is taken — so nothing below can trip over a malformed one.
+  let followUps: IncomingMessage[] = [];
+  if (body.followUps !== undefined) {
+    const parsed = parseIncomingMessages(body.followUps);
+    if (typeof parsed === 'string') return { ok: false, status: 400, error: `followUps: ${parsed}` };
+    followUps = parsed;
+  }
+  const runId = (typeof body.runId === 'string' && body.runId) || randomUUID();
+  let outcome: DispatchOutcome;
+  try {
+    outcome = await startTurn(spec, { ...body, runId, followUps: followUps.length ? followUps : undefined }, request);
+  } catch (error) {
+    holdUnstarted(spec, body, runId, followUps, error instanceof Error ? error.message : String(error));
+    throw error;
+  }
+  if (!outcome.ok) {
+    holdUnstarted(spec, body, runId, followUps, outcome.error);
+  } else if (outcome.injected && followUps.length) {
+    // Joined the live turn: the rest waits behind it like any queued message.
+    enqueue({ key: outcome.runKey, cwd: body.cwd || '', messages: followUps, afterLiveRun: true });
+  }
+  return outcome;
+}
+
+/**
+ * A sequence whose first turn did not start: keep all of it, the first message included —
+ * it never ran — paused on the server, under the key the page knows (contract A).
+ */
+function holdUnstarted(spec: EngineSpec, body: DispatchParams, runId: string, followUps: IncomingMessage[], error: string): void {
+  if (followUps.length === 0) return;
+  const head: IncomingMessage = {
+    id: runId,
+    text: typeof body.prompt === 'string' ? body.prompt : '',
+    engine: (typeof body.engine === 'string' && body.engine) || spec.name,
+    params: body as unknown as Record<string, unknown>,
+    ...(body.images?.length ? { images: body.images } : {}),
+  };
+  holdSequence(body.sessionId || runId, body.cwd || '', [head, ...followUps], error, { sessionless: !body.sessionId });
+}
+
+/** One turn: everything from the busy check to the detached run. `followUps` arrive parsed. */
+async function startTurn(
+  spec: EngineSpec,
+  body: Omit<DispatchParams, 'followUps'> & { runId: string; followUps?: IncomingMessage[] },
+  request?: Request,
+): Promise<DispatchOutcome> {
+  const { sessionId, images, cwd, language, runId } = body;
 
   // #10: one active run per session — a second concurrent write would corrupt the jsonl.
   // An `inject` send is the exception: it joins the live run instead of starting a second one.
@@ -65,8 +115,6 @@ export async function dispatchChat(
   if (!hasContent) {
     return { ok: false, status: 400, error: 'Missing prompt or images' };
   }
-
-  const runId = (typeof body.runId === 'string' && body.runId) || randomUUID();
 
   // Mid-run send: hand the message to the live run. Falls through to a normal start only when
   // that run has already closed its input ('closed' — it is winding down, so the message opens
@@ -128,9 +176,17 @@ export async function dispatchChat(
         : 'previous run is still stopping',
     };
   }
+  // Checked with no await between it and startRun, so a Stop that landed while this turn
+  // was being prepared (preflight, writer wait) always wins (sessionQueue, contract A').
+  if (typeof body.shouldStart === 'function' && !body.shouldStart()) {
+    return { ok: false, status: 409, error: 'stopped before the turn started' };
+  }
   if (!startRun(currentKey, cwd || '', promptText, runId, spec.name, images)) {
     return { ok: false, status: 409, error: 'run already active' };
   }
+  // A sequence started on an idle session: the rest of it waits behind this run from the
+  // very tick the run exists, so it survives the page that sent it (sessionQueue, contract A).
+  if (body.followUps?.length) attachFollowUps(currentKey, cwd || '', body.followUps, { sessionless: !sessionId });
   setRunAbort(currentKey, () => {
     abort.abort();
   });
@@ -231,3 +287,7 @@ export async function dispatchChat(
 
   return { ok: true, runKey: currentKey, sessionId: actualSessionId ?? null, startedAt: getRunSnapshot(currentKey)?.startedAt };
 }
+
+// The session queue dispatches its next message through the same skeleton. It cannot
+// import this module (this module imports it), so the dispatch is handed over here.
+setQueueDispatcher(dispatchChat);

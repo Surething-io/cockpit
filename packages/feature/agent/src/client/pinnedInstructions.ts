@@ -23,24 +23,60 @@ export const isPinnedText = (text: string): boolean => PIN_RE.test(text);
 /** The text to send or display, without the pin marker. Unpinned text is returned as-is. */
 export const stripPinMarker = (text: string): string => text.replace(PIN_RE, '');
 
+/** One chip in the pinned dock: a single instruction, or a group run step by step. */
+export type PinnedEntry =
+  | { kind: 'text'; text: string }
+  | { kind: 'group'; name: string; steps: string[] };
+
 /**
- * Every pinned instruction across the given trees, marker stripped, in tree
- * order (root loose items and group items alike). Deduped by the stripped
- * text, so one pinned in both the global and the project scope shows once.
- * A pin whose text is nothing but the marker is skipped — it has nothing to send.
+ * The steps a group runs, in order, each marker-stripped. Blank steps (a bare `*`)
+ * have nothing to send and are skipped.
  */
-export const collectPinned = (...trees: InstructionNode[][]): string[] => {
+export const groupSteps = (items: Array<{ text: string }>): string[] =>
+  items.map((item) => stripPinMarker(item.text).trim()).filter(Boolean);
+
+/**
+ * Identity of a pinned entry: what clicking it would send. Two entries are the same
+ * pin exactly when this is equal — a group by its name AND its steps, so two groups that
+ * share a name but run different steps are two pins.
+ */
+export const pinKey = (entry: PinnedEntry): string =>
+  entry.kind === 'text' ? `t:${entry.text}` : `g:${JSON.stringify([entry.name, entry.steps])}`;
+
+/**
+ * Every pinned entry across the given trees, marker stripped, in tree order — the ONE
+ * list every surface shows (the desktop dock, the /m quick-instruction sheet).
+ *
+ * A pinned instruction (root or inside a group) is a `text` entry. A group whose
+ * NAME starts with `*` is a `group` entry that runs all its instructions in order
+ * (the same rule as an instruction: the marker is in the text, there is no pin
+ * button). Pinning a group does not pin its items, nor the other way round.
+ *
+ * Deduped by pinKey, so one pinned in both the global and the project scope shows
+ * once. A pin with nothing to send is skipped.
+ */
+export const collectPinned = (...trees: InstructionNode[][]): PinnedEntry[] => {
   const seen = new Set<string>();
-  const out: string[] = [];
+  const out: PinnedEntry[] = [];
+  const add = (entry: PinnedEntry) => {
+    const key = pinKey(entry);
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(entry);
+  };
   for (const nodes of trees) {
     for (const node of nodes) {
-      const texts = isInstructionGroup(node) ? node.items.map((i) => i.text) : [node.text];
-      for (const text of texts) {
-        if (!isPinnedText(text)) continue;
-        const body = stripPinMarker(text);
-        if (!body || seen.has(body)) continue;
-        seen.add(body);
-        out.push(body);
+      if (!isInstructionGroup(node)) {
+        if (isPinnedText(node.text) && stripPinMarker(node.text)) add({ kind: 'text', text: stripPinMarker(node.text) });
+        continue;
+      }
+      if (isPinnedText(node.name)) {
+        const name = stripPinMarker(node.name);
+        const steps = groupSteps(node.items);
+        if (name && steps.length > 0) add({ kind: 'group', name, steps });
+      }
+      for (const item of node.items) {
+        if (isPinnedText(item.text) && stripPinMarker(item.text)) add({ kind: 'text', text: stripPinMarker(item.text) });
       }
     }
   }

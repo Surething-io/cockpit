@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { dispatchChat } from './orchestrator';
 import { isRunActive, getRunSnapshot, getRunSessionId, requestStop, getRunRecoveries, waitForWriter } from '../sessionRunHub';
 import type { EngineSpec, InjectedInput, RunCtx, RunEvent } from './types';
+import { editQueue, getQueueView, setQueueDispatcher } from '../sessionQueue';
 
 // ── Contract suite for the shared run-lifecycle skeleton (orchestrator) ──
 // Uses fake engine runners (no real SDK/spawn). cwd is omitted so globalState never touches
@@ -289,4 +290,112 @@ describe('orchestrator dispatch contract', () => {
       await waitForWriter(sessionId, 1000);
     }
   });
+
+  // Contract A (server/sessionQueue.ts) at its real entry: follow-ups sent with a turn
+  // belong to the server from the tick the run starts — they are there however fast the
+  // turn ends and whether or not the sending page is still open — and the turn's outcome
+  // decides whether they go on.
+  for (const outcome of ['idle', 'error'] as const) {
+    it(`follow-ups ride on the dispatch of a new session; first turn ends ${outcome}`, async () => {
+      const runId = freshRunId();
+      const sid = `sess-follow-${runId}`;
+      const out = await dispatchChat(
+        spec(async (ctx) => {
+          ctx.rekey(sid);
+          if (outcome === 'error') throw new Error('boom');
+        }),
+        {
+          prompt: 'A', runId,
+          followUps: [{ id: `${runId}-b`, text: 'B', engine: 'fake' }, { id: `${runId}-c`, text: 'C', engine: 'fake' }],
+        },
+      );
+      expect(out.ok).toBe(true);
+      await waitUntil(() => !isRunActive(sid) && getQueueView(sid).paused !== null);
+      const view = getQueueView(sid);
+      expect(view.items.map((item) => item.text)).toEqual(['B', 'C']);
+      // error → paused by the outcome; idle → woken, and stopped only because the fake
+      // engine is not a registered one (so nothing real runs).
+      expect(view.paused).toEqual(outcome === 'error'
+        ? { reason: 'error' }
+        : { reason: 'dispatch', error: 'unknown engine: fake' });
+    });
+  }
+  // Contract A at the entry: a sequence is accepted or refused WHOLE before anything starts.
+  // Malformed follow-ups are refused with no run and no lease; a first turn that cannot start
+  // leaves the whole unsent sequence — its first message included — paused on the server.
+  const MALFORMED: unknown[] = [
+    'x', {}, [null], [{ engine: 'fake' }], [{ text: null, engine: 'fake' }], [{ text: 'B' }],
+    [{ text: 'B', engine: 'fake', params: null }], [{ text: 'B', engine: 'fake', images: [1] }],
+  ];
+  for (const followUps of MALFORMED) {
+    it(`malformed follow-ups are refused before anything starts: ${JSON.stringify(followUps)}`, async () => {
+      const runId = freshRunId();
+      let ran = false;
+      const out = await dispatchChat(spec(async () => { ran = true; }), {
+        prompt: 'A', runId, followUps: followUps as never,
+      });
+      expect(out).toMatchObject({ ok: false, status: 400 });
+      expect(ran).toBe(false);
+      expect(isRunActive(runId)).toBe(false);
+      expect(await waitForWriter(runId, 10)).toBe(true);
+    });
+  }
+
+  for (const exit of ['preflight refused', 'session busy', 'stopped before start'] as const) {
+    it(`a sequence whose first turn cannot start is held whole and paused: ${exit}`, async () => {
+      const runId = freshRunId();
+      const sessionId = exit === 'session busy' ? `busy-${runId}` : undefined;
+      if (sessionId) await dispatchChat(spec(blockingRun), { prompt: 'live', sessionId, runId: `${runId}-live` });
+      const engine: EngineSpec = {
+        ...spec(async () => {}),
+        ...(exit === 'preflight refused' && { preflight: async () => ({ ok: false as const, status: 400, error: 'no key' }) }),
+      };
+      const out = await dispatchChat(engine, {
+        prompt: 'A', runId, ...(sessionId && { sessionId }),
+        ...(exit === 'stopped before start' && { shouldStart: () => false }),
+        followUps: [{ id: `${runId}-b`, text: 'B', engine: 'fake' }, { id: `${runId}-c`, text: 'C', engine: 'fake' }],
+      });
+      expect(out.ok).toBe(false);
+      const key = sessionId ?? runId;
+      expect(getQueueView(key).items.map((item) => item.text)).toEqual(['A', 'B', 'C']);
+      expect(getQueueView(key).paused?.reason).toBe('dispatch');
+      expect(isRunActive(runId)).toBe(false);
+      editQueue(key, { action: 'clear' });
+      if (sessionId) { requestStop(sessionId); await waitForWriter(sessionId, 1000); }
+    });
+  }
+
+  it('a turn told not to start does not start', async () => {
+    const runId = freshRunId();
+    let ran = false;
+    const out = await dispatchChat(spec(async () => { ran = true; }), { prompt: 'A', runId, shouldStart: () => false });
+    expect(out).toMatchObject({ ok: false, status: 409 });
+    expect(ran).toBe(false);
+    expect(isRunActive(runId)).toBe(false);
+  });
+  // A new chat's sequence held or attached at the entry knows it has no session yet, for
+  // both ways the entry can leave it: resume must start a NEW session, not resume the run id.
+  for (const exit of ['first turn never started', 'first turn failed before an id'] as const) {
+    it(`a new chat's sequence resumes as a new session: ${exit}`, async () => {
+      const runId = freshRunId();
+      const seen: Array<string | undefined> = [];
+      setQueueDispatcher(async (_spec, body) => { seen.push(body.sessionId); return { ok: false, status: 400, error: 'recorded' }; });
+      try {
+        const engine: EngineSpec = {
+          ...spec(async () => { throw new Error('boom'); }),
+          ...(exit === 'first turn never started' && { preflight: async () => ({ ok: false as const, status: 400, error: 'no key' }) }),
+        };
+        // `engine: 'claude'` so the held steps name a registered engine and reach the dispatcher.
+        await dispatchChat(engine, { prompt: 'A', runId, engine: 'claude', followUps: [{ id: `${runId}-b`, text: 'B', engine: 'claude' }] });
+        await waitUntil(() => getQueueView(runId).paused !== null);
+        editQueue(runId, { action: 'resume' });
+        await waitUntil(() => seen.length > 0);
+        expect(seen).toEqual([undefined]);
+      } finally {
+        setQueueDispatcher(dispatchChat);
+        editQueue(runId, { action: 'clear' });
+      }
+    });
+  }
 });
+

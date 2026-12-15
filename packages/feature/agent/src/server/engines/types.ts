@@ -50,6 +50,14 @@ export interface DispatchParams {
   // codex-only: predict the user's next prompt after a completed turn (engines/codexSuggestion.ts).
   // Opt-in, sent by the browser chat alone, so scheduled tasks and delegations never pay for it.
   promptSuggestions?: boolean;
+  // Messages to run after this turn, one per finished turn (server/sessionQueue.ts). Untrusted
+  // as it arrives over HTTP: dispatchChat parses it before anything else, then attaches it when
+  // the run is registered, or holds the whole sequence paused when the turn cannot start.
+  followUps?: unknown;
+  // In-process only (never sent over HTTP — a function does not survive JSON): checked right
+  // before the run is registered; false → the turn does not start (409). The session queue
+  // uses it so a Stop landing while its next turn is being prepared wins.
+  shouldStart?: () => boolean;
 }
 
 /** A user message handed to a live run (DispatchParams.inject). The engine decides where it

@@ -44,9 +44,12 @@ interface ChatInputProps {
   suggestion?: string | null;
   /** The session this composer sends into; left out of the `@` menu. */
   sessionId?: string;
+  /** Bumped by the parent to move focus into the box, caret at the end (e.g. after
+   *  the pinned dock filled it). Only a change focuses — not the value at mount. */
+  focusRequest?: number;
 }
 
-export const ChatInput = memo(function ChatInput({ onSend, disabled, running, onStop, cwd, engine: _engine, onShowGitStatus, onShowComments, hasComments, onOpenNote, draft, setDraft, draftImages, setDraftImages, suggestion, sessionId }: ChatInputProps) {
+export const ChatInput = memo(function ChatInput({ onSend, disabled, running, onStop, cwd, engine: _engine, onShowGitStatus, onShowComments, hasComments, onOpenNote, draft, setDraft, draftImages, setDraftImages, suggestion, sessionId, focusRequest }: ChatInputProps) {
   const { t } = useTranslation();
   const localInput = useState('');
   const localImages = useState<ImageInfo[]>([]);
@@ -58,6 +61,19 @@ export const ChatInput = memo(function ChatInput({ onSend, disabled, running, on
   // Wraps the quick-instructions trigger + its popover; the popover measures
   // outside-click against this so the trigger can close what it opened.
   const quickInstructionsAnchorRef = useRef<HTMLDivElement>(null);
+
+  // Parent-requested focus. Compared against the value seen at mount so a remount
+  // (Side-by-side re-portals the composer) doesn't steal focus. Runs after commit,
+  // so the caret lands at the end of the already-updated draft.
+  const seenFocusRequest = useRef(focusRequest);
+  useEffect(() => {
+    if (focusRequest === seenFocusRequest.current) return;
+    seenFocusRequest.current = focusRequest;
+    const ta = textareaRef.current;
+    if (!ta) return;
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }, [focusRequest]);
 
   // Auto-adjust textarea height
   const adjustTextareaHeight = useCallback(() => {

@@ -633,12 +633,15 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
     handleSendRef.current = wrappedHandleSend;
   }, [wrappedHandleSend]);
 
-  // Pinned dock "fill, don't send": append to the draft like the popover's insert.
+  // Pinned dock "fill, don't send": append to the draft like the popover's insert,
+  // then hand focus to the composer so the user can edit and send right away.
+  const [composerFocusRequest, setComposerFocusRequest] = useState(0);
   const insertPinnedInstruction = useCallback((text: string) => {
     setDraft((prev) => {
       const head = prev.replace(/\s+$/, '');
       return head ? `${head}\n${text}` : text;
     });
+    setComposerFocusRequest((n) => n + 1);
   }, []);
   const sendPinnedInstruction = useCallback((text: string) => {
     void wrappedHandleSend(text);
@@ -1012,6 +1015,7 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
               setDraftImages={setDraftImages}
               suggestion={promptSuggestion}
               sessionId={loadedSessionId || sessionId || undefined}
+              focusRequest={composerFocusRequest}
             />
           );
           return composerSlot ? createPortal(composer, composerSlot) : composer;

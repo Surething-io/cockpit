@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
-import { useWebSocket, SessionNumberChip, ProjectNumberChip, sessionNumberRing, sessionNumberWash, type SessionNumberStatus } from '@cockpit/shared-ui';
+import { useWebSocket, confirm as confirmDialog, SessionNumberChip, ProjectNumberChip, sessionNumberRing, sessionNumberWash, type SessionNumberStatus } from '@cockpit/shared-ui';
 import { fetchCurrentBranch } from '@cockpit/feature-explorer';
 import { Pencil } from 'lucide-react';
 
@@ -212,9 +212,16 @@ export function ProjectItem({
               {/* Close button */}
               <button
                 className="p-1 rounded hover:bg-red-500/20 text-muted-foreground hover:text-red-11 transition-colors"
-                onClick={(e) => {
+                onClick={async (e) => {
                   e.stopPropagation();
-                  onRemove();
+                  // One stray click on a 14px target dropped the project and its
+                  // open tabs; ask first.
+                  const confirmed = await confirmDialog(t('workspace.closeProjectConfirm', { name }), {
+                    title: t('workspace.closeProject'),
+                    confirmText: t('workspace.closeProjectAction'),
+                    danger: true,
+                  });
+                  if (confirmed) onRemove();
                 }}
                 title={t('workspace.closeProject')}
               >

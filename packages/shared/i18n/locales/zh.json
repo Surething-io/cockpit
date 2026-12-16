@@ -242,6 +242,8 @@
     "upgradeCommandCopied": "已复制 `cockpit update`",
     "projectNotes": "项目笔记",
     "closeProject": "关闭项目",
+    "closeProjectConfirm": "关闭项目「{{name}}」？只会从侧栏移除，项目文件不受影响，之后可以重新打开。",
+    "closeProjectAction": "关闭",
     "starProject": "收藏此项目",
     "unstarProject": "取消收藏",
     "unsentDraft": "有未发送的输入",

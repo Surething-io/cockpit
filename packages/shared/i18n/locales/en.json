@@ -242,6 +242,8 @@
     "upgradeCommandCopied": "Copied `cockpit update`",
     "projectNotes": "Project Notes",
     "closeProject": "Close project",
+    "closeProjectConfirm": "Close project \"{{name}}\"? It is only removed from the sidebar; its files are untouched and you can reopen it later.",
+    "closeProjectAction": "Close",
     "starProject": "Add to favorites",
     "unstarProject": "Remove from favorites",
     "unsentDraft": "Unsent draft",

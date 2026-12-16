@@ -2,7 +2,7 @@
 
 import { SessionTitle } from '../SessionTitle';
 
-import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
+import { lazy, Suspense, useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { ChevronLeft, History, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
@@ -41,6 +41,10 @@ import {
 } from './mobileRunConfig';
 import type { ChatEngine, LiveOutputTokens, BackgroundTaskInfo } from '../types';
 import { isApiKeyEngine } from '../apiKeyEngines';
+
+// Loaded on first open, not with /m: the git tree, status hook and git client
+// are only needed once someone asks to see the changes.
+const MobileChangesSheet = lazy(() => import('./MobileChangesSheet').then((m) => ({ default: m.MobileChangesSheet })));
 
 // Mobile chat surface for /m. Reuses the proven streaming orchestration from
 // Chat.tsx (history + stream + live viewer) but with a touch-only shell: a back
@@ -92,6 +96,8 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
   const [engineHasKey, setEngineHasKey] = useState(false);
   const messageListRef = useRef<MessageListHandle>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [changesOpen, setChangesOpen] = useState(false);
+  const openChanges = useCallback(() => setChangesOpen(true), []);
 
   // Existing session: resolve its persisted engine + model from session.json (same as
   // the desktop tab system). Loaded values go UNDER anything already picked here, so a
@@ -412,6 +418,12 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
         />
       )}
 
+      {changesOpen && (
+        <Suspense fallback={<div className="fixed inset-0 z-50 bg-card" />}>
+          <MobileChangesSheet cwd={cwd} onClose={() => setChangesOpen(false)} />
+        </Suspense>
+      )}
+
       {historyOpen && (
         <MobileProjectSessionsSheet
           cwd={cwd}
@@ -437,6 +449,7 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
         restoreDraftRef={restoreDraftRef}
         onStop={handleStop}
         isRunning={isRunning}
+        onShowGitChanges={openChanges}
       />
     </div>
     </TaskStoreContext.Provider>

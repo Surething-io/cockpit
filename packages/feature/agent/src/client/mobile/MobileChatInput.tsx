@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useRef, useLayoutEffect, type KeyboardEvent, type MutableRefObject } from 'react';
-import { ListOrdered, ListPlus, Send, Square, TextCursorInput, X } from 'lucide-react';
+import { GitBranch, ListOrdered, ListPlus, Send, Square, TextCursorInput, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { CommandAutocompleteMenu, useCommandAutocomplete } from '../commandAutocomplete';
 import { CommandTextarea } from '../CommandTextarea';
@@ -23,9 +23,11 @@ interface MobileChatInputProps {
   onStop: () => void;
   // True while a run is active (this session is streaming or running elsewhere).
   isRunning: boolean;
+  // Opens the project's git changes — the desktop composer's git button. Usable mid-run.
+  onShowGitChanges?: () => void;
 }
 
-export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, restoreDraftRef, onStop, isRunning }: MobileChatInputProps) {
+export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, restoreDraftRef, onStop, isRunning, onShowGitChanges }: MobileChatInputProps) {
   const { t } = useTranslation();
   const [input, setInput] = useState('');
   restoreDraftRef.current = (text: string) => setInput((prev) => prev || text);
@@ -129,11 +131,21 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
           ac={autocomplete}
           className="absolute inset-x-0 bottom-full z-20 mb-2 max-h-[min(15rem,40dvh)] overscroll-contain"
         />
+        {onShowGitChanges && (
+          <button
+            type="button"
+            onClick={onShowGitChanges}
+            aria-label={t('chat.viewGitChanges')}
+            className="flex h-11 w-9 flex-shrink-0 items-center justify-center rounded-full text-brand active:bg-brand/10"
+          >
+            <GitBranch className="h-5 w-5" />
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setQuickOpen(true)}
           aria-label={t('chat.quickInstructions')}
-          className="flex h-11 w-10 flex-shrink-0 items-center justify-center rounded-full text-muted-foreground active:bg-active"
+          className="flex h-11 w-9 flex-shrink-0 items-center justify-center rounded-full text-muted-foreground active:bg-active"
         >
           <TextCursorInput className="h-5 w-5" />
         </button>

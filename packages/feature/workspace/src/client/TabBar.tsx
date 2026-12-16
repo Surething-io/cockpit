@@ -49,6 +49,15 @@ function TabNumberIcon({ number, status, statusLabel, isActive, pinned, bot }: {
   );
 }
 
+// The row reveals its hover actions (and hides the engine badge) on
+// focus-within too, for keyboard users. A mouse click leaves focus on the
+// clicked button, which kept the row stuck in that state after the pointer
+// left — the engine badge vanished. Drop focus after a mouse click only
+// (detail > 0); keyboard activation (detail 0) keeps it.
+function releaseMouseFocus(e: React.MouseEvent<HTMLElement>) {
+  if (e.detail > 0) e.currentTarget.blur();
+}
+
 // ============================================
 // NewTabButton with engine picker popover
 // ============================================
@@ -576,18 +585,39 @@ export function TabBar({
                 dragOverTabIndex === index && dragTabIndex !== index ? 'ring-1 ring-inset ring-brand' : ''
               }`}
             >
-              {/* The number keeps its pinned colour as a passive status marker;
-                  the favorite toggle is one of the row's hover actions. */}
-              <div className="h-4 w-4 flex-shrink-0">
-                <TabNumberIcon
-                  number={index + 1}
-                  status={status}
-                  statusLabel={status === 'loading' ? t('sessions.running') : status === 'unread' ? t('sessions.done') : undefined}
-                  isActive={isActive}
-                  pinned={pinned}
-                  bot={tab.bot}
-                />
-              </div>
+              {/* The number shows the favorite colour and also toggles it — a
+                  quicker target than the hover star. A blank chat has no session
+                  id to favorite, so its number stays a plain marker. */}
+              {onTogglePin && tab.sessionId ? (
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); releaseMouseFocus(e); onTogglePin(tab.id); }}
+                  className="h-4 w-4 flex-shrink-0 rounded-full transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  data-tooltip={t(pinned ? 'sessions.removeFavorite' : 'sessions.addFavorite')}
+                  aria-label={t(pinned ? 'sessions.removeFavorite' : 'sessions.addFavorite')}
+                  aria-pressed={pinned}
+                >
+                  <TabNumberIcon
+                    number={index + 1}
+                    status={status}
+                    statusLabel={status === 'loading' ? t('sessions.running') : status === 'unread' ? t('sessions.done') : undefined}
+                    isActive={isActive}
+                    pinned={pinned}
+                    bot={tab.bot}
+                  />
+                </button>
+              ) : (
+                <div className="h-4 w-4 flex-shrink-0">
+                  <TabNumberIcon
+                    number={index + 1}
+                    status={status}
+                    statusLabel={status === 'loading' ? t('sessions.running') : status === 'unread' ? t('sessions.done') : undefined}
+                    isActive={isActive}
+                    pinned={pinned}
+                    bot={tab.bot}
+                  />
+                </div>
+              )}
               <span className="flex flex-1 items-center gap-1 min-w-0">
                 <SessionTitle cwd={tab.cwd || ''} sessionId={tab.sessionId || ''} title={tab.title} initialTitleReady={tab.titleReady || titlesLoading} />
               </span>
@@ -596,7 +626,7 @@ export function TabBar({
                   while its popover is open. */}
               {onTogglePin && tab.sessionId && (
                 <button
-                  onClick={(e) => { e.stopPropagation(); onTogglePin(tab.id); }}
+                  onClick={(e) => { e.stopPropagation(); releaseMouseFocus(e); onTogglePin(tab.id); }}
                   className={`hidden group-hover:flex touch:flex group-focus-within:flex h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-muted ${pinned ? 'text-amber-9' : 'text-muted-foreground hover:text-amber-9'}`}
                   data-tooltip={t(pinned ? 'sessions.removeFavorite' : 'sessions.addFavorite')}
                   aria-label={t(pinned ? 'sessions.removeFavorite' : 'sessions.addFavorite')}

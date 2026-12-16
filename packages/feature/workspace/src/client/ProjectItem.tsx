@@ -29,6 +29,9 @@ interface ProjectItemProps {
   isLoading?: boolean;
   /** Some chat composer in this project holds an unsent draft. */
   hasDraft?: boolean;
+  /** Favorited: the number is painted amber; clicking it toggles this. */
+  starred?: boolean;
+  onToggleStar?: () => void;
   /** Right-aligned session badges (already sorted and capped by the caller). */
   sessionBadges?: ProjectSessionBadge[];
   onClick: () => void;
@@ -74,6 +77,8 @@ export function ProjectItem({
   hasUnread,
   isLoading,
   hasDraft,
+  starred = false,
+  onToggleStar,
   sessionBadges,
   onClick,
   onSelectSession,
@@ -150,7 +155,25 @@ export function ProjectItem({
       {/* Pencil corner mark = an unsent draft waiting in this project. Shown on
           the active project too: the draft may sit in a tab that is not in view. */}
       <span className="relative flex-shrink-0">
-        <ProjectNumberChip number={index + 1} status={collapsedStatus} isActive={isActive} />
+        {/* Expanded: the number toggles the favorite, like a session number.
+            Folded: the row is the only target left, so a click still switches. */}
+        {onToggleStar && !collapsed ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleStar();
+            }}
+            className="flex rounded-[4px] transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            data-tooltip={t(starred ? 'workspace.unstarProject' : 'workspace.starProject')}
+            aria-label={t(starred ? 'workspace.unstarProject' : 'workspace.starProject')}
+            aria-pressed={starred}
+          >
+            <ProjectNumberChip number={index + 1} status={collapsedStatus} isActive={isActive} starred={starred} />
+          </button>
+        ) : (
+          <ProjectNumberChip number={index + 1} status={collapsedStatus} isActive={isActive} starred={starred} />
+        )}
         {hasDraft && (
           <span
             className="absolute -right-1.5 -top-1.5 flex h-3 w-3 items-center justify-center rounded-full bg-secondary text-muted-foreground"

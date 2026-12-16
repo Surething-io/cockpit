@@ -21,6 +21,9 @@ import { FSError } from "@cockpit/effect-core"
 export interface ProjectInfo {
   readonly cwd: string
   readonly sessionId?: string
+  /** Favorited from the sidebar: the project number is painted amber, like a
+   *  favorited session's. A marker only — order and behaviour are unchanged. */
+  readonly starred?: boolean
 }
 
 export interface ProjectsData {

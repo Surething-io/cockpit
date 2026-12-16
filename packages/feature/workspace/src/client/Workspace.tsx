@@ -518,6 +518,13 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
     }
   }, [projects, activeIndex, collapsed, saveProjects, updateUrl, touchBeforeGlobalNavigation]);
 
+  // Favorite / unfavorite a project (its number turns amber)
+  const handleToggleProjectStar = useCallback((index: number) => {
+    const newProjects = projects.map((p, i) => (i === index ? { ...p, starred: !p.starred } : p));
+    setProjects(newProjects);
+    saveProjects(newProjects, activeIndex, collapsed);
+  }, [projects, activeIndex, collapsed, saveProjects]);
+
   // Remove project
   const handleRemoveProject = useCallback((index: number) => {
     const newProjects = projects.filter((_, i) => i !== index);
@@ -708,6 +715,7 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
         currentCwd={projects[activeIndex]?.cwd}
         onSelectProject={handleSelectProject}
         onRemoveProject={handleRemoveProject}
+        onToggleProjectStar={handleToggleProjectStar}
         onReorderProjects={handleReorderProjects}
         onToggleCollapse={handleToggleCollapse}
         onOpenSessionBrowser={() => setIsSessionBrowserOpen(true)}

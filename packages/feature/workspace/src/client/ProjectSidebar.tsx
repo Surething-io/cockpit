@@ -23,6 +23,8 @@ import { Topics } from '@cockpit/effect-services';
 export interface ProjectInfo {
   cwd: string;
   sessionId?: string;
+  /** Favorited: the number is painted like a favorited session's. */
+  starred?: boolean;
 }
 
 /** A w-56 row fits three 16px badges next to a truncated project name; beyond
@@ -40,6 +42,8 @@ interface ProjectSidebarProps {
   currentCwd?: string;
   onSelectProject: (index: number) => void;
   onRemoveProject: (index: number) => void;
+  /** Click on a project number: favorite / unfavorite it. */
+  onToggleProjectStar: (index: number) => void;
   onReorderProjects: (projects: ProjectInfo[]) => void;
   onToggleCollapse: () => void;
   onOpenSessionBrowser: () => void;
@@ -245,6 +249,7 @@ export function ProjectSidebar({
   currentCwd,
   onSelectProject,
   onRemoveProject,
+  onToggleProjectStar,
   onReorderProjects,
   onToggleCollapse,
   onOpenSessionBrowser,
@@ -515,6 +520,8 @@ export function ProjectSidebar({
               sessionBadges={badgesByCwd.get(project.cwd)}
               onClick={() => onSelectProject(index)}
               onSelectSession={(sessionId) => onSwitchProject(project.cwd, sessionId)}
+              starred={!!project.starred}
+              onToggleStar={() => onToggleProjectStar(index)}
               onRemove={() => onRemoveProject(index)}
               onOpenNote={() => onOpenNote(project.cwd)}
             />

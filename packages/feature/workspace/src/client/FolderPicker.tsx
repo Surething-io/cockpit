@@ -152,6 +152,10 @@ export function FolderPicker({ onPick }: FolderPickerProps) {
   }, [highlight, virtualizer]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // Keys pressed while an IME candidate window is open belong to the IME:
+    // Enter there commits the raw letters, which would land after the folder
+    // we just entered (".../continic/" + "con").
+    if (e.nativeEvent.isComposing) return;
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       if (target) onPick(target);

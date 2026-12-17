@@ -734,6 +734,7 @@
     "groupStepCount_other": "{{count}} steps",
     "runInstructionGroup": "Run \"{{name}}\" ({{count}} steps in order)",
     "stopRun": "Stop generating (ESC)",
+    "sessionPullRequests": "Pull requests this session opened",
     "pinnedInstructions": "Pinned instructions",
     "hidePinnedInstructions": "Hide pinned instructions",
     "showPinnedInstructions": "Show {{count}} pinned instructions",

@@ -61,6 +61,7 @@ import { stripDecisionContext } from '../shared/decisionContext';
 import { humanUserText } from '../shared/commandPrompt';
 import { useTranslation } from 'react-i18next';
 import { PinnedInstructionsDock } from './PinnedInstructionsDock';
+import { SessionPullRequestsDock } from './SessionPullRequestsDock';
 
 // Migrated from src/components/project/Chat.tsx.
 
@@ -1016,6 +1017,7 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
             onShowUserMessages={handleShowUserMessages}
           />
         )}
+        <SessionPullRequestsDock cwd={initialCwd} sessionId={contextSessionId || undefined} runActive={contextRunActive} />
         <PinnedInstructionsDock
           cwd={initialCwd}
           disabled={false}

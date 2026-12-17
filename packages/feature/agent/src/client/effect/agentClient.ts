@@ -9,7 +9,7 @@
  * session / skills / bash / ollama / settings / file / claude-stats endpoints.
  */
 import { Data, Effect, Option, Stream } from "effect"
-import type { GlobalSessionInfo } from "../../shared/sessionDto"
+import type { GlobalSessionInfo, SessionPullRequest } from "../../shared/sessionDto"
 import { AppError, forgetInFlight, shareInFlight } from "@cockpit/effect-core"
 import { notifyInstructionsChanged, onInstructionsChanged } from "@cockpit/shared-api"
 import type { ChatEngine } from '../types'
@@ -654,6 +654,12 @@ export const loadSessionContext = (cwd: string, sessionId: string): Effect.Effec
 /** Figures only (window size for the token bar); no categories or item contents. */
 export const loadSessionContextSummary = (cwd: string, sessionId: string): Effect.Effect<ContextSummary, AppError> =>
   httpPostJson<ContextSummary>('/api/session-context', { cwd, sessionId, summary: true })
+
+// /api/session-pull-requests — the PRs one session opened (chip row in the chat)
+export const loadSessionPullRequests = (cwd: string, sessionId: string): Effect.Effect<SessionPullRequest[], AppError> =>
+  httpPostJson<{ pullRequests: SessionPullRequest[] }>('/api/session-pull-requests', { cwd, sessionId }).pipe(
+    Effect.map((body) => body.pullRequests),
+  )
 
 export const loadClaudeStats = <A = Record<string, unknown>>(): Effect.Effect<A, AppError> =>
   httpJson('/api/claude-stats')

@@ -246,6 +246,12 @@ async function sessionSnapshot(cwd: string, sessionId: string, cache: Transcript
   return store ? Effect.runPromise(readLogicalTranscript(store.sessionPath, store.engine, (view) => view.projection, cache)) : null;
 }
 
+/** PRs the session opened (`gh pr create`), oldest first — see shared/pullRequests. */
+export async function getSessionPullRequests(cwd: string, sessionId: string): Promise<SessionPullRequest[]> {
+  const snap = await sessionSnapshot(cwd, sessionId);
+  return snap ? snap.pullRequests.map((pr) => ({ ...pr })) : [];
+}
+
 /** Native fallback; Cockpit custom titles are applied separately. */
 export async function getDefaultSessionTitle(cwd: string, sessionId: string): Promise<string> {
   const snap = await sessionSnapshot(cwd, sessionId);

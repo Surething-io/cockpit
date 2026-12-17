@@ -75,7 +75,11 @@ export function MobileChangesSheet({ cwd, onClose }: { cwd: string; onClose: () 
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-card pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
+    // `absolute`, not `fixed`: /m's two pages sit on a translateX track twice the
+    // screen wide, and a transformed ancestor becomes the containing block of a
+    // fixed child — `fixed inset-0` spanned both pages. MobileChat's root is the
+    // positioned box, as for the other /m sheets.
+    <div className="absolute inset-0 z-50 flex flex-col overflow-hidden bg-card pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
       <div className="flex flex-shrink-0 items-center gap-1 border-b border-border px-2 py-2">
         <div className="min-w-0 flex-1 pl-2">
           <div className="text-sm font-medium">{t('fileBrowser.changesTab')}</div>
@@ -102,11 +106,11 @@ export function MobileChangesSheet({ cwd, onClose }: { cwd: string; onClose: () 
         </button>
       </div>
       {/* Top: changed files. Capped so the diff below always keeps most of the screen. */}
-      <div className="max-h-[38%] min-h-[6rem] flex-shrink-0 overflow-y-auto overscroll-contain border-b border-border">
+      <div className="max-h-[38%] min-h-[6rem] flex-shrink-0 overflow-y-auto overflow-x-hidden overscroll-contain border-b border-border">
         {tree}
       </div>
       {/* Bottom: the selected file's diff. */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {diff}
       </div>
     </div>

@@ -419,7 +419,7 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
       )}
 
       {changesOpen && (
-        <Suspense fallback={<div className="fixed inset-0 z-50 bg-card" />}>
+        <Suspense fallback={<div className="absolute inset-0 z-50 bg-card" />}>
           <MobileChangesSheet cwd={cwd} onClose={() => setChangesOpen(false)} />
         </Suspense>
       )}

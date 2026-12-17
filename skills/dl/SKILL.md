@@ -1,6 +1,6 @@
 ---
 name: dl
-description: "Delegate a sub-task to a new Cockpit session in any project on any engine; returns at once, or waits for the result with --wait."
+description: "Delegate a sub-task to a new Cockpit session in any project on any engine, or send a follow-up into one delegated earlier; returns at once, or waits for the result with --wait."
 argument-hint: "[--wait] <what to delegate, and optionally which engine / project>"
 ---
 
@@ -83,3 +83,40 @@ curl -sS --fail-with-body -X POST "{{BASE_URL}}/api/chat/stop" \
 3. `{"ok": true}` means the running turn was aborted; `{"ok": false}` means nothing was running under that id (it had already finished). Either way, confirm with the §3 status call — a stopped turn reports `incomplete` — and tell the user, with the `link`, that they can open the session and continue it.
 
 Stopping only ends the current turn; the session and its transcript stay.
+
+## 5. When the user wants to tell it more
+
+A follow-up, a correction or a next step for work you already delegated goes into THAT session, not a new one — it already has the context. Same `--wait` rule as §1: wait only when the flag is there.
+
+1. Find the receipt as in §3 step 1 — you need its `cwd` and `sessionId`
+2. Write the message. The session remembers its own work but none of this conversation: send what the user wants, plus only the decisions or facts from here it cannot know. Keep it short — this is one more turn, not a fresh brief
+3. Send it to the same endpoint, with `sessionId` and **without** `engine` or `model`:
+
+```bash
+MSG=$(mktemp /tmp/cockpit-msg.XXXXXX)
+cat > "$MSG" <<'EOF_MSG'
+<the follow-up>
+EOF_MSG
+
+curl -sS --fail-with-body -X POST "{{BASE_URL}}/api/sessions/delegate" \
+  -H "Content-Type: application/json" \
+  -H "x-cockpit-run-id: $COCKPIT_RUN_ID" \
+  --data-binary @- <<EOF_JSON
+{"cwd": "<receipt cwd, verbatim>", "sessionId": "<receipt sessionId>", "title": "<short label>", "briefPath": "$MSG"}
+EOF_JSON
+```
+
+- The session keeps its own engine and model; the request is rejected if you set either
+- It is handled exactly as if the user had typed it into that session: a running turn takes it in mid-run, an idle session starts its next turn
+- Do not delete the message file; `"prompt": "..."` works for a one-liner, as in §1
+- A 400 names the problem (no such session in that `cwd`, a session sending to itself) — report it; do not retry blindly and do not fall back to a new session
+
+The receipt comes back at once: `{ cwd, engine, sessionId, link, title, createdAt, existing: true, inputId, parent? }`. **Keep `inputId`** — it identifies THIS message, so the wait and §3 status calls report the answer to it rather than whatever the session last finished: add `--data-urlencode "inputId=<inputId>"` to the status call, and set `INPUT` in `wait.md`.
+
+Reply as in §2, but say it was sent rather than delegated:
+
+```markdown
+Sent a follow-up to **<title>** (<engine>, `<cwd>`) — [open session](<link>)
+```
+
+If the session was busy when the message arrived, its reply may also cover what it was doing before; say so when that is what the reply reads like.

@@ -20,7 +20,10 @@ Examples below use `cockpit`; only swap in `cockpit-dev` when one of the two dev
 
 | Subcommand | Purpose |
 |---|---|
-| (none) / `<path>` | Start server, open project |
+| (none) / `.` / `<path>` | Start server in the foreground, open the last / current / given project |
+| `start` / `stop` / `restart` | Run the server in the background (survives closing the terminal) / stop it / restart it (`--force` drops a token gate) |
+| `status` | Whether the server is running, and where |
+| `connection list [--cwd …]` | Every bubble (terminal + browser) with its user-set title — see below |
 | `browser open <url\|path>` | Web page → a Chrome tab; local HTML/file → a console bubble. Prints its id |
 | `browser tabs` | Every open Chrome tab with its id |
 | `browser <id> <action>` | Drive a tab or bubble |
@@ -28,6 +31,9 @@ Examples below use `cockpit`; only swap in `cockpit-dev` when one of the two dev
 | `codegraph <subcmd>` | Project code graph (search/symbols/callers/callees/impact/file/coedit/related/affected) |
 | `secret "<prompt>"` | Ask the user for a password / code in the chat; prints it to stdout |
 | `update` | Upgrade to latest npm version |
+| `app install\|update\|uninstall` | Manage the desktop app (macOS / Windows) |
+
+Global options: `--port <port>` (default 3457, works with `start` too), `--token <token>` (require a token for remote access; local stays open), `--no-open` (don't open a browser after start), `-v` / `--version`, `-h` / `--help`.
 
 ## Typical usage pattern
 

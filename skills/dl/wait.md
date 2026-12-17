@@ -19,13 +19,15 @@ path, not a failure.
 ```bash
 CWD='<the receipt's cwd, verbatim>'
 SID='<the receipt's sessionId>'
+INPUT=''                         # a §5 follow-up: the receipt's inputId; a new delegation: leave empty
 BUDGET=540                       # seconds THIS call may spend
 
+extra=(); [ -n "$INPUT" ] && extra=(--data-urlencode "inputId=$INPUT")
 started=$(date +%s)
 deadline=$(( started + BUDGET ))
 while :; do
   body=$(curl -sS --fail-with-body --get "{{BASE_URL}}/api/sessions/status" \
-    --data-urlencode "cwd=$CWD" --data-urlencode "sessionId=$SID") || body='{}'
+    --data-urlencode "cwd=$CWD" --data-urlencode "sessionId=$SID" "${extra[@]}") || body='{}'
   state=$(printf '%s' "$body" | python3 -c 'import json,sys
 try: print(json.load(sys.stdin).get("status","?"))
 except Exception: print("?")')
@@ -44,7 +46,11 @@ done
 - **`still running: <sid>`** → the budget ran out first. Run the same block again. Nothing is wrong.
 - **Otherwise** the last line is the full status report: `status`, `lastReply`,
   `lastReplyTruncated`, `link`. When `lastReplyTruncated` is true and you need all of it, call the
-  status endpoint once more with `--data-urlencode "full=1"`.
+  status endpoint once more with the same parameters plus `--data-urlencode "full=1"`.
+- **With `INPUT` set**, `lastReply` is the answer to YOUR follow-up, and `incomplete` with "not
+  delivered" means the session stopped before taking it in — say so; do not present an older
+  answer. The POST only returns once the message is in the session's run, so a `done` on the very
+  first poll is not a stale answer from before it.
 - **Repeated `-> ?` lines** → the call is wrong (wrong `cwd`, wrong id, server gone), not the
   session. Re-run the bare curl without `|| body='{}'`, read the error body, and fix it. Never
   report `?` as an outcome.
@@ -60,5 +66,5 @@ never produced.
 `done` = the last turn finished normally; `failed` = the engine recorded an error;
 `incomplete` = stopped or interrupted, and the user can open it and carry on.
 
-Terminal status reached → go back to `dl` §2 and reply with the receipt plus the outcome, then
+Terminal status reached → go back to `dl` §2 (or §5 for a follow-up) and reply with the receipt plus the outcome, then
 continue whatever this turn was doing with the child's result in hand.

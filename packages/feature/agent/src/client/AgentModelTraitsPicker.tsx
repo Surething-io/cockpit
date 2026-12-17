@@ -21,7 +21,7 @@ import type {
 
 export const DEFAULT_CLAUDE_MODEL: ClaudeModelId = 'claude-opus-5-5';
 export const DEFAULT_CLAUDE_EFFORT: ClaudeEffort = 'high';
-export const DEFAULT_CODEX_MODEL: CodexModelId = 'gpt-6.2-sol';
+export const DEFAULT_CODEX_MODEL: CodexModelId = 'gpt-6.3-astra';
 export const DEFAULT_CODEX_REASONING_EFFORT: CodexReasoningEffort = 'medium';
 
 const CLAUDE_EFFORTS: ReadonlyArray<{ id: ClaudeEffort; label: string }> = [

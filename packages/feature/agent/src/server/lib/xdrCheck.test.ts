@@ -19,8 +19,12 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 
 const SKILL = join(__dirname, '../../../../../../skills/xdr');
 
-const FORMATS = readFileSync(join(SKILL, 'formats.md'), 'utf8');
-const SCRIPT = readFileSync(join(SKILL, 'xdr-check.mjs'), 'utf8');
+// A Windows checkout may carry CRLF; every split below is on '\n'.
+const FORMATS = readFileSync(join(SKILL, 'formats.md'), 'utf8').replace(/\r\n/g, '\n');
+const SCRIPT = readFileSync(join(SKILL, 'xdr-check.mjs'), 'utf8').replace(/\r\n/g, '\n');
+
+// FIFOs, unlinking the cwd, chmod 000 and file names with tabs or quotes are POSIX-only.
+const WIN = process.platform === 'win32';
 
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -170,15 +174,15 @@ const oneLinePerProblem = (out: string) =>
   out.split('\n').filter((l) => l.trim() && !/^xdr-check v\d+:/.test(l) && !/^(This is a bug|Run nothing|Say which|Tests that guard|  )/.test(l) && !/^(docs|no acceptance)/.test(l))
     .every((l) => /^\[R-[A-Z-]+\] /.test(l));
 
-interface Case { id: string; files?: Files; setup?: (d: string) => void; expect: 'pass' | { rule: string; also?: string } }
+interface Case { id: string; files?: Files; setup?: (d: string) => void; posixOnly?: true; expect: 'pass' | { rule: string; also?: string } }
 const CORPUS: Case[] = [
   // A2 — configured paths must be the right kind of thing
   { id: 'A2 docs/xdr/acceptance is a file', files: { 'docs/xdr/acceptance/a.feature': null, 'docs/xdr/acceptance': 'x\n' }, expect: { rule: 'R-CONFIG' } },
   { id: 'A2 docs/xdr/adr is a file', files: { 'docs/xdr/adr/ADR-0001-a.md': null, 'docs/xdr/README.md': '# D\n', 'docs/xdr/adr': 'x\n' }, expect: { rule: 'R-CONFIG' } },
   { id: 'A2 the glossary is a directory', files: { 'docs/xdr/GLOSSARY.md': null, 'docs/xdr/GLOSSARY.md/x': 'x\n' }, expect: { rule: 'R-CONFIG' } },
   // A5 — special files are not test files, and must not hang
-  { id: 'A5 whole-file reference to a FIFO', files: { 'docs/xdr/adr/ADR-0001-a.md': VERIFIED('- `tests/pipe`') }, setup: (d) => execFileSync('mkfifo', [join(d, 'tests/pipe')]), expect: { rule: 'R-VERIFIED' } },
-  { id: 'A5 named reference to a FIFO', files: { 'docs/xdr/adr/ADR-0001-a.md': VERIFIED('- `tests/pipe::x`') }, setup: (d) => execFileSync('mkfifo', [join(d, 'tests/pipe')]), expect: { rule: 'R-VERIFIED' } },
+  { id: 'A5 whole-file reference to a FIFO', files: { 'docs/xdr/adr/ADR-0001-a.md': VERIFIED('- `tests/pipe`') }, setup: (d) => execFileSync('mkfifo', [join(d, 'tests/pipe')]), posixOnly: true, expect: { rule: 'R-VERIFIED' } },
+  { id: 'A5 named reference to a FIFO', files: { 'docs/xdr/adr/ADR-0001-a.md': VERIFIED('- `tests/pipe::x`') }, setup: (d) => execFileSync('mkfifo', [join(d, 'tests/pipe')]), posixOnly: true, expect: { rule: 'R-VERIFIED' } },
   // A6 — a path with a newline still yields one line per problem
   { id: 'A6 newline inside a link target', files: { 'docs/xdr/GLOSSARY.md': '# S\n\n[x](a%0Ab.md)\n' }, expect: { rule: 'R-LINK' } },
   // A4 — the index and the link check read Markdown the same way: fenced examples are not links
@@ -207,13 +211,13 @@ const CORPUS: Case[] = [
   { id: 'R5 an unknown state does not skip Verified by', files: { 'docs/xdr/adr/ADR-0001-a.md': '# ADR-0001 A\n\nStatus: maybe · 2026-01-01\n\n## Verified by\n- `tests/gone.test.ts`\n' }, expect: { rule: 'R-STATUS', also: 'R-VERIFIED' } },
   { id: 'R5 the record file is a symlink, the index links it', files: { 'docs/xdr/adr/ADR-0001-a.md': null, 'docs/real/a.md': BASE['docs/xdr/adr/ADR-0001-a.md']! },
     setup: (d) => { mkdirSync(join(d, 'docs/xdr/adr'), { recursive: true }); symlinkSync('../../real/a.md', join(d, 'docs/xdr/adr/ADR-0001-a.md')); }, expect: 'pass' },
-  { id: 'R5 the glossary is a FIFO — no hang', setup: (d) => { rmSync(join(d, 'docs/xdr/GLOSSARY.md')); execFileSync('mkfifo', [join(d, 'docs/xdr/GLOSSARY.md')]); }, expect: { rule: 'R-CONFIG' } },
+  { id: 'R5 the glossary is a FIFO — no hang', setup: (d) => { rmSync(join(d, 'docs/xdr/GLOSSARY.md')); execFileSync('mkfifo', [join(d, 'docs/xdr/GLOSSARY.md')]); }, posixOnly: true, expect: { rule: 'R-CONFIG' } },
   { id: 'R5 a directory named like a record', files: { 'docs/xdr/adr/ADR-0001-a.md': null }, setup: (d) => mkdirSync(join(d, 'docs/xdr/adr/ADR-0001-a.md'), { recursive: true }), expect: { rule: 'R-STATUS' } },
 ];
 
 describe('regression corpus (verification rounds 1–5)', () => {
   for (const c of CORPUS) {
-    it(`${c.id} → ${c.expect === 'pass' ? 'ok' : c.expect.rule}`, () => {
+    it.skipIf(WIN && c.posixOnly)(`${c.id} → ${c.expect === 'pass' ? 'ok' : c.expect.rule}`, () => {
       const d = repo(c.files);
       c.setup?.(d);
       const r = run(d);
@@ -253,7 +257,7 @@ describe('regression corpus (verification rounds 1–5)', () => {
     expect(run(d, ['affected']).out).toMatch(/tests\/alias\.py — file deleted · guards ADR-0001/);
   });
 
-  it('A1 the current directory vanished before start → one line, no stack', () => {
+  it.skipIf(WIN)('A1 the current directory vanished before start → one line, no stack', () => {
     const d = repo();
     const launcher = "const fs=require('fs');const u=require('url');fs.mkdirSync('gone');process.chdir('gone');fs.rmdirSync('../gone');import(u.pathToFileURL(process.argv[1]).href);";
     const r = spawnSync('node', ['-e', launcher, join(d, 'docs/xdr/check.mjs')], { cwd: d, encoding: 'utf8', timeout: 15_000 });
@@ -264,7 +268,7 @@ describe('regression corpus (verification rounds 1–5)', () => {
   });
 
   describe('G — git output is read without quoting', () => {
-    for (const name of ['中文.ts', 'tab\there.ts', 'q"uote.ts']) {
+    for (const name of WIN ? ['中文.ts'] : ['中文.ts', 'tab\there.ts', 'q"uote.ts']) {
       it(`G1 a changed file named ${JSON.stringify(name)} is seen by affected`, () => {
         const d = repo({ [`src/${name}`]: 'x\n', 'docs/xdr/adr/ADR-0001-a.md': VERIFIED(`- \`src/${name.replace(/\t/g, '%09').replace(/"/g, '%22')}\``) }, { git: true });
         writeFileSync(join(d, 'src', name), 'y\n');
@@ -420,7 +424,7 @@ describe('xdr-check affected', () => {
     expect(r.out).toMatch(/@p0 ⚠ side effect\s+o/);
   });
 
-  it('R-VERIFIED · an unreadable test file is a problem, not a pass', () => {
+  it.skipIf(WIN)('R-VERIFIED · an unreadable test file is a problem, not a pass', () => {
     const d = repo({ 'docs/xdr/adr/ADR-0001-a.md': VERIFIED('- `tests/a.test.ts`') });
     chmodSync(join(d, 'tests/a.test.ts'), 0o000);
     try {

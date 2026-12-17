@@ -52,6 +52,7 @@ async function longestStall<T>(work: () => Promise<T>): Promise<number> {
  * limits were set on (59-61 ms).
  */
 const REFERENCE_PARSE_MS = 60;
+const WIN_CPU_TICK_MS = 15.625;
 let scale: number | undefined;
 async function stallLimit(): Promise<number> {
   if (scale === undefined) {
@@ -67,7 +68,9 @@ async function stallLimit(): Promise<number> {
     }
     scale = Math.max(1, best / REFERENCE_PARSE_MS);
   }
-  return MAX_STALL_MS * scale;
+  // Windows reports thread CPU time in ~15.6 ms ticks, so a measured stall can
+  // read up to two ticks long (CI saw 125 against a 103 limit); 200 ms+ with the bug.
+  return MAX_STALL_MS * scale + (process.platform === 'win32' ? WIN_CPU_TICK_MS * 2 : 0);
 }
 
 const spin = (ms: number) => { const end = threadCpuMs() + ms; while (threadCpuMs() < end) { /* CPU work */ } };

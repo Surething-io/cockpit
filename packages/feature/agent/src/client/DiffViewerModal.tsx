@@ -1,10 +1,10 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Effect } from 'effect';
 import { useEffectQuery } from '@cockpit/effect-react';
-import { Portal, blurActiveElement, ChangeClassChip, MenuContainerProvider, ResizableSidebar, isCompactViewport } from '@cockpit/shared-ui';
+import { Portal, blurActiveElement, ChangeClassChip, MenuContainerProvider, ResizableSidebar, useLayoutMode } from '@cockpit/shared-ui';
 import { classifyPath, classifyFiles, type ChangeClass } from '@cockpit/shared-utils';
 import { relativeToRoot } from '@cockpit/shared-utils/pathWithin';
 import { COLUMN_HEADER_ROW } from './columnHeaderRow';
@@ -623,11 +623,14 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
   // appeared afterwards (a refetch while the AI keeps editing, the aggregate
   // landing late) came in collapsed.
   const [collapsedPaths, setCollapsedPaths] = useState<Set<string>>(new Set());
-  // Collapsible left side (commit list + file tree) — defaults open on
-  // desktop, collapsed on narrow screens.
-  const [showLeft, setShowLeft] = useState(
-    () => !isCompactViewport(),
-  );
+  // Narrow window (the phone, or a phone-width desktop window): no room for
+  // columns, so the navigation stacks ABOVE the diff — calls as a horizontal
+  // strip, then the file tree, then the diff below — the same top/bottom split
+  // as the /m git changes sheet. The diff keeps the bulk of the height.
+  const stacked = useLayoutMode() === 'compact';
+  // Collapsible navigation (call list + file tree). Open by default in both
+  // layouts; stacked, it is the top band rather than a side column.
+  const [showLeft, setShowLeft] = useState(true);
   // 精简/全文 — pane-local, defaults to compact (same as StatusDiffPane).
   const [density, setDensity] = useState<'compact' | 'full'>('compact');
   // split/unified — pane-local, defaults to unified (same non-persisted policy
@@ -923,20 +926,22 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
         </div>
 
         {/* Body: call list | meta + file tree + diff (mirrors history tab) */}
-        <div className="flex-1 flex overflow-hidden">
+        <div className={`flex-1 flex overflow-hidden ${stacked ? 'flex-col' : ''}`}>
           {/* Left: one entry per tool call (= one snapshot commit). Gone in
               aggregate mode — there is no per-call axis left to navigate, and
               the file tree beside it becomes the only list (mirrors the
               Explorer compare mode replacing its commit list). */}
           {showLeft && !aggregate && (
-            <div className="w-60 flex-shrink-0 border-r border-border overflow-y-auto">
+            <div className={stacked
+              ? 'flex-shrink-0 flex overflow-x-auto overscroll-x-contain border-b border-border'
+              : 'w-60 flex-shrink-0 border-r border-border overflow-y-auto'}>
               {/* Same never-silently rule as the aggregate bar: say what is
                   hidden and offer it back in place. */}
               {cut.shifts.length > 0 && (
                 <button
                   onClick={() => setIncludeBaselineShifts((v) => !v)}
                   data-tooltip={t('diffViewer.aggregateSkippedHint')}
-                  className="w-full px-3 py-1.5 border-b border-border text-left text-xs bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition-colors"
+                  className={`${stacked ? 'w-32 flex-shrink-0 border-r' : 'w-full border-b'} px-3 py-1.5 border-border text-left text-xs bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 transition-colors`}
                 >
                   {includeBaselineShifts
                     ? t('diffViewer.callsBaselineShown', { count: cut.shifts.length })
@@ -947,7 +952,9 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
                 <div
                   key={call.key}
                   onClick={() => selectCall(call)}
-                  className={`px-3 py-2 border-b border-border cursor-pointer hover:bg-hover ${
+                  className={`px-3 py-2 cursor-pointer hover:bg-hover ${
+                    stacked ? 'w-48 flex-shrink-0 border-r' : 'border-b'
+                  } border-border ${
                     selectedCallKey === call.key ? 'bg-brand/10' : ''
                   }`}
                 >
@@ -963,7 +970,7 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
                   {/* Capped at three RENDERED lines: a logical-line limit alone
                       lets one long wrapping command (a heredoc script) still
                       fill half the column. The full command is on hover. */}
-                  <div className="text-sm text-foreground whitespace-pre-wrap break-words mt-0.5 line-clamp-3" data-tooltip={callSubject(call)}>
+                  <div className={`text-sm text-foreground whitespace-pre-wrap break-words mt-0.5 ${stacked ? 'line-clamp-2' : 'line-clamp-3'}`} data-tooltip={callSubject(call)}>
                     {callSubjectPreview(call, 320, 3)}
                   </div>
                   <div className="flex items-center gap-2 mt-0.5 text-xs text-muted-foreground">
@@ -981,7 +988,7 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
           )}
 
           {/* Right: meta bar + file tree + diff */}
-          <div className="flex-1 flex flex-col overflow-hidden">
+          <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
             {/* The aggregate renders off its own query, so it never waits on
                 (or is hidden by) the per-call diffs still loading. */}
             {!aggregate && loading ? (
@@ -1002,7 +1009,7 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
             ) : aggregate || displayCall ? (
               <>
                 {/* Meta bar */}
-                <div className="flex items-center gap-3 px-4 py-2 border-b border-border text-xs text-muted-foreground">
+                <div className={`flex items-center gap-3 py-2 border-b border-border text-xs text-muted-foreground overflow-hidden ${stacked ? 'px-3' : 'px-4'}`}>
                   {aggregate ? (
                     <>
                       {/* Tool name / hash / subject all describe a single
@@ -1079,16 +1086,17 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
                       <>
                         {/* 精简/全文 applies to both split and unified views. */}
                         <DiffDensityToggle value={density} onChange={setDensity} />
-                        <DiffViewModeToggle value={viewMode} onChange={setViewMode} />
+                        {/* Split needs two columns of code; stacked is unified only. */}
+                        {!stacked && <DiffViewModeToggle value={viewMode} onChange={setViewMode} />}
                       </>
                     )}
                   </div>
                 </div>
 
-                <div className="flex-1 flex overflow-hidden">
+                <div className={`flex-1 min-h-0 flex overflow-hidden ${stacked ? 'flex-col' : ''}`}>
                   {/* File tree (reuses explorer's GitFileTree) */}
                   {showLeft && (
-                    <ResizableSidebar>
+                    <TreePane stacked={stacked}>
                       {aggregateLoading ? (
                         <div className="p-4 text-center text-muted-foreground text-sm">
                           {t('diffViewer.aggregateLoading')}
@@ -1111,8 +1119,6 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
                         onSelect={(node) => {
                           if (!node.isDirectory && node.file) {
                             setSelectedFilePath((node.file as CallFile).path);
-                            // On narrow screens, collapse after picking so the diff gets full width.
-                            if (isCompactViewport()) setShowLeft(false);
                           }
                         }}
                         cwd={cwd || ''}
@@ -1136,13 +1142,13 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
                       />
                       </>
                       )}
-                    </ResizableSidebar>
+                    </TreePane>
                   )}
 
                   {/* Diff: split (side-by-side) or unified — toggled via the
                       meta bar. Both support compact / preview / comments /
                       search. */}
-                  <div className="flex-1 min-w-0 overflow-hidden">
+                  <div className="flex-1 min-h-0 min-w-0 overflow-hidden">
                     {selectedFile ? (
                       selectedFile.isImage ? (
                         <ImageDiffView
@@ -1166,7 +1172,7 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
                               ? t('diffViewer.fileLoadFailed')
                               : t('diffViewer.notViewable')}
                         </div>
-                      ) : viewMode === 'unified' ? (
+                      ) : viewMode === 'unified' || stacked ? (
                         <DiffUnifiedView
                           oldContent={selectedFile.old_string}
                           newContent={selectedFile.new_string}
@@ -1311,6 +1317,17 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
         )}
     </div>
     </MenuContainerProvider>
+  );
+}
+
+/** The file tree's box: a resizable side column, or — stacked — a top band
+ *  capped so the diff below always keeps most of the height. */
+function TreePane({ stacked, children }: { stacked: boolean; children: ReactNode }) {
+  if (!stacked) return <ResizableSidebar>{children}</ResizableSidebar>;
+  return (
+    <div className="max-h-[38%] min-h-[5rem] flex-shrink-0 overflow-y-auto overflow-x-hidden overscroll-contain border-b border-border">
+      {children}
+    </div>
   );
 }
 

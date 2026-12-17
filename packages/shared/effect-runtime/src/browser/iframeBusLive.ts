@@ -13,11 +13,6 @@
 import { Effect, Layer, PubSub, Scope, Stream } from "effect"
 import { IframeBus, type Topic } from "@cockpit/effect-services"
 
-interface BusEnvelope {
-  readonly topic: string
-  readonly msg: unknown
-}
-
 const matchesTopic = (data: unknown, topic: Topic<unknown>): boolean => {
   if (!data || typeof data !== "object") return false
   const d = data as Record<string, unknown>

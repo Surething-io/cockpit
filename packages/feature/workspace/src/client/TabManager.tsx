@@ -334,7 +334,6 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
   useEffect(() => {
     // The parent's initial visibility message may precede this frame's listener.
     // Request the current number explicitly so project badges never depend on mount timing.
-    // eslint-disable-next-line no-restricted-syntax
     window.parent.postMessage({ type: 'GET_PROJECT_NUMBER', cwd: initialCwd }, '*');
   }, [initialCwd]);
 
@@ -478,7 +477,6 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
   // so a pure reorder round-trips unchanged).
   useEffect(() => {
     if (!initialCwd || window.parent === window) return;
-    // eslint-disable-next-line no-restricted-syntax
     window.parent.postMessage({
       type: 'SESSION_NUMBERS',
       cwd: initialCwd,
@@ -517,7 +515,6 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
       if (event.data?.type === 'GET_SESSION_NUMBERS' && event.data?.requestId && initialCwd) {
         // Cross-iframe request/reply: the parent cannot observe this frame's live
         // tab order through the app-level topic bus.
-        // eslint-disable-next-line no-restricted-syntax
         window.parent.postMessage({
           type: 'SESSION_NUMBERS',
           requestId: event.data.requestId,

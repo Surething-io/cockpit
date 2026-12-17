@@ -409,7 +409,6 @@ function ThumbnailSidebar({
   // Keep the active thumbnail visible as the main view scrolls.
   useEffect(() => {
     if (numPages > 0) virtualizer.scrollToIndex(currentPage - 1, { align: 'auto' });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentPage]);
 
   const items = virtualizer.getVirtualItems();

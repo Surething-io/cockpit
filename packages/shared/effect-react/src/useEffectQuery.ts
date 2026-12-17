@@ -49,7 +49,6 @@ export function useEffectQuery<A, E>(
     return () => {
       Effect.runFork(Fiber.interrupt(fiber))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps)
 
   return state

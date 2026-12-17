@@ -85,7 +85,7 @@ export const HELP_WHEN_NOT_TO_USE =
   (it may first need allowing in the toolbar popup), or stub the OAuth
   handshake.`;
 
-export const HELP_INTERACTION_BY_SELECTOR = (idForExamples) =>
+export const HELP_INTERACTION_BY_SELECTOR = () =>
 `Interaction by selector (preferred — refs go stale on re-render):
   click <ref|text>                Click by ref (e5#v3), or fall back to:
   click --text <substr>           Click button/link by visible text or aria-label

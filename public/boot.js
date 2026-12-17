@@ -49,7 +49,7 @@
       resolved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     }
     document.documentElement.classList.add(resolved);
-  } catch (e) {}
+  } catch {}
 
   // iOS zooms in on a focused input under 16px (ours are 14px by design) and
   // the desktop layout stays zoomed — panels off by a fraction, the composer

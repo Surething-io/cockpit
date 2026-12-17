@@ -14,7 +14,7 @@ self.addEventListener('push', (event) => {
   let payload = {};
   try {
     payload = event.data ? event.data.json() : {};
-  } catch (e) {
+  } catch {
     payload = { title: 'Cockpit', body: event.data ? event.data.text() : '' };
   }
   const title = payload.title || 'Cockpit';

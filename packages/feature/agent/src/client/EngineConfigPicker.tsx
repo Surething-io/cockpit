@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Portal, usePanelPortalTarget } from '@cockpit/shared-ui';
 import {
   ENGINE_MENU_CLASS,
@@ -544,15 +544,3 @@ export function EngineConfigPicker({
   );
 }
 
-/** Switch the key field into edit mode and focus it once React has rendered the input. */
-function beginEditFactory(
-  setEditing: (v: boolean) => void,
-  setKeyInput: (v: string) => void,
-  inputRef: React.RefObject<HTMLInputElement | null>,
-) {
-  return () => {
-    setEditing(true);
-    setKeyInput('');
-    setTimeout(() => inputRef.current?.focus(), 0);
-  };
-}

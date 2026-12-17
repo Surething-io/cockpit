@@ -163,7 +163,7 @@ Inspection:
   screenshot --full           Whole page, not just the viewport (tabs)
   screenshot <ref>            Just one element (tabs)
 
-${HELP_INTERACTION_BY_SELECTOR(prefix)}
+${HELP_INTERACTION_BY_SELECTOR()}
 
   type <ref> <text>           Type into ref. On tabs: real key presses per character (--insert: commit all at once)
   hover <ref>                 Hover element

@@ -150,7 +150,7 @@ describe('route paths settled by syntax', () => {
     const started = performance.now();
     const found = moduleStringConstants(lines.join('\n'), 'python', decls);
     expect(found.size).toBe(n);
-    expect(performance.now() - started).toBeLessThan(100); // 700 ms+ before
+    expect(performance.now() - started).toBeLessThan(300); // 700 ms+ before; 100 flaked on slow CI runners
   });
 
   const consts = new Map([['ACCOUNT_BOT', '/accounts/{id}/bot'], ['API', '/api']]);

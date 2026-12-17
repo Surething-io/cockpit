@@ -396,7 +396,7 @@ describe('installing the script', () => {
     const mod = await import('./builtinSkills');
     expect(mod.listBuiltinSkillExtras('xdr')).toContain('xdr-check.mjs');
     expect(mod.isBuiltinSkillScript('xdr-check.mjs')).toBe(true);
-    expect(mod.readBuiltinSkillExtra('xdr', 'xdr-check.mjs')).toEqual(Buffer.from(SCRIPT));
+    expect(mod.readBuiltinSkillExtra('xdr', 'xdr-check.mjs')).toEqual(readFileSync(join(SKILL, 'xdr-check.mjs')));   // raw bytes, not the LF-normalized SCRIPT
   });
 
   it('a script that is not UTF-8 is read back byte for byte', async () => {

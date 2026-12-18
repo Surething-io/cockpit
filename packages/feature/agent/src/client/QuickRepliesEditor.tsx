@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Portal, useEscToClose } from '@cockpit/shared-ui';
+import { Portal, useEscToClose, useOverlayDismiss } from '@cockpit/shared-ui';
 import {
   formatQuickReplies,
   parseQuickReplies,
@@ -42,6 +42,9 @@ export function QuickRepliesEditor({
   onRestoreDefault: () => void;
   onClose: () => void;
 }) {
+  // Phone: swipe right from the left edge / system Back = the ✕.
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useOverlayDismiss(overlayRef, onClose);
   const { t } = useTranslation();
   const [text, setText] = useState(() => formatQuickReplies(initialRows, lang));
 
@@ -60,6 +63,7 @@ export function QuickRepliesEditor({
   return (
     <Portal>
       <div
+        ref={overlayRef}
         className="fixed inset-0 z-[300] flex items-center justify-center bg-scrim p-4"
         onClick={onClose}
       >

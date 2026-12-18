@@ -71,6 +71,7 @@ export { usePageVisible } from './usePageVisible';
 export { useLocalFlag, readLocalFlag, writeLocalFlag, subscribeLocalFlag, useLocalChoice, readLocalChoice, writeLocalChoice } from './localFlag';
 export { useLayoutMode, useTouchScreen, isCompactViewport, COMPACT_MAX_WIDTH, COMPACT_QUERY, TOUCH_QUERY, type LayoutMode } from './layoutMode';
 export { useEscToClose, blurActiveElement } from './useEscToClose';
+export { useEdgeSwipeBack, useHistoryBackClose, useOverlayDismiss, overlayEntryOnTop, OVERLAY_KEY } from './overlayDismiss';
 
 // Swipeable layout primitives (translateX-based 3-panel layout)
 export {

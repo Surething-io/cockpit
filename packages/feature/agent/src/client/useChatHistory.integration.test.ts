@@ -215,7 +215,7 @@ describe.skipIf(!browser)('history and live replay in a browser', () => {
     const ui = join(directory, 'ui.tsx');
     await writeFile(ui, `export * from ${JSON.stringify(fileURLToPath(new URL('./__tests__/chatHistoryTransport.ts', import.meta.url)))};
       export const Portal=({children}:any)=>children; export const AIBridgeProvider=Portal; export const usePanelPortalTarget=()=>null;
-      export const MODAL_SHELL_CLASS_IN_PROJECT='modal'; export const useEscToClose=()=>{}; export const DEFAULT_QUICK_REPLY_KEYS=[[]];
+      export const MODAL_SHELL_CLASS_IN_PROJECT='modal'; export const useEscToClose=()=>{}; export const useOverlayDismiss=()=>{}; export const DEFAULT_QUICK_REPLY_KEYS=[[]];
       export const toast=()=>{}; export const ToolbarRenderer=()=>null; export const AddCommentInput=()=>null; export const SendToAIInput=()=>null;`);
     const comments = join(directory, 'comments.ts');
     await writeFile(comments, `const noop=()=>{}; export const useComments=()=>({addComment:noop,refresh:noop}); export const fetchAllCommentsWithCode=async()=>[];

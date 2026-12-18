@@ -511,6 +511,8 @@
     "searchTab": "Search",
     "recentTab": "Recent",
     "changesTab": "Status",
+    "workingChanges": "Local changes",
+    "compareWith": "vs {{base}}",
     "historyTab": "History",
     "collapseTree": "Collapse file pane",
     "expandTree": "Expand file pane",

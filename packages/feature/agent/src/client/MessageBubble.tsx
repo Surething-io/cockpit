@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef, memo } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
-import { Portal, copyTextToClipboard, toast, confirm as confirmDialog } from '@cockpit/shared-ui';
+import { Portal, copyTextToClipboard, toast, confirm as confirmDialog, useOverlayDismiss } from '@cockpit/shared-ui';
 import { Copy, FileDiff, MessageCircleQuestion, Circle, Loader, CheckCircle2, MessageSquareDashed, CornerDownRight, GitBranch, MessageSquareQuote, Trash2, ArrowRightToLine, ArrowLeftToLine, ChevronDown, ChevronUp } from 'lucide-react';
 import { ToolCallModal } from './ToolCallModal';
 import { AskQuestionViewerModal } from './AskQuestionViewerModal';
@@ -103,8 +103,18 @@ async function writeImageToClipboard(blob: Blob, fallbackSrc: string) {
   ]);
 }
 
+/** A full-screen backdrop that closes on tap, left-edge swipe and phone system Back. */
+function DismissibleScrim({ className, onClose, children }: { className: string; onClose: () => void; children: ReactNode }) {
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useOverlayDismiss(overlayRef, onClose);
+  return <div ref={overlayRef} className={className} onClick={onClose}>{children}</div>;
+}
+
 function ImageModal({ image, onClose }: ImageModalProps) {
   const { t } = useTranslation();
+  // Phone: swipe right from the left edge / system Back = the ✕.
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useOverlayDismiss(overlayRef, onClose);
   const src = `data:${image.media_type};base64,${image.data}`;
 
   const handleCopyImage = async (e: MouseEvent) => {
@@ -119,6 +129,7 @@ function ImageModal({ image, onClose }: ImageModalProps) {
 
   const modalContent = (
     <div
+      ref={overlayRef}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80"
       onClick={onClose}
     >
@@ -161,6 +172,9 @@ function ImageModal({ image, onClose }: ImageModalProps) {
 // /api/file?raw=true (absolute path). No content is pulled into the JS heap.
 function ImageFilePreviewModal({ filePath, cwd, sessionId, onClose }: { filePath: string; cwd?: string; sessionId?: string | null; onClose: () => void }) {
   const { t } = useTranslation();
+  // Phone: swipe right from the left edge / system Back = the ✕.
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useOverlayDismiss(overlayRef, onClose);
   const [source, setSource] = useState<'file' | 'session'>('file');
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -193,7 +207,7 @@ function ImageFilePreviewModal({ filePath, cwd, sessionId, onClose }: { filePath
 
   return (
     <Portal>
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80" onClick={onClose}>
+      <div ref={overlayRef} className="fixed inset-0 z-50 flex items-center justify-center bg-black/80" onClick={onClose}>
         <div className="absolute top-4 right-4 flex items-center gap-2">
           <button
             type="button"
@@ -691,6 +705,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
   const [showDiffViewer, setShowDiffViewer] = useState(false);
   const [showAskQuestionViewer, setShowAskQuestionViewer] = useState(false);
   const [showEventDetail, setShowEventDetail] = useState(false);
+  const closeEventDetail = useCallback(() => setShowEventDetail(false), []);
   const [forkMenuOpen, setForkMenuOpen] = useState(false);
   const [deletingTurn, setDeletingTurn] = useState(false);
   const forkMenuRef = useRef<HTMLDivElement>(null);
@@ -983,9 +998,9 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
         </div>
         {showEventDetail && (
           <Portal>
-            <div
+            <DismissibleScrim
               className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4"
-              onClick={() => setShowEventDetail(false)}
+              onClose={closeEventDetail}
             >
               <div
                 className="bg-card shadow-lv3 w-full max-w-4xl max-h-[80dvh] rounded-lg flex flex-col overflow-hidden"
@@ -1009,7 +1024,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                   {detail}
                 </pre>
               </div>
-            </div>
+            </DismissibleScrim>
           </Portal>
         )}
       </>

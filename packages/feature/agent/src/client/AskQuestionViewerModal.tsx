@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Portal, toast, useEscToClose } from '@cockpit/shared-ui';
+import { Portal, toast, useEscToClose, useOverlayDismiss } from '@cockpit/shared-ui';
 import { X, CircleDot, CheckSquare, Square, Copy, PenLine, Send } from 'lucide-react';
 import { useChatContextOptional } from './ChatContext';
 import type { ToolCallInfo } from './types';
@@ -53,6 +53,9 @@ function questionKey(tcIdx: number, qIdx: number): string {
 }
 
 export function AskQuestionViewerModal({ toolCalls, onClose }: AskQuestionViewerModalProps) {
+  // Phone: swipe right from the left edge / system Back = the ✕.
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useOverlayDismiss(overlayRef, onClose);
   const { t } = useTranslation();
   const chatCtx = useChatContextOptional();
   // Answer selection per question: key = "tcIdx-qIdx", value = selected label or custom text
@@ -159,6 +162,7 @@ export function AskQuestionViewerModal({ toolCalls, onClose }: AskQuestionViewer
 
   const modalContent = (
     <div
+      ref={overlayRef}
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4"
       onClick={onClose}
     >

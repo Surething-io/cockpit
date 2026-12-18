@@ -6,6 +6,7 @@ import { MobileChat } from './MobileChat';
 import { useGlobalSessions } from './useGlobalSessions';
 import type { GlobalSession } from '../GlobalSessionMonitor';
 import type { ChatEngine } from '../types';
+import { overlayEntryOnTop } from '@cockpit/shared-ui';
 
 // Root of the mobile experience (/m). Two screens — recent-session list and a
 // single chat — laid out SIDE BY SIDE in a 2-page track. We own the horizontal
@@ -93,6 +94,23 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
   activeRef.current = active;
   const pageWidthRef = useRef(pageWidth);
   pageWidthRef.current = pageWidth;
+  // A chat entry rewrite that arrived while an overlay (sheet, menu) owned the top
+  // history entry — see writeChatEntry. Applied once Back lands on the chat entry.
+  const pendingChatRef = useRef<OpenSession | null>(null);
+
+  // Replace the chat history entry. With a chat overlay open its entry is on top
+  // and the chat entry sits below it, out of replaceState's reach: replacing the
+  // top would drop the overlay's marker (its close would then leave a duplicate
+  // chat entry behind), and the stale entry below would bring the old chat back
+  // when the overlay pops. So the top keeps its marker and the rewrite waits.
+  const writeChatEntry = useCallback((next: OpenSession) => {
+    if (overlayEntryOnTop()) {
+      pendingChatRef.current = next;
+      window.history.replaceState({ ...(window.history.state as object), [CHAT_MARKER]: next }, '');
+    } else {
+      window.history.replaceState({ [CHAT_MARKER]: next }, '');
+    }
+  }, []);
 
   // Enter / exit the chat page. Both update the view immediately (so OUR transition
   // animates the slide) and keep browser history in sync for the system Back button.
@@ -109,8 +127,9 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
     if (pushedRef.current) {
       pushedRef.current = false;
       // Pop our chat entry. The programmatic back fires popstate but draws NO
-      // native animation; our track transition is the only slide.
-      window.history.back();
+      // native animation; our track transition is the only slide. A chat overlay
+      // still open has its own entry on top: pop both (its popstate closes it).
+      window.history.go(overlayEntryOnTop() ? -2 : -1);
     }
   }, []);
 
@@ -131,12 +150,12 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
     const next: OpenSession = { cwd, engine, key: `${cwd}-new-${++newChatSeq}` };
     setActive(next);
     setShowChat(true);
-    if (pushedRef.current) window.history.replaceState({ [CHAT_MARKER]: next }, '');
+    if (pushedRef.current) writeChatEntry(next);
     else {
       window.history.pushState({ [CHAT_MARKER]: next }, '');
       pushedRef.current = true;
     }
-  }, []);
+  }, [writeChatEntry]);
 
   // Header history sheet: switch the open chat to another session of the project.
   // Replaces the chat history entry for the same reason handleNewChat does.
@@ -144,12 +163,12 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
     const next: OpenSession = { cwd: session.cwd, sessionId: session.sessionId, title: session.title, key: sessionKey(session.cwd, session.sessionId) };
     setActive(next);
     setShowChat(true);
-    if (pushedRef.current) window.history.replaceState({ [CHAT_MARKER]: next }, '');
+    if (pushedRef.current) writeChatEntry(next);
     else {
       window.history.pushState({ [CHAT_MARKER]: next }, '');
       pushedRef.current = true;
     }
-  }, []);
+  }, [writeChatEntry]);
 
   // A new chat got its session id: record it on the open chat (same key — no remount)
   // and on the history entry, so Back/Forward or a reload of state lands on the session
@@ -159,8 +178,8 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
     if (!cur || cur.sessionId) return;
     const next = { ...cur, sessionId };
     setActive(next);
-    if (pushedRef.current) window.history.replaceState({ [CHAT_MARKER]: next }, '');
-  }, []);
+    if (pushedRef.current) writeChatEntry(next);
+  }, [writeChatEntry]);
 
   // Escape hatch: remember the choice so boot.js stops auto-redirecting, then
   // navigate to the desktop workspace. The workspace's narrow-screen "Mobile"
@@ -186,6 +205,17 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
   // to the history entry. Idempotent with enter/exitChat's optimistic updates.
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
+      // An overlay just popped off a chat entry that went stale under it.
+      const pending = pendingChatRef.current;
+      if (pending && !overlayEntryOnTop()) {
+        pendingChatRef.current = null;
+        if ((e.state as Record<string, unknown> | null)?.[CHAT_MARKER]) {
+          window.history.replaceState({ [CHAT_MARKER]: pending }, '');
+          setShowChat(true);
+          pushedRef.current = true;
+          return;
+        }
+      }
       const s = (e.state as Record<string, OpenSession> | null)?.[CHAT_MARKER];
       if (s) {
         // Keep the mounted chat when the entry is the one already open (same key);

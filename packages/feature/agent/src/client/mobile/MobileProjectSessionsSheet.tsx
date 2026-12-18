@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useEdgeSwipeBack, useHistoryBackClose } from '@cockpit/shared-ui';
 import { Search, X } from 'lucide-react';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 // Deep subpath, not the barrel — the barrel pulls in paths.ts (node fs/os/path).
@@ -54,6 +55,12 @@ interface MobileProjectSessionsSheetProps {
 export function MobileProjectSessionsSheet({ cwd, currentSessionId, globalSessions, onSelect, onClose }: MobileProjectSessionsSheetProps) {
   const { t } = useTranslation();
   const titleOverrides = useSessionTitleOverrides();
+  // Android back gesture / system Back closes the sheet, like its ✕.
+  useHistoryBackClose(onClose);
+  // Touches stay in the sheet: a sideways drag no longer slides the whole chat
+  // back to the list underneath. A drag from the left edge closes the sheet (= ✕).
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEdgeSwipeBack(rootRef, onClose);
   const [sessions, setSessions] = useState<SessionListItem[] | null>(null);
   const [loadedAt, setLoadedAt] = useState(0);
   const [error, setError] = useState(false);
@@ -166,7 +173,7 @@ export function MobileProjectSessionsSheet({ cwd, currentSessionId, globalSessio
   }
 
   return (
-    <div className="absolute inset-0 z-50 flex flex-col justify-end">
+    <div ref={rootRef} className="absolute inset-0 z-50 flex flex-col justify-end">
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
       <div className="relative flex h-[85%] flex-col rounded-t-2xl border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-lv2">
         <div className="flex flex-shrink-0 items-center gap-2 px-4 pb-2 pt-3">

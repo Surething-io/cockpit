@@ -508,6 +508,8 @@
     "searchTab": "搜索",
     "recentTab": "最近",
     "changesTab": "变更",
+    "workingChanges": "本地变更",
+    "compareWith": "对比 {{base}}",
     "historyTab": "历史",
     "collapseTree": "折叠文件栏",
     "expandTree": "展开文件栏",

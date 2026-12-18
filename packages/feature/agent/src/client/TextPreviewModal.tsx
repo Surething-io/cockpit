@@ -1,9 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CodeViewer } from '@cockpit/feature-explorer';
-import { MenuContainerProvider, Portal, copyTextToClipboard, toast } from '@cockpit/shared-ui';
+import { MenuContainerProvider, Portal, copyTextToClipboard, toast, useOverlayDismiss } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 
 /** Plain text stays literal, including Markdown syntax and HTML tags. */
@@ -12,6 +12,9 @@ export function TextPreviewModal({ filePath, content, onClose }: {
   content: string;
   onClose: () => void;
 }) {
+  // Phone: swipe right from the left edge / system Back = the ✕.
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useOverlayDismiss(overlayRef, onClose);
   const { t } = useTranslation();
   const [container, setContainer] = useState<HTMLElement | null>(null);
 
@@ -36,6 +39,7 @@ export function TextPreviewModal({ filePath, content, onClose }: {
   return (
     <Portal>
       <div
+        ref={overlayRef}
         className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-0 md:p-4"
         onClick={onClose}
       >

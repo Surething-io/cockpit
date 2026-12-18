@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
+import { useEdgeSwipeBack, useHistoryBackClose } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
 import { RefreshCw, X } from 'lucide-react';
-import { DiffUnifiedView, GitFileTree, useGitStatus, type GitFileNode } from '@cockpit/feature-explorer';
+import { DiffUnifiedView, GitFileTree, useGitHistory, useGitStatus, type FileChange, type GitFileNode } from '@cockpit/feature-explorer';
 
 // The hook records opened files for the desktop "recent" tab; /m has none.
 const noRecentFiles = async () => {};
@@ -18,13 +19,31 @@ type FileEntry = Parameters<ReturnType<typeof useGitStatus>['handleStatusFileSel
  * whole change is in view. Same data and tree as the Explorer "Changes" tab
  * (useGitStatus / GitFileTree), and the diff is the single-column unified view,
  * compacted to the changed lines since a phone cannot afford full files.
+ *
+ * The toggle switches to the branch comparison, with the defaults of the
+ * Explorer history "Compare" button (useGitHistory.toggleCompareMode): HEAD
+ * against origin/main, uncommitted work included ('worktree' mode).
  */
 export function MobileChangesSheet({ cwd, onClose }: { cwd: string; onClose: () => void }) {
   const { t } = useTranslation();
   const git = useGitStatus({ cwd, addToRecentFiles: noRecentFiles });
   const { fetchStatus, handleStatusFileSelect } = git;
+  const history = useGitHistory({ cwd, addToRecentFiles: noRecentFiles });
+  const { compareMode, toggleCompareMode, refreshCompare, handleSelectCompareFile } = history;
 
   useEffect(() => { void fetchStatus(); }, [fetchStatus]);
+  const refresh = useCallback(() => {
+    if (compareMode) refreshCompare();
+    else void fetchStatus();
+  }, [compareMode, refreshCompare, fetchStatus]);
+  const selectCompare = useCallback((node: GitFileNode<unknown>) => {
+    if (node.file) handleSelectCompareFile(node.file as FileChange);
+  }, [handleSelectCompareFile]);
+  // Swipe right from the left edge = the ✕.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEdgeSwipeBack(rootRef, onClose);
+  // Android back gesture / system Back = the ✕ as well.
+  useHistoryBackClose(onClose);
 
   const select = useCallback((type: 'staged' | 'unstaged') => (node: GitFileNode<unknown>) => {
     if (node.file) handleStatusFileSelect(node.file as FileEntry, type);
@@ -38,7 +57,15 @@ export function MobileChangesSheet({ cwd, onClose }: { cwd: string; onClose: () 
   const selectedPath = (type: 'staged' | 'unstaged') => (selected?.type === type ? selected.file.path : null);
 
   let tree;
-  if (git.statusError) tree = <Hint text={git.statusError} />;
+  if (compareMode) {
+    if (history.isLoadingCompareFiles) tree = <Hint text="…" />;
+    else if (history.compareFiles.length === 0) tree = <Hint text={t('fileBrowser.noChanges')} />;
+    else tree = (
+      <GitFileTree files={history.compareFileTree} selectedPath={history.compareSelectedFile?.path ?? null}
+        expandedPaths={history.compareExpandedPaths} onSelect={selectCompare} onToggle={history.handleCompareToggle}
+        cwd={cwd} showChanges showChangeClass className="py-1" />
+    );
+  } else if (git.statusError) tree = <Hint text={git.statusError} />;
   else if (!git.status) tree = <Hint text="…" />;
   else if (staged + unstaged === 0) tree = <Hint text={t('fileBrowser.noChanges')} />;
   else tree = (
@@ -60,15 +87,19 @@ export function MobileChangesSheet({ cwd, onClose }: { cwd: string; onClose: () 
     </>
   );
 
+  const shown = compareMode
+    ? { key: history.compareSelectedFile?.path, loading: history.isLoadingCompareDiff, diff: history.compareFileDiff }
+    : { key: selected && `${selected.type}:${selected.file.path}`, loading: git.statusDiffLoading, diff: git.statusDiff };
+
   let diff;
-  if (!selected) diff = <Hint text={t('fileBrowser.selectFileToViewDiff')} />;
-  else if (git.statusDiffLoading || !git.statusDiff) diff = <Hint text={t('fileBrowser.loadingDiffContent')} />;
+  if (!shown.key) diff = <Hint text={t('fileBrowser.selectFileToViewDiff')} />;
+  else if (shown.loading || !shown.diff) diff = <Hint text={t('fileBrowser.loadingDiffContent')} />;
   else diff = (
     <DiffUnifiedView
-      key={`${selected.type}:${git.statusDiff.filePath}`}
-      oldContent={git.statusDiff.oldContent}
-      newContent={git.statusDiff.newContent}
-      filePath={git.statusDiff.filePath}
+      key={shown.key}
+      oldContent={shown.diff.oldContent}
+      newContent={shown.diff.newContent}
+      filePath={shown.diff.filePath}
       cwd={cwd}
       compact
     />
@@ -79,22 +110,24 @@ export function MobileChangesSheet({ cwd, onClose }: { cwd: string; onClose: () 
     // screen wide, and a transformed ancestor becomes the containing block of a
     // fixed child — `fixed inset-0` spanned both pages. MobileChat's root is the
     // positioned box, as for the other /m sheets.
-    <div className="absolute inset-0 z-50 flex flex-col overflow-hidden bg-card pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
+    <div ref={rootRef} className="absolute inset-0 z-50 flex flex-col overflow-hidden bg-card pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]">
       <div className="flex flex-shrink-0 items-center gap-1 border-b border-border px-2 py-2">
         <div className="min-w-0 flex-1 pl-2">
           <div className="text-sm font-medium">{t('fileBrowser.changesTab')}</div>
           <div className="truncate text-xs text-muted-foreground">
             {cwd.split('/').pop()}
-            {git.status ? ` · ${t('fileBrowser.changesSummary', { count: staged + unstaged })}` : ''}
+            {compareMode
+              ? ` · ${t('fileBrowser.changesSummary', { count: history.compareFiles.length })}`
+              : git.status ? ` · ${t('fileBrowser.changesSummary', { count: staged + unstaged })}` : ''}
           </div>
         </div>
         <button
           type="button"
-          onClick={() => void fetchStatus()}
+          onClick={refresh}
           aria-label={t('fileBrowser.refreshChanges')}
           className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground active:bg-active"
         >
-          <RefreshCw className={`h-5 w-5 ${git.statusLoading ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`h-5 w-5 ${(compareMode ? history.isLoadingCompareFiles : git.statusLoading) ? 'animate-spin' : ''}`} />
         </button>
         <button
           type="button"
@@ -105,6 +138,12 @@ export function MobileChangesSheet({ cwd, onClose }: { cwd: string; onClose: () 
           <X className="h-5 w-5" />
         </button>
       </div>
+      {/* Local changes ⇄ comparison against origin/main. */}
+      <div className="flex flex-shrink-0 gap-1 border-b border-border px-3 py-1.5">
+        <Segment active={!compareMode} label={t('fileBrowser.workingChanges')} onClick={() => compareMode && toggleCompareMode(false)} />
+        <Segment active={compareMode} label={t('fileBrowser.compareWith', { base: history.compareBaseBranch || 'origin/main' })}
+          onClick={() => !compareMode && toggleCompareMode(true)} />
+      </div>
       {/* Top: changed files. Capped so the diff below always keeps most of the screen. */}
       <div className="max-h-[38%] min-h-[6rem] flex-shrink-0 overflow-y-auto overflow-x-hidden overscroll-contain border-b border-border">
         {tree}
@@ -114,6 +153,19 @@ export function MobileChangesSheet({ cwd, onClose }: { cwd: string; onClose: () 
         {diff}
       </div>
     </div>
+  );
+}
+
+function Segment({ active, label, onClick }: { active: boolean; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`min-w-0 flex-1 truncate rounded-md px-2 py-1 text-xs ${active ? 'bg-active font-medium text-foreground' : 'text-muted-foreground'}`}
+    >
+      {label}
+    </button>
   );
 }
 

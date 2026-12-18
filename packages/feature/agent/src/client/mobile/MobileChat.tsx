@@ -29,6 +29,7 @@ import { useQueuedSend } from '../useSessionQueue';
 import type { ChatQueueMessage } from '../effect/agentClient';
 import { MobileEngineOptions } from './MobileEngineOptions';
 import { MobileProjectSessionsSheet } from './MobileProjectSessionsSheet';
+import { useHistoryBackClose } from '@cockpit/shared-ui';
 import { useMarkReadWhileViewing } from './useMarkReadWhileViewing';
 import { engineAcceptsMidRunInput } from '../midRunInput';
 import type { OpenableSession } from './MobileSessionList';
@@ -464,6 +465,9 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
 function NewChatMenu({ onPick }: { onPick: (engine: ChatEngine) => void }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  // Android back gesture / system Back closes the menu instead of leaving the chat.
+  useHistoryBackClose(close, open);
   return (
     <>
       <button

@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Portal, toast } from '@cockpit/shared-ui';
+import { Portal, toast, useOverlayDismiss } from '@cockpit/shared-ui';
 import { ExternalLink, BookmarkPlus, SquareTerminal } from 'lucide-react';
 import { toExternalBrowserAppUrl, toLocalAppUrl } from '@cockpit/shared-utils';
 import { HtmlAppFrame } from '../HtmlAppFrame';
@@ -24,13 +24,16 @@ export function HtmlPreviewModal({ filePath, content, cwd, onClose, onContentSea
   onClose: () => void;
   onContentSearch?: (query: string) => void;
 }) {
+  // Phone: swipe right from the left edge / system Back = the ✕.
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useOverlayDismiss(overlayRef, onClose);
   const { t } = useTranslation();
   const addHtmlApp = useAddHtmlApp();
   // Preview (rendered iframe) vs. Source (read-only highlighted file). Default preview.
   const [mode, setMode] = useState<'preview' | 'source'>('preview');
   return (
     <Portal>
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-0 md:p-4" onClick={onClose}>
+    <div ref={overlayRef} className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-0 md:p-4" onClick={onClose}>
       <div className="bg-card shadow-lv3 w-full h-full rounded-none md:max-w-[90%] md:h-[90dvh] md:rounded-lg flex flex-col relative overflow-hidden" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between gap-3 px-4 py-2 border-b border-border flex-shrink-0">
           {/* Full absolute path. `direction: rtl` keeps the tail (file name)

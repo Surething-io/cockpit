@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useCallback, useRef, type ReactNode } fro
 import { useTranslation } from 'react-i18next';
 import { Effect } from 'effect';
 import { useEffectQuery } from '@cockpit/effect-react';
-import { Portal, blurActiveElement, ChangeClassChip, MenuContainerProvider, ResizableSidebar, useLayoutMode } from '@cockpit/shared-ui';
+import { Portal, useOverlayDismiss, blurActiveElement, ChangeClassChip, MenuContainerProvider, ResizableSidebar, useLayoutMode } from '@cockpit/shared-ui';
 import { classifyPath, classifyFiles, type ChangeClass } from '@cockpit/shared-utils';
 import { relativeToRoot } from '@cockpit/shared-utils/pathWithin';
 import { COLUMN_HEADER_ROW } from './columnHeaderRow';
@@ -1335,9 +1335,13 @@ function TreePane({ stacked, children }: { stacked: boolean; children: ReactNode
 // to host the diff — e.g. SubagentTranscriptModal, which is itself a Portal
 // modal and has no agent-panel layout to open a column in.
 export function DiffViewerModal({ toolCalls, cwd, sessionId, onClose, onContentSearch }: DiffViewerModalProps) {
+  // On a phone: swipe right from the left edge / system Back = the ✕.
+  const rootRef = useRef<HTMLDivElement>(null);
+  useOverlayDismiss(rootRef, onClose);
   return (
     <Portal>
       <div
+        ref={rootRef}
         className="fixed inset-0 z-50 flex items-center justify-center bg-scrim"
         onClick={onClose}
       >

@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useEdgeSwipeBack, useHistoryBackClose } from '@cockpit/shared-ui';
 import { ChevronDown, ChevronRight, Folder, ListOrdered, Pin, Play, X } from 'lucide-react';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { collectPinned, groupSteps, pinKey, stripPinMarker } from '../pinnedInstructions';
@@ -38,6 +39,12 @@ interface MobileQuickInstructionsSheetProps {
  */
 export function MobileQuickInstructionsSheet({ cwd, onInsert, onRunGroup, onClose }: MobileQuickInstructionsSheetProps) {
   const { t } = useTranslation();
+  // Android back gesture / system Back closes the sheet, like its ✕.
+  useHistoryBackClose(onClose);
+  // Touches stay in the sheet: a sideways drag no longer slides the whole chat
+  // back to the list underneath. A drag from the left edge closes the sheet (= ✕).
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEdgeSwipeBack(rootRef, onClose);
   const [global, setGlobal] = useState<InstructionNode[] | null>(null);
   const [project, setProject] = useState<InstructionNode[] | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
@@ -131,7 +138,7 @@ export function MobileQuickInstructionsSheet({ cwd, onInsert, onRunGroup, onClos
   const pinned = global && project ? collectPinned(global, project) : [];
 
   return (
-    <div className="absolute inset-0 z-50 flex flex-col justify-end">
+    <div ref={rootRef} className="absolute inset-0 z-50 flex flex-col justify-end">
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
       <div className="relative flex max-h-[75%] flex-col rounded-t-2xl border-t border-border bg-card pb-[env(safe-area-inset-bottom)] shadow-lv2">
         <div className="flex flex-shrink-0 items-center gap-2 px-4 pb-2 pt-3">

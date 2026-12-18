@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Portal } from '@cockpit/shared-ui';
+import { Portal, useOverlayDismiss } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { fetchFileByPath } from './effect/filesClient';
 import { DiffView, DiffUnifiedView } from './index';
@@ -161,6 +161,9 @@ interface PreviewModalProps {
 }
 
 export function PreviewModal({ title, content, toolName, result, sidebar, onClose }: PreviewModalProps) {
+  // Phone: swipe right from the left edge / system Back = the ✕.
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useOverlayDismiss(overlayRef, onClose);
   const { t } = useTranslation();
   const isJson = isValidJson(content);
   const editInput = isEditInput(content);
@@ -247,6 +250,7 @@ export function PreviewModal({ title, content, toolName, result, sidebar, onClos
 
   const modalContent = (
     <div
+      ref={overlayRef}
       className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-0 md:p-4"
       onClick={onClose}
     >

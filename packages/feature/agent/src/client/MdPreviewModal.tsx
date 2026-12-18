@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { Portal, MenuContainerProvider } from '@cockpit/shared-ui';
+import { useState, useRef } from 'react';
+import { Portal, MenuContainerProvider, useOverlayDismiss } from '@cockpit/shared-ui';
 import { InteractiveMarkdownPreview } from '@cockpit/feature-explorer';
 
 interface MdPreviewModalProps {
@@ -32,11 +32,15 @@ interface MdPreviewModalProps {
  * path), and folding those together would buy nothing.
  */
 export function MdPreviewModal({ filePath, content, cwd, onClose, zClassName = 'z-50' }: MdPreviewModalProps) {
+  // Phone: swipe right from the left edge / system Back = the ✕.
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useOverlayDismiss(overlayRef, onClose);
   const [container, setContainer] = useState<HTMLElement | null>(null);
 
   return (
     <Portal>
       <div
+        ref={overlayRef}
         className={`fixed inset-0 ${zClassName} flex items-center justify-center bg-scrim p-0 md:p-4`}
         onClick={onClose}
       >

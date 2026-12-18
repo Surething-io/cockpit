@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Portal, toast } from '@cockpit/shared-ui';
+import { Portal, toast, useOverlayDismiss } from '@cockpit/shared-ui';
 import { CsvTableView } from './CsvTableView';
 import { CodeViewer } from './CodeViewer';
 
@@ -25,12 +25,16 @@ export function CsvPreviewModal({ filePath, content, onClose, zClassName = 'z-50
   /** Raise above z-50 when opened from inside another overlay (Portal renders to <body>). */
   zClassName?: string;
 }) {
+  // Phone: swipe right from the left edge / system Back = the ✕.
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useOverlayDismiss(overlayRef, onClose);
   const { t } = useTranslation();
   const [mode, setMode] = useState<'table' | 'raw'>('table');
 
   return (
     <Portal>
       <div
+        ref={overlayRef}
         className={`fixed inset-0 ${zClassName} flex items-center justify-center bg-scrim p-0 md:p-4`}
         onClick={onClose}
       >

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback, Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Portal } from '@cockpit/shared-ui';
+import { Portal, useOverlayDismiss } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { postSessionByPath } from './useChatHistory';
 import { SubagentTranscriptModal, type WorkflowAgentRef } from './SubagentTranscriptModal';
@@ -78,6 +78,9 @@ const STATE_COLOR: Record<string, string> = {
 };
 
 export function WorkflowRunModal({ cwd, sessionId, runId, isRunning, onClose }: WorkflowRunModalProps) {
+  // Phone: swipe right from the left edge / system Back = the ✕.
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useOverlayDismiss(overlayRef, onClose);
   const { t } = useTranslation();
   const [journal, setJournal] = useState<WorkflowJournalView | null>(null);
   const [loadAttempted, setLoadAttempted] = useState(false);
@@ -137,6 +140,7 @@ export function WorkflowRunModal({ cwd, sessionId, runId, isRunning, onClose }: 
   return (
     <Portal>
       <div
+        ref={overlayRef}
         className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4"
         onClick={onClose}
       >

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Portal } from '@cockpit/shared-ui';
+import { Portal, useOverlayDismiss } from '@cockpit/shared-ui';
 import { Effect, Fiber, Schedule } from 'effect';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { MessageBubble } from './MessageBubble';
@@ -52,6 +52,9 @@ interface SubagentTranscriptModalProps {
 }
 
 export function SubagentTranscriptModal({ cwd, sessionId, toolCall, workflowRef, running, onClose }: SubagentTranscriptModalProps) {
+  // Phone: swipe right from the left edge / system Back = the ✕.
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useOverlayDismiss(overlayRef, onClose);
   const { t } = useTranslation();
   // null = not loaded yet (loading or transcript not found)
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
@@ -143,6 +146,7 @@ export function SubagentTranscriptModal({ cwd, sessionId, toolCall, workflowRef,
         ancestor along with it.
       */}
       <div
+        ref={overlayRef}
         className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4"
         onClick={(e) => { e.stopPropagation(); onClose(); }}
       >

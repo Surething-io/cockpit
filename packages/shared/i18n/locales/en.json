@@ -252,6 +252,7 @@
   "mobile": {
     "useDesktop": "Desktop",
     "messagePlaceholder": "Message…",
+    "useSuggestion": "Fill in the suggested message",
     "send": "Send",
     "stop": "Stop",
     "enableNotifications": "Enable notifications",

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useRef, useLayoutEffect, type KeyboardEvent, type MutableRefObject } from 'react';
-import { GitBranch, ListOrdered, ListPlus, Send, Square, TextCursorInput, X } from 'lucide-react';
+import { CornerDownRight, GitBranch, ListOrdered, ListPlus, Send, Square, TextCursorInput, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { CommandAutocompleteMenu, useCommandAutocomplete } from '../commandAutocomplete';
 import { CommandTextarea } from '../CommandTextarea';
@@ -25,9 +25,11 @@ interface MobileChatInputProps {
   isRunning: boolean;
   // Opens the project's git changes — the desktop composer's git button. Usable mid-run.
   onShowGitChanges?: () => void;
+  // The engine's predicted next message (see useChatStream's promptSuggestion), or null.
+  suggestion?: string | null;
 }
 
-export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, restoreDraftRef, onStop, isRunning, onShowGitChanges }: MobileChatInputProps) {
+export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, restoreDraftRef, onStop, isRunning, onShowGitChanges, suggestion }: MobileChatInputProps) {
   const { t } = useTranslation();
   const [input, setInput] = useState('');
   restoreDraftRef.current = (text: string) => setInput((prev) => prev || text);
@@ -99,6 +101,21 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
     });
   }, []);
 
+  // No Tab on a phone: the suggestion is a chip above the box, and a tap fills it
+  // in (the /m rule — a tap fills, sending stays an explicit act). Only while the
+  // box is empty and idle, the same condition under which the desktop shows it.
+  const showSuggestion = !!suggestion && !input && !isRunning && armedSteps.length === 0;
+  const fillSuggestion = useCallback(() => {
+    if (!suggestion) return;
+    setInput(suggestion);
+    requestAnimationFrame(() => {
+      const ta = textareaRef.current;
+      if (!ta) return;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  }, [suggestion]);
+
   // The menu gets first pick of navigation and selection keys. Otherwise plain
   // Enter inserts a newline, and Cmd/Ctrl+Enter sends from a hardware keyboard.
   const handleAutocompleteKeyDown = autocomplete.handleKeyDown;
@@ -125,6 +142,18 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
+      )}
+      {showSuggestion && (
+        <button
+          type="button"
+          onClick={fillSuggestion}
+          aria-label={t('mobile.useSuggestion')}
+          data-testid="mobile-prompt-suggestion"
+          className="mb-1.5 flex w-full items-center gap-1.5 rounded-lg bg-brand/10 px-2.5 py-1.5 text-left text-xs text-brand active:bg-brand/20"
+        >
+          <CornerDownRight className="h-3.5 w-3.5 flex-shrink-0" />
+          <span className="min-w-0 flex-1 truncate">{suggestion}</span>
+        </button>
       )}
       <div className="relative flex items-end gap-1.5">
         <CommandAutocompleteMenu

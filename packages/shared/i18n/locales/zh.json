@@ -252,6 +252,7 @@
   "mobile": {
     "useDesktop": "桌面版",
     "messagePlaceholder": "发消息…",
+    "useSuggestion": "填入推荐的消息",
     "send": "发送",
     "stop": "停止",
     "enableNotifications": "开启通知",

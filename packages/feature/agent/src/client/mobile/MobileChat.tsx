@@ -225,6 +225,7 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
     runningStartedAt: streamRunningStartedAt,
     apiRetryInfo,
     backgroundTasks,
+    promptSuggestion,
     handleSend,
     handleStop,
     injectMessage,
@@ -450,6 +451,7 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
         restoreDraftRef={restoreDraftRef}
         onStop={handleStop}
         isRunning={isRunning}
+        suggestion={promptSuggestion}
         onShowGitChanges={openChanges}
       />
     </div>

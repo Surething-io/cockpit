@@ -5,6 +5,7 @@ import { resolveSessionPath } from './session/sessionStore';
 import { buildClaudeContext } from '../context/claudeContext';
 import { buildCodexContext } from '../context/codexContext';
 import { buildGrokContext } from '../context/grokContext';
+import { buildAgyContext } from '../context/agyContext';
 import { buildPiContext } from '../context/piContext';
 import type { ContextSnapshot, ContextSummary } from '../../shared/contextSnapshot';
 
@@ -28,6 +29,7 @@ export const POST = handler((req) => Effect.gen(function* () {
     store.engine === 'claude' ? buildClaudeContext(cwd, sessionId, store.sessionPath)
       : store.engine === 'codex' ? buildCodexContext(store.sessionPath)
         : store.engine === 'grok' ? buildGrokContext(cwd, sessionId)
+        : store.engine === 'agy' ? buildAgyContext(cwd, sessionId)
           : buildPiContext(store.sessionPath)
   );
   if (body.summary === true) {

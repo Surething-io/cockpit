@@ -39,6 +39,7 @@ export const ENGINE_LABELS: Record<EngineAccentId, string> = {
   claude: 'Claude',
   codex: 'Codex',
   grok: 'Grok',
+  agy: 'Antigravity',
   deepseek: 'DeepSeek',
   kimi: 'Kimi',
   glm: 'GLM',
@@ -51,7 +52,7 @@ export function isEngineAccentId(engine: string | undefined | null): engine is E
   return !!engine && engine in ENGINE_LABELS;
 }
 
-/** Claude first (the default), then alphabetical, except that the gateways Ark and Bailian sit just before Ollama. Typed as a full Record so a new
+/** Claude first (the default), then Codex and Antigravity, then alphabetical, except that the gateways Ark and Bailian sit just before Ollama. Typed as a full Record so a new
  *  engine has to be given a slot rather than quietly missing from the menus. */
 const ENGINE_ORDER: Record<EngineAccentId, number> = {
   claude: 0,
@@ -63,6 +64,7 @@ const ENGINE_ORDER: Record<EngineAccentId, number> = {
   bailian: 4.75,
   ollama: 5,
   grok: 3.5,
+  agy: 1.5,
 };
 
 /** Every engine, in the order any "pick an engine" list should offer them. */
@@ -107,6 +109,8 @@ export const ENGINE_TEXT_TONES: Record<EngineAccentId, string> = {
   // OpenAI green (#10A37F) rounded to emerald, matching the CX chip in TabBar.
   codex: 'text-emerald-600 dark:text-emerald-400',
   grok: 'text-foreground',
+  // Google blue, the dominant hue of the Antigravity mark.
+  agy: 'text-blue-600 dark:text-blue-400',
   deepseek: 'text-sky-600 dark:text-sky-400',
   kimi: 'text-purple-600 dark:text-purple-400',
   glm: 'text-amber-600 dark:text-amber-400',

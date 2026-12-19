@@ -14,6 +14,7 @@ export interface ScheduleSource {
   claudeModel?: ClaudeModelId;
   codexModel?: CodexModelId;
   grokModel?: string;
+  agyModel?: string;
 }
 
 /**
@@ -25,6 +26,7 @@ export function scheduleTarget(s: ScheduleSource) {
   const engine = s.engine;
   const model =
     engine === 'grok' ? s.grokModel
+    : engine === 'agy' ? s.agyModel
     : engine === 'ollama' ? s.ollamaModel
     : isApiKeyEngine(engine) ? s.engineModels?.[engine]
     : engine === 'codex' ? (s.codexModel ?? DEFAULT_CODEX_MODEL)

@@ -62,7 +62,7 @@ function releaseMouseFocus(e: React.MouseEvent<HTMLElement>) {
 // NewTabButton with engine picker popover
 // ============================================
 
-function NewTabButton({ onNewTab, onNewCodexTab, onNewGrokTab, onNewEngineTab, onNewOllamaTab, collapsed = false }: { onNewTab: () => void; onNewCodexTab?: () => void; onNewGrokTab?: () => void; onNewEngineTab?: (engine: ApiKeyEngine) => void; onNewOllamaTab?: () => void; collapsed?: boolean }) {
+function NewTabButton({ onNewTab, onNewCodexTab, onNewGrokTab, onNewAgyTab, onNewEngineTab, onNewOllamaTab, collapsed = false }: { onNewTab: () => void; onNewCodexTab?: () => void; onNewGrokTab?: () => void; onNewAgyTab?: () => void; onNewEngineTab?: (engine: ApiKeyEngine) => void; onNewOllamaTab?: () => void; collapsed?: boolean }) {
   const [open, setOpen] = useState(false);
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -120,6 +120,7 @@ function NewTabButton({ onNewTab, onNewCodexTab, onNewGrokTab, onNewEngineTab, o
     setOpen(false);
     if (engine === 'codex') onNewCodexTab?.();
     else if (engine === 'grok') onNewGrokTab?.();
+    else if (engine === 'agy') onNewAgyTab?.();
     else if (isApiKeyEngine(engine)) onNewEngineTab?.(engine);
     else if (engine === 'ollama') onNewOllamaTab?.();
     else onNewTab();
@@ -218,6 +219,7 @@ interface TabBarProps {
   onNewTab: () => void;
   onNewCodexTab?: () => void;
   onNewGrokTab?: () => void;
+  onNewAgyTab?: () => void;
   /** New tab on an API-key engine (deepseek, kimi, glm, ark). */
   onNewEngineTab?: (engine: ApiKeyEngine) => void;
   onNewOllamaTab?: () => void;
@@ -399,6 +401,7 @@ export function TabBar({
   onNewTab,
   onNewCodexTab,
   onNewGrokTab,
+  onNewAgyTab,
   onNewEngineTab,
   onNewOllamaTab,
   onOpenProjectSessions,
@@ -678,7 +681,7 @@ export function TabBar({
             and the new session appears where the button was. Clock, not a chat
             bubble — every row here is a conversation already. */}
         {!globalScope && <div className={`flex items-center justify-center gap-1 pt-1 ${collapsed ? 'flex-col' : ''}`}>
-          <NewTabButton onNewTab={onNewTab} onNewCodexTab={onNewCodexTab} onNewGrokTab={onNewGrokTab} onNewEngineTab={onNewEngineTab} onNewOllamaTab={onNewOllamaTab} collapsed={collapsed} />
+          <NewTabButton onNewTab={onNewTab} onNewCodexTab={onNewCodexTab} onNewGrokTab={onNewGrokTab} onNewAgyTab={onNewAgyTab} onNewEngineTab={onNewEngineTab} onNewOllamaTab={onNewOllamaTab} collapsed={collapsed} />
           {onOpenProjectSessions && (
             <button
               onClick={onOpenProjectSessions}

@@ -1,4 +1,5 @@
 import { editGrokTurn } from '../../../effect/grokNativeSessionLive';
+import { editAgyTurn } from '../../../effect/agyNativeSessionLive';
 import { beginTranscriptEdit } from '../../sessionRunHub';
 import { isPiSessionPath } from '@cockpit/shared-utils';
 import { forkPiSession } from '../../../effect/piSessionEditLive';
@@ -124,10 +125,10 @@ export const POST = dynamicHandler<
         new NotFoundError({ resource: 'session', id: originalSessionId })
       );
     }
-    if (store.engine === 'grok') {
+    if (store.engine === 'grok' || store.engine === 'agy') {
       const endEdit = beginTranscriptEdit(originalSessionId);
       if (!endEdit) return yield* Effect.fail(new ValidationError({ field: 'sessionId', reason: 'session is running' }));
-      const result = yield* editGrokTurn(cwd, originalSessionId, fromMessageUuid, scope).pipe(Effect.ensuring(Effect.sync(endEdit)));
+      const result = yield* (store.engine === 'agy' ? editAgyTurn : editGrokTurn)(cwd, originalSessionId, fromMessageUuid, scope).pipe(Effect.ensuring(Effect.sync(endEdit)));
       if (!result) return yield* Effect.fail(new NotFoundError({ resource: 'message', id: fromMessageUuid ?? originalSessionId }));
       return ok({ success: true, originalSessionId, ...result, artifactCount: 0 });
     }

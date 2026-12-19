@@ -23,6 +23,7 @@ export interface DispatchParams {
   claudeThinking?: boolean;
   codexReasoningEffort?: string;
   grokReasoningEffort?: string;
+  agyReasoningEffort?: string;
   piThinkingLevel?: import('../../shared/piThinking').PiThinkingLevel;
   // claude-only (other runners ignore)
   permissionMode?: string;

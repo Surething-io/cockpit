@@ -1,7 +1,7 @@
 import { readProjectTitles, titleFromProject, titleStore } from '../../../effect/sessionTitles';
 import * as path from 'path';
 import { Effect } from 'effect';
-import { CLAUDE_PROJECTS_DIR, GROK_SESSIONS_DIR, COCKPIT_PROJECTS_DIR, PI_SESSIONS_DIR, encodePath, normalizeCodexSessionId } from '@cockpit/shared-utils';
+import { AGY_SESSIONS_DIR, CLAUDE_PROJECTS_DIR, GROK_SESSIONS_DIR, COCKPIT_PROJECTS_DIR, PI_SESSIONS_DIR, encodePath, normalizeCodexSessionId } from '@cockpit/shared-utils';
 import { listPiSessions } from '../../../effect/piSessionLive';
 import { dynamicHandler } from '@cockpit/effect-runtime/server';
 import { isJsonObject, readJsonOr } from '@cockpit/effect-runtime/server/fs';
@@ -129,6 +129,7 @@ const loadSessions = (encodedPath: string) =>
       [
         { dir: path.join(CLAUDE_PROJECTS_DIR, encodedPath), engine: 'claude' as const },
         { dir: path.join(GROK_SESSIONS_DIR, encodedPath), engine: 'grok' as const },
+        { dir: path.join(AGY_SESSIONS_DIR, encodedPath), engine: 'agy' as const },
       ],
       ({ dir, engine }) => collectSessionFiles(dir, engine),
       { concurrency: 'unbounded' }

@@ -4,6 +4,7 @@ import { engineAcceptsMidRunInput } from './midRunInput';
 import { acceptSessionTitle, effectiveTitle, titleSnapshot } from './sessionTitleState';
 import type { SessionTitleChange } from '../shared/sessionTitle';
 import { removeMessageTurn, splitTurns } from '../shared/chatTurns';
+import { supportsIndependentTask } from '../shared/independentTask';
 
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { ClipboardList, MessageSquareOff } from 'lucide-react';
@@ -40,6 +41,7 @@ import type { TokenUsage, LiveOutputTokens, BackgroundTaskInfo, ImageInfo, ChatE
 import { ProjectSessionsModal } from './ProjectSessionsModal';
 import { OllamaModelPicker } from './OllamaModelPicker';
 import { GrokModelTraitsPicker } from './GrokModelTraitsPicker';
+import { AgyModelTraitsPicker } from './AgyModelTraitsPicker';
 import { EngineConfigPicker } from './EngineConfigPicker';
 import { PiThinkingPicker } from './PiThinkingPicker';
 import { OptionToggle } from './OptionToggle';
@@ -99,6 +101,10 @@ interface ChatProps {
   grokReasoningEffort?: string;
   onCodexReasoningEffortChange?: (effort: CodexReasoningEffort) => void;
   onGrokReasoningEffortChange?: (effort: string) => void;
+  agyModel?: string;
+  onAgyModelChange?: (model: string) => void;
+  agyReasoningEffort?: string;
+  onAgyReasoningEffortChange?: (effort: string) => void;
   planMode?: boolean;
   onPlanModeChange?: (planMode: boolean) => void;
   noHistory?: boolean;
@@ -180,7 +186,7 @@ const ENGINE_OPTIONS_ROW = `${COLUMN_HEADER_ROW.replace(' border-b border-border
 const OLLAMA_OPTIONS_ROW = `${ENGINE_OPTIONS_ROW} @max-[420px]/chat:h-auto @max-[420px]/chat:min-h-9 @max-[420px]/chat:flex-wrap @max-[420px]/chat:gap-y-0.5 @max-[420px]/chat:pb-1
   @max-[260px]/chat:pt-7 @max-[260px]/chat:pr-3 @max-[260px]/chat:[&>label>span:last-child]:sr-only [&_button]:min-w-0 [&>div]:max-w-full`;
 
-export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, onEngineChange, ollamaModel, onOllamaModelChange, engineModels, onEngineModelChange, claudeModel, onClaudeModelChange, claudeEffort, onClaudeEffortChange, claudeFastMode, onClaudeFastModeChange, claudeThinking, onClaudeThinkingChange, codexModel, onCodexModelChange, codexReasoningEffort, onCodexReasoningEffortChange, grokModel, onGrokModelChange, grokReasoningEffort, onGrokReasoningEffortChange, planMode: planModeProp, onPlanModeChange, noHistory: noHistoryProp, onNoHistoryChange, hideHeader, hideSidebar, isActive = true, isVisible = isActive, isFocused = isActive, peerTabId, peerSide, refreshSignal, onLoadingChange, onDraftPresenceChange, onSessionIdChange, onTitleChange, onBotChange, onShowGitStatus, onOpenNote, onOpenSession, onContentSearch, onShowFileDiff, onOpenFileLink, onOpenSessionBrowser, onOpenSettings }: ChatProps) {
+export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, onEngineChange, ollamaModel, onOllamaModelChange, engineModels, onEngineModelChange, claudeModel, onClaudeModelChange, claudeEffort, onClaudeEffortChange, claudeFastMode, onClaudeFastModeChange, claudeThinking, onClaudeThinkingChange, codexModel, onCodexModelChange, codexReasoningEffort, onCodexReasoningEffortChange, grokModel, onGrokModelChange, grokReasoningEffort, onGrokReasoningEffortChange, agyModel, onAgyModelChange, agyReasoningEffort, onAgyReasoningEffortChange, planMode: planModeProp, onPlanModeChange, noHistory: noHistoryProp, onNoHistoryChange, hideHeader, hideSidebar, isActive = true, isVisible = isActive, isFocused = isActive, peerTabId, peerSide, refreshSignal, onLoadingChange, onDraftPresenceChange, onSessionIdChange, onTitleChange, onBotChange, onShowGitStatus, onOpenNote, onOpenSession, onContentSearch, onShowFileDiff, onOpenFileLink, onOpenSessionBrowser, onOpenSettings }: ChatProps) {
   const { t } = useTranslation();
   const composerSlot = useComposerSlot();
   // Owned here, not in ChatInput: the composer is portalled when this pane is
@@ -294,11 +300,14 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
     onBotChange?.(loadedBot);
   }, [loadedBot, onBotChange]);
   const isClaudeEngine = !engine || engine === 'claude';
+  // Claude's SDK plan mode, and Antigravity's own `plan` mode (plan artifact → plan card).
+  const supportsPlanMode = isClaudeEngine || engine === 'agy';
   const isCodexEngine = engine === 'codex';
   const effectiveClaudeModel = claudeModel ?? DEFAULT_CLAUDE_MODEL;
   const effectiveClaudeEffort = resolveClaudeEffortForModel(effectiveClaudeModel, claudeEffort);
   const effectiveCodexModel = codexModel ?? DEFAULT_CODEX_MODEL;
   const effectiveGrokModel = grokModel ?? (loadedEngine === 'grok' ? loadedModel ?? undefined : undefined);
+  const effectiveAgyModel = agyModel ?? (loadedEngine === 'agy' ? loadedModel ?? undefined : undefined);
   const effectiveCodexReasoningEffort = resolveCodexReasoningEffortForModel(effectiveCodexModel, codexReasoningEffort);
   // Engines configured by API key rather than by a local CLI login. They share one UI: a
   // key+model picker and a consumption readout, and one Pi runtime.
@@ -309,10 +318,7 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
   const onApiKeyModelChange = useCallback((model: EngineModelId) => {
     if (apiKeyEngine) onEngineModelChange?.(apiKeyEngine, model);
   }, [apiKeyEngine, onEngineModelChange]);
-  // Pi filters prior model context through its context extension. Claude and Codex
-  // retain their native transcript/rollout stashing for independent tasks.
-  const supportsNoHistory =
-    engine === 'ollama' || apiKeyEngine !== null || isClaudeEngine || isCodexEngine || engine === 'grok';
+  const supportsNoHistory = supportsIndependentTask(engine);
 
   // Write what the store proved back into the host's per-tab record — repair, not just
   // fill-in: session.json may hold no entry (a tab reopened from a session list never had
@@ -367,6 +373,8 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
     grokModel: effectiveGrokModel,
     codexReasoningEffort: effectiveCodexReasoningEffort,
     grokReasoningEffort,
+    agyModel: effectiveAgyModel,
+    agyReasoningEffort,
     onSessionId: setSessionId,
     onFetchTitle: fetchSessionTitle,
     onSendStart: onSenderStart,
@@ -415,7 +423,7 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
     //   /plan off    → disable plan mode (no send)
     //   /plan <task> → enable plan mode AND send <task> (runs in plan mode)
     //   !<command>   → run it in the project, send its output (+ the note lines)
-    const command = parseComposerCommand(content, isClaudeEngine);
+    const command = parseComposerCommand(content, supportsPlanMode);
     switch (command.kind) {
       case 'plan-off':
         setPlanMode(false);
@@ -451,7 +459,7 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
         // Awaited so a caller knows the run has started.
         await handleSend(content, images);
     }
-  }, [handleSend, initialCwd, t, isClaudeEngine, setPlanMode]);
+  }, [handleSend, initialCwd, t, supportsPlanMode, setPlanMode]);
 
   // ── Queue: messages that wait for the live turn to finish (server/sessionQueue.ts) ──
   const isLoadingRef = useRef(isLoading);
@@ -469,7 +477,7 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
       handleSend(text, images, { ...(extra.planMode && { permissionMode: 'plan' as const }), followUps: extra.followUps }),
     [handleSend],
   );
-  const toQueued = useCallback((text: string) => toQueuedForm(parseComposerCommand(text, isClaudeEngine)), [isClaudeEngine]);
+  const toQueued = useCallback((text: string) => toQueuedForm(parseComposerCommand(text, supportsPlanMode)), [supportsPlanMode]);
   const { queue, queueMessages } = useQueuedSend({
     sessionId: loadedSessionId || sessionId || null,
     cwd: initialCwd,
@@ -851,6 +859,18 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
   }, [navigateToMessage, t]);
 
 
+  /* Plan mode: read-only exploration → produces a plan without editing.
+     Plan-only — uncheck (or approve the plan card) to actually implement. */
+  const planModeToggle = supportsPlanMode ? (
+    <OptionToggle
+      testId="planmode-toggle"
+      icon={ClipboardList}
+      label={t('chat.planMode', { defaultValue: 'Plan mode' })}
+      description={t('chat.planModeDesc', { defaultValue: 'read-only · plan first, no edits' })}
+      checked={planMode}
+      onChange={setPlanMode}
+    />
+  ) : null;
   /* Independent task: each message is sent WITHOUT the prior turns. Stays on until unchecked —
      it's a session-level mode, not a one-shot. The transcript keeps recording, so the history
      above is unaffected.
@@ -914,18 +934,7 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
               codexReasoningEffort={effectiveCodexReasoningEffort}
               onCodexReasoningEffortChange={onCodexReasoningEffortChange}
             />
-            {/* Plan mode: read-only exploration → produces a plan without editing.
-                Plan-only — uncheck and resend to actually implement. */}
-            {isClaudeEngine && (
-              <OptionToggle
-                testId="planmode-toggle"
-                icon={ClipboardList}
-                label={t('chat.planMode', { defaultValue: 'Plan mode' })}
-                description={t('chat.planModeDesc', { defaultValue: 'read-only · plan first, no edits' })}
-                checked={planMode}
-                onChange={setPlanMode}
-              />
-            )}
+            {isClaudeEngine && planModeToggle}
             {independentTaskToggle}
           </div>
         )}
@@ -933,6 +942,14 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
         {engine === 'grok' && (
           <div className={ENGINE_OPTIONS_ROW}>
             <GrokModelTraitsPicker model={effectiveGrokModel} onModelChange={onGrokModelChange} reasoningEffort={grokReasoningEffort} onReasoningEffortChange={onGrokReasoningEffortChange} />
+            {independentTaskToggle}
+          </div>
+        )}
+
+        {engine === 'agy' && (
+          <div className={ENGINE_OPTIONS_ROW}>
+            <AgyModelTraitsPicker model={effectiveAgyModel} onModelChange={onAgyModelChange} reasoningEffort={agyReasoningEffort} onReasoningEffortChange={onAgyReasoningEffortChange} />
+            {planModeToggle}
             {independentTaskToggle}
           </div>
         )}

@@ -26,4 +26,13 @@ describe('chat file previews', () => {
   it.each(['https://example.com/a.txt', '//example.com/a.txt', '#heading'])('leaves %s to the browser', (href) => {
     expect(parseLocalFileLink(href, '/project')).toBeNull();
   });
+
+  // file: links go through fileUrlToPath (shared-utils/fileUrl.ts).
+  it('reads file: links on every platform, keeping an encoded # in the name', () => {
+    expect(parseLocalFileLink('file:///project/src/a%231.ts#L4', '/project')).toEqual({ rel: 'src/a#1.ts', abs: null, lineNumber: 4 });
+    expect(parseLocalFileLink('file:///C:/work/proj/src/a%20b.ts', 'C:\\work\\proj')).toEqual({ rel: 'src/a b.ts', abs: null });
+    expect(parseLocalFileLink('file:///C:/other/x.md', 'C:\\work\\proj')).toEqual({ rel: expect.any(String), abs: 'C:\\other\\x.md' });
+    expect(parseLocalFileLink('file://localhost/tmp/x.md', '/project')?.abs).toBe('/tmp/x.md');
+  });
 });
+

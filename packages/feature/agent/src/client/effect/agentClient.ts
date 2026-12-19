@@ -165,6 +165,8 @@ export interface SessionEngineState extends EngineModelMaps {
   codexReasoningEfforts?: Record<string, string>
   grokModels?: Record<string, string>
   grokReasoningEfforts?: Record<string, string>
+  agyModels?: Record<string, string>
+  agyReasoningEfforts?: Record<string, string>
 }
 
 export const loadSessionEngineState = (
@@ -293,6 +295,11 @@ export const loadEngineModels = (
   engine: ApiKeyEngine
 ): Effect.Effect<{ models: EngineModelInfo[] }, AppError> =>
   httpJson<{ models: EngineModelInfo[] }>(`/api/${engine}/models`)
+
+// /api/agy/models — read from the signed-in Antigravity account (`agy models`), which
+// takes a second or two; concurrent pickers share one request.
+export const loadAgyModels = (): Effect.Effect<import('../../shared/agyModels').AgyModelCatalog, AppError> =>
+  shareInFlight("/api/agy/models", httpJson<import('../../shared/agyModels').AgyModelCatalog>("/api/agy/models"))
 
 export const loadPiThinking = (
   engine: import('@cockpit/shared-utils/piEngines').PiEngine,

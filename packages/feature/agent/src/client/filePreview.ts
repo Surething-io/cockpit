@@ -1,5 +1,6 @@
 import { isMarkdownFile, isHtmlFile, isImageFile, isCsvFile, resolveRelativePath } from '@cockpit/feature-explorer';
 import { relativeToRoot } from '@cockpit/shared-utils/pathWithin';
+import { fileUrlToPath, urlSuffix } from '@cockpit/shared-utils/fileUrl';
 
 export interface FilePreviewRequest {
   path: string;
@@ -22,7 +23,7 @@ export function getFilePreviewKind({ path, source }: FilePreviewRequest): 'image
  * of them "outside the project".
  */
 function normalizeAbsPath(p: string): string {
-  const trimmed = p.replace(/\/+$/, '');
+  const trimmed = p.replace(/[/\\]+$/, '');
   return trimmed.startsWith('/private/') ? trimmed.slice('/private'.length) : trimmed;
 }
 
@@ -45,17 +46,21 @@ export function parseLocalFileLink(href: string, cwd?: string): LocalFileLink | 
   if (!href || href.startsWith('#') || href.startsWith('//')) return null;
   if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !href.startsWith('file:')) return null;
 
-  let decoded = href;
-  try { decoded = decodeURIComponent(href); } catch { /* keep raw */ }
-  if (decoded.startsWith('file://')) decoded = decoded.slice('file://'.length);
-
-  const hashIdx = decoded.indexOf('#');
-  const hash = hashIdx >= 0 ? decoded.slice(hashIdx + 1) : '';
-  let pathPart = hashIdx >= 0 ? decoded.slice(0, hashIdx) : decoded;
-
-  const queryIdx = pathPart.indexOf('?');
-  const query = queryIdx >= 0 ? pathPart.slice(queryIdx + 1) : '';
-  pathPart = queryIdx >= 0 ? pathPart.slice(0, queryIdx) : pathPart;
+  // A `file:` URL is converted in one place (fileUrlToPath); other hrefs are decoded whole.
+  let pathPart: string;
+  let hash: string;
+  let query: string;
+  if (/^file:/i.test(href)) {
+    const path = fileUrlToPath(href);
+    if (!path) return null;
+    pathPart = path;
+    ({ hash, query } = urlSuffix(href));
+  } else {
+    let decoded = href;
+    try { decoded = decodeURIComponent(href); } catch { /* keep raw */ }
+    ({ hash, query } = urlSuffix(decoded));
+    pathPart = decoded.replace(/[?#][^]*$/, '');
+  }
 
   let lineNumber: number | undefined;
   const hashLine = hash.match(/^L?(\d+)(?:-L?\d+)?$/i)?.[1];
@@ -73,13 +78,14 @@ export function parseLocalFileLink(href: string, cwd?: string): LocalFileLink | 
   const line = lineNumber && lineNumber > 0 ? { lineNumber } : {};
   const root = cwd ? normalizeAbsPath(cwd) : '';
 
-  if (pathPart.startsWith('/')) {
+  // POSIX, Windows drive (`C:\x`, `C:/x`) or UNC (`\\host\share`) absolute paths.
+  if (pathPart.startsWith('/') || /^[A-Za-z]:[\\/]/.test(pathPart) || pathPart.startsWith('\\\\')) {
     const abs = normalizeAbsPath(pathPart);
     const inside = root ? relativeToRoot(root, abs) : null;
     if (inside === '') return null; // the project dir itself, not a file
     if (inside) {
       // Plainly inside the project — the Explorer tree can show it.
-      return { rel: resolveRelativePath('', inside), abs: null, ...line };
+      return { rel: resolveRelativePath('', inside.replace(/\\/g, '/')), abs: null, ...line };
     }
     // Outside cwd (or no cwd at all): ambiguous, keep BOTH readings.
     return { rel: resolveRelativePath('', abs), abs, ...line };

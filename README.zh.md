@@ -26,7 +26,7 @@
 
 ---
 
-> **OpenCockpit 是开源、自托管的 AI 编程驾驶舱。** GLM、Kimi、火山方舟、阿里云百炼、DeepSeek 的 Coding Plan 粘一个 Key 就能用，不用为每家装 CLI；Claude、Codex、Grok Build 和本地 Ollama 也都支持，每个 tab 一个，并排跑。agent 能操作你的浏览器、数据库和代码调用图，每一处改动都能审；桌面和手机上都能打开。
+> **OpenCockpit 是开源、自托管的 AI 编程驾驶舱。** GLM、Kimi、火山方舟、阿里云百炼、DeepSeek 的 Coding Plan 粘一个 Key 就能用，不用为每家装 CLI；Claude、Codex、Grok Build、Gemini（Antigravity）和本地 Ollama 也都支持，每个 tab 一个，并排跑。agent 能操作你的浏览器、数据库和代码调用图，每一处改动都能审；桌面和手机上都能打开。
 
 https://github.com/user-attachments/assets/18f1a5dc-64f3-4ff6-b9fc-9cd08181fbb8
 
@@ -49,7 +49,7 @@ Claude Code 和 Codex 都已经有了自己的桌面 App，多会话、终端、
 
 **GLM**（智谱 Coding Plan）、**Kimi**（Kimi Code）、**Ark**（火山方舟 Coding Plan）、**Bailian**（阿里云百炼 Token Plan）、**DeepSeek**：粘一个 Key 到 tab 的模型选择器就能用，不用装任何 CLI。由内嵌的 [Pi](https://github.com/earendil-works/pi) 编程 agent 运行：工具、子 agent、上下文压缩，能否看图和思考档位按模型而定；套餐只走专用端点，不会产生按量费用。
 
-另外支持 **Claude**（默认，官方 Agent SDK）、**Codex**、**Grok Build**（复用各自 CLI 的登录态）和本地 **Ollama**（不要 Key）。
+另外支持 **Claude**（默认，官方 Agent SDK）、**Codex**、**Grok Build**、**Antigravity**（Gemini，走 Google 的 `agy` CLI；复用各自 CLI 的登录态）和本地 **Ollama**（不要 Key）。
 
 两个对话可以左右分栏，一键把消息发到另一栏对比答案。→ [引擎](https://opencockpit.dev/zh/docs/agent/engines/)
 

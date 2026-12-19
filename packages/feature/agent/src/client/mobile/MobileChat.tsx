@@ -184,6 +184,7 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
   const codexModel = config.codexModel ?? DEFAULT_CODEX_MODEL;
   const codexReasoningEffort = resolveCodexReasoningEffortForModel(codexModel, config.codexReasoningEffort);
   const grokModel = config.grokModel ?? (loadedEngine === 'grok' ? loadedModel ?? undefined : undefined);
+  const agyModel = config.agyModel ?? (loadedEngine === 'agy' ? loadedModel ?? undefined : undefined);
   // Sessions can have a native model before there is a saved picker entry.
   const ollamaModel = config.ollamaModel ?? (loadedEngine === 'ollama' ? loadedModel ?? undefined : undefined);
   const engineModel = isApiKeyEngine(engine) ? config.engineModels?.[engine] : undefined;
@@ -195,8 +196,9 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
     codexModel,
     codexReasoningEffort,
     grokModel,
+    agyModel,
     ollamaModel,
-  }), [config, claudeModel, claudeEffort, codexModel, codexReasoningEffort, grokModel, ollamaModel]);
+  }), [config, claudeModel, claudeEffort, codexModel, codexReasoningEffort, grokModel, agyModel, ollamaModel]);
 
   // A picker changed something: apply it, and record it for the session once one exists
   // (a new chat's choices are written together when its id arrives, below).
@@ -249,6 +251,8 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
     codexReasoningEffort,
     grokModel,
     grokReasoningEffort: config.grokReasoningEffort,
+    agyModel,
+    agyReasoningEffort: config.agyReasoningEffort,
     onSessionId: setSessionId,
     onFetchTitle: fetchSessionTitle,
     onSendStart: onSenderStart,

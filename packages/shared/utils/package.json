@@ -12,6 +12,7 @@
     "./htmlBashSdk": "./src/htmlBashSdk.ts",
     "./homePath": "./src/homePath.ts",
     "./pathWithin": "./src/pathWithin.ts",
+    "./fileUrl": "./src/fileUrl.ts",
     "./outputProgress": "./src/outputProgress.ts",
     "./encodePath": "./src/encodePath.ts",
     "./dirFiles": "./src/dirFiles.ts",

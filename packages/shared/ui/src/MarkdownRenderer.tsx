@@ -1,6 +1,7 @@
 'use client';
 
 import ReactMarkdown from 'react-markdown';
+import { markdownUrlTransform as urlTransform } from './markdownUrlTransform';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import { remarkAlert } from 'remark-github-blockquote-alert';
@@ -460,7 +461,8 @@ function createMarkdownComponents(
           className="text-brand hover:underline"
           {...rest}
           onClick={(e) => {
-            if (!href) return;
+            // A dropped (unsafe) URL leaves an empty href, which would reload the page.
+            if (!href) { e.preventDefault(); return; }
             // Same-document anchor → smooth-scroll within this renderer.
             if (href.startsWith('#')) {
               if (scrollToHeadingAnchor(wrapperRef.current, href.slice(1))) {
@@ -582,6 +584,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ content, isUser
           remarkPlugins={remarkPlugins}
           rehypePlugins={rehypePluginsBase}
           components={components}
+          urlTransform={urlTransform}
         >
           {enableMath
             ? normalizeMathDelimiters(escapeUnknownHtmlTags(escapeTablePipes(completedLines)))
@@ -601,6 +604,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ content, isUser
         remarkPlugins={remarkPlugins}
         rehypePlugins={mergedRehypePlugins}
         components={components}
+        urlTransform={urlTransform}
       >
         {processedContent}
       </ReactMarkdown>

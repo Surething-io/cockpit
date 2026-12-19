@@ -26,7 +26,7 @@
 
 ---
 
-> **OpenCockpit is an open-source, self-hosted AI coding Cockpit.** Run any model — Claude, Codex, Grok Build, DeepSeek, GLM, Kimi, Ark, Bailian or local Ollama — one per tab, side by side. Let the agent drive your browser, databases and code graph, review every change it makes, and open it all from your desktop or your phone.
+> **OpenCockpit is an open-source, self-hosted AI coding Cockpit.** Run any model — Claude, Codex, Grok Build, Gemini (Antigravity), DeepSeek, GLM, Kimi, Ark, Bailian or local Ollama — one per tab, side by side. Let the agent drive your browser, databases and code graph, review every change it makes, and open it all from your desktop or your phone.
 
 https://github.com/user-attachments/assets/18f1a5dc-64f3-4ff6-b9fc-9cd08181fbb8
 
@@ -47,7 +47,7 @@ Claude Code and Codex now ship desktop apps with parallel sessions, terminals an
 
 ### 1. Any model, natively
 
-**Claude** (default, official Agent SDK), **Codex**, **Grok Build**, **DeepSeek**, **GLM**, **Kimi**, **Ark** (Volcengine Coding Plan), **Bailian** (Alibaba Cloud Token Plan) and local **Ollama**. Claude, Codex and Grok reuse their CLI's login. The rest need no CLI at all: paste an API key or a coding-plan key into the tab's model picker (nothing for Ollama), and the embedded [Pi](https://github.com/earendil-works/pi) coding agent runs them with tools, subagents, compaction, and image support and thinking levels per model.
+**Claude** (default, official Agent SDK), **Codex**, **Grok Build**, **Antigravity** (Gemini, via Google's `agy` CLI), **DeepSeek**, **GLM**, **Kimi**, **Ark** (Volcengine Coding Plan), **Bailian** (Alibaba Cloud Token Plan) and local **Ollama**. Claude, Codex, Grok and Antigravity reuse their CLI's login. The rest need no CLI at all: paste an API key or a coding-plan key into the tab's model picker (nothing for Ollama), and the embedded [Pi](https://github.com/earendil-works/pi) coding agent runs them with tools, subagents, compaction, and image support and thinking levels per model.
 
 Open two chats side by side and send a message to the other pane to compare answers. → [Engines](https://opencockpit.dev/en/docs/agent/engines/)
 

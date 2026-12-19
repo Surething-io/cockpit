@@ -40,6 +40,8 @@ afterAll(() => {
   delete process.env.COCKPIT_HOME;
 });
 
+import { supportsIndependentTask } from '../shared/independentTask';
+
 const task = (sessionId: string) =>
   ({ cwd: CWD, sessionId }) as unknown as import('./scheduledTasks').ScheduledTask;
 
@@ -60,6 +62,18 @@ describe('readSessionNoHistory (scheduled fire honors "independent task")', () =
 
   it('reads it for codex, which honors it by stashing the rollout', async () => {
     expect(await readSessionNoHistory(task(SID), 'codex')).toBe(true);
+  });
+
+  // Contract: a scheduled fire honors the toggle for exactly the engines the composer offers
+  // it for (shared/independentTask.ts) — every ChatEngine, so none can show it and drop it.
+  it('reads it for every engine the composer offers the toggle on', async () => {
+    const engines: Record<import('../client/types').ChatEngine, true> = {
+      claude: true, codex: true, grok: true, agy: true, ollama: true, kimi: true, deepseek: true, glm: true, ark: true, bailian: true,
+    };
+    for (const engine of Object.keys(engines)) {
+      expect(supportsIndependentTask(engine), engine).toBe(true);
+      expect(await readSessionNoHistory(task(SID), engine), engine).toBe(true);
+    }
   });
 
   it('stays false for an engine on neither path, mirroring the client gate', async () => {

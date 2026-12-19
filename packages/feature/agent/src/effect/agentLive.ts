@@ -44,6 +44,8 @@ const dispatchChat = (
   switch (req.provider) {
     case "grok":
       return Effect.fail(new AgentError({ provider: "grok", kind: "unsupported-engine", cause: "Use the Grok ACP chat engine" }))
+    case "agy":
+      return Effect.fail(new AgentError({ provider: "agy", kind: "unsupported-engine", cause: "Use the Antigravity ACP chat engine" }))
     case "ollama":
       return ollamaChat(req)
     case "claude":
@@ -71,6 +73,8 @@ const dispatchStream = (
   switch (req.provider) {
     case "grok":
       return Stream.fail(new AgentError({ provider: "grok", kind: "unsupported-engine", cause: "Use the Grok ACP chat engine" }))
+    case "agy":
+      return Stream.fail(new AgentError({ provider: "agy", kind: "unsupported-engine", cause: "Use the Antigravity ACP chat engine" }))
     case "ollama":
       return ollamaStream(req)
     case "claude":

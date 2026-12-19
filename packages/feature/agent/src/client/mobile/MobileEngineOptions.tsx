@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import { AgentModelTraitsPicker } from '../AgentModelTraitsPicker';
 import { GrokModelTraitsPicker } from '../GrokModelTraitsPicker';
+import { AgyModelTraitsPicker } from '../AgyModelTraitsPicker';
 import { OllamaModelPicker } from '../OllamaModelPicker';
 import { EngineConfigPicker } from '../EngineConfigPicker';
 import { PiThinkingPicker } from '../PiThinkingPicker';
@@ -65,6 +66,15 @@ export function MobileEngineOptions({ engine, config, onChange, onHasKeyChange, 
         onModelChange={(grokModel) => onChange({ grokModel })}
         reasoningEffort={config.grokReasoningEffort}
         onReasoningEffortChange={(grokReasoningEffort) => onChange({ grokReasoningEffort })}
+      />
+    );
+  } else if (engine === 'agy') {
+    body = (
+      <AgyModelTraitsPicker
+        model={config.agyModel}
+        onModelChange={(agyModel) => onChange({ agyModel })}
+        reasoningEffort={config.agyReasoningEffort}
+        onReasoningEffortChange={(agyReasoningEffort) => onChange({ agyReasoningEffort })}
       />
     );
   } else if (engine === 'ollama') {

@@ -17,9 +17,9 @@ export type ComposerCommand =
   | { kind: 'bash'; command: string; note: string }
   | { kind: 'text'; text: string };
 
-export function parseComposerCommand(content: string, isClaudeEngine: boolean): ComposerCommand {
-  // `/plan` lives on the claude engine's plan toggle; elsewhere it is plain text.
-  if (isClaudeEngine) {
+export function parseComposerCommand(content: string, supportsPlanMode: boolean): ComposerCommand {
+  // `/plan` lives on the plan toggle of engines that have one; elsewhere it is plain text.
+  if (supportsPlanMode) {
     const plan = /^\/plan(?:\s+([\s\S]*))?$/.exec(content.trim());
     if (plan) {
       const rest = (plan[1] ?? '').trim();

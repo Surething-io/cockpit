@@ -7,6 +7,7 @@ import { glmSpec } from './glm';
 import { arkSpec } from './ark';
 import { bailianSpec } from './bailian';
 import { grokSpec } from './grok';
+import { agySpec } from './agy';
 import { codexSpec } from './codex';
 
 // engine name → spec. Used by the scheduled-task manager to dispatch any
@@ -21,6 +22,7 @@ const SPECS: Record<string, EngineSpec> = {
   bailian: bailianSpec,
   codex: codexSpec,
   grok: grokSpec,
+  agy: agySpec,
 };
 
 export function getEngineSpec(engine: string | undefined): EngineSpec | undefined {

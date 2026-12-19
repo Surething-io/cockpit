@@ -1,4 +1,5 @@
 import { listGrokProjects } from '../../../effect/grokSessionLive';
+import { listAgyProjects } from '../../../effect/agySessionLive';
 import { listPiSessions } from '../../../effect/piSessionLive';
 import { readdir } from 'fs/promises';
 import * as path from 'path';
@@ -169,7 +170,7 @@ const buildProjectsList: Effect.Effect<ProjectInfo[], FSError, TranscriptIndex> 
     else projectMap.set(key, { fullPath: session.cwd, sessionCount: 1 });
   }
 
-  for (const project of yield* listGrokProjects) {
+  for (const project of [...(yield* listGrokProjects), ...(yield* listAgyProjects)]) {
     const existing = projectMap.get(project.encodedPath);
     if (existing) existing.sessionCount += project.count;
     else projectMap.set(project.encodedPath, { fullPath: project.cwd, sessionCount: project.count });

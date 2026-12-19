@@ -18,6 +18,8 @@ export function buildResumeCommand(engine: ChatEngine | undefined, sessionId: st
       return `codex resume ${sessionId}`;
     case 'grok':
       return `grok --resume ${sessionId}`;
+    case 'agy':
+      return `agy --conversation ${sessionId}`;
     // `undefined` = a tab reopened from the session list, before Chat backfills the
     // engine from history. Every other consumer reads that as claude; so does this.
     case 'claude':

@@ -1,22 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { RunEvent } from '../types';
 import { object, type AcpObject } from './client';
-
-function contentText(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (Array.isArray(value)) return value.map(contentText).filter(Boolean).join('\n');
-  const block = object(value);
-  if (typeof block.output_for_prompt === 'string') return block.output_for_prompt;
-  if (typeof block.output === 'string') return block.output;
-  if (typeof block.text === 'string') return block.text;
-  if (block.content) return contentText(block.content);
-  if (block.type === 'diff') return `${block.path ?? ''}\n${block.newText ?? ''}`;
-  return '';
-}
-
-const TOOL_NAMES: Record<string, string> = {
-  read: 'Read', edit: 'Edit', execute: 'Bash', search: 'Grep', fetch: 'WebFetch', think: 'Think',
-};
+import { ACP_TOOL_NAMES as TOOL_NAMES, acpContentText as contentText, acpTranscriptEvent } from '../acp/events';
 
 /** Keeps ACP partial tool updates associated with their original call. */
 export class GrokEventAdapter {
@@ -123,17 +108,8 @@ export class GrokEventAdapter {
   }
 }
 
-/** Display transcript uses the existing Claude-shaped reader; native context stays in Grok. */
-export function grokTranscriptEvent(event: RunEvent): AcpObject | null {
-  if (event.type === 'stream_event') {
-    const delta = object(object(event.event).delta);
-    const block = delta.type === 'text_delta' ? { type: 'text', text: delta.text }
-      : delta.type === 'thinking_delta' ? { type: 'thinking', thinking: delta.thinking } : null;
-    return block ? { type: 'assistant', message: { role: 'assistant', content: [block] } } : null;
-  }
-  if (event.type === 'assistant' || event.type === 'user') return event;
-  return null;
-}
+/** Kept for existing call sites; the conversion is engine-neutral. */
+export const grokTranscriptEvent = acpTranscriptEvent;
 
 export function grokCompletion(params: AcpObject, promptId: string, nativeV2 = false): AcpObject | null {
   const update = object(params.update);

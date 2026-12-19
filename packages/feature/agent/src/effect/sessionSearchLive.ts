@@ -36,6 +36,7 @@ import {
 import {
   CLAUDE_PROJECTS_DIR,
   GROK_SESSIONS_DIR,
+  AGY_SESSIONS_DIR,
   GLOBAL_STATE_FILE,
   isPiSessionPath, PI_SESSIONS_DIR,
 } from "@cockpit/shared-utils"
@@ -248,6 +249,7 @@ export const listCorpusSources: Effect.Effect<CorpusSource[], FSError> = Effect.
 
   yield* fromShardedStore("claude", CLAUDE_PROJECTS_DIR)
   yield* fromShardedStore("grok", GROK_SESSIONS_DIR)
+  yield* fromShardedStore("agy", AGY_SESSIONS_DIR)
   yield* fromShardedStore("pi", PI_SESSIONS_DIR)
   // Sub-agent rollouts are out of scope (see header), as in every session list.
   const codex = (yield* codexSessionEntries).filter((entry) => !isCodexSubagent(entry))
@@ -295,7 +297,7 @@ const resolveCwd = (
 ): Effect.Effect<string | null, never> =>
   Effect.gen(function* () {
     if (source.cwd) return source.cwd
-    if (source.engine === "claude" || source.engine === "pi" || source.engine === "grok") {
+    if (source.engine === "claude" || source.engine === "pi" || source.engine === "grok" || source.engine === "agy") {
       const fromFile = yield* firstCwdInTranscript(source.sourcePath, source.engine)
       if (fromFile) {
         if (source.encodedDir) lookup.set(source.encodedDir, fromFile)

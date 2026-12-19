@@ -62,10 +62,11 @@ const providerEnvFor = (
         apiKey: apiKeyOverride,
       }
     case "grok":
+    case "agy":
     case "ollama":
     case "ark":
     case "bailian":
-      // Ollama uses its own adapter, and Grok, Ark and Bailian are refused before the SDK
+      // Ollama uses its own adapter, and Grok, Antigravity, Ark and Bailian are refused before the SDK
       // path (agentLive); this function is not reached for them.
       return {}
   }

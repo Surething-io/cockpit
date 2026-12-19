@@ -38,6 +38,10 @@ interface ChatPanelProps {
   grokReasoningEffort?: string;
   onCodexReasoningEffortChange?: (tabId: string, effort: CodexReasoningEffort) => void;
   onGrokReasoningEffortChange?: (tabId: string, effort: string) => void;
+  agyModel?: string;
+  onAgyModelChange?: (tabId: string, model: string) => void;
+  agyReasoningEffort?: string;
+  onAgyReasoningEffortChange?: (tabId: string, effort: string) => void;
   planMode?: boolean;
   onPlanModeChange?: (tabId: string, planMode: boolean) => void;
   noHistory?: boolean;
@@ -64,7 +68,7 @@ interface ChatPanelProps {
   onOpenFileLink?: (target: { path: string; lineNumber?: number }) => void;
 }
 
-export function ChatPanel({ tabId, cwd, sessionId, engine, onEngineChange, ollamaModel, onOllamaModelChange, engineModels, onEngineModelChange, claudeModel, onClaudeModelChange, claudeEffort, onClaudeEffortChange, claudeFastMode, onClaudeFastModeChange, claudeThinking, onClaudeThinkingChange, codexModel, onCodexModelChange, codexReasoningEffort, onCodexReasoningEffortChange, grokModel, onGrokModelChange, grokReasoningEffort, onGrokReasoningEffortChange, planMode, onPlanModeChange, noHistory, onNoHistoryChange, isActive, isVisible, isFocused, peerTabId, peerSide, refreshSignal, onDraftChange, onStateChange, onShowGitStatus, onOpenNote, onOpenSession, onContentSearch, onShowFileDiff, onOpenFileLink }: ChatPanelProps) {
+export function ChatPanel({ tabId, cwd, sessionId, engine, onEngineChange, ollamaModel, onOllamaModelChange, engineModels, onEngineModelChange, claudeModel, onClaudeModelChange, claudeEffort, onClaudeEffortChange, claudeFastMode, onClaudeFastModeChange, claudeThinking, onClaudeThinkingChange, codexModel, onCodexModelChange, codexReasoningEffort, onCodexReasoningEffortChange, grokModel, onGrokModelChange, grokReasoningEffort, onGrokReasoningEffortChange, agyModel, onAgyModelChange, agyReasoningEffort, onAgyReasoningEffortChange, planMode, onPlanModeChange, noHistory, onNoHistoryChange, isActive, isVisible, isFocused, peerTabId, peerSide, refreshSignal, onDraftChange, onStateChange, onShowGitStatus, onOpenNote, onOpenSession, onContentSearch, onShowFileDiff, onOpenFileLink }: ChatPanelProps) {
   const handleLoadingChange = useCallback((isLoading: boolean) => {
     onStateChange(tabId, { isLoading });
   }, [tabId, onStateChange]);
@@ -130,6 +134,12 @@ export function ChatPanel({ tabId, cwd, sessionId, engine, onEngineChange, ollam
   const handleGrokReasoningEffortChange = useCallback((effort: string) => {
     onGrokReasoningEffortChange?.(tabId, effort);
   }, [tabId, onGrokReasoningEffortChange]);
+  const handleAgyModelChange = useCallback((model: string) => {
+    onAgyModelChange?.(tabId, model);
+  }, [tabId, onAgyModelChange]);
+  const handleAgyReasoningEffortChange = useCallback((effort: string) => {
+    onAgyReasoningEffortChange?.(tabId, effort);
+  }, [tabId, onAgyReasoningEffortChange]);
 
 
   const handlePlanModeChange = useCallback((p: boolean) => {
@@ -167,6 +177,10 @@ export function ChatPanel({ tabId, cwd, sessionId, engine, onEngineChange, ollam
       grokReasoningEffort={grokReasoningEffort}
       onCodexReasoningEffortChange={handleCodexReasoningEffortChange}
       onGrokReasoningEffortChange={handleGrokReasoningEffortChange}
+      agyModel={agyModel}
+      onAgyModelChange={handleAgyModelChange}
+      agyReasoningEffort={agyReasoningEffort}
+      onAgyReasoningEffortChange={handleAgyReasoningEffortChange}
       planMode={planMode}
       onPlanModeChange={handlePlanModeChange}
       noHistory={noHistory}

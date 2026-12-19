@@ -40,6 +40,8 @@ export interface LoadedProjectState extends EngineModelMaps {
   grokModels?: Record<string, string>
   codexReasoningEfforts?: Record<string, string>
   grokReasoningEfforts?: Record<string, string>
+  agyModels?: Record<string, string>
+  agyReasoningEfforts?: Record<string, string>
   planModes?: Record<string, boolean>
   noHistories?: Record<string, boolean>
 }
@@ -80,6 +82,8 @@ export interface ProjectStateSave extends EngineModelMaps {
   grokModels?: Record<string, string>
   codexReasoningEfforts?: Record<string, string>
   grokReasoningEfforts?: Record<string, string>
+  agyModels?: Record<string, string>
+  agyReasoningEfforts?: Record<string, string>
   planModes?: Record<string, boolean>
   noHistories?: Record<string, boolean>
   /** sessions explicitly closed in THIS tab — the server removes them from the shared

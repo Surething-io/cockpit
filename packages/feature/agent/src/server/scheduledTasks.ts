@@ -1,4 +1,6 @@
 import { grokSessionPath } from '../effect/grokSessionLive';
+import { agySessionPath } from '../effect/agySessionLive';
+import { supportsIndependentTask } from '../shared/independentTask';
 import { findPiSession } from "../effect/piSessionLive";
 import { existsSync } from 'fs';
 import {
@@ -296,17 +298,14 @@ interface ProjectSessionState {
  * fire instead of being frozen at task creation — and a task whose session has it on stops
  * replaying a transcript the user explicitly asked not to send.
  *
- * Gated on the engines that actually honor it, mirroring the client's `canDropHistory`:
- * the built-in agent loop reads params.noHistory directly (ollama, deepseek, kimi, glm),
- * claude honors it in the SDK loop by stashing the transcript for the turn, and codex
- * stashes its rollout. Every engine cockpit ships is on one of those two paths, so this
- * gate is currently total — it stays as the explicit contract for the next engine added.
+ * Only for engines that honor it (shared/independentTask.ts, the same list the composer
+ * offers the toggle from).
  */
 export async function readSessionNoHistory(
   task: ScheduledTask,
   engine: string,
 ): Promise<boolean> {
-  if (!isPiEngine(engine) && engine !== 'claude' && engine !== 'codex') return false;
+  if (!supportsIndependentTask(engine)) return false;
   const state = await readJsonFile<ProjectSessionState>(getSessionFilePath(task.cwd), {});
   return state.noHistories?.[task.sessionId] === true;
 }
@@ -319,6 +318,7 @@ export async function readSessionNoHistory(
 async function sessionPathFor(engine: string, task: ScheduledTask): Promise<string | null> {
   if (isPiEngine(engine)) return (await Effect.runPromise(findPiSession(task.cwd, task.sessionId)))?.path ?? null;
   if (engine === 'grok') return grokSessionPath(task.cwd, task.sessionId);
+  if (engine === 'agy') return agySessionPath(task.cwd, task.sessionId);
   if (engine === 'codex') return (await findCodexSession(task.sessionId))?.path ?? null;
   return getClaudeSessionPath(task.cwd, task.sessionId);
 }
@@ -334,7 +334,7 @@ export const sendChatMessageEff = (task: ScheduledTask): Effect.Effect<boolean, 
   Effect.gen(function* () {
     const engine = task.engine ?? 'claude';
 
-    if (!['claude', 'ollama', 'codex', 'kimi', 'deepseek', 'glm', 'ark', 'bailian', 'grok'].includes(engine)) {
+    if (!['claude', 'ollama', 'codex', 'kimi', 'deepseek', 'glm', 'ark', 'bailian', 'grok', 'agy'].includes(engine)) {
       return yield* Effect.fail(
         new AgentError({
           provider: 'claude',

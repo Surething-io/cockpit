@@ -1,4 +1,5 @@
 import { editGrokTurn } from '../../../effect/grokNativeSessionLive';
+import { editAgyTurn } from '../../../effect/agyNativeSessionLive';
 import { isPiSessionPath } from '@cockpit/shared-utils';
 import { deletePiTurn } from '../../../effect/piSessionEditLive';
 import { readFile } from 'fs/promises';
@@ -47,8 +48,8 @@ export const DELETE = dynamicHandler<
       return yield* Effect.fail(new ValidationError({ field: 'sessionId', reason: 'session is running' }));
     }
 
-    const result = yield* (store.engine === 'grok'
-      ? editGrokTurn(body.cwd, sessionId, body.messageUuid, 'delete').pipe(Effect.map((result) => result ?? { targetMissed: true, deletedLineCount: 0 }))
+    const result = yield* (store.engine === 'grok' || store.engine === 'agy'
+      ? (store.engine === 'agy' ? editAgyTurn : editGrokTurn)(body.cwd, sessionId, body.messageUuid, 'delete').pipe(Effect.map((result) => result ?? { targetMissed: true, deletedLineCount: 0 }))
       : isPiSessionPath(store.sessionPath)
       ? deletePiTurn(store.sessionPath, body.messageUuid).pipe(Effect.mapError((cause) => cause instanceof ValidationError ? cause : new FSError({ path: store.sessionPath, op: 'write', cause })))
       : Effect.tryPromise({

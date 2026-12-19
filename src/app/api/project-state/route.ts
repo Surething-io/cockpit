@@ -35,6 +35,8 @@ interface ProjectState extends EngineModelMaps {
   grokModels?: Record<string, string>
   codexReasoningEfforts?: Record<string, string>
   grokReasoningEfforts?: Record<string, string>
+  agyModels?: Record<string, string>
+  agyReasoningEfforts?: Record<string, string>
   planModes?: Record<string, boolean>
   noHistories?: Record<string, boolean>
 }
@@ -140,6 +142,8 @@ export const POST = handler((req) =>
           const grokModels = carryOver(existing.grokModels, body.grokModels)
           const codexReasoningEfforts = carryOver(existing.codexReasoningEfforts, body.codexReasoningEfforts)
           const grokReasoningEfforts = carryOver(existing.grokReasoningEfforts, body.grokReasoningEfforts)
+          const agyModels = carryOver(existing.agyModels, body.agyModels)
+          const agyReasoningEfforts = carryOver(existing.agyReasoningEfforts, body.agyReasoningEfforts)
           const planModes = carryOver(existing.planModes, body.planModes, (v) => !v)
           const noHistories = carryOver(existing.noHistories, body.noHistories, (v) => !v)
           // `null` is intentional state, not an omitted value: it records that the
@@ -189,6 +193,8 @@ export const POST = handler((req) =>
             ...(Object.keys(grokModels).length ? { grokModels } : {}),
             ...(Object.keys(codexReasoningEfforts).length ? { codexReasoningEfforts } : {}),
             ...(Object.keys(grokReasoningEfforts).length ? { grokReasoningEfforts } : {}),
+            ...(Object.keys(agyModels).length ? { agyModels } : {}),
+            ...(Object.keys(agyReasoningEfforts).length ? { agyReasoningEfforts } : {}),
             ...(Object.keys(planModes).length ? { planModes } : {}),
             ...(Object.keys(noHistories).length ? { noHistories } : {}),
           }

@@ -16,7 +16,7 @@ export interface TitleFile {
   legacyFavorites?: Array<{ cwd: string; sessionId: string; customTitle?: string }>;
 }
 
-export const titleStore = (engine?: string) => engine === 'codex' || engine === 'grok' || engine === 'claude'
+export const titleStore = (engine?: string) => engine === 'codex' || engine === 'grok' || engine === 'agy' || engine === 'claude'
   ? engine : 'pi';
 const idOf = (id: string, store: string) => store === 'codex' ? normalizeCodexSessionId(id) : id;
 const keyOf = (cwd: string, id: string, store: string) => JSON.stringify([cwd, store, idOf(id, store)]);
@@ -70,7 +70,7 @@ export function titleFromProject(data: TitleFile, sessionId: string, defaultTitl
 
 /** Bootstrap reads only metadata; ambiguous store identities wait for the live refresh. */
 export function cachedSessionTitle(data: TitleFile, cwd: string, sessionId: string): SessionTitleInfo | undefined {
-  const stores = ['claude', 'codex', 'grok', 'pi'].filter((store) => data.records[keyOf(cwd, sessionId, store)]);
+  const stores = ['claude', 'codex', 'grok', 'agy', 'pi'].filter((store) => data.records[keyOf(cwd, sessionId, store)]);
   if (stores.length !== 1) return undefined;
   const info = titleFromProject(data, sessionId, 'Untitled Session', stores[0], cwd);
   return info.customTitle !== null || info.defaultTitle !== 'Untitled Session' ? info : undefined;

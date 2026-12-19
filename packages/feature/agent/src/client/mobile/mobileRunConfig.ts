@@ -27,6 +27,8 @@ export interface MobileRunConfig {
   codexReasoningEffort?: CodexReasoningEffort;
   grokModel?: string;
   grokReasoningEffort?: string;
+  agyModel?: string;
+  agyReasoningEffort?: string;
 }
 
 /** Field → session.json map name. One table, so read and write cannot drift apart. */
@@ -41,6 +43,8 @@ const MAP_KEYS = {
   codexReasoningEffort: 'codexReasoningEfforts',
   grokModel: 'grokModels',
   grokReasoningEffort: 'grokReasoningEfforts',
+  agyModel: 'agyModels',
+  agyReasoningEffort: 'agyReasoningEfforts',
 } as const satisfies Record<Exclude<keyof MobileRunConfig, 'engineModels'>, keyof SessionEngineState>;
 
 type Field = keyof typeof MAP_KEYS;

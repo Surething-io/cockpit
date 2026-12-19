@@ -51,6 +51,8 @@ export interface TabInfo {
   grokModel?: string;
   codexReasoningEffort?: CodexReasoningEffort;
   grokReasoningEffort?: string;
+  agyModel?: string;
+  agyReasoningEffort?: string;
   planMode?: boolean;
   /** ollama only: send every user message with no prior history (independent task) */
   noHistory?: boolean;
@@ -361,6 +363,8 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
         const savedGrokModels: Record<string, string> = data.grokModels || {};
         const savedCodexReasoningEfforts: Record<string, string> = data.codexReasoningEfforts || {};
         const savedGrokReasoningEfforts: Record<string, string> = data.grokReasoningEfforts || {};
+        const savedAgyModels: Record<string, string> = data.agyModels || {};
+        const savedAgyReasoningEfforts: Record<string, string> = data.agyReasoningEfforts || {};
         const savedPlanModes: Record<string, boolean> = data.planModes || {};
         const savedNoHistories: Record<string, boolean> = data.noHistories || {};
 
@@ -409,6 +413,8 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
               grokModel: (savedGrokModels[sessionId] as string) || prev?.grokModel || undefined,
               codexReasoningEffort: (savedCodexReasoningEfforts[sessionId] as CodexReasoningEffort) || prev?.codexReasoningEffort || undefined,
               grokReasoningEffort: (savedGrokReasoningEfforts[sessionId] as string) || prev?.grokReasoningEffort || undefined,
+              agyModel: (savedAgyModels[sessionId] as string) || prev?.agyModel || undefined,
+              agyReasoningEffort: (savedAgyReasoningEfforts[sessionId] as string) || prev?.agyReasoningEffort || undefined,
               planMode: savedPlanModes[sessionId] ?? prev?.planMode,
               noHistory: savedNoHistories[sessionId] ?? prev?.noHistory,
             };
@@ -533,6 +539,8 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
     const grokModels: Record<string, string> = {};
     const codexReasoningEfforts: Record<string, string> = {};
     const grokReasoningEfforts: Record<string, string> = {};
+    const agyModels: Record<string, string> = {};
+    const agyReasoningEfforts: Record<string, string> = {};
     const planModes: Record<string, boolean> = {};
     const noHistories: Record<string, boolean> = {};
     for (const tab of tabs) {
@@ -560,6 +568,12 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       }
       if (tab.sessionId && tab.grokReasoningEffort !== undefined) {
         grokReasoningEfforts[tab.sessionId] = tab.grokReasoningEffort;
+      }
+      if (tab.sessionId && tab.agyModel) {
+        agyModels[tab.sessionId] = tab.agyModel;
+      }
+      if (tab.sessionId && tab.agyReasoningEffort !== undefined) {
+        agyReasoningEfforts[tab.sessionId] = tab.agyReasoningEffort;
       }
       // Persist the DECIDED value for sessions THIS tab has open, so switching back to the
       // default actually overrides a previously-saved non-default. The server merge is a
@@ -614,6 +628,8 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       grokModels,
       codexReasoningEfforts,
       grokReasoningEfforts,
+      agyModels,
+      agyReasoningEfforts,
       planModes,
       noHistories,
       ...(closedSessionIds.length ? { closedSessionIds } : {}),
@@ -681,6 +697,8 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       const grokModels = (data.grokModels || {}) as Record<string, string>;
       const codexReasoningEfforts = (data.codexReasoningEfforts || {}) as Record<string, string>;
       const grokReasoningEfforts = (data.grokReasoningEfforts || {}) as Record<string, string>;
+      const agyModels = (data.agyModels || {}) as Record<string, string>;
+      const agyReasoningEfforts = (data.agyReasoningEfforts || {}) as Record<string, string>;
       const planModes = (data.planModes || {}) as Record<string, boolean>;
       const noHistories = (data.noHistories || {}) as Record<string, boolean>;
 
@@ -711,6 +729,8 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
         grokModel: (grokModels[sid] as string) || undefined,
         codexReasoningEffort: (codexReasoningEfforts[sid] as CodexReasoningEffort) || undefined,
         grokReasoningEffort: (grokReasoningEfforts[sid] as string) || undefined,
+        agyModel: (agyModels[sid] as string) || undefined,
+        agyReasoningEffort: (agyReasoningEfforts[sid] as string) || undefined,
         planMode: planModes[sid] || undefined,
         noHistory: noHistories[sid] || undefined,
       }));
@@ -793,12 +813,14 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       grokModel?: string;
       codexReasoningEffort?: CodexReasoningEffort;
       grokReasoningEffort?: string;
+      agyModel?: string;
+      agyReasoningEffort?: string;
       planMode?: boolean;
       noHistory?: boolean;
       appendToEnd?: boolean;
     }
   ) => {
-    const { engine, ollamaModel, engineModels, claudeModel, claudeEffort, claudeFastMode, claudeThinking, codexModel, codexReasoningEffort, grokModel, grokReasoningEffort, planMode, noHistory, appendToEnd = false } = opts ?? {};
+    const { engine, ollamaModel, engineModels, claudeModel, claudeEffort, claudeFastMode, claudeThinking, codexModel, codexReasoningEffort, grokModel, grokReasoningEffort, agyModel, agyReasoningEffort, planMode, noHistory, appendToEnd = false } = opts ?? {};
     const newTab: TabInfo = {
       id: `tab-${Date.now()}`,
       cwd,
@@ -815,6 +837,8 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       grokModel,
       codexReasoningEffort,
       grokReasoningEffort,
+      agyModel,
+      agyReasoningEffort,
       planMode,
       noHistory,
     };
@@ -919,6 +943,8 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
         grokModel: data?.grokModels?.[sid] as string | undefined,
         codexReasoningEffort: data?.codexReasoningEfforts?.[sid] as CodexReasoningEffort | undefined,
         grokReasoningEffort: data?.grokReasoningEfforts?.[sid] as string | undefined,
+        agyModel: data?.agyModels?.[sid] as string | undefined,
+        agyReasoningEffort: data?.agyReasoningEfforts?.[sid] as string | undefined,
         planMode: data?.planModes?.[sid],
         noHistory: data?.noHistories?.[sid],
         appendToEnd: true,
@@ -938,6 +964,10 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
 
   const handleNewGrokTab = useCallback(() => {
     addTab(initialCwd, undefined, 'New Grok Chat', { engine: 'grok', appendToEnd: true });
+  }, [initialCwd, addTab]);
+
+  const handleNewAgyTab = useCallback(() => {
+    addTab(initialCwd, undefined, 'New Antigravity Chat', { engine: 'agy', appendToEnd: true });
   }, [initialCwd, addTab]);
 
   // Create a new tab on an API-key engine (appended to end). Seeded with the engine's
@@ -1070,6 +1100,21 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       )
     );
   }, []);
+  const updateTabAgyModel = useCallback((tabId: string, agyModel: string) => {
+    setTabs((prev) =>
+      prev.map((tab) =>
+        tab.id === tabId ? { ...tab, agyModel } : tab
+      )
+    );
+  }, []);
+
+  const updateTabAgyReasoningEffort = useCallback((tabId: string, agyReasoningEffort: string) => {
+    setTabs((prev) =>
+      prev.map((tab) =>
+        tab.id === tabId ? { ...tab, agyReasoningEffort } : tab
+      )
+    );
+  }, []);
 
   // Update plan mode (read-only planning) for a tab
   const updateTabPlanMode = useCallback((tabId: string, planMode: boolean) => {
@@ -1106,6 +1151,8 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       grokModel: source?.grokModel,
       codexReasoningEffort: source?.codexReasoningEffort,
       grokReasoningEffort: source?.grokReasoningEffort,
+      agyModel: source?.agyModel,
+      agyReasoningEffort: source?.agyReasoningEffort,
     });
   }, [initialCwd, addTab]);
 
@@ -1230,6 +1277,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
     handleNewCodexTab,
     handleNewEngineTab,
     handleNewGrokTab,
+    handleNewAgyTab,
     handleNewOllamaTab,
     handleOpenSession,
     updateTabState,
@@ -1244,6 +1292,8 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
     updateTabGrokModel,
     updateTabCodexReasoningEffort,
     updateTabGrokReasoningEffort,
+    updateTabAgyModel,
+    updateTabAgyReasoningEffort,
     updateTabPlanMode,
     updateTabNoHistory,
 

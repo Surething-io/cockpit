@@ -8,6 +8,7 @@ import { Effect } from 'effect';
 import { isPiSessionPath } from '@cockpit/shared-utils';
 import { listPiChildren } from '../../effect/piSubagentSessionLive';
 import { readGrokSubagentTranscript } from '../../effect/grokSubagentTranscript';
+import { readAgySubagentTranscript } from '../../effect/agySubagentTranscript';
 import { resolveSessionPath } from './session/sessionStore';
 import { findCodexSession } from '../../effect/transcriptIndexLive';
 import { handler, ok, parseJsonRaw } from '@cockpit/effect-runtime/server';
@@ -324,8 +325,8 @@ export const POST = handler((req) =>
           new ValidationError({ field: 'toolUseId', reason: 'invalid' })
         );
       }
-      if (engine === 'grok') {
-        const transcript = yield* readGrokSubagentTranscript(cwd, sessionId, toolUseId, ifFingerprint);
+      if (engine === 'grok' || engine === 'agy') {
+        const transcript = yield* (engine === 'agy' ? readAgySubagentTranscript : readGrokSubagentTranscript)(cwd, sessionId, toolUseId, ifFingerprint);
         if (!transcript) return yield* Effect.fail(new NotFoundError({ resource: 'subagent', id: toolUseId }));
         return ok(transcript);
       }

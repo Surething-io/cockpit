@@ -232,6 +232,7 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
     handleNewCodexTab,
     handleNewEngineTab,
     handleNewGrokTab,
+    handleNewAgyTab,
     handleNewOllamaTab,
     handleOpenSession,
     updateTabState,
@@ -246,6 +247,8 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
     updateTabGrokModel,
     updateTabCodexReasoningEffort,
     updateTabGrokReasoningEffort,
+    updateTabAgyModel,
+    updateTabAgyReasoningEffort,
     updateTabPlanMode,
     updateTabNoHistory,
     handleTabDragStart,
@@ -865,6 +868,7 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
                     onNewCodexTab={handleNewCodexTab}
                     onNewEngineTab={handleNewEngineTab}
                     onNewGrokTab={handleNewGrokTab}
+                    onNewAgyTab={handleNewAgyTab}
                     onNewOllamaTab={handleNewOllamaTab}
                     onOpenProjectSessions={() => setIsProjectSessionsOpen(true)}
                     onDragStart={handleTabDragStart}
@@ -915,6 +919,10 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
                           grokReasoningEffort={tab.grokReasoningEffort}
                           onCodexReasoningEffortChange={updateTabCodexReasoningEffort}
                           onGrokReasoningEffortChange={updateTabGrokReasoningEffort}
+                          agyModel={tab.agyModel}
+                          onAgyModelChange={updateTabAgyModel}
+                          agyReasoningEffort={tab.agyReasoningEffort}
+                          onAgyReasoningEffortChange={updateTabAgyReasoningEffort}
                           planMode={tab.planMode}
                           onPlanModeChange={updateTabPlanMode}
                           noHistory={tab.noHistory}
@@ -1038,6 +1046,7 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
               onNewCodexTab={handleNewCodexTab}
               onNewEngineTab={handleNewEngineTab}
               onNewGrokTab={handleNewGrokTab}
+              onNewAgyTab={handleNewAgyTab}
               onDragStart={handleTabDragStart}
               onDragOver={handleTabDragOver}
               onDrop={handleTabDrop}
@@ -1086,6 +1095,10 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
                     grokReasoningEffort={tab.grokReasoningEffort}
                     onCodexReasoningEffortChange={updateTabCodexReasoningEffort}
                     onGrokReasoningEffortChange={updateTabGrokReasoningEffort}
+                    agyModel={tab.agyModel}
+                    onAgyModelChange={updateTabAgyModel}
+                    agyReasoningEffort={tab.agyReasoningEffort}
+                    onAgyReasoningEffortChange={updateTabAgyReasoningEffort}
                     planMode={tab.planMode}
                     onPlanModeChange={updateTabPlanMode}
                     noHistory={tab.noHistory}

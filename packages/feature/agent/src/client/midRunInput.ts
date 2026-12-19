@@ -3,7 +3,7 @@ import { isPiEngine } from '@cockpit/shared-utils/piEngines';
 /**
  * Engines whose live run takes further messages: the dispatcher injects them
  * into the running session (the claude CLI folds one in at the turn's next tool
- * boundary; Codex / Grok / the Pi providers queue it onto the run) instead of
+ * boundary; Codex / Grok / Antigravity / the Pi providers queue it onto the run) instead of
  * starting a second, competing run.
  *
  * Shared by every composer that decides "send while running?" — the desktop
@@ -15,5 +15,6 @@ export function engineAcceptsMidRunInput(engine: string | undefined): boolean {
     || engine === 'claude'
     || engine === 'codex'
     || engine === 'grok'
+    || engine === 'agy'
     || isPiEngine(engine);
 }

@@ -4,7 +4,7 @@ import { isRecoverySettlement, type RecoveryDeletion } from '../shared/recoveryC
 import { useState, useCallback, useRef, useId, useEffect, createElement, type ReactNode } from 'react';
 import { Effect } from 'effect';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
-import { GROK_DEFAULT_MODEL, GROK_DEFAULT_REASONING } from '../shared/grokModels';
+import { buildTurnParams } from './turnParams';
 import { injectChatMessage, stopChat } from './effect/agentClient';
 import { estimateOutputUnits } from '@cockpit/shared-utils/outputProgress';
 import { isSubagentFrame, isTaskEvent, settleRunningTasks, type StreamEvent } from './applyStreamEvent';
@@ -31,7 +31,6 @@ import { useLiveStream } from './useLiveStream';
 import i18n from '@cockpit/shared-i18n';
 import { useWebSocket, toast } from '@cockpit/shared-ui';
 import { browserUuid } from '@cockpit/shared-utils/browserUuid';
-import { isApiKeyEngine as isApiKeyEngineId, isPiEngine } from '@cockpit/shared-utils/piEngines';
 
 // Stable identity for "no background tasks" so clearing never churns the prop and defeats memo.
 // Exported so the viewer path (Chat/MobileChat, fed by useLiveStream) clears to the SAME
@@ -50,7 +49,7 @@ import { globalStateFeedUrlForPage } from './globalStateFeed';
 /** Anthropic-shaped usage block, as carried by `assistant.message.usage` and `result.usage`. */
 type RawUsage = { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
 
-interface UseChatStreamOptions {
+export interface UseChatStreamOptions {
   sessionId: string | null;
   cwd?: string;
   engine?: ChatEngine;
@@ -69,6 +68,8 @@ interface UseChatStreamOptions {
   codexReasoningEffort?: CodexReasoningEffort;
   grokModel?: string;
   grokReasoningEffort?: string;
+  agyModel?: string;
+  agyReasoningEffort?: string;
   piThinkingLevel?: import('../shared/piThinking').PiThinkingLevel;
   onOllamaRunContext?: (sessionId: string, context: import('../shared/piThinking').OllamaRunContext) => void;
   onSessionId: (sid: string) => void;
@@ -152,7 +153,7 @@ function DrainingRun({ run, update, engine, onAccepted, onEnd, onDeleted, onSett
 export function useChatStream(
   messages: ChatMessage[],
   updateRunMessages: RunMessageUpdate,
-  { sessionId, cwd, engine, planMode, noHistory, ollamaModel, engineModel, piThinkingLevel, claudeModel, claudeEffort, claudeFastMode, claudeThinking, codexModel, codexReasoningEffort, grokModel, grokReasoningEffort, onSessionId, onFetchTitle, onSendStart, onRunEnd, onRunAccepted, onSendFailure, onInputRejected, onRecoveryDeleted, onOllamaRunContext, taskStore }: UseChatStreamOptions
+  { sessionId, cwd, engine, planMode, noHistory, ollamaModel, engineModel, piThinkingLevel, claudeModel, claudeEffort, claudeFastMode, claudeThinking, codexModel, codexReasoningEffort, grokModel, grokReasoningEffort, agyModel, agyReasoningEffort, onSessionId, onFetchTitle, onSendStart, onRunEnd, onRunAccepted, onSendFailure, onInputRejected, onRecoveryDeleted, onOllamaRunContext, taskStore }: UseChatStreamOptions
 ): UseChatStreamReturn {
   // Each subscriber needs its own initial snapshot, including a sender/viewer handoff.
   const subscriptionId = useId();
@@ -796,42 +797,11 @@ export function useChatStream(
   const [globalStateUrl] = useState(globalStateFeedUrlForPage);
   useWebSocket({ url: globalStateUrl, enabled: engine === 'codex', onMessage: onGlobalStateMessage });
 
-  /**
-   * The per-turn dispatch fields every send carries — the selected model, effort,
-   * plan mode, independent-task flag — shared by a hand send and a queued one so a
-   * queued message runs exactly as it would have if typed at the moment it was queued.
-   */
-  const turnParams = useCallback((usePlanMode: boolean | undefined): Record<string, unknown> => {
-    const isClaudeEngine = !engine || engine === 'claude';
-    // API-key providers share the embedded Pi runtime.
-    const isApiKeyEngine = isApiKeyEngineId(engine);
-    // Independent task: Pi filters prior context (ollama, deepseek,
-    // kimi, glm, ark). Claude and Codex stash their vendor transcript/rollout for the turn.
-    // Grok runs an isolated native branch and merges its new turn back afterwards.
-    // Keep the supported engines explicit as the contract for future providers.
-    const canDropHistory = engine === 'ollama' || isApiKeyEngine || isClaudeEngine || engine === 'codex' || engine === 'grok';
-    return {
-      language: i18n.language,
-      ...(engine === 'ollama' && ollamaModel && { model: ollamaModel }),
-      ...(isApiKeyEngine && engineModel && { model: engineModel }),
-      ...((isApiKeyEngine || engine === 'ollama') && piThinkingLevel !== undefined && { piThinkingLevel }),
-      ...(isClaudeEngine && claudeModel && { model: claudeModel }),
-      ...(isClaudeEngine && claudeEffort && { claudeEffort }),
-      ...(isClaudeEngine && claudeFastMode !== undefined && { claudeFastMode }),
-      ...(isClaudeEngine && claudeThinking !== undefined && { claudeThinking }),
-      ...(engine === 'codex' && codexModel && { model: codexModel }),
-      ...(engine === 'codex' && codexReasoningEffort && { codexReasoningEffort }),
-      // Ask for a predicted next prompt; the server honours settings.json's toggle.
-      ...(engine === 'codex' && { promptSuggestions: true }),
-      ...(engine === 'grok' && { model: grokModel && grokModel !== 'grok-build' ? grokModel : GROK_DEFAULT_MODEL }),
-      ...(engine === 'grok' && { grokReasoningEffort: grokReasoningEffort || GROK_DEFAULT_REASONING }),
-      // Plan mode: only meaningful on a claude engine.
-      // When unchecked, omit → server defaults to bypassPermissions.
-      ...(usePlanMode && isClaudeEngine && { permissionMode: 'plan' }),
-      // Independent task (see canDropHistory). Omitted when off.
-      ...(canDropHistory && noHistory && { noHistory: true }),
-    };
-  }, [engine, noHistory, ollamaModel, engineModel, piThinkingLevel, claudeModel, claudeEffort, claudeFastMode, claudeThinking, codexModel, codexReasoningEffort, grokModel, grokReasoningEffort]);
+  /** The per-turn dispatch fields (turnParams.ts) — the one source for send, queue and inject. */
+  const turnParams = useCallback((usePlanMode: boolean | undefined): Record<string, unknown> => buildTurnParams({
+    engine, language: i18n.language, noHistory, ollamaModel, engineModel, piThinkingLevel, claudeModel, claudeEffort,
+    claudeFastMode, claudeThinking, codexModel, codexReasoningEffort, grokModel, grokReasoningEffort, agyModel, agyReasoningEffort,
+  }, usePlanMode), [engine, noHistory, ollamaModel, engineModel, piThinkingLevel, claudeModel, claudeEffort, claudeFastMode, claudeThinking, codexModel, codexReasoningEffort, grokModel, grokReasoningEffort, agyModel, agyReasoningEffort]);
 
   // Send message
   const handleSend = useCallback(
@@ -1017,18 +987,16 @@ export function useChatStream(
       const inputId = browserUuid();
       const startedAt = Date.now();
       const messageImages = images?.map((image) => ({ type: 'base64' as const, media_type: image.media_type, data: image.data }));
-      const isPiProvider = isPiEngine(engine);
       await BrowserRuntime.runPromise(injectChatMessage(engine, {
         prompt: content,
         sessionId: targetSessionId,
         runId: inputId,
         images: messageImages,
         cwd,
-        language: i18n.language,
+        // Same fields as a send: an inject that finds the run closed starts the next turn
+        // with them, so it must carry everything a typed message would (turnParams.ts).
+        ...turnParams(planMode),
         inject: true,
-        ...(isPiProvider ? { model: engine === 'ollama' ? ollamaModel : engineModel, piThinkingLevel, noHistory } : {}),
-        ...(engine === 'codex' ? { model: codexModel, codexReasoningEffort, noHistory } : {}),
-        ...(engine === 'grok' ? { model: grokModel && grokModel !== 'grok-build' ? grokModel : GROK_DEFAULT_MODEL, grokReasoningEffort: grokReasoningEffort || GROK_DEFAULT_REASONING, noHistory } : {}),
       }).pipe(Effect.tapError((error) => Effect.sync(() => {
         // Rejection owns a copy, never the active run or its writer lifecycle.
         onInputRejected?.(targetSessionId, { id: inputId, startedAt, messages: [
@@ -1037,7 +1005,7 @@ export function useChatStream(
         ] });
       }))));
     },
-    [cwd, engine, ollamaModel, engineModel, piThinkingLevel, codexModel, codexReasoningEffort, grokModel, grokReasoningEffort, noHistory, onInputRejected]
+    [cwd, engine, planMode, turnParams, onInputRejected]
   );
 
   return {

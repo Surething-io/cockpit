@@ -15,3 +15,4 @@ lands in the same commit as the code that carries it; dates are UTC. Copy `pdr/_
 | [ADR-0001](adr/ADR-0001-builtin-skill-scripts-copied-verbatim.md) | Builtin skills ship script files copied byte for byte | accepted 2026-12-14 |
 | [ADR-0002](adr/ADR-0002-run-snapshot-keeps-only-replayed-events.md) | The run-snapshot keeps only what clients replay, and large WS frames are deflated | accepted 2026-12-14 |
 | [ADR-0003](adr/ADR-0003-antigravity-context-edits-rebuild-native-store.md) | Antigravity fork, turn deletion and independent turns rebuild agy's own conversation store | accepted 2026-12-19 |
+| [ADR-0004](adr/ADR-0004-fs-watch-runs-in-a-worker.md) | Every fs.watch runs in one worker thread, shared per path and closed lazily | accepted 2026-12-19 |

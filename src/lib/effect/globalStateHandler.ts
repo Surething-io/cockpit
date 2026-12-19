@@ -6,7 +6,7 @@
  * - `Schedule.spaced` drives the heartbeat; the Scope owns all cleanup.
  * - Failures flow as Tagged Errors (WSError | FSError); no bare try/catch.
  */
-import { watch, existsSync, mkdirSync } from "fs"
+import { existsSync, mkdirSync } from "fs"
 import { basename, dirname } from "path"
 import { Effect, Queue, Schedule, Scope, Stream } from "effect"
 import type { WebSocket } from "ws"
@@ -14,6 +14,7 @@ import { FSError, WSError } from "@cockpit/effect-core"
 import type { WSConnection } from "@cockpit/effect-services"
 import { fromWebSocket } from "@cockpit/effect-runtime/server"
 import { GLOBAL_STATE_FILE } from "@cockpit/shared-utils"
+import { hostWatch, type HostWatcher } from "../watchHost"
 import { getGlobalSessionsSnapshot } from "@cockpit/feature-agent/server/state/globalState"
 
 import { DEVICE_HEARTBEAT_MS } from "@cockpit/feature-workspace/server/connectedDevices"
@@ -39,6 +40,16 @@ const sendGlobalState = (
   })
 
 /**
+ * One directory watch shared by every /ws/global-state socket (top frame + each
+ * project iframe), instead of one per socket: a reload used to close all of
+ * them at once. Pinned to globalThis for the same dual-module-load reason as
+ * fileWatcher.
+ */
+const sharedStateWatch = ((globalThis as unknown as {
+  __cockpitStateWatch?: { watcher: HostWatcher | null; listeners: Set<() => void> }
+}).__cockpitStateWatch ??= { watcher: null, listeners: new Set() })
+
+/**
  * Call `onChange` whenever state.json changes; returns a stop function.
  *
  * Watches the DIRECTORY and filters by name, never the file itself: writeJsonFile
@@ -47,27 +58,42 @@ const sendGlobalState = (
  * Exported for constraints/atomic-state-writes.test.ts.
  */
 export function watchGlobalStateFile(onChange: () => void): () => void {
+  sharedStateWatch.listeners.add(onChange)
+  ensureStateWatch()
+  let stopped = false
+  return () => {
+    if (stopped) return
+    stopped = true
+    sharedStateWatch.listeners.delete(onChange)
+    if (sharedStateWatch.listeners.size === 0 && sharedStateWatch.watcher) {
+      sharedStateWatch.watcher.close()
+      sharedStateWatch.watcher = null
+    }
+  }
+}
+
+function ensureStateWatch(): void {
+  if (sharedStateWatch.watcher || sharedStateWatch.listeners.size === 0) return
   const dir = dirname(GLOBAL_STATE_FILE)
   const name = basename(GLOBAL_STATE_FILE)
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-  let watcher: ReturnType<typeof watch> | null = null
-  try {
-    watcher = watch(dir, (_, filename) => {
-      if (filename === name) onChange()
-    })
-    watcher.on("error", () => {
-      /* swallow — Effect error channels handle this through other paths */
-    })
-  } catch {
-    /* ignore */
-  }
-  return () => {
-    try {
-      watcher?.close()
-    } catch {
-      /* ignore */
+  const watcher: HostWatcher = hostWatch(dir, {}, (_, filename) => {
+    if (filename !== name) return
+    for (const fn of [...sharedStateWatch.listeners]) {
+      try {
+        fn()
+      } catch (err) {
+        console.error("[ws/global-state] change listener threw:", err)
+      }
     }
-  }
+  }).on("error", (err) => {
+    // Every socket shares this watch, so a dead one must not stay dead.
+    console.error("[ws/global-state] state dir watch failed:", err)
+    if (sharedStateWatch.watcher !== watcher) return
+    sharedStateWatch.watcher = null
+    Effect.runFork(Effect.sync(ensureStateWatch).pipe(Effect.delay("2 seconds")))
+  })
+  sharedStateWatch.watcher = watcher
 }
 
 /**

@@ -1,5 +1,6 @@
-import { watch, readFileSync, statSync, existsSync, type FSWatcher } from 'fs';
+import { readFileSync, statSync, existsSync } from 'fs';
 import { join, resolve } from 'path';
+import { hostWatch, type HostWatcher } from './watchHost';
 
 export interface FileEvent {
   /** 'file' = regular file change, 'git' = .git directory change */
@@ -9,7 +10,7 @@ export interface FileEvent {
 export type FileChangeCallback = (events: FileEvent[]) => void;
 
 interface WatcherEntry {
-  watchers: FSWatcher[];
+  watchers: HostWatcher[];
   listeners: Set<FileChangeCallback>;
   pendingEvents: FileEvent[];
   debounceTimer: ReturnType<typeof setTimeout> | null;
@@ -17,6 +18,8 @@ interface WatcherEntry {
   throttleTimer: ReturnType<typeof setTimeout> | null;
   /** Rebuild timer after a cwd watcher error, prevents multiple concurrent rebuilds */
   cwdRestartTimer: ReturnType<typeof setTimeout> | null;
+  /** Set once the last subscriber leaves and the watchers are closed */
+  closed: boolean;
 }
 
 /** Key Git files whose changes indicate a git operation (commit, checkout, merge, etc.) */
@@ -112,9 +115,8 @@ class FileWatcherManager {
       if (entry.debounceTimer) clearTimeout(entry.debounceTimer);
       if (entry.throttleTimer) clearTimeout(entry.throttleTimer);
       if (entry.cwdRestartTimer) clearTimeout(entry.cwdRestartTimer);
-      for (const w of entry.watchers) {
-        try { w.close(); } catch { /* ignore */ }
-      }
+      entry.closed = true;
+      for (const w of entry.watchers) w.close();
       this.watchers.delete(cwd);
     }
   }
@@ -127,6 +129,7 @@ class FileWatcherManager {
       debounceTimer: null,
       throttleTimer: null,
       cwdRestartTimer: null,
+      closed: false,
     };
 
     const pushEvent = (event: FileEvent) => {
@@ -149,10 +152,12 @@ class FileWatcherManager {
 
     // ========== Watch cwd (recursive) ==========
     // macOS natively supports recursive watching; one fd covers the entire directory tree.
+    // All watchers go through hostWatch (a worker thread): on macOS creating or closing an
+    // FSEvents stream can block for seconds, which must never happen on the main thread.
     // On error (e.g. inotify exhaustion), rebuild automatically to prevent silent watch failure.
     const startCwdWatcher = () => {
       try {
-        const cwdWatcher = watch(cwd, { recursive: true }, (_eventType, filename) => {
+        const cwdWatcher = hostWatch(cwd, { recursive: true }, (_eventType, filename) => {
           if (!filename) return;
           if (filename.startsWith('.next/') || filename.startsWith('node_modules/')) return;
           // .git directory: only respond to key file changes (HEAD, refs); ignore high-frequency changes like index.
@@ -170,7 +175,10 @@ class FileWatcherManager {
           // Remove the stale watcher from the array to release the reference
           const idx = entry.watchers.indexOf(cwdWatcher);
           if (idx !== -1) entry.watchers.splice(idx, 1);
-          try { cwdWatcher.close(); } catch { /* already closed */ }
+          cwdWatcher.close();
+          // A missing cwd is reported here (hostWatch starts asynchronously)
+          // rather than thrown; retrying it would only loop.
+          if (err.code === 'ENOENT') return;
           // If subscribers still exist, rebuild after 2s (prevents multiple concurrent rebuilds)
           if (entry.listeners.size > 0 && !entry.cwdRestartTimer) {
             entry.cwdRestartTimer = setTimeout(() => {
@@ -194,8 +202,13 @@ class FileWatcherManager {
     // Non-worktrees fall back to the FSEvents recursive watcher; worktree HEAD outside cwd has no fallback.
     // Therefore, close and rebuild the watcher after each event to bind the new inode.
     const watchGitFile = (filePath: string) => {
+      // A delayed rebuild may fire after the last subscriber left; starting a
+      // watcher then would leak it, since nothing closes this entry again.
+      if (entry.closed) return;
       try {
-        const w = watch(filePath, () => {
+        // Unshared: this watcher is re-created after every event to bind the new
+        // inode; a shared, lingering one would hand back the stale binding.
+        const w = hostWatch(filePath, { shared: false }, () => {
           pushEvent({ type: 'git' });
           // Rebuild: close the current watcher, bind the new inode
           try { w.close(); } catch { /* ignore */ }
@@ -230,7 +243,7 @@ class FileWatcherManager {
     for (const gitDirName of GIT_WATCH_DIRS) {
       const dirName = gitDirName.replace('.git/', '');
       try {
-        const w = watch(join(commonDir, dirName), { recursive: true }, () => {
+        const w = hostWatch(join(commonDir, dirName), { recursive: true }, () => {
           pushEvent({ type: 'git' });
         });
         w.on('error', () => {

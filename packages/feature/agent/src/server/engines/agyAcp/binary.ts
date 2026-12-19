@@ -2,9 +2,11 @@ import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 
-export const AGY_INSTALL_HINT = process.platform === 'win32'
+export const agyInstallHint = (platform: NodeJS.Platform = process.platform): string => platform === 'win32'
   ? 'Install the Antigravity CLI with: irm https://antigravity.google/cli/install.ps1 | iex — then run agy once to sign in.'
   : 'Install the Antigravity CLI with: curl -fsSL https://antigravity.google/cli/install.sh | bash — then run agy once to sign in.';
+
+export const AGY_INSTALL_HINT = agyInstallHint();
 
 const isFile = (path: string): boolean => {
   try { return statSync(path).isFile(); }
@@ -32,5 +34,5 @@ export function resolveAgyBinary(
   for (const candidate of [...pathDirs.map((dir) => join(dir, exe)), ...defaults]) {
     if (isFile(candidate)) return candidate;
   }
-  throw new Error(`Antigravity CLI (agy) was not found. ${AGY_INSTALL_HINT}`);
+  throw new Error(`Antigravity CLI (agy) was not found. ${agyInstallHint(platform)}`);
 }

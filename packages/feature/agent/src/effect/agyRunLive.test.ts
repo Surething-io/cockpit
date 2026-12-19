@@ -14,6 +14,8 @@ describe('Antigravity ACP runner', () => {
     home = await mkdtemp(join(tmpdir(), 'cockpit-agy-'));
     vi.stubEnv('COCKPIT_HOME', home);
     vi.stubEnv('HOME', home);
+    // os.homedir() reads USERPROFILE on Windows, not HOME.
+    vi.stubEnv('USERPROFILE', home);
     vi.stubEnv('GEMINI_API_KEY', 'must-not-be-used');
     vi.resetModules();
     ({ runAgyTurn } = await import('./agyRunLive'));

@@ -34,6 +34,8 @@ describe('Antigravity subagent transcripts', () => {
   beforeAll(async () => {
     home = await mkdtemp(join(tmpdir(), 'cockpit-agy-sub-'));
     vi.stubEnv('HOME', home);
+    // os.homedir() reads USERPROFILE on Windows, not HOME.
+    vi.stubEnv('USERPROFILE', home);
     vi.stubEnv('COCKPIT_HOME', join(home, '.cockpit'));
     vi.resetModules();
     mod = await import('./agySubagentTranscript');

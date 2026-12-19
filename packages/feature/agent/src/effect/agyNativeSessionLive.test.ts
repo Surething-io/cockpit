@@ -94,6 +94,8 @@ describe('Antigravity native session editing', () => {
   beforeAll(async () => {
     home = await mkdtemp(join(tmpdir(), 'cockpit-agy-native-'));
     vi.stubEnv('HOME', home);
+    // os.homedir() reads USERPROFILE on Windows, not HOME.
+    vi.stubEnv('USERPROFILE', home);
     dataDir = join(home, '.gemini', 'antigravity-cli');
     vi.stubEnv('COCKPIT_HOME', join(home, '.cockpit'));
     vi.resetModules();
@@ -131,7 +133,8 @@ describe('Antigravity native session editing', () => {
     expect(store.runs.map((row) => decode(row.data as Uint8Array).get(3)![0])).toEqual([1, 3]);
     const display = (await readFile(agySessionPath(cwd, MAIN), 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
     expect(display.map((line) => line.uuid)).toEqual(['u0', 'a0', 'u2', 'a2']);
-    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    // Windows has no POSIX mode bits; stat reports 0o666 regardless.
+    if (process.platform !== 'win32') expect((await stat(path)).mode & 0o777).toBe(0o600);
   });
 
   it('forks a prefix into a new conversation id, leaving the source untouched', async () => {

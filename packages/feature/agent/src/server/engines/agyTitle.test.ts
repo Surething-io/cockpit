@@ -12,6 +12,8 @@ describe('suggestAgyTitle', () => {
     home = await mkdtemp(join(tmpdir(), 'cockpit-agy-title-test-'));
     vi.stubEnv('COCKPIT_HOME', home);
     vi.stubEnv('HOME', home);
+    // os.homedir() reads USERPROFILE on Windows, not HOME.
+    vi.stubEnv('USERPROFILE', home);
     vi.resetModules();
     ({ suggestAgyTitle } = await import('./agyTitle'));
     const { getSessionFilePath } = await import('@cockpit/shared-utils');

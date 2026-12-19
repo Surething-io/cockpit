@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { expect, it, vi } from 'vitest';
-import { createManagedUpdater } from './managed-npm-updater.mjs';
+import { createManagedUpdater, npmInstallArgs } from './managed-npm-updater.mjs';
 import { acquireLocalUpdate, canonicalPath, MANAGED_PACKAGE_PATH, managedInstallRoot, readUpdateState, registerLocalUpdatePeer, requestManagedUpdate } from './update-control.mjs';
 
 it('checks the public origin and preserves the host and client IP for Cockpit authentication', async () => {
@@ -220,4 +220,11 @@ it.skipIf(process.platform === 'win32').each([
     if (control?.listening) await new Promise((resolve) => control.close(resolve));
     await rm(root, { recursive: true, force: true });
   }
+});
+
+it('revalidates dependency metadata so versions published since the last update resolve', () => {
+  const args = npmInstallArgs('/prefix', '/release/npm-install.tgz');
+  // Any flag that trusts cached packuments without asking the registry.
+  expect(args.filter((arg) => /^--(prefer-offline|offline)\b/.test(arg))).toEqual([]);
+  expect(args).toEqual(expect.arrayContaining(['install', '-g', '--prefix', '/prefix', '/release/npm-install.tgz']));
 });

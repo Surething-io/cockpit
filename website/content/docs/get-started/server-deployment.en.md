@@ -190,8 +190,9 @@ Over SSH within the tailnet, `current/bin/cockpit update` uses the same updater,
 The web interface shows download progress. An archive download can continue as
 long as data arrives. The updater stops the download after 90 seconds without data.
 
-Managed updates use distinct npm user and global configuration paths, and
-reuse cached dependencies when available. See `~/.cockpit/logs/updater.log`
+Managed updates use distinct npm user and global configuration paths. They
+check the registry for dependency versions on every update and reuse cached
+package files. See `~/.cockpit/logs/updater.log`
 under the service account, or the equivalent path under `COCKPIT_HOME`.
 
 For manual recovery, check the log and user-level unit status. Stop Cockpit,

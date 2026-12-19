@@ -94,16 +94,25 @@ async function unpackArchive(archive, destination, run) {
   await rename(join(dirname(destination), 'package'), destination);
 }
 
+// No --prefer-offline: it reuses cached packuments without revalidating, and
+// npm does not refetch on ETARGET. A release pinning a dependency version
+// published after the previous update then fails with "No matching version
+// found" (1.1.19: claude-agent-sdk 0.3.353). Tarballs are content-addressed,
+// so they still come from the cache.
+export function npmInstallArgs(prefix, archive) {
+  return [
+    'install', '-g', '--prefix', prefix, '--include=optional',
+    '--no-audit', '--no-fund', archive,
+  ];
+}
+
 async function installWithNpm(npm, release, prefix, archive, logFile, node) {
   const installHome = join(release, 'install-home');
   await mkdir(installHome, { mode: 0o700 });
   const output = await open(logFile, 'a', 0o600);
   try {
     await new Promise((resolve, reject) => {
-      const child = spawn(npm, [
-        'install', '-g', '--prefix', prefix, '--include=optional', '--prefer-offline',
-        '--no-audit', '--no-fund', archive,
-      ], {
+      const child = spawn(npm, npmInstallArgs(prefix, archive), {
         cwd: release,
         timeout: NPM_INSTALL_TIMEOUT_MS,
         stdio: ['ignore', output.fd, output.fd],

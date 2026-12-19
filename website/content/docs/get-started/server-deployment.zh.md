@@ -182,7 +182,7 @@ npm install -g --prefix "$release" --include=optional @surething/cockpit@latest 
 从 Tailscale HTTPS 入口登录后可在网页发起更新。Cockpit 使用安装目录里的私有 Unix 套接字提交任务。通过 Tailnet 内的 SSH 执行 `current/bin/cockpit update` 也会使用同一更新服务，即使 Cockpit 本身已停止。
 网页会显示下载进度。只要安装包数据持续到达，下载就可以继续。连续 90 秒未收到数据时，更新器会停止下载。
 
-更新器为 npm 的用户配置和全局配置使用不同路径，并优先使用已有的依赖缓存。
+更新器为 npm 的用户配置和全局配置使用不同路径。每次更新都会向 npm 查询依赖版本，已下载过的包文件仍从缓存读取。
 更新日志位于服务账户的 `~/.cockpit/logs/updater.log`，或 `COCKPIT_HOME` 下
 的对应路径。
 

@@ -1,7 +1,7 @@
 /**
  * /api/files/read — P8+ migration
  *
- * Streams image bytes (supports Range 206 / conditional GET 304 / multiple HTTP statuses).
+ * Streams image / PDF / audio / video bytes (supports Range 206 / conditional GET 304 / multiple HTTP statuses).
  * Non-image paths return 409 to hint the caller toward /text or /stat.
  */
 import { createReadStream } from "fs"
@@ -77,10 +77,10 @@ export const GET = handler((req) =>
         413
       )
     }
-    if (category !== "image" && category !== "pdf") {
+    if (category !== "image" && category !== "pdf" && category !== "video" && category !== "audio") {
       return jsonResp(
         {
-          error: `This endpoint streams images/PDFs only (category: ${category}). Use /api/files/text for text.`,
+          error: `This endpoint streams images/PDFs/media only (category: ${category}). Use /api/files/text for text.`,
           category,
         },
         409

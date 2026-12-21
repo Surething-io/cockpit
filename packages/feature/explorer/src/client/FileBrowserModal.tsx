@@ -58,6 +58,7 @@ import { FilePathActions } from './fileBrowser/FilePathActions';
 import { BranchSelector } from './fileBrowser/BranchSelector';
 import { FileImagePreview } from './fileBrowser/FileImagePreview';
 import { FilePdfPreview } from './fileBrowser/FilePdfPreview';
+import { FileMediaPreview } from './fileBrowser/FileMediaPreview';
 
 import { useFileTree } from './hooks/useFileTree';
 import { useContentSearch } from './hooks/useContentSearch';
@@ -2435,6 +2436,13 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                         <FilePdfPreview
                           cwd={cwd}
                           path={fileTree.selectedPath}
+                          refreshKey={fileTree.fileContent.mtime}
+                        />
+                      ) : (fileTree.fileContent.type === 'video' || fileTree.fileContent.type === 'audio') && fileTree.selectedPath ? (
+                        <FileMediaPreview
+                          cwd={cwd}
+                          path={fileTree.selectedPath}
+                          kind={fileTree.fileContent.type}
                           refreshKey={fileTree.fileContent.mtime}
                         />
                       ) : (

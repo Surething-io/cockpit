@@ -8,7 +8,7 @@ export interface FileNode {
 }
 
 export interface FileContent {
-  type: 'text' | 'image' | 'pdf' | 'binary' | 'error';
+  type: 'text' | 'image' | 'pdf' | 'video' | 'audio' | 'binary' | 'error';
   content?: string;
   message?: string;
   size?: number;

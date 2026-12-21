@@ -211,7 +211,7 @@ export const loadBlame = <TBlameLine>(
 export interface StatLike {
   exists?: boolean
   kind?: "file" | "dir"
-  category?: "image" | "pdf" | "binary" | "too-large" | "text"
+  category?: "image" | "pdf" | "video" | "audio" | "binary" | "too-large" | "text"
   size?: number
   mtimeMs?: number
   isSymlink?: boolean

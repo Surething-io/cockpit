@@ -356,6 +356,15 @@ export function useFileTree({ cwd }: UseFileTreeOptions) {
             mtime: s.mtimeMs,
             ...(s.isSymlink ? { isSymlink: true, symlinkTarget: s.symlinkTarget } : {}),
           } as FileContent;
+        case 'video':
+        case 'audio':
+          // Media bytes stream straight into a native <video>/<audio> element.
+          return {
+            type: s.category,
+            size: s.size,
+            mtime: s.mtimeMs,
+            ...(s.isSymlink ? { isSymlink: true, symlinkTarget: s.symlinkTarget } : {}),
+          } as FileContent;
         case 'too-large':
           return {
             type: 'error',

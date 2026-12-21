@@ -30,11 +30,18 @@ const IMAGE_EXTENSIONS = new Set([
 // via an <iframe> pointing at /api/files/read (streamed bytes, no JS heap).
 const PDF_EXTENSIONS = new Set(['.pdf']);
 
+// Audio/video play in a native <video>/<audio> element that streams
+// /api/files/read with Range requests, so there is no size cap: the browser
+// only fetches what it plays. Containers browsers can't decode (.avi, .mkv)
+// stay binary.
+const VIDEO_EXTENSIONS = new Set(['.mp4', '.m4v', '.webm', '.mov', '.ogv']);
+const AUDIO_EXTENSIONS = new Set(['.mp3', '.wav', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.flac']);
+
 const BINARY_EXTENSIONS = new Set([
   '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
   '.zip', '.tar', '.gz', '.rar', '.7z',
   '.exe', '.dll', '.so', '.dylib',
-  '.mp3', '.mp4', '.avi', '.mov', '.mkv', '.wav', '.flac',
+  '.avi', '.mkv',
   '.ttf', '.otf', '.woff', '.woff2', '.eot',
   '.db', '.sqlite', '.sqlite3',
   '.pyc', '.class', '.o', '.a',
@@ -51,6 +58,19 @@ const MIME_TABLE: Record<string, string> = {
   '.bmp': 'image/bmp',
   '.avif': 'image/avif',
   '.pdf': 'application/pdf',
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.ogv': 'video/ogg',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.ogg': 'audio/ogg',
+  '.oga': 'audio/ogg',
+  '.opus': 'audio/ogg',
+  '.flac': 'audio/flac',
 };
 
 export function getMimeType(ext: string): string {
@@ -143,12 +163,15 @@ export function computeETag(size: number, mtimeMs: number): string {
 
 // -------- Category --------
 
-export type FileCategory = 'image' | 'pdf' | 'text' | 'binary' | 'too-large';
+export type FileCategory = 'image' | 'pdf' | 'video' | 'audio' | 'text' | 'binary' | 'too-large';
 
 /**
  * Classify a file by extension + size. Cheap: never reads bytes.
  *
  * - `image`     — extension matches IMAGE_EXTENSIONS
+ * - `pdf`       — extension matches PDF_EXTENSIONS
+ * - `video`     — extension matches VIDEO_EXTENSIONS (no size cap, streamed)
+ * - `audio`     — extension matches AUDIO_EXTENSIONS (no size cap, streamed)
  * - `binary`    — extension matches BINARY_EXTENSIONS
  * - `too-large` — size exceeds the per-category limit
  * - `text`      — everything else (caller is expected to do a binary-content
@@ -165,6 +188,8 @@ export function classify(filePathOrExt: string, size: number): FileCategory {
   if (PDF_EXTENSIONS.has(ext)) {
     return size > MAX_PDF_SIZE ? 'too-large' : 'pdf';
   }
+  if (VIDEO_EXTENSIONS.has(ext)) return 'video';
+  if (AUDIO_EXTENSIONS.has(ext)) return 'audio';
   if (BINARY_EXTENSIONS.has(ext)) {
     return 'binary';
   }

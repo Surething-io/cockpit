@@ -75,6 +75,48 @@ function staleRefMsg(ref, kind, currentEpoch) {
   );
 }
 
+/** Can `el` itself still scroll by (dx, dy)? The document's scroller always counts. */
+function canScroll(el, dx, dy) {
+  const style = getComputedStyle(el);
+  // The document scrolls with `visible` too, but not when the page locked it
+  // (`overflow: hidden` on html or body — app shells do): a script could still
+  // move it, the wheel cannot, and this follows the wheel.
+  const locked = (axis) => [document.documentElement, document.body]
+    .some((e) => e && /(hidden|clip)/.test(getComputedStyle(e)[axis]));
+  const scrollable = (v, axis) => el === document.scrollingElement ? !locked(axis) : /(auto|scroll|overlay)/.test(v);
+  if (dy && scrollable(style.overflowY, 'overflowY') && el.scrollHeight > el.clientHeight) {
+    if (dy > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0) return true;
+  }
+  if (dx && scrollable(style.overflowX, 'overflowX') && el.scrollWidth > el.clientWidth) {
+    if (dx > 0 ? el.scrollLeft + el.clientWidth < el.scrollWidth - 1 : el.scrollLeft > 0) return true;
+  }
+  return false;
+}
+
+/** The box a wheel over `start` would move: nearest ancestor that can, else the document. */
+function scrollerFor(start, dx, dy) {
+  for (let el = start; el; el = el.parentElement || el.getRootNode?.().host || null) {
+    if (el instanceof Element && canScroll(el, dx, dy)) return el;
+  }
+  return document.scrollingElement || document.documentElement;
+}
+
+/** What a scroll moved: the box, as the caller reads it. */
+function boxName(box) {
+  return box === document.scrollingElement ? 'page' : describeBox(box);
+}
+
+const nothingMoved = (where, direction) =>
+  `Nothing moved: no box under ${where || 'the viewport centre'} can scroll ${direction} any further.`;
+
+/** The box a real wheel is about to move, held between `_scrollWatch` calls. */
+let watchedBox = null;
+
+function describeBox(el) {
+  const label = el.getAttribute('aria-label') || el.id || (typeof el.className === 'string' && el.className.split(/\s+/)[0]) || '';
+  return `${el.tagName.toLowerCase()}${label ? ` (${label.slice(0, 40)})` : ''}`;
+}
+
 function findByRef(ref) {
   if (typeof ref !== 'string' || !ref) {
     throw new Error(staleRefMsg(String(ref), 'missing', snapshotEpoch));
@@ -625,15 +667,42 @@ const handlers = {
 
   focus: async ({ ref }) => { findByRef(ref).focus(); return { focused: ref }; },
 
+  // DOM scroll (a background tab, where the wheel does not run) with the
+  // wheel's semantics: the box that moves is the first one, from the element
+  // under the pointer — the ref, else the viewport centre — outward, that can
+  // still move that way. Scrolling `window` instead did nothing on app-shell
+  // pages (Grafana, most dashboards) whose document never scrolls.
   scroll: async ({ ref, direction, amount = 300 }) => {
-    const target = ref ? findByRef(ref) : window;
-    const opts = { behavior: 'instant' };
-    if (direction === 'up') opts.top = -amount;
-    else if (direction === 'down') opts.top = amount;
-    else if (direction === 'left') opts.left = -amount;
-    else if (direction === 'right') opts.left = amount;
-    (target === window ? window : target).scrollBy(opts);
-    return { scrolled: direction, amount };
+    amount = Number(amount) || 300;
+    const dx = direction === 'left' ? -amount : direction === 'right' ? amount : 0;
+    const dy = direction === 'up' ? -amount : direction === 'down' ? amount : 0;
+    if (!dx && !dy) throw new Error('scroll --direction must be up, down, left or right');
+    const start = ref ? findByRef(ref) : document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+    const box = scrollerFor(start, dx, dy);
+    const before = { top: box.scrollTop, left: box.scrollLeft };
+    box.scrollBy({ top: dy, left: dx, behavior: 'instant' });
+    const moved = Math.round(dy ? box.scrollTop - before.top : box.scrollLeft - before.left);
+    return {
+      scrolled: direction, amount, moved,
+      container: boxName(box),
+      ...(moved === 0 ? { note: nothingMoved(ref, direction) } : {}),
+    };
+  },
+
+  // Real-wheel scroll (tab-tools trustedScroll) measures with this: first call
+  // picks the box the wheel over (x, y) — or the ref — will move and returns its
+  // position; `read: true` returns where that box is now. Same choice as `scroll`.
+  _scrollWatch: async ({ ref, x, y, direction, read = false }) => {
+    if (read) {
+      const box = watchedBox?.deref();
+      return box ? { top: box.scrollTop, left: box.scrollLeft } : null;
+    }
+    const dx = direction === 'left' ? -1 : direction === 'right' ? 1 : 0;
+    const dy = direction === 'up' ? -1 : direction === 'down' ? 1 : 0;
+    const start = ref ? findByRef(ref) : document.elementFromPoint(x ?? innerWidth / 2, y ?? innerHeight / 2);
+    const box = scrollerFor(start, dx, dy);
+    watchedBox = new WeakRef(box);
+    return { container: boxName(box), top: box.scrollTop, left: box.scrollLeft, note: nothingMoved(ref, direction) };
   },
 
   key: async ({ key }) => {

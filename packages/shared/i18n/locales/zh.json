@@ -247,7 +247,8 @@
     "starProject": "收藏此项目",
     "unstarProject": "取消收藏",
     "unsentDraft": "有未发送的输入",
-    "bots": "机器人"
+    "bots": "机器人",
+    "activity": "活动"
   },
   "mobile": {
     "useDesktop": "桌面版",
@@ -794,6 +795,8 @@
     "planApproveHint": "本环境无审批弹窗，点此退出计划模式并执行",
     "approvePlanPrompt": "已批准，按上述计划开始执行。",
     "secretTitle": "Agent 请求输入",
+    "secretExternalTitle": "Cockpit 外部请求输入",
+    "secretExternalCaller": "外部调用方：{{caller}}（不在任何 Cockpit 会话里）",
     "secretCommandLabel": "输入内容会交给这条命令：",
     "secretPlaceholder": "输入后回车提交",
     "secretSubmit": "提交",
@@ -1641,5 +1644,19 @@
       "estimated_breakdown": "各分类的 token 数是估算值，顶部的总数以引擎上报为准。",
       "usage_unknown": "引擎没有上报这个会话的上下文大小。"
     }
+  },
+  "activity": {
+    "title": "活动",
+    "subtitle": "通过 cockpit 命令行做出的改动，来自任意调用方，最新在前",
+    "search": "按调用方、命令、项目筛选",
+    "loadFailed": "加载活动失败",
+    "empty": "还没有活动。\n用 `cockpit` 命令做的改动（定时任务、终端、快照等）会出现在这里。",
+    "noMatch": "没有匹配项",
+    "colTime": "时间",
+    "colCaller": "调用方",
+    "colCommand": "命令",
+    "colProject": "项目",
+    "colPath": "路径",
+    "runCaller": "会话 {{id}}"
   }
 }

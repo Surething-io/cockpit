@@ -17,6 +17,7 @@
     "./encodePath": "./src/encodePath.ts",
     "./dirFiles": "./src/dirFiles.ts",
     "./remoteAccess": "./src/remoteAccess.mjs",
+    "./activityLedger": "./src/activityLedger.mjs",
     "./sessionLink": "./src/sessionLink.ts",
     "./piEngines": "./src/piEngines.ts"
   }

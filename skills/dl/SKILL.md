@@ -10,37 +10,40 @@ Hand a sub-task to a brand-new session that runs on its own — in another proje
 
 Use it when the work belongs in another directory, suits another engine, or simply should not block this conversation. For parallel work inside this same repository, your own subagents are usually the better tool.
 
+Everything below goes through `{{COCKPIT_CLI}} session`; `{{COCKPIT_CLI}} session --help` is the full reference.
+
 ## 1. Delegate
 
-Decide: target `cwd` (absolute project directory), `engine`, a short `title`, and the task. Write the task as a self-contained brief — the child sees none of this conversation. Put anything longer than a line or two in a brief file, so no JSON escaping is involved:
+Decide: target project (absolute directory), `engine`, a short `title`, and the task. Write the task as a self-contained brief — the child sees none of this conversation — and pass it on stdin:
 
 ```bash
-BRIEF=$(mktemp /tmp/cockpit-brief.XXXXXX)
-cat > "$BRIEF" <<'EOF_BRIEF'
+{{COCKPIT_CLI}} session delegate --cwd /abs/target/project --engine codex --title "<short label>" --brief - <<'EOF_BRIEF'
 <goal, context the child needs, constraints, what "done" looks like>
 EOF_BRIEF
-
-curl -sS --fail-with-body -X POST "{{BASE_URL}}/api/sessions/delegate" \
-  -H "Content-Type: application/json" \
-  -H "x-cockpit-run-id: $COCKPIT_RUN_ID" \
-  --data-binary @- <<EOF_JSON
-{"cwd": "/abs/target/project", "engine": "codex", "title": "<short label>", "briefPath": "$BRIEF"}
-EOF_JSON
 ```
 
-- `engine` is inherited from the session you are running in when omitted — that is what the
-  `x-cockpit-run-id` header above is for, so always send it. Spell `engine` out only when the
-  task should run somewhere else, which for `/dl` it often should. Claude when the calling
-  session's engine cannot be determined. `model` is optional and never inherited
-- For a one-liner you may send `"prompt": "..."` instead of `briefPath` (escape `"` and `\`)
-- Do not delete the brief file — the child reads it after you return
-- A 400 names the problem (missing directory, unconfigured engine, too many delegated sessions running) — report it, do not retry blindly
+- Leave `--engine` out and the child runs on the engine of the session you are in. Spell it out only when the task should run somewhere else, which for `/dl` it often should. `--model` is optional and never inherited
+- Leave `--cwd` out and the child runs in this session's own project directory
+- `--prompt "<text>"` instead of `--brief -` for a one-liner
+- The brief is kept in a file the child reads after you return; nothing to clean up
+- Exit 2 names the problem (missing directory, unconfigured engine, too many delegated sessions running) — report it, do not retry blindly
 
-The receipt: `{ cwd, engine, model?, sessionId, link, title, createdAt, parent? }`.
+It prints the receipt: title, engine, project, `session <id>` and `link <url>`.
 
 ## 1b. Wait — only with `--wait`
 
-The moment the POST has returned a receipt, open `{{COCKPIT_DIR}}/skills/dl/wait.md` and follow it before any status call. It holds the poll loop and the budget rule that keep the wait alive past your Bash timeout. Skip it and you will either block past the timeout and lose the result, or report an outcome the child never produced.
+```bash
+{{COCKPIT_CLI}} session <id> wait --budget 540
+```
+
+A child routinely outlasts one Bash call, so size the wait to your tool:
+
+- **If your Bash tool can run in the background** (`run_in_background`, a job that notifies you on exit), run it there once with `--budget 3600`.
+- **Otherwise** run it in the foreground with `--budget` about 10% under your Bash timeout (540 for a 600 s timeout; 100 if you cannot tell). When it ends with status `running` and "still running — run the same wait again", run the same command again. That is the normal path, not a failure.
+
+It ends on the first status that is not `running` and prints that report: status, project, link and the last reply. `retrying` lines on stderr mean the status call itself failed; it keeps trying, and they are never an outcome. Exit 2 means the id is wrong — fix it, do not loop.
+
+**There is no fixed cap.** Keep waiting while the user is waiting on the answer. Once it has run past roughly half an hour, stop waiting silently — say it is still going, hand over the link, and let the user decide. **Never state an outcome you have not seen a non-`running` status for.**
 
 ## 2. Reply — always restate the receipt
 
@@ -50,68 +53,51 @@ The receipt is the ONLY record of this delegation. Tool output is not searchable
 Delegated **<title>** to <engine> in `<cwd>` — [open session](<link>)
 ```
 
-Use the `link` exactly as returned.
+Use the `link` exactly as printed.
 
-With `--wait`, add the outcome right under it — the `status` and a summary of `lastReply` — then continue with the rest of the turn using that result.
+With `--wait`, add the outcome right under it — the status and a summary of the last reply — then continue with the rest of the turn using that result.
 
 ## 3. When the user asks how it went
 
-1. Find the receipt: first in this conversation; otherwise search past sessions with the `/ss` flow (query the title or topic — your earlier reply and the child session itself are both indexed)
+1. Find the receipt: first in this conversation; otherwise `{{COCKPIT_CLI}} session search <title or topic words>` — your earlier reply and the child session itself are both indexed
 2. Check it:
 
 ```bash
-curl -sS --fail-with-body --get "{{BASE_URL}}/api/sessions/status" \
-  --data-urlencode "cwd=<cwd>" --data-urlencode "sessionId=<sessionId>"
+{{COCKPIT_CLI}} session <id> status
 ```
 
-3. Report `status` — `running`, `done` (the last turn finished normally), `failed` (the engine recorded an error) or `incomplete` (stopped, interrupted or never finished; the user can open it and continue) — summarize `lastReply`, and give the `link`.
-   `lastReply` is cut to 4000 characters; when `lastReplyTruncated` is true and you need all of it, repeat the call with `--data-urlencode "full=1"`.
+3. Report the status — `running`, `done` (the last turn finished normally), `failed` (the engine recorded an error) or `incomplete` (stopped, interrupted or never finished; the user can open it and continue) — summarize the last reply, and give the link.
+   The last reply is cut to 4000 characters; add `--full` when you need all of it.
 
 ## 4. When the user asks to stop it
 
 Only stop a delegated session when the user asks for it — never on your own because it looks slow or stuck.
 
-1. Find the receipt as in §3 step 1 — you need its `sessionId`
-2. Stop it:
-
 ```bash
-curl -sS --fail-with-body -X POST "{{BASE_URL}}/api/chat/stop" \
-  -H "Content-Type: application/json" \
-  -d '{"sessionId": "<sessionId>"}'
+{{COCKPIT_CLI}} session <id> stop
 ```
 
-3. `{"ok": true}` means the running turn was aborted; `{"ok": false}` means nothing was running under that id (it had already finished). Either way, confirm with the §3 status call — a stopped turn reports `incomplete` — and tell the user, with the `link`, that they can open the session and continue it.
-
-Stopping only ends the current turn; the session and its transcript stay.
+It says whether a turn was running, then prints the status (a stopped turn reports `incomplete`) and the link. Tell the user they can open the session and continue it. Stopping only ends the current turn; the session and its transcript stay.
 
 ## 5. When the user wants to tell it more
 
 A follow-up, a correction or a next step for work you already delegated goes into THAT session, not a new one — it already has the context. Same `--wait` rule as §1: wait only when the flag is there.
 
-1. Find the receipt as in §3 step 1 — you need its `cwd` and `sessionId`
+1. Find its id as in §3 step 1
 2. Write the message. The session remembers its own work but none of this conversation: send what the user wants, plus only the decisions or facts from here it cannot know. Keep it short — this is one more turn, not a fresh brief
-3. Send it to the same endpoint, with `sessionId` and **without** `engine` or `model`:
+3. Send it:
 
 ```bash
-MSG=$(mktemp /tmp/cockpit-msg.XXXXXX)
-cat > "$MSG" <<'EOF_MSG'
+{{COCKPIT_CLI}} session <id> send --title "<short label>" --brief - <<'EOF_MSG'
 <the follow-up>
 EOF_MSG
-
-curl -sS --fail-with-body -X POST "{{BASE_URL}}/api/sessions/delegate" \
-  -H "Content-Type: application/json" \
-  -H "x-cockpit-run-id: $COCKPIT_RUN_ID" \
-  --data-binary @- <<EOF_JSON
-{"cwd": "<receipt cwd, verbatim>", "sessionId": "<receipt sessionId>", "title": "<short label>", "briefPath": "$MSG"}
-EOF_JSON
 ```
 
-- The session keeps its own engine and model; the request is rejected if you set either
+- The session keeps its own engine and model; do not pass either
 - It is handled exactly as if the user had typed it into that session: a running turn takes it in mid-run, an idle session starts its next turn
-- Do not delete the message file; `"prompt": "..."` works for a one-liner, as in §1
-- A 400 names the problem (no such session in that `cwd`, a session sending to itself) — report it; do not retry blindly and do not fall back to a new session
+- Exit 2 names the problem (no such session, a session sending to itself) — report it; do not retry blindly and do not fall back to a new session
 
-The receipt comes back at once: `{ cwd, engine, sessionId, link, title, createdAt, existing: true, inputId, parent? }`. **Keep `inputId`** — it identifies THIS message, so the wait and §3 status calls report the answer to it rather than whatever the session last finished: add `--data-urlencode "inputId=<inputId>"` to the status call, and set `INPUT` in `wait.md`.
+The receipt includes an `input <id>` line. **Keep it** — it identifies THIS message: `wait --input <input id>` and `status --input <input id>` report the answer to it rather than whatever the session last finished. With `--input`, `incomplete` with "not delivered" means the session stopped before taking it in — say so; do not present an older answer.
 
 Reply as in §2, but say it was sent rather than delegated:
 

@@ -53,6 +53,14 @@ describe('crap API', () => {
     expect(json.filtered).toEqual({ tests: 0 });
   });
 
+  it('pages worst first: offset picks up where limit stopped', async () => {
+    const first = await (await get({ path: 'src', limit: '1' })).json();
+    const rest = await (await get({ path: 'src', limit: '1', offset: '1' })).json();
+    expect(first).toMatchObject({ total: 2, offset: 0, truncated: true });
+    expect(rest).toMatchObject({ total: 2, offset: 1, truncated: false });
+    expect([...first.functions, ...rest.functions].map((f: { qualifiedName: string }) => f.qualifiedName)).toEqual(['risky', 'safe']);
+  });
+
   it('finds coverage/lcov.info and scores CRAP from it', async () => {
     await write('coverage/lcov.info', LCOV);
     await touch('coverage/lcov.info', 60);

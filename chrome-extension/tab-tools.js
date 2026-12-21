@@ -202,6 +202,20 @@ const BACKGROUND_FRAME_NOTE =
   'The tab is in the background, and Chrome only delivers real input into a cross-origin frame of a visible tab, ' +
   'so DOM events were used. For real input: cockpit browser <id> show, then repeat.';
 
+/**
+ * A page-core result run through DOM events, with why. The page's own note
+ * wins: it says what happened (e.g. nothing could scroll), and "show the tab,
+ * then repeat" would only send the caller to repeat something that cannot work.
+ */
+function viaDom(res, note) {
+  const out = res && typeof res === 'object' ? res : { result: res };
+  return { ...out, input: 'dom', note: out.note ?? note };
+}
+
+const BACKGROUND_SCROLL_NOTE =
+  'The tab is in the background, where the wheel does not scroll; the page was scrolled directly. ' +
+  'For real wheel / swipe input: cockpit browser <id> show, then repeat.';
+
 /** page-core `_locate` in any frame, in top-level viewport coordinates. */
 async function locate(t, frameId, params) {
   const loc = await runCore(t.tabId, frameId, '_locate', params);
@@ -227,13 +241,11 @@ function touchMode(tabId) {
 export async function trustedInput(t, action, params) {
   const frameId = targetFrame(params);
   if (!(await realInputReaches(t, frameId))) {
-    const res = await runCore(t.tabId, frameId, action, params);
-    return { ...(res && typeof res === 'object' ? res : { result: res }), input: 'dom', note: BACKGROUND_FRAME_NOTE };
+    return viaDom(await runCore(t.tabId, frameId, action, params), BACKGROUND_FRAME_NOTE);
   }
   if (action === 'scroll' && !(await chrome.tabs.get(t.tabId).catch(() => t.tab)).active) {
     // Wheel scrolling happens in the compositor, which a background tab does not run.
-    const res = await runCore(t.tabId, frameId, 'scroll', params);
-    return { ...res, input: 'dom', note: 'The tab is in the background, where the wheel does not scroll; the page was scrolled directly. For real wheel / swipe input: cockpit browser <id> show, then repeat.' };
+    return viaDom(await runCore(t.tabId, frameId, 'scroll', params), BACKGROUND_SCROLL_NOTE);
   }
   switch (action) {
     case 'click': return guarded(() => trustedClick(t, frameId, params));
@@ -375,16 +387,43 @@ async function trustedScroll(t, frameId, params) {
     x = m.cssVisualViewport.clientWidth / 2;
     y = m.cssVisualViewport.clientHeight / 2;
   }
-  if (touchMode(t.tabId)) {
+  // Coordinates are the top-level viewport's; inside a frame only a ref says
+  // where the wheel lands, so the centre stands in.
+  const watch = await runCore(t.tabId, frameId, '_scrollWatch', {
+    ref: params.ref, direction: dir, ...(frameId === 0 && !params.ref ? { x, y } : {}),
+  }).catch(() => null);
+  const touch = touchMode(t.tabId);
+  if (touch) {
     // Finger moves opposite to the content: swipe up to scroll down.
     await input(t.tabId, 'Input.synthesizeScrollGesture', {
       x, y, xDistance: -dx, yDistance: -dy, speed: 1200, gestureSourceType: 'touch',
     });
-    return { scrolled: dir, amount, input: 'trusted', pointer: 'touch' };
+  } else {
+    await input(t.tabId, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: dx, deltaY: dy });
   }
-  await input(t.tabId, 'Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: dx, deltaY: dy });
-  await sleep(120); // let the wheel scroll land before the next command reads the page
-  return { scrolled: dir, amount, input: 'trusted' };
+  const result = { scrolled: dir, amount, input: 'trusted', ...(touch ? { pointer: 'touch' } : {}) };
+  if (!watch) {
+    await sleep(120); // let the wheel scroll land before the next command reads the page
+    return result;
+  }
+  return { ...result, ...(await settledScroll(t.tabId, frameId, watch, dy ? 'top' : 'left')) };
+}
+
+/**
+ * How far the watched box moved once it stops (smooth scrolling animates over
+ * a few hundred ms): `moved`, `container`, and the page's note when it did not.
+ */
+async function settledScroll(tabId, frameId, watch, axis) {
+  let last = watch[axis];
+  for (let i = 0; i < 12; i++) {
+    await sleep(i === 0 ? 120 : 80);
+    const now = await runCore(tabId, frameId, '_scrollWatch', { read: true }).catch(() => null);
+    if (!now) break;
+    if (i > 0 && now[axis] === last) break;
+    last = now[axis];
+  }
+  const moved = Math.round(last - watch[axis]);
+  return { moved, container: watch.container, ...(moved === 0 ? { note: watch.note } : {}) };
 }
 
 // ============================================================================

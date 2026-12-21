@@ -20,6 +20,8 @@
  */
 
 import { serverPort } from './cockpitHome.mjs';
+import { EXIT, cockpitFetch, exitCodeForStatus, isUnreachable, logicalCwd, projectDir, serverBase } from './cli/client.mjs';
+import { countBy, emitList, oneLine } from './cli/list.mjs';
 import {
   TIMEOUT_MSG,
   CONNECT_REFUSED_MSG,
@@ -103,6 +105,7 @@ Targets (create / destroy — no <id> needed for open):
                               the OpenCockpit toolbar popup (per tab, not per
                               site). If it times out, ask the user to approve,
                               then re-run.
+  cockpit browser list        Bubbles and the tabs Cockpit may control.
   cockpit browser <id> close [--cwd PATH]
                               Close the bubble / a tab Cockpit opened (never
                               the user's own tabs). A dialog the page raises
@@ -170,7 +173,11 @@ ${HELP_INTERACTION_BY_SELECTOR()}
   focus <ref>                 Focus element
   scroll <up|down|left|right> [<ref>] [--amount PX]
                               Real wheel turn (a swipe on an emulated phone)
-                              over the page or over <ref>
+                              over the viewport centre or over <ref>. It moves the
+                              first box there that can still scroll that way (an
+                              app's inner panel, else the page); in a background
+                              tab the same box is scrolled directly. "moved" in
+                              the answer is how far it went — 0 means nothing could
   key <key>                   Press key (e.g. Enter, Ctrl+A)
   click <ref> --hold MS       Long press (mouse, or finger on an emulated phone)
   click <ref> --at X,Y        Click a point inside the element, from its top-left
@@ -277,6 +284,13 @@ if (args[0] === 'list' || args[0] === 'tabs') {
     // Only id provided without action (or --help) → show status + help
     action = '_status';
   }
+}
+
+// `<action> --help` explains the action; it never performs it (`close --help`
+// used to close the tab).
+if (action !== '_status' && (args.includes('--help') || args.includes('-h'))) {
+  printHelp(id ?? '<id>');
+  process.exit(0);
 }
 
 // Parse flags: --key value pairs
@@ -452,7 +466,7 @@ if (params['no-verify']) { params.skipVerify = true; delete params['no-verify'];
 
 const port = serverPort();
 delete params.port;
-const baseUrl = `http://localhost:${port}`;
+const baseUrl = serverBase();
 // `open` blocks server-side until the bubble registers (--wait-ms); the HTTP
 // timeout has to outlast that wait or the CLI aborts a request that was about
 // to succeed.
@@ -468,20 +482,22 @@ const cockBin = String(port) === '3456' ? 'cockpit-dev' : 'cockpit';
 // need a cwd. Default to where the shell is standing; the server walks up from
 // there to the project that actually owns the console.
 if ((action === 'open' || action === 'close') && !params.cwd) {
-  params.cwd = process.cwd();
+  params.cwd = logicalCwd();
+} else if (typeof params.cwd === 'string') {
+  params.cwd = projectDir(params.cwd);
 }
 
 // Quickly fetch browser url and title (2s timeout, silently return empty on failure)
 async function fetchBrowserInfo(shortId) {
   try {
     const [urlRes, titleRes] = await Promise.all([
-      fetch(`${baseUrl}/api/browser/url`, {
+      cockpitFetch(`/api/browser/url`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: shortId, params: {}, timeout: 2000 }),
         signal: AbortSignal.timeout(3000),
       }).then(r => r.json()),
-      fetch(`${baseUrl}/api/browser/title`, {
+      cockpitFetch(`/api/browser/title`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id: shortId, params: {}, timeout: 2000 }),
@@ -508,7 +524,7 @@ async function waitExtensionReady({ quietMs = 500, timeoutMs = 60000 }) {
   while (Date.now() - start < timeoutMs) {
     let h = null;
     try {
-      const r = await fetch(`${baseUrl}/api/browser/health`, {
+      const r = await cockpitFetch(`/api/browser/health`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id, params: {}, timeout: 1000 }),
@@ -540,7 +556,7 @@ async function run() {
   if (action === '_status') {
     let status = null;
     try {
-      const post = (a) => fetch(`${baseUrl}/api/browser/${a}`, {
+      const post = (a) => cockpitFetch(`/api/browser/${a}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
@@ -590,7 +606,7 @@ async function run() {
     }
   }
 
-  const url = `${baseUrl}/api/browser/${action}`;
+  const url = `/api/browser/${action}`;
   const body = { id, params, timeout };
 
   // F1.7 baseline: sample page state BEFORE the action, so a navigation that
@@ -601,7 +617,7 @@ async function run() {
   }
 
   try {
-    const response = await fetch(url, {
+    const response = await cockpitFetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -622,7 +638,9 @@ async function run() {
       console.error(String(data.error || 'Unknown error').replaceAll('cockpit browser <id>', `${cockBin} browser ${id}`));
       if (data.debug) console.error('Debug:', JSON.stringify(data.debug, null, 2));
       printNotes();
-      process.exit(1);
+      // ok:false on a 200 is the action failing (exit 1); a non-2xx is the
+      // request itself failing — exit as every command does (PDR-0004).
+      process.exit(response.ok ? 1 : exitCodeForStatus(response.status));
     }
 
     const resolved = data.data;
@@ -653,7 +671,7 @@ async function run() {
           'if (tag === "input" || tag === "textarea") return { kind: tag, text: el.value || "" }; ' +
           'if (el.isContentEditable) return { kind: "contenteditable", text: el.innerText || el.textContent || "" }; ' +
           'return { kind: tag || "unknown", text: (el.textContent || "").slice(0, 500) }; })()';
-        const v = await fetch(`${baseUrl}/api/browser/evaluate`, {
+        const v = await cockpitFetch(`/api/browser/evaluate`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id, params: { js: verifyJs }, timeout: 3000 }),
@@ -702,8 +720,9 @@ async function run() {
   } catch (err) {
     if (err.name === 'TimeoutError' || err.code === 'ABORT_ERR') {
       console.error(TIMEOUT_MSG(timeout, id));
-    } else if (err.cause?.code === 'ECONNREFUSED') {
+    } else if (isUnreachable(err)) {
       console.error(CONNECT_REFUSED_MSG(baseUrl));
+      process.exit(EXIT.UNREACHABLE);
     } else {
       console.error(`Error: ${err.message}`);
     }
@@ -723,7 +742,7 @@ const POST_VERIFY_ACTIONS = new Set(['click', 'key', 'submit']);
 const POST_VERIFY_WINDOW_MS_DEFAULT = 1000;
 
 async function probeState() {
-  const r = await fetch(`${baseUrl}/api/browser/probe_state`, {
+  const r = await cockpitFetch(`/api/browser/probe_state`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id, params: {}, timeout: 2000 }),
@@ -1033,42 +1052,36 @@ async function formatOutput(action, data) {
 
     case 'tabs':
       if (Array.isArray(data)) {
-        if (!data.length) {
-          console.log('No tabs reported — is the OpenCockpit Bridge extension connected? (Settings → Browser extension)');
-          return;
+        const state = (b) => (b.origin === 'opened' ? 'opened' : b.allowed ? 'allowed' : 'asks');
+        const listed = emitList({
+          key: 'tabs', items: data, noun: 'tab', json: params.json === true,
+          breakdown: countBy(data, state),
+          line: (b) => `${b.active ? '▸' : ' '} ${b.shortId}  ${state(b).padEnd(7)}  ${oneLine(b.title).slice(0, 70)}${b.debugging ? '  [debugging]' : ''}  ${b.url || ''}`,
+        });
+        if (!listed && params.json !== true) {
+          process.stderr.write('# no tabs reported — is the OpenCockpit Bridge extension connected? (Settings → Browser extension)\n');
         }
-        for (const b of data) {
-          const state = b.origin === 'opened' ? 'opened ' : b.allowed ? 'allowed' : 'asks   ';
-          console.log(`${b.active ? '▸' : ' '} ${b.shortId}  ${state}  ${(b.title || '').slice(0, 70)}${b.debugging ? '  [debugging]' : ''}`);
-          console.log(`        ${b.url || ''}`);
-        }
+        if (!listed) process.exitCode = EXIT.EMPTY;
         return;
       }
       break;
 
     case 'list':
-      if (Array.isArray(data) && data.length === 0) {
-        console.log('No browsers connected');
-        return;
-      }
       if (Array.isArray(data)) {
         const infos = await Promise.all(data.map(b =>
           b.connected ? fetchBrowserInfo(b.shortId) : { url: '', title: '' }
         ));
-        for (let i = 0; i < data.length; i++) {
-          const b = data[i];
-          const info = infos[i];
-          const status = b.connected ? '●' : '○';
-          const kind = b.kind === 'tab'
-            ? (b.origin === 'opened' ? 'tab (opened)' : b.allowed ? 'tab (allowed)' : 'tab (asks first)')
-            : 'bubble';
-          let line = `${status} ${b.shortId}  ${kind}  ${b.connected ? 'connected' : 'disconnected'}`;
-          const title = info.title || b.title;
-          const url = info.url || b.url;
-          if (title) line += `  title: ${title}`;
-          if (url) line += `\n    URL: ${url}`;
-          console.log(line);
-        }
+        const rows = data.map((b, i) => ({ ...b, title: infos[i].title || b.title, url: infos[i].url || b.url }));
+        const kind = (b) => (b.kind === 'tab'
+          ? (b.origin === 'opened' ? 'tab (opened)' : b.allowed ? 'tab (allowed)' : 'tab (asks first)')
+          : 'bubble');
+        const listed = emitList({
+          key: 'browsers', items: rows, noun: 'browser', json: params.json === true,
+          breakdown: countBy(rows, (b) => (b.connected ? 'connected' : 'disconnected')),
+          line: (b) => `${b.connected ? '●' : '○'} ${b.shortId}  ${kind(b)}  ${b.connected ? 'connected' : 'disconnected'}`
+            + `${b.title ? `  ${oneLine(b.title).slice(0, 70)}` : ''}${b.url ? `  ${b.url}` : ''}`,
+        });
+        if (!listed) process.exitCode = EXIT.EMPTY;
         return;
       }
       break;

@@ -34,6 +34,7 @@ import { readParsedHistory } from '../readParsedHistory';
 import { historyReadMarker, isSessionBusy } from '../../server/sessionRunHub';
 import type { HistoryReference } from '../../shared/historyReference';
 import { readLogicalTranscript } from '../../effect/logicalTranscript';
+import { sessionCwd } from './sessions/sessionCwd';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -296,15 +297,13 @@ function trimWorkflowJournal(journal: WorkflowJournal) {
 export const POST = handler((req) =>
   Effect.gen(function* () {
     const body = (yield* parseJsonRaw(req)) as SessionByPathBody;
-    const { cwd, sessionId, toolUseId, childSessionId, workflowId, workflowAgentId, limit, beforeTurnIndex, fromTurnIndex, ifFingerprint } = body;
-    if (!cwd || !sessionId) {
-      return yield* Effect.fail(
-        new ValidationError({
-          field: !cwd ? 'cwd' : 'sessionId',
-          reason: 'missing',
-        })
-      );
+    const { sessionId, toolUseId, childSessionId, workflowId, workflowAgentId, limit, beforeTurnIndex, fromTurnIndex, ifFingerprint } = body;
+    if (!sessionId) {
+      return yield* Effect.fail(new ValidationError({ field: 'sessionId', reason: 'missing' }));
     }
+    // The UI always knows the project; `cockpit session <id> read` may not —
+    // a session is addressable by its id alone (PDR-0004, see sessionCwd).
+    const cwd = yield* sessionCwd(sessionId, body.cwd);
 
     // Resolve session file across 7 engines (claude/codex/grok/deepseek/kimi/glm/ollama)
     const resolved = yield* Effect.tryPromise({

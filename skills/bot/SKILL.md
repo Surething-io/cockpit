@@ -23,7 +23,7 @@ a template" all operate on a Bot that exists, so they are `@name export to <path
 a session that has read the whole source directory to tell a general procedure from this user's
 private memory. Say that line and stop; do not scaffold a copy from here.
 
-`curl -s {{BASE_URL}}/api/bots` lists registered Bots with their `name`, `description` and
+`{{COCKPIT_CLI}} bot list --json` lists registered Bots with their `name`, `description` and
 absolute `path` — use it to check a new name for clashes.
 
 ## 1. Create: align first, write only after confirmation

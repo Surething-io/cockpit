@@ -77,12 +77,12 @@ README, the test runner's config (its include / testpaths / roots), manifest scr
 steps. That gives you where tests live, how one test is selected, and the exact run command.
 
 ```bash
-B="{{BASE_URL}}/api/projectGraph"
+G() { {{COCKPIT_CLI}} codegraph "$@"; }
 # tests that reach these files through imports: byInput[].reachableTests per file
-curl -fsS "$B/affected?cwd=$PWD&files=<a,b>&depth=10"
-# repo layout the naming convention misses → test=<glob> (repeatable); a false hit → notTest=<glob>
-curl -fsS "$B/affected?cwd=$PWD&files=<a>&depth=10&test=<glob>"
-curl -fsS "$B/search?cwd=$PWD&q=<NAME>&includeLiterals=true&excludeTests=false"
+G affected <a> <b> --depth 10 --json
+# repo layout the naming convention misses → --test <glob> (repeatable); a false hit → --not-test <glob>
+G affected <a> --depth 10 --test '<glob>' --json
+G search '<NAME>' --include-literals --include-tests --json
 ```
 
 - cg indexes only some languages and recognises tests by convention (`*.test.*` / `*.spec.*` /

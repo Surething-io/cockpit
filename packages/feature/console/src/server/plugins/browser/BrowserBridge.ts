@@ -197,9 +197,7 @@ function upsertTab(extId: string, t: ReportedTab): string {
 }
 
 /** CLI name users type for this server — `cockpit-dev` for the dev instance. */
-export function cockpitCliName(): string {
-  return process.env.COCKPIT_ENV === 'dev' ? 'cockpit-dev' : 'cockpit';
-}
+export { cockpitCliName } from '@cockpit/shared-utils';
 
 /**
  * Replace the set of tabs an extension reports with its latest snapshot.

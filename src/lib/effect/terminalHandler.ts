@@ -186,6 +186,10 @@ export function buildChildEnv(env?: Record<string, string>): Record<string, stri
     // (childEnv is rebuilt from scratch, so these must be explicit.)
     COCKPIT_HOME: process.env.COCKPIT_HOME,
     COCKPIT_PORT: process.env.COCKPIT_PORT,
+    // The shim that runs THIS server's CLI (bin/cli/shim.mjs). PATH above
+    // already starts with its directory, but a login shell reorders PATH;
+    // this survives that.
+    COCKPIT_CLI: process.env.COCKPIT_CLI,
     ...env,
   }
 

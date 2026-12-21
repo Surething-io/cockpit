@@ -137,6 +137,21 @@ describe('SessionSearchServiceLive', () => {
     expect((await search(['docker', '白名单'], { cwd: projB })).map((h) => h.sessionId)).toEqual([KIMI_SID]);
   });
 
+  it('pages the ranked hits: total counts all of them, offset + limit pick a stable page', async () => {
+    const terms = ['docker', '白名单'];
+    const all = await run((svc) => svc.searchPage({ terms, limit: 10 }));
+    expect(all.total).toBeGreaterThanOrEqual(2);
+    expect(all.hits).toHaveLength(all.total);
+    const pages = [];
+    for (let offset = 0; offset < all.total; offset++) {
+      const page = await run((svc) => svc.searchPage({ terms, limit: 1, offset }));
+      expect(page.total).toBe(all.total);
+      pages.push(...page.hits);
+    }
+    expect(pages.map((h) => h.sessionId)).toEqual(all.hits.map((h) => h.sessionId));
+    expect((await run((svc) => svc.searchPage({ terms, limit: 1, offset: all.total }))).hits).toEqual([]);
+  });
+
   it('matches a keyword that only appears in a markdown heading inside a reply', async () => {
     appendPi(kimiFile, user('给个结论') + assistant('结论如下：\n\n## 独特标题关键词\n具体说明'));
     await sync();

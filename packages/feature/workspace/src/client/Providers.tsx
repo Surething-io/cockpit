@@ -1,6 +1,6 @@
 'use client';
 
-import { SessionTitlesBridge } from '@cockpit/feature-agent';
+import { ExternalSecretCards, SessionTitlesBridge } from '@cockpit/feature-agent';
 import { I18nProvider } from './I18nProvider';
 import { ThemeProvider } from '@cockpit/shared-ui';
 import { ToastProvider } from '@cockpit/shared-ui';
@@ -56,6 +56,9 @@ export function Providers({ children, initialLanguage }: ProvidersProps) {
               cards with two "Reload" buttons whenever an update finished; its
               build-id case is folded into this card instead. */}
           <UpdateProgressCard />
+          {/* `cockpit secret` asked from outside any session: a board card on
+              every page, desktop and /m (top window only — see the note above). */}
+          <ExternalSecretCards />
         </ToastProvider>
       </ThemeProvider>
     </I18nProvider>

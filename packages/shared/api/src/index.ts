@@ -70,3 +70,4 @@ export {
 } from './sessionBotsClient';
 export { notifyBotsChanged, onBotsChanged } from './botsBus';
 export { failureMessage } from './httpJson';
+export { loadActivity, type ActivityEntry } from './activityClient';

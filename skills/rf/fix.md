@@ -11,22 +11,20 @@ The site files usually hold the engineer's uncommitted and untracked work, so th
 git can neither show, count nor undo your edits alone. Cockpit's snapshots can:
 
 ```bash
-S="{{BASE_URL}}/api/snapshots"
-mark() { curl -fsS -X POST "$S/mark" -H 'content-type: application/json' \
-  --data "{\"cwd\":\"$PWD\",\"label\":\"$1\"}" | jq -r .hash; }
-M0=$(mark "rf fix start")       # right before the first edit; their work is inside M0
-B1=$(mark "batch 1 start")      # one per batch
-# lines: what changed between two marks, prod and test apart (raw counts, label them so)
-curl -fsS "$S/range-diff?cwd=$PWD&base=$M0&head=$(mark now)" \
-  | jq -r '.files[] | "\(.additions)\t\(.deletions)\t\(.path)"'
+S() { {{COCKPIT_CLI}} snapshot "$@"; }
+M0=$(S mark "rf fix start")    # right before the first edit; their work is inside M0
+B1=$(S mark "batch 1 start")   # one per batch
+# lines: what changed between two marks (head: a fresh mark of now), prod and test apart
+# (raw counts, label them so) — `+added  -deleted  status  path` per file
+S diff --base "$M0"
 # undo a red batch: only the files you edited in it
-curl -fsS -X POST "$S/restore" -H 'content-type: application/json' \
-  --data "{\"cwd\":\"$PWD\",\"base\":\"$B1\",\"files\":[\"<path>\",\"…\"]}"
+S restore --base "$B1" --file <path> --file …
 ```
 
-(`jq` only extracts fields; any JSON tool will do.) Always pass `files` to restore — without it, edits the engineer made meanwhile in the same
-files would be reverted too. Mark endpoint unreachable (not running under Cockpit) → copy each
-site file to a scratch directory before the first edit and diff / restore from that copy.
+Always name the files to restore — restoring every file changed since the mark would revert
+edits the engineer made meanwhile in the same files too. `snapshot` failing (exit 3: no Cockpit
+reachable) → copy each site file to a scratch directory before the first edit and diff / restore
+from that copy.
 
 ## 1. Re-check, then find every site
 
@@ -70,15 +68,12 @@ next time. Then read per-function
 coverage and CRAP:
 
 ```bash
-curl -fsSG "{{BASE_URL}}/api/projectGraph/crap" --data-urlencode "cwd=$PWD" \
-  --data-urlencode 'path=<DIR>' --data-urlencode 'coverage=<scratch>/before/<report>' \
-  --data-urlencode 'limit=5000' \
+G() { {{COCKPIT_CLI}} codegraph "$@"; }
+G crap '<DIR>' --coverage <scratch>/before/<report> --limit 5000 \
   > <scratch>/crap-before.json        # every function, worst first; truncated:true → narrow <DIR>
-curl -fsSG "{{BASE_URL}}/api/projectGraph/maps" --data-urlencode "cwd=$PWD" \
-  --data-urlencode 'path=<DIR>' --data-urlencode "layers=$(cat <scratch>/layers.json)" \
-  > <scratch>/maps-before.json    # measures to compare at the end; no declared layering → drop `layers`
-curl -fsSG "{{BASE_URL}}/api/projectGraph/edges" --data-urlencode "cwd=$PWD" \
-  --data-urlencode 'path=<DIR>' > <scratch>/edges-before.json   # complexity of every function
+G maps '<DIR>' --layers @<scratch>/layers.json \
+  > <scratch>/maps-before.json    # measures to compare at the end; no declared layering → drop --layers
+G edges '<DIR>' > <scratch>/edges-before.json   # complexity of every function
 ```
 
 `<scratch>/layers.json` is the repo's declared layering, written as `sources.md` "Maps" says;

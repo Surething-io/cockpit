@@ -115,15 +115,16 @@ describe('resolveCommandPrompt', () => {
     // passes on a file that never had one. Match on the substituted value only:
     // the skills write `{{COCKPIT_DIR}}/skills/...` with forward slashes, so the
     // full path is mixed-separator on Windows and never equals path.join().
-    expect(read('bot-turn', 'writing.md')).toContain('http://localhost:'); // {{BASE_URL}}
+    expect(read('bot-turn', 'attach.md')).toContain('cockpit skill list'); // {{COCKPIT_CLI}}
+    expect(read('bot-turn', 'writing.md')).toContain('cockpit session'); // {{COCKPIT_CLI}}
     expect(read('bot-turn', 'review.md')).toContain(cockpitHome); // {{COCKPIT_DIR}}
-    expect(read('bot-run', 'wait.md')).toContain('http://localhost:');
-    // The trigger table is what sends the reader to those two files at all, so
+    expect(read('bot-run', 'followup.md')).toContain('cockpit session'); // {{COCKPIT_CLI}}
+    // The trigger table is what sends the reader to that file at all, so
     // an unsubstituted path there is the same as not shipping them.
     // Forward slashes, not path.join: COCKPIT_DIR is substituted verbatim and the
     // skill spells the rest of the path with `/`, so on Windows the result is
     // mixed-separator and equals no path.join() output.
-    expect(read('bot-run', 'SKILL.md')).toContain(`${cockpitHome}/skills/bot-run/wait.md`);
+    expect(read('bot-run', 'SKILL.md')).toContain(`${cockpitHome}/skills/bot-run/followup.md`);
     expect(read('pair', 'SKILL.md')).toContain(`${cockpitHome}/skills/pair/planning.md`);
   });
 
@@ -138,16 +139,16 @@ describe('resolveCommandPrompt', () => {
 
   // The Skills table names a registered skill rather than pointing at a file, so
   // a Bot survives being handed to someone else. That only works if the session
-  // can turn a name back into a path, which it does over the local API — so the
-  // recipe must reach it with {{BASE_URL}} already substituted, in every file
-  // that carries it.
+  // can turn a name back into a path, which it does with `cockpit skill list` —
+  // so the recipe must reach it with {{COCKPIT_CLI}} already substituted, in
+  // every file that carries it.
   it('substitutes the skill-registry lookup recipe in every file that uses it', () => {
     resolveCommandPrompt('@product hi');
     const read = (file: string) =>
       fs.readFileSync(path.join(cockpitHome, 'skills', 'bot-turn', file), 'utf-8');
     for (const file of ['SKILL.md', 'attach.md', 'export.md', 'review.md']) {
-      expect(read(file)).toContain('http://localhost:');
-      expect(read(file)).toContain('/api/skills');
+      expect(read(file)).toContain('cockpit skill list');
+      expect(read(file)).not.toContain('{{');
     }
   });
 
@@ -162,7 +163,7 @@ describe('resolveCommandPrompt', () => {
       const out = resolveCommandPrompt('@product hi');
       expect(out).not.toContain(skillFile);
       expect(out).toContain('# Running an @bot line');
-      expect(out).toContain('/api/sessions/delegate');
+      expect(out).toContain('cockpit session delegate');
     } finally {
       fs.chmodSync(skillFile, 0o644);
     }
@@ -413,7 +414,7 @@ describe('resolveCommandPrompt', () => {
       expect(out.split('\n').slice(0, 2)).toEqual(['[session·@Login fix] which files changed? --wait', 'keep it short']);
       expect(out).toContain(`- session-run: ${skillFile}`);
       expect(out).toContain('- @Login fix: {"cwd":"/work/app","sessionId":"sess-login"}');
-      expect(fs.existsSync(path.join(cockpitHome, 'skills', 'session-run', 'wait.md'))).toBe(true);
+      expect(fs.readFileSync(skillFile, 'utf8')).toContain('cockpit session');
       // No Bot machinery for a message that names no Bot.
       expect(out).not.toContain('bot-run');
       expect(out).not.toContain('bot-turn');

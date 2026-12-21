@@ -93,7 +93,7 @@ describe('search across the complete index', () => {
     // Only test files that would have matched are counted.
     expect(body.filtered).toEqual({ tests: 2 });
     expect(await (await request({ path: 'missing', includeLiterals: 'true' })).json())
-      .toEqual({ files: [], symbols: [], literals: [], filtered: { tests: 0 } });
+      .toEqual({ files: [], symbols: [], literals: [], totals: { files: 0, symbols: 0, literals: 0 }, filtered: { tests: 0 }, offset: 0 });
     expect((await (await request({ excludeTests: 'true', limit: '500' })).json()).symbols)
       .toHaveLength(6);
   });
@@ -114,6 +114,29 @@ describe('search across the complete index', () => {
     expect(both.filtered).toEqual({ tests: 2 });
   });
 
+  it('counts every match per category, not only the ones the limit kept', async () => {
+    // The 620 mock symbols live in a test file: count them in.
+    const body = await (await request({ excludeTests: 'false', limit: '5', includeLiterals: 'true' })).json();
+    expect(body.symbols).toHaveLength(5);
+    expect(body.totals.symbols).toBeGreaterThan(620);
+    expect(body.totals.files).toBeGreaterThanOrEqual(body.files.length);
+    expect(body.totals.literals).toBeGreaterThan(5);
+    const all = await (await request({ excludeTests: 'false', limit: '500' })).json();
+    expect(all.totals.symbols).toBe(body.totals.symbols);
+  });
+
+  it('pages each category: consecutive offsets reassemble the single large page', async () => {
+    const big = await (await request({ excludeTests: 'false', limit: '30', includeLiterals: 'true' })).json();
+    const paged: Record<string, unknown[]> = { files: [], symbols: [], literals: [] };
+    for (let offset = 0; offset < 30; offset += 7) {
+      const page = await (await request({ excludeTests: 'false', limit: '7', offset: String(offset), includeLiterals: 'true' })).json();
+      expect(page.offset).toBe(offset);
+      expect(page.totals).toEqual(big.totals);
+      for (const k of Object.keys(paged)) paged[k].push(...page[k]);
+    }
+    for (const k of Object.keys(paged)) expect(paged[k].slice(0, big[k].length)).toEqual(big[k]);
+  });
+
   it('ranks all literal candidates and preserves per-category defaults and caps', async () => {
     const body = await (await request({ includeLiterals: 'true', limit: '1' })).json();
     expect(body.literals).toEqual([expect.objectContaining({ value: 'runConductor', filePath: 'src/runConductor.ts' })]);
@@ -122,7 +145,7 @@ describe('search across the complete index', () => {
     const capped = await (await request({ limit: '999', includeLiterals: 'true', excludeTests: 'false' })).json();
     expect(capped.symbols).toHaveLength(500);
     expect(capped.literals).toHaveLength(500);
-    expect(await (await request({ q: '__--', includeLiterals: 'true' })).json()).toEqual({ files: [], symbols: [], literals: [], filtered: { tests: 0 } });
+    expect(await (await request({ q: '__--', includeLiterals: 'true' })).json()).toEqual({ files: [], symbols: [], literals: [], filtered: { tests: 0 }, offset: 0 });
     expect(await (await request({ q: '' })).json()).toEqual({ files: [], symbols: [], filtered: { tests: 0 } });
   });
 

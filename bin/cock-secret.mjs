@@ -5,9 +5,11 @@
  *
  *   cockpit secret "sudo password for build-host" | ssh build-host 'sudo -S -p "" systemctl restart nginx'
  *
- * Only works inside an agent run: the request is addressed by $COCKPIT_RUN_ID,
- * and the session's chat (desktop and /m) shows an input card for it. The call
- * blocks until the user submits or declines; the value is written to stdout with
+ * Inside an agent run the request is addressed by $COCKPIT_RUN_ID and the
+ * session's chat (desktop and /m) shows an input card for it. From anywhere else
+ * — an agent or script outside Cockpit — it is a card on the Cockpit board
+ * (desktop and /m) naming the caller (PDR-0004). The call blocks until the user
+ * submits or declines; the value is written to stdout with
  * a trailing newline, so `sudo -S` and similar line readers take it directly.
  *
  * Pipe it straight into the command that needs it. Anything that stores or
@@ -16,16 +18,21 @@
  *
  * Exit codes: 0 submitted · 1 declined / expired / run ended · 2 usage · 3 server unreachable
  */
-import { request } from 'http';
 import { execFileSync } from 'child_process';
 import { serverPort } from './cockpitHome.mjs';
+import { callerName, cockpitFetch, exitCodeForStatus, serverBase } from './cli/client.mjs';
 
+// `cockpit secret ask "<prompt>"` and `cockpit secret "<prompt>"` are the same.
 const args = process.argv.slice(2);
+if (args[0] === 'ask') args.shift();
 
-const HELP = `Usage: cockpit secret "<what to ask for>"
+const HELP = `Usage: cockpit secret ask "<what to ask for>"
+       cockpit secret "<what to ask for>"
 
-Ask the user for a value (password, one-time code, token) through the chat of the
-session this agent runs in, then print it to stdout. Blocks until answered.
+Ask the user for a value (password, one-time code, token), then print it to stdout.
+Blocks until answered. Inside a Cockpit agent run the card shows in that session's
+chat; from anywhere else it shows on the Cockpit board, naming the caller (--as).
+
 
 Pipe the output straight into the consumer, never into a variable or a file:
   cockpit secret "sudo password for build-host" | ssh build-host 'sudo -S -p "" systemctl restart nginx'
@@ -36,16 +43,16 @@ The user sees the prompt and the full calling command line, and can decline.
 Exit: 0=submitted, 1=declined/expired/run ended, 2=usage, 3=server unreachable
 `;
 
-if (!args.length || args[0] === '--help' || args[0] === '-h') {
+if (!args.length || args.includes('--help') || args.includes('-h')) {
   process.stdout.write(HELP);
   process.exit(args.length ? 0 : 2);
 }
 
 const prompt = args.join(' ').trim();
-const runId = process.env.COCKPIT_RUN_ID;
-if (!runId) {
-  process.stderr.write('cockpit secret: COCKPIT_RUN_ID is not set; it only works inside a Cockpit agent run.\n');
-  process.exit(2);
+// Outside a run, say where the question went: nothing else on this terminal
+// shows that the command is waiting for someone.
+if (!process.env.COCKPIT_RUN_ID) {
+  process.stderr.write(`cockpit secret: asked on the Cockpit board as "${callerName()}" (${serverBase()}) — waiting for an answer…\n`);
 }
 
 /**
@@ -64,26 +71,22 @@ function callerCommand() {
   }
 }
 
-// node:http rather than fetch: undici gives up on a response after 300 s of
-// silence, and this request legitimately waits for as long as the user takes.
+// The client's transport is node:http, so this request may wait as long as the
+// user takes (undici's fetch would give up after 300 s of silence).
 const body = JSON.stringify({ prompt, command: callerCommand() });
-const result = await new Promise((resolveResult) => {
-  const req = request({
-    host: 'localhost', port: serverPort(), path: '/api/secret/request', method: 'POST',
-    headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body), 'x-cockpit-run-id': runId },
-  }, (res) => {
-    let raw = '';
-    res.setEncoding('utf8');
-    res.on('data', (chunk) => { raw += chunk; });
-    res.on('end', () => {
-      let data = null;
-      try { data = JSON.parse(raw); } catch { /* reported below */ }
-      resolveResult({ status: res.statusCode ?? 0, data });
-    });
+let result;
+try {
+  const res = await cockpitFetch('/api/secret/request', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body,
   });
-  req.on('error', (error) => resolveResult({ error }));
-  req.end(body);
-});
+  let data = null;
+  try { data = await res.json(); } catch { /* reported below */ }
+  result = { status: res.status, data };
+} catch (error) {
+  result = { error: error.cause ?? error };
+}
 
 if (result.error) {
   process.stderr.write(`cockpit secret: Cockpit server not reachable on port ${serverPort()} (${result.error.code ?? result.error.message}).\n`);
@@ -91,7 +94,7 @@ if (result.error) {
 }
 if (result.status !== 200 || !result.data) {
   process.stderr.write(`cockpit secret: ${result.data?.error ?? `HTTP ${result.status}`}\n`);
-  process.exit(2);
+  process.exit(result.status === 200 ? 2 : exitCodeForStatus(result.status));
 }
 if (typeof result.data.value !== 'string') {
   process.stderr.write(`cockpit secret: no value (${result.data.outcome ?? 'declined'}).\n`);

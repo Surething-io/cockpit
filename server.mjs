@@ -11,6 +11,8 @@ import { installNativeHost, registerInstance } from './bin/bridgeInstall.mjs';
 import { randomBytes } from 'crypto';
 import { managedInstallRoot, registerLocalUpdatePeer, resolveCockpitHome } from './bin/update-control.mjs';
 import { initializeAccessToken } from './packages/shared/utils/src/remoteAccess.mjs';
+import { installCliShim } from './bin/cli/shim.mjs';
+import { createActivityLedger } from './packages/shared/utils/src/activityLedger.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 process.env.COCKPIT_ROOT = __dirname;
@@ -292,6 +294,16 @@ if (!dev && !managedInstallRoot(__dirname)) {
 
 await initializeAccessToken(cockpitHome);
 
+// The CLI every agent spawned from here runs: <data dir>/bin/cockpit, pointing
+// at THIS package's bin, named by COCKPIT_CLI (bin/cli/shim.mjs). Before the
+// first spawn, and after the lock so a refused second instance never rewrites
+// the running one's shim.
+try {
+  installCliShim({ home: cockpitHome, port, entry: join(__dirname, 'bin', dev ? 'cockpit-dev.mjs' : 'cockpit.mjs') });
+} catch (err) {
+  console.warn(`[cockpit] could not write the CLI shim: ${err?.message ?? err} — agents fall back to the cockpit on PATH`);
+}
+
 const app = next({ dev });
 const handle = app.getRequestHandler();
 
@@ -318,6 +330,11 @@ app.prepare().then(async () => {
   const gateRequest = auth.createRequestGate(process.env.COCKPIT_TRUSTED_PROXIES, audit);
   // v2 P8: HTTP intercepts (handleTerminalApi / handleBrowserApi) moved to src/lib/httpApi.ts
   const { handleUpgrade, broadcastToGlobalState, startConnectedDeviceTracking } = await import(dev ? './src/lib/wsServer.ts' : './dist/wsServer.mjs');
+  // Every change a `cockpit` command makes, recorded at this one entry
+  // (packages/shared/utils/src/activityLedger.mjs); the board refetches on the nudge.
+  const activity = createActivityLedger(cockpitHome, {
+    onAppend: () => broadcastToGlobalState({ type: 'activity-appended' }),
+  });
   startConnectedDeviceTracking();
   const httpApi = await import(dev ? './src/lib/httpApi.ts' : './dist/httpApi.mjs');
   const { handleBrowserApi, handleTerminalApi, handleConnectionApi } = httpApi;
@@ -462,6 +479,8 @@ app.prepare().then(async () => {
       if (decision.action !== 'pass' && applyHttpGate(decision, res)) return;
       markRequest(req, decision);
       if (req.url?.startsWith('/api/')) gzipJsonResponse(req, res);
+      // After gzip, so it wraps outermost and reads the body uncompressed.
+      if (req.url?.startsWith('/api/')) activity.observe(req, res);
 
       // /api/browser/* must be handled inside the custom server (it shares
       // BrowserBridge memory with the WS side)

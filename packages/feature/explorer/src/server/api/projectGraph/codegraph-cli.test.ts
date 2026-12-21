@@ -64,9 +64,9 @@ const cases = [
   { sub: 'callees', args: ['target'], data: { callees: symbols.map(callee => ({ callee, callLines: [1, 2] })) } satisfies Fixture<CodeGraphCalleesResponse>, text: symbols.map(s => `${s.filePath}:${s.startLine}\t${s.qualifiedName}\t[1,2]\n`).join('') },
   { sub: 'impact', args: ['target'], data: { nodes: symbols.map(symbol => ({ depth: 1, symbol })) } satisfies Fixture<CodeGraphImpactResponse>, text: symbols.map(s => `d=1\t${s.filePath}:${s.startLine}\t${s.qualifiedName}\n`).join('') },
   { sub: 'file', args: ['core.ts'], data: { symbols: symbols.map(s => ({ ...s, qualifiedName: s.filePath, contentHash: '', children: [] })) } satisfies Fixture<FileDetailResponse>, text: symbols.map(s => `${s.kind}\t${s.startLine}-${s.endLine}\t${s.filePath}\n`).join('') },
-  { sub: 'coedit', args: ['core.ts'], data: { totalCommits: 0, history: [], uncommitted: paths } satisfies Fixture<CoEditResponse>, text: '# uncommitted (working tree)\n' + paths.map(p => `-\t${p}\n`).join('') },
+  { sub: 'coedit', args: ['core.ts'], data: { totalCommits: 0, history: [], uncommitted: paths } satisfies Fixture<CoEditResponse>, text: paths.map(p => `-\t${p}\n`).join('') },
   { sub: 'related', args: ['target'], data: { results: symbols.map(s => ({ ...s, score: 0.4, relations: [{ type: 'caller' as const, callLines: [1] }] })) } satisfies Fixture<RelatedResponse>, text: symbols.map(s => `0.40\t${s.filePath}:${s.startLine}\t${s.qualifiedName}\t<caller>\n`).join('') },
-  { sub: 'coedit', args: ['core.ts'], data: { totalCommits: 10, history: paths.map(filePath => ({ filePath, cooccurrence: 3, lastCoEdit: '', probability: 0.3 })), uncommitted: [] } satisfies Fixture<CoEditResponse>, text: '# history (cooccurrence/total)\n' + paths.map(p => `3/10\t${p}\n`).join('') },
+  { sub: 'coedit', args: ['core.ts'], data: { totalCommits: 10, history: paths.map(filePath => ({ filePath, cooccurrence: 3, lastCoEdit: '', probability: 0.3 })), uncommitted: [] } satisfies Fixture<CoEditResponse>, text: paths.map(p => `3/10\t${p}\n`).join('') },
   { sub: 'affected', args: ['core.ts'], data: { testFiles: paths } satisfies Fixture<AffectedResponse>, text: paths.join('\n') + '\n' },
   { sub: 'affected', args: ['core.ts', '--as-cmd', 'vitest run'], data: { testFiles: paths }, text: `vitest run ${paths.map(p => JSON.stringify(p)).join(' ')}\n` },
 ];
@@ -79,16 +79,20 @@ describe('CLI output through slow OS pipes', () => {
     expect(result.code).toBe(1);
     expect(result.stderr.length).toBeGreaterThan(64 * 1024);
     const lines = result.stderr.trimEnd().split('\n');
-    expect(lines).toHaveLength(testFiles.length + 1);
+    expect(lines).toHaveLength(testFiles.length + 2);
     expect(lines[0]).toMatch(/^# tests left out: 8000 /);
-    expect(lines.at(-1)).toBe(`# test\t${paths.at(-1)}\tname *.test|spec|e2e.*`);
+    expect(lines.at(-2)).toBe(`# test\t${paths.at(-1)}\tname *.test|spec|e2e.*`);
+    expect(lines.at(-1)).toBe('# 0 files · 0 symbols');
   });
 
   it.each(cases)('flushes all plain $sub output: $args', async (fixture) => {
     data = fixture.data;
     const result = await run([fixture.sub, ...fixture.args]);
     expect(result.code).toBe(0);
-    expect(result.stderr).toBe('');
+    // Only the one-line count summary (bin/cli/list.mjs contract) — and for a
+    // runner command line, nothing.
+    if (fixture.args.includes('--as-cmd')) expect(result.stderr).toBe('');
+    else expect(result.stderr).toMatch(/^# (top )?8000 [^\n]*\n$/);
     expect(result.stdout.length).toBeGreaterThan(64 * 1024);
     expect(result.stdout).toBe(fixture.text);
   });
@@ -96,10 +100,10 @@ describe('CLI output through slow OS pipes', () => {
     data = { testFiles: paths };
     const result = await run(['affected', 'core.ts', '--json']);
     expect(result.code).toBe(0);
-    expect(JSON.parse(result.stdout)).toEqual(data);
+    expect(JSON.parse(result.stdout)).toEqual({ ...(data as object), total: paths.length, offset: 0, truncated: false, next: null });
     data = { testFiles: [] };
     const empty = await run(['affected', 'core.ts', '--json']);
     expect(empty.code).toBe(1);
-    expect(JSON.parse(empty.stdout)).toEqual(data);
+    expect(JSON.parse(empty.stdout)).toEqual({ ...(data as object), total: 0, offset: 0, truncated: false, next: null });
   });
 });

@@ -91,12 +91,11 @@ likely to be a slow task as a crash.
 - Otherwise ask whether that run is still alive, using the two lines the file records:
 
   ```bash
-  curl -sS --get "{{BASE_URL}}/api/sessions/status" \
-    --data-urlencode "cwd=<the cwd line>" --data-urlencode "sessionId=<the run line>"
+  {{COCKPIT_CLI}} session <the run line> status --cwd "<the cwd line>"
   ```
 
-  `status: running` → **it is working. Wait, or stop and tell the user. Do not clear it.**
-  Any other status, or a 404 → that run has ended and left the lock behind.
+  First word `running` → **it is working. Wait, or stop and tell the user. Do not clear it.**
+  Any other status, or `session not found` (exit 2) → that run has ended and left the lock behind.
 
 - No `owner` file at all → either the holder is mid-acquire, or it crashed between the two steps.
   Keep retrying; after the window it is decided the same way as any other foreign lock.

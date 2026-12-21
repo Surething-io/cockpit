@@ -7,6 +7,7 @@ export type { ImageMediaType, ImageInfo, MessageImage } from './types';
 export * from './homePath';
 export * from './pathWithin';
 export * from './shortId';
+export * from './cliName';
 export * from './platform';
 export * from './paths';
 export * from './ollamaEnv';

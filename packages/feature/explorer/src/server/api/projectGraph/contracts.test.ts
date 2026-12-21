@@ -17,12 +17,13 @@
  * its contracts or the recorded reason it is exempt.
  * T1 keeps what users read in step with it: every agent-facing endpoint is a
  * row of the /cg skill's question table and either a `cockpit codegraph`
- * subcommand or on the CLI's HTTP_ONLY list — so neither can silently drift.
+ * verb in the CLI registry (bin/cli/registry.mjs) — so neither can silently drift.
  */
 import { execFileSync } from 'node:child_process';
 import { promises as fs, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { invalidateIndex } from '../../codeMap/projectGraph/codeIndex';
 
@@ -120,13 +121,12 @@ describe('T1 what users read lists every agent-facing endpoint', () => {
     const rows = new Set([...skill.matchAll(/^\|[^\n]*\|\s*([a-z-]+)\?[^|\n]*\|\s*$/gm)].map(m => m[1]));
     for (const name of agentFacing) expect(rows.has(name), name).toBe(true);
   });
-  it('the CLI either has a subcommand for each or lists it as HTTP only', async () => {
-    const cli = await fs.readFile(path.resolve('bin/cock-codegraph.mjs'), 'utf8');
-    const list = (id: string) => [...(cli.match(new RegExp(`const ${id} = \\[([^\\]]*)\\]`))?.[1] ?? '').matchAll(/'([a-z-]+)'/g)].map(m => m[1]);
-    const subcmds = list('SUBCMDS');
-    const httpOnly = list('HTTP_ONLY');
-    expect(subcmds.length).toBeGreaterThan(0);
-    for (const name of agentFacing) expect(subcmds.includes(name) !== httpOnly.includes(name), name).toBe(true);
+  it('the CLI has a codegraph verb calling each', async () => {
+    const registry = await import(pathToFileURL(path.resolve('bin/cli/registry.mjs')).href) as {
+      findDomain: (name: string) => { collection: Array<{ verb: string; endpoint?: { path: string } }> };
+    };
+    const called = new Set(registry.findDomain('codegraph').collection.map(v => v.endpoint?.path));
+    for (const name of agentFacing) expect(called.has(`/api/projectGraph/${name}`), name).toBe(true);
   });
 });
 

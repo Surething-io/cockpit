@@ -2,10 +2,11 @@
 /**
  * `cockpit` — the CLI entry point.
  *
- * Holds the whole command surface: flag parsing, the `--help` text, and the
- * dynamic imports that lazy-load each sub-command module (browser / terminal /
- * codegraph / connection / service). `cockpit-dev` re-imports this file with
- * the dev environment pre-set.
+ * Global flag parsing, then routing. What the commands are lives in
+ * ./cli/registry.mjs (ADR-0005): domains are routed to their module from it,
+ * and `--help`, `--help --json` and `guide` are rendered from it
+ * (./cli/help.mjs). `cockpit-dev` re-imports this file with the dev
+ * environment pre-set.
  *
  * `__dirname` must stay `bin/` — PROJECT_ROOT and every `./cockpit-*` import
  * resolve from here.
@@ -20,36 +21,12 @@ import { heapArgs } from './heapLimit.mjs';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(__dirname, '..');
 
-// --help / -h
+// --help / -h (`--json` for the machine-readable form)
 if (process.argv[2] === '--help' || process.argv[2] === '-h' || process.argv[2] === 'help') {
   const { readFileSync } = await import('fs');
   const pkg = JSON.parse(readFileSync(resolve(PROJECT_ROOT, 'package.json'), 'utf8'));
-  console.log(`Cockpit v${pkg.version} - One seat. One AI. Everything under control.
-
-Usage: cockpit [path] [options]
-
-Commands:
-  cockpit                        Start server in the foreground, open last project
-  cockpit .                      Start server, open current directory
-  cockpit <path>                 Start server, open specified directory
-  start                          Start in the background (survives closing the terminal)
-  stop                           Stop the background server
-  restart                        Restart it (--force to drop a token gate)
-  status                         Show whether cockpit is running, and where
-  browser <id> <action>          Control browser bubbles
-  terminal <id> <action>         Control terminal bubbles
-  codegraph <subcmd> [...]       Query the project code graph (search/callers/affected/...)
-  connection list [--cwd …]      List all bubbles (term + browser) with user-set titles
-  secret "<prompt>"              Ask the user for a password/code in the chat (agent runs)
-  update                         Update to latest version
-  app install|update|uninstall   Manage the desktop app (macOS / Windows)
-
-Options:
-  --port <port>                  Set server port (default: 3457); works with start too
-  --token <token>                Require this token for remote access (local stays open)
-  --no-open                      Don't open browser after start (start never opens one)
-  -v, --version                  Show version
-  -h, --help                     Show this help`);
+  const help = await import('./cli/help.mjs');
+  console.log(process.argv.includes('--json') ? JSON.stringify(help.helpJson(pkg.version)) : help.helpText(pkg.version));
   process.exit(0);
 }
 
@@ -84,6 +61,14 @@ if (tokenIdx !== -1 && process.argv[tokenIdx + 1] && !process.argv[tokenIdx + 1]
   process.argv.splice(tokenIdx, 2);
 }
 
+// --as <name>: who is calling, shown on the board. Carried as COCKPIT_CALLER so
+// the flag outranks an inherited value and reaches bin/cli/client.mjs.
+const asIdx = process.argv.indexOf('--as');
+if (asIdx !== -1 && process.argv[asIdx + 1] && !process.argv[asIdx + 1].startsWith('-')) {
+  process.env.COCKPIT_CALLER = process.argv[asIdx + 1];
+  process.argv.splice(asIdx, 2);
+}
+
 // Subcommand routing
 
 // Flush stdout/stderr before exit. process.exit() does NOT wait for
@@ -103,41 +88,42 @@ async function flushAndExit(code) {
   process.exit(code);
 }
 
-if (process.argv[2] === 'browser') {
+const registry = await import('./cli/registry.mjs');
+
+// A domain → its module, with argv shifted so the module sees its own args.
+// Modules either export `done` (a promise of their run) or do their work in
+// top-level await and exit on their own error paths.
+const domain = registry.findDomain(process.argv[2]);
+if (domain) {
   process.argv.splice(2, 1);
-  const mod = await import('./cock-browser.mjs');
-  await mod.done;
-  await flushAndExit(0);
+  // --json envelope and board link, for every module at once (bin/cli/output.mjs).
+  const args = process.argv.slice(2);
+  const { shapeOutput } = await import('./cli/output.mjs');
+  const verb = registry.findVerb(domain, args);
+  // `--help` asks how a command works; from here nothing it sends may act.
+  if (args.includes('--help') || args.includes('-h')) (await import('./cli/client.mjs')).setHelpOnly();
+  shapeOutput({ json: args.includes('--json'), writes: !!verb?.writes });
+  // A list that stops short names the command for the rest (bin/cli/list.mjs).
+  (await import('./cli/list.mjs')).setListDomain(domain.name);
+  // A write goes on the activity ledger under its registry name.
+  if (verb?.writes) (await import('./cli/client.mjs')).setWriteCommand(`${domain.name} ${verb.verb}`);
+  const mod = await import(domain.handler);
+  if (mod.done) await mod.done;
+  await flushAndExit(process.exitCode ?? 0);
 }
 
-if (process.argv[2] === 'terminal') {
-  process.argv.splice(2, 1);
-  const mod = await import('./cock-terminal.mjs');
-  await mod.done;
-  await flushAndExit(0);
+if (process.argv[2] === 'guide' && (process.argv.includes('--install') || process.argv.includes('--uninstall'))) {
+  // A pointer to `guide` in an outside agent's instruction file — see guideInstall.mjs.
+  const { runGuideInstall } = await import('./cli/guideInstall.mjs');
+  const cli = process.env.COCKPIT_ENV === 'dev' ? 'cockpit-dev' : 'cockpit';
+  await flushAndExit(runGuideInstall(process.argv.slice(3), { cli }));
 }
 
-if (process.argv[2] === 'secret') {
-  process.argv.splice(2, 1);
-  // Exits on its own error paths; falls through here after printing the value.
-  await import('./cock-secret.mjs');
-  await flushAndExit(0);
-}
-
-if (process.argv[2] === 'codegraph') {
-  process.argv.splice(2, 1);
-  const mod = await import('./cock-codegraph.mjs');
-  await mod.done;
-  await flushAndExit(0);
-}
-
-if (process.argv[2] === 'connection') {
-  process.argv.splice(2, 1);
-  // cock-connection.mjs handles flow + exit itself (single subcmd, simple).
-  await import('./cock-connection.mjs');
-  // import() resolves when the module finishes top-level await; that script
-  // already calls process.exit() on its own paths, so this fallback only
-  // fires for the 0-exit happy path that finished normally.
+if (process.argv[2] === 'guide') {
+  const { readFileSync } = await import('fs');
+  const pkg = JSON.parse(readFileSync(resolve(PROJECT_ROOT, 'package.json'), 'utf8'));
+  const { guideText } = await import('./cli/help.mjs');
+  process.stdout.write(guideText(pkg.version));
   await flushAndExit(0);
 }
 
@@ -158,7 +144,7 @@ if (process.argv[2] === 'update') {
 // ============================================
 // Resolve project directory (if provided)
 // ============================================
-const { existsSync, mkdirSync } = await import('fs');
+const { existsSync, mkdirSync, statSync } = await import('fs');
 const { homedir } = await import('os');
 
 // Background process management. Must be routed BEFORE the project-directory
@@ -185,12 +171,25 @@ if (SERVICE_COMMANDS.has(process.argv[2])) {
   await flushAndExit(code);
 }
 
-const knownCommands = new Set(['browser', 'terminal', 'update', 'help', 'codegraph', 'connection', 'app', 'secret']);
+const knownCommands = registry.commandNames();
 const arg = process.argv[2];
 let projectDir = null;
 
-// First arg is neither a flag nor a known subcommand → treat it as a directory path
+// First arg is neither a flag nor a command. It opens a project only when it
+// reads as a path — a `/` or `\`, a leading `.` or `~`, a drive letter, or an
+// existing directory. Any other word is an unknown command: exit 2 with no side
+// effect. (It used to be created as a directory and a server started — which is
+// where every typo and every skill-vs-older-CLI mismatch ended up;
+// constraints/cli-unknown-word-is-an-error.test.ts.)
+const readsAsPath = (a) => /[\\/:]/.test(a) || a.startsWith('.') || a.startsWith('~')
+  || (existsSync(resolve(a)) && statSync(resolve(a)).isDirectory());
 if (arg && !arg.startsWith('-') && !knownCommands.has(arg)) {
+  if (!readsAsPath(arg)) {
+    console.error(`cockpit: unknown command "${arg}".`);
+    console.error(`  Commands: ${[...knownCommands].sort().join(', ')} — see cockpit --help`);
+    console.error(`  To open a new directory with that name: cockpit ./${arg}`);
+    process.exit(2);
+  }
   // Expand ~ to the home directory
   const raw = arg.startsWith('~') ? arg.replace(/^~/, homedir()) : arg;
   projectDir = resolve(raw);

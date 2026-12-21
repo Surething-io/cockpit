@@ -340,6 +340,21 @@ export const dispatchPatchEff = (
           ? fields.message.trim()
           : ""
     }
+    // A schedule belongs to one type. updateTask merges, so switching type has to
+    // blank the other types' fields — otherwise an interval turned cron keeps its
+    // interval and active window, and the panel (and `cockpit task list`) shows a
+    // schedule the task no longer follows.
+    if (typeof fields.type === "string") {
+      const KEEP: Record<string, string[]> = {
+        once: ["delayMinutes"],
+        interval: ["intervalMinutes", "activeFrom", "activeTo"],
+        cron: ["cron"],
+      }
+      const keep = KEEP[fields.type] ?? []
+      for (const key of ["delayMinutes", "intervalMinutes", "activeFrom", "activeTo", "cron"]) {
+        if (!keep.includes(key)) updatedFields[key] = undefined
+      }
+    }
     // startAt only means something on an interval task; anything else (or a
     // null / non-positive value) clears it, and the grid restarts from now.
     if ("startAt" in fields || "type" in fields) {

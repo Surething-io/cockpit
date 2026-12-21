@@ -1,0 +1,329 @@
+/**
+ * What the `cockpit` CLI can do — the one source (ADR-0005).
+ *
+ * bin/cockpit.mjs routes from it, and `cockpit --help`, `--help --json` and
+ * `cockpit guide` are rendered from it. constraints/cli-registry-single-source
+ * checks that every endpoint named here is a real route and that the derived
+ * views list exactly these domains and verbs; the other CLI constraints run
+ * every `example` against a stub server.
+ *
+ * Grammar (PDR-0004):
+ *   cockpit <domain> <collection-verb> [args]        act on the domain
+ *   cockpit <domain> <id> <instance-verb> [args]     act on one object
+ * A collection verb is never a possible id: four-letter ones are reserved short
+ * ids (packages/shared/utils/src/shortId.ts RESERVED_SHORT_IDS).
+ *
+ * Shape:
+ *   Domain = { name, summary, idPattern: RegExp|null, handler?, collection: Verb[], instance: Verb[] }
+ *   Verb   = { verb, summary, endpoint?: { method, path }, writes: boolean, example: string[] }
+ * `handler` is the module that runs the domain (relative to bin/). `example` is
+ * argv after the domain name.
+ */
+
+/** Version of every `--json` document; bump on a breaking change (semver major). */
+export const OUTPUT_VERSION = 1;
+
+/** A bubble / tab short id: four letters a–z (packages/shared/utils/src/shortId.ts). */
+const SHORT_ID = /^[a-z]{4}$/;
+
+/** A well-formed session id the examples address (never a real session). */
+const PROBE_SESSION = '00000000-0000-4000-8000-000000000000';
+
+/**
+ * `forwards`: the verb passes its flags to the endpoint as query parameters
+ * as given (`--max-files 50` → `maxFiles=50`, `@file` → the file's text) and
+ * prints the answer — for analyses whose options are the endpoint's own and
+ * grow with it.
+ */
+/**
+ * `list`: the verb prints a list under the list contract (bin/cli/list.mjs):
+ * `key` is the JSON field holding the items; `pages` = the server returns one
+ * page and `--offset N` fetches the next; `document` = stdout is the JSON
+ * document itself (forwarded analyses), not one line per item.
+ */
+const v = (verb, summary, { endpoint, writes = false, forwards = false, list, example } = {}) => ({
+  verb,
+  summary,
+  ...(endpoint ? { endpoint: { method: endpoint[0], path: endpoint[1] } } : {}),
+  writes,
+  ...(forwards ? { forwards: true } : {}),
+  ...(list ? { list } : {}),
+  example,
+});
+
+export const DOMAINS = [
+  {
+    name: 'browser',
+    summary: 'Open and drive Chrome tabs (with the user\'s logins) and console browser bubbles',
+    idPattern: SHORT_ID,
+    handler: './cock-browser.mjs',
+    collection: [
+      v('open', 'Open a web page as a Chrome tab, or a local HTML/file as a console bubble; prints its id',
+        { endpoint: ['POST', '/api/browser/open'], writes: true, example: ['open', 'http://localhost:1/probe'] }),
+      v('tabs', 'Every open Chrome tab with its id',
+        { endpoint: ['POST', '/api/browser/tabs'], list: { key: 'tabs' }, example: ['tabs'] }),
+      v('list', 'Bubbles and controlled tabs',
+        { endpoint: ['POST', '/api/browser/list'], list: { key: 'browsers' }, example: ['list'] }),
+    ],
+    instance: [
+      v('snapshot', 'Accessibility tree with element refs',
+        { endpoint: ['POST', '/api/browser/snapshot'], example: ['abcd', 'snapshot'] }),
+      v('click', 'Click an element (ref, --selector or --text)',
+        { endpoint: ['POST', '/api/browser/click'], writes: true, example: ['abcd', 'click', 'e1#v1', '--skip-verify'] }),
+      v('type', 'Type into an element',
+        { endpoint: ['POST', '/api/browser/type'], writes: true, example: ['abcd', 'type', 'e1#v1', 'x'] }),
+      v('navigate', 'Go to a URL',
+        { endpoint: ['POST', '/api/browser/navigate'], writes: true, example: ['abcd', 'navigate', 'http://localhost:1/probe'] }),
+      v('url', 'Current URL', { endpoint: ['POST', '/api/browser/url'], example: ['abcd', 'url'] }),
+      v('title', 'Page title', { endpoint: ['POST', '/api/browser/title'], example: ['abcd', 'title'] }),
+      v('screenshot', 'PNG of the viewport, the full page or one element',
+        { endpoint: ['POST', '/api/browser/screenshot'], example: ['abcd', 'screenshot'] }),
+      v('evaluate', 'Run JavaScript in the page',
+        { endpoint: ['POST', '/api/browser/evaluate'], writes: true, example: ['abcd', 'evaluate', '1+1'] }),
+      v('dialog', 'Show or answer an alert / confirm / prompt / "Leave site?"',
+        { endpoint: ['POST', '/api/browser/dialog'], example: ['abcd', 'dialog'] }),
+      v('close', 'Close a tab or bubble Cockpit opened',
+        { endpoint: ['POST', '/api/browser/close'], writes: true, example: ['abcd', 'close'] }),
+      v('release', 'Hand a tab the user allowed back to them',
+        { endpoint: ['POST', '/api/browser/release'], writes: true, example: ['abcd', 'release'] }),
+    ],
+  },
+  {
+    name: 'session',
+    summary: 'Start agent sessions on any engine, follow them, stop them, search past ones',
+    // Claude / Codex ids are UUIDs; other engines use [A-Za-z0-9_-] ids. Requiring a
+    // digit or a dash keeps every collection verb out of the id space.
+    idPattern: /^(?=.*[\d-])[A-Za-z0-9_-]{8,}$/,
+    handler: './cock-session.mjs',
+    collection: [
+      v('delegate', 'Start a new session on an engine, in a project; prints its receipt',
+        { endpoint: ['POST', '/api/sessions/delegate'], writes: true,
+          example: ['delegate', '--cwd', '/', '--engine', 'claude', '--title', 'probe', '--prompt', 'probe'] }),
+      v('search', "Search every past session's prompts and replies",
+        { endpoint: ['GET', '/api/sessions/search'], list: { key: 'results', pages: true }, example: ['search', 'probe'] }),
+    ],
+    instance: [
+      v('read', 'Its conversation: prompts, replies, one line per tool call (--turns N, --before T)',
+        { endpoint: ['POST', '/api/session-by-path'], example: [PROBE_SESSION, 'read', '--turns', '2'] }),
+      v('status', 'running | done | failed | incomplete, the last reply and a link',
+        { endpoint: ['GET', '/api/sessions/status'], example: [PROBE_SESSION, 'status'] }),
+      v('wait', 'Wait until it is not running (bounded by --budget)',
+        { endpoint: ['GET', '/api/sessions/status'], example: [PROBE_SESSION, 'wait', '--budget', '2', '--poll-ms', '50'] }),
+      v('stop', 'Stop its running turn; the session stays and can be continued',
+        { endpoint: ['POST', '/api/chat/stop'], writes: true, example: [PROBE_SESSION, 'stop'] }),
+      v('send', 'One more message into an existing session, on its own engine',
+        { endpoint: ['POST', '/api/sessions/delegate'], writes: true, example: [PROBE_SESSION, 'send', '--prompt', 'probe'] }),
+    ],
+  },
+  {
+    name: 'task',
+    summary: 'Scheduled tasks: run a prompt later, repeatedly or on a cron, in a session',
+    // `task-<ms>-<base36>` (server/api/scheduled-tasks.ts): never a verb.
+    idPattern: /^task-\d+-[a-z0-9]+$/,
+    handler: './cock-task.mjs',
+    collection: [
+      v('list', 'Scheduled tasks, in every project or one (--cwd)',
+        { endpoint: ['GET', '/api/scheduled-tasks'], list: { key: 'tasks' }, example: ['list'] }),
+      v('add', 'Schedule a prompt: --in / --every / --cron, in a session or one of its own',
+        { endpoint: ['POST', '/api/scheduled-tasks'], writes: true,
+          example: ['add', '--in', '10m', '--prompt', 'probe', '--engine', 'claude', '--cwd', '/'] }),
+    ],
+    instance: [
+      v('pause', 'Stop its schedule', { endpoint: ['PATCH', '/api/scheduled-tasks'], writes: true, example: ['task-1-probe', 'pause'] }),
+      v('resume', 'Restart its schedule', { endpoint: ['PATCH', '/api/scheduled-tasks'], writes: true, example: ['task-1-probe', 'resume'] }),
+      v('run', 'Fire it now', { endpoint: ['PATCH', '/api/scheduled-tasks'], writes: true, example: ['task-1-probe', 'run'] }),
+      v('edit', 'Change its schedule, prompt, engine or model', { endpoint: ['PATCH', '/api/scheduled-tasks'], writes: true, example: ['task-1-probe', 'edit', '--every', '1h'] }),
+      v('read', 'Clear its unread mark', { endpoint: ['PATCH', '/api/scheduled-tasks'], writes: true, example: ['task-1-probe', 'read'] }),
+      v('rm', 'Delete it', { endpoint: ['DELETE', '/api/scheduled-tasks'], writes: true, example: ['task-1-probe', 'rm'] }),
+    ],
+  },
+  {
+    name: 'snapshot',
+    summary: 'Mark the project tree, diff between marks, put files back — uncommitted work included',
+    idPattern: null,
+    handler: './cock-snapshot.mjs',
+    collection: [
+      v('mark', 'Mark the tree as it is now; prints the hash alone',
+        { endpoint: ['POST', '/api/snapshots/mark'], writes: true, example: ['mark', 'probe', '--cwd', '/'] }),
+      v('diff', 'Files changed between two marks (head: a fresh mark of now)',
+        { endpoint: ['GET', '/api/snapshots/range-diff'],
+          example: ['diff', '--base', '0000000000000000000000000000000000000000', '--head', '0000000000000000000000000000000000000000', '--cwd', '/'] }),
+      v('restore', 'Put the named files (or --all) back as they were at a mark',
+        { endpoint: ['POST', '/api/snapshots/restore'], writes: true,
+          example: ['restore', '--base', '0000000000000000000000000000000000000000', '--file', 'probe.txt', '--cwd', '/'] }),
+    ],
+    instance: [],
+  },
+  {
+    name: 'comment',
+    summary: 'The comments the user left on code (Explorer → select lines → comment)',
+    idPattern: null,
+    handler: './cock-comment.mjs',
+    collection: [
+      v('list', 'file:lines, the selected text and the comment; --file for one file',
+        { endpoint: ['GET', '/api/comments'], list: { key: 'comments' }, example: ['list', '--cwd', '/'] }),
+    ],
+    instance: [],
+  },
+  {
+    name: 'activity',
+    summary: 'What cockpit commands changed, from any caller: when, who, what, where',
+    idPattern: null,
+    handler: './cock-activity.mjs',
+    collection: [
+      v('list', 'Newest first; --cwd / --caller to narrow, --limit N, --offset N for the next page',
+        { endpoint: ['GET', '/api/activity'], list: { key: 'entries', pages: true }, example: ['list'] }),
+    ],
+    instance: [],
+  },
+  {
+    name: 'bot',
+    summary: 'The Bots registered here: @name, what each is for, its directory',
+    idPattern: null,
+    handler: './cock-bot.mjs',
+    collection: [
+      v('list', 'Registered Bots', { endpoint: ['GET', '/api/bots'], list: { key: 'bots' }, example: ['list'] }),
+    ],
+    instance: [],
+  },
+  {
+    name: 'skill',
+    summary: 'The skills offered here: builtin slash commands and registered skills',
+    idPattern: null,
+    handler: './cock-skill.mjs',
+    collection: [
+      v('list', 'Builtin and registered skills', { endpoint: ['GET', '/api/skills'], list: { key: 'skills' }, example: ['list'] }),
+    ],
+    instance: [],
+  },
+  {
+    name: 'terminal',
+    summary: 'Start, read, wait on and answer long-running terminal bubbles',
+    idPattern: SHORT_ID,
+    handler: './cock-terminal.mjs',
+    collection: [
+      v('list', 'Terminals you may operate',
+        { endpoint: ['POST', '/api/terminal/list'], list: { key: 'terminals' }, example: ['list'] }),
+      v('open', 'Start a long-running command as a bubble; prints its id',
+        { endpoint: ['POST', '/api/terminal/open'], writes: true, example: ['open', 'true'] }),
+    ],
+    instance: [
+      v('output', 'Read buffered output (filter / context / cursor)',
+        { endpoint: ['POST', '/api/terminal/output'], example: ['abcd', 'output'] }),
+      v('wait', 'Block until a pattern, idle, exit or timeout',
+        { endpoint: ['POST', '/api/terminal/wait'], example: ['abcd', 'wait', '--idle', '1'] }),
+      v('send', 'Type text + Enter, or a control key',
+        { endpoint: ['POST', '/api/terminal/stdin'], writes: true, example: ['abcd', 'send', 'y'] }),
+      v('close', 'Kill the command and remove its bubble',
+        { endpoint: ['POST', '/api/terminal/close'], writes: true, example: ['abcd', 'close'] }),
+    ],
+  },
+  {
+    name: 'connection',
+    summary: 'Every bubble (terminal and browser) with its user-set title',
+    idPattern: null,
+    handler: './cock-connection.mjs',
+    collection: [
+      v('list', 'All bubbles of a project, TAB-separated',
+        { endpoint: ['POST', '/api/connection/list'], list: { key: 'connections' }, example: ['list'] }),
+    ],
+    instance: [],
+  },
+  {
+    name: 'codegraph',
+    summary: 'The project code graph: symbols, calls, co-edits, affected tests',
+    idPattern: null,
+    handler: './cock-codegraph.mjs',
+    collection: [
+      v('search', 'Find symbols by name',
+        { endpoint: ['GET', '/api/projectGraph/search'], list: { key: 'symbols', pages: true }, example: ['search', 'probe'] }),
+      v('symbols', 'Export function / method symbols, optionally under a directory',
+        { endpoint: ['GET', '/api/projectGraph/symbols'], list: { key: 'symbols' }, example: ['symbols'] }),
+      v('callers', 'Direct callers of a symbol',
+        { endpoint: ['GET', '/api/projectGraph/callers'], list: { key: 'callers' }, example: ['callers', 'probe'] }),
+      v('callees', 'What a symbol calls',
+        { endpoint: ['GET', '/api/projectGraph/callees'], list: { key: 'callees' }, example: ['callees', 'probe'] }),
+      v('impact', 'Transitive callers',
+        { endpoint: ['GET', '/api/projectGraph/impact'], list: { key: 'nodes' }, example: ['impact', 'probe'] }),
+      v('file', 'Symbol tree of a file',
+        { endpoint: ['GET', '/api/projectGraph/file'], list: { key: 'symbols' }, example: ['file', 'probe.ts'] }),
+      v('coedit', 'Files commonly edited alongside a file',
+        { endpoint: ['GET', '/api/projectGraph/coedit'], list: { key: 'history' }, example: ['coedit', 'probe.ts'] }),
+      v('related', 'Callers, callees and frequent co-edits, ranked',
+        { endpoint: ['GET', '/api/projectGraph/related'], list: { key: 'results' }, example: ['related', 'probe'] }),
+      v('affected', 'Tests that reach these files through imports',
+        { endpoint: ['POST', '/api/projectGraph/affected'], list: { key: 'testFiles' }, example: ['affected', 'probe.ts'] }),
+      v('edges', 'Directory dependency edges, with the symbols that carry them',
+        { endpoint: ['GET', '/api/projectGraph/edges'], forwards: true, example: ['edges', '--path', '.'] }),
+      v('maps', 'Layering, cycles and hotspots of a directory (--layers @layers.json)',
+        { endpoint: ['GET', '/api/projectGraph/maps'], forwards: true, example: ['maps', '--path', '.'] }),
+      v('clones', 'Duplicated code in a directory',
+        { endpoint: ['GET', '/api/projectGraph/clones'], forwards: true, list: { key: 'groups', pages: true, document: true }, example: ['clones', '--path', '.'] }),
+      v('crap', 'Per-function complexity x coverage (--coverage lcov.info)',
+        { endpoint: ['GET', '/api/projectGraph/crap'], forwards: true, list: { key: 'functions', pages: true, document: true }, example: ['crap', '--path', '.'] }),
+    ],
+    instance: [],
+  },
+  {
+    name: 'secret',
+    summary: 'Ask the user for a password or code; prints it to stdout (pipe it, never store it)',
+    idPattern: null,
+    handler: './cock-secret.mjs',
+    collection: [
+      v('ask', 'Ask, and wait for the answer (`cockpit secret "<prompt>"` is the same)',
+        { endpoint: ['POST', '/api/secret/request'], example: ['ask', 'probe password'] }),
+    ],
+    instance: [],
+  },
+];
+
+/** Top-level commands that are not domains: they run Cockpit itself rather than use it. */
+export const LOCAL_COMMANDS = [
+  { name: 'start', summary: 'Start the server in the background (survives closing the terminal)' },
+  { name: 'stop', summary: 'Stop the background server' },
+  { name: 'restart', summary: 'Restart it (--force to drop a token gate)' },
+  { name: 'status', summary: 'Whether the server is running, and where' },
+  { name: 'update', summary: 'Update to the latest version' },
+  { name: 'app', summary: 'Manage the desktop app: install | update | uninstall' },
+  { name: 'guide', summary: 'How an agent uses this CLI (--install [--for claude|codex] adds it as a skill of an outside agent; --uninstall)' },
+  { name: 'help', summary: 'This help (--json for the machine-readable form)' },
+];
+
+export const GLOBAL_OPTIONS = [
+  { flag: '--json', summary: `One JSON document on stdout (output version ${OUTPUT_VERSION})` },
+  { flag: '--as <name>', summary: 'Name the caller on the board (default: COCKPIT_CALLER, the agent run, or the parent process)' },
+  { flag: '--port <port>', summary: 'Server port for start / foreground (default 3457)' },
+  { flag: '--token <token>', summary: 'Require this token for remote access (local stays open)' },
+  { flag: '--no-open', summary: "Don't open a browser after a foreground start" },
+];
+
+export const EXIT_CODES = [
+  [0, 'ok'],
+  [1, 'empty result, or declined'],
+  [2, 'usage error, or the server rejected the request (4xx)'],
+  [3, 'the server could not be reached or started, or failed (5xx)'],
+];
+
+/** Every name `cockpit <name>` treats as a command rather than a project path. */
+export function commandNames() {
+  return new Set([...DOMAINS.map((d) => d.name), ...LOCAL_COMMANDS.map((c) => c.name)]);
+}
+
+export function findDomain(name) {
+  return DOMAINS.find((d) => d.name === name) ?? null;
+}
+
+/**
+ * The verb `args` (argv after the domain name) runs: a collection verb first,
+ * else `<id> <instance-verb>`. Null for help, a bare id, or a verb the
+ * registry does not list (the domain module still handles those).
+ */
+export function findVerb(domain, args) {
+  const words = args.filter((a) => !a.startsWith('-'));
+  const coll = domain.collection.find((x) => x.verb === words[0]);
+  if (coll) return coll;
+  if (words.length >= 2 && (!domain.idPattern || domain.idPattern.test(words[0]))) {
+    return domain.instance.find((x) => x.verb === words[1]) ?? null;
+  }
+  return null;
+}

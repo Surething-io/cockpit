@@ -17,31 +17,26 @@ cg to confirm and to find every copy, git to rank.
 ## cg
 
 ```bash
-B="{{BASE_URL}}/api/projectGraph"   # coordinates only; read startLine..endLine, cite filePath:declLine
-curl -fsS "$B/search?cwd=$PWD&q=<NAME>&includeLiterals=true"     # q ignores naming style
-curl -fsS "$B/callers?cwd=$PWD&qname=<QNAME>&filePath=<FILE>"    # 1 hop
-curl -fsS "$B/impact?cwd=$PWD&qname=<QNAME>&depth=3"             # transitive; truncated:true = partial
-curl -fsS "$B/coedit?cwd=$PWD&filePath=<FILE>"                   # co-changed files
-curl -fsS "$B/affected?cwd=$PWD&files=<a,b>&depth=10"            # reverse imports + tests
-curl -fsSG "$B/symbols" --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>' \
-  --data-urlencode 'format=summary'                              # path is a directory
-curl -fsSG "$B/edges" --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>'   # imports, calls,
-                                                                 # outside importers, complexity per fn
-curl -fsSG "$B/maps"  --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>' \
-  --data-urlencode 'format=markdown'                             # architecture maps — see "Maps"
-curl -fsSG "$B/clones" --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>'  # same-shape
-                                                                 # functions, grouped — see "Clones"
-curl -fsSG "$B/crap"   --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>'  # complexity,
-                                                                 # coverage, CRAP — see "Measures"
+G() { {{COCKPIT_CLI}} codegraph "$@"; }   # coordinates only; read startLine..endLine, cite filePath:declLine
+G search '<NAME>' --include-literals --json     # the query ignores naming style
+G callers '<QNAME>' --file '<FILE>' --json      # 1 hop
+G impact '<QNAME>' --depth 3 --json             # transitive; truncated:true = partial
+G coedit '<FILE>' --json                        # co-changed files
+G affected <a> <b> --depth 10 --json            # reverse imports + tests
+G symbols --path '<DIR>' --summary --json       # path is a directory
+G edges '<DIR>'                                 # imports, calls, outside importers, complexity per fn
+G maps '<DIR>' --format markdown                # architecture maps — see "Maps"
+G clones '<DIR>'                                # same-shape functions, grouped — see "Clones"
+G crap '<DIR>'                                  # complexity, coverage, CRAP — see "Measures"
 ```
 
-- `target: null` + `ambiguousIn` (often a same-named mock in a test) → retry with `filePath`.
+- `target: null` + `ambiguousIn` (often a same-named mock in a test) → retry with `--file`.
 - Empty `coedit` history for a file with commits → use `git log -- <file>` instead.
 - Index unavailable → the other sources; say so.
 
 ## Skeleton
 
-Build one from cg `symbols` (`kind=all`, `excludeTests=true`, per directory) and read each
+Build one from cg `symbols` (`--kind all`, tests left out as by default, per directory) and read each
 symbol's declaration line from source so typed signatures and literal values show. For a
 repo too large to read, keep public declarations only (exports; Python `__all__` or names without a
 leading underscore; Go capitalised names) and drop logger / config constants. Look for: identical literal
@@ -84,9 +79,8 @@ group; never report the raw count. Pair the checker with a grep for the "failure
 ## Maps — mechanical architecture of a scope
 
 ```bash
-curl -fsSG "{{BASE_URL}}/api/projectGraph/maps" --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>' \
-  --data-urlencode "layers=$(cat <scratch>/layers.json)" --data-urlencode 'format=markdown' \
-  > <scratch>/maps.md                                       # seconds; omit format for JSON
+{{COCKPIT_CLI}} codegraph maps '<DIR>' --layers @<scratch>/layers.json --format markdown \
+  > <scratch>/maps.md                                       # seconds; omit --format for JSON
 ```
 
 A cg query, so any language cg parses (TS / JS / Python / Go / Rust); it reads source only to match

@@ -137,12 +137,12 @@ this, who imports this, can this be reached from there" in every naming style. C
 read `startLine..endLine`, cite `filePath:declLine`.
 
 ```bash
-B="{{BASE_URL}}/api/projectGraph"
-curl -fsS "$B/callers?cwd=$PWD&qname=<QNAME>&filePath=<FILE>"    # 1 hop
-curl -fsS "$B/impact?cwd=$PWD&qname=<QNAME>&depth=3"             # transitive callers; truncated = partial
-curl -fsS "$B/affected?cwd=$PWD&files=<a,b>&depth=10"            # who imports these files, transitively
-curl -fsS "$B/search?cwd=$PWD&q=<NAME>&includeLiterals=true"     # defs + string literals (event
-                                                                 # names, enum values, routes, keys)
+G() { {{COCKPIT_CLI}} codegraph "$@"; }
+G callers '<QNAME>' --file '<FILE>' --json      # 1 hop
+G impact '<QNAME>' --depth 3 --json             # transitive callers; truncated = partial
+G affected <a> <b> --depth 10 --json            # who imports these files, transitively
+G search '<NAME>' --include-literals --json     # defs + string literals (event
+                                                 # names, enum values, routes, keys)
 ```
 
 - **An empty result is a proxy, not evidence (P3).** cg misses aliases, instance methods,
@@ -150,7 +150,7 @@ curl -fsS "$B/search?cwd=$PWD&q=<NAME>&includeLiterals=true"     # defs + string
   non-code files (SQL, YAML, config) before concluding "no other consumer / caller".
 - **cg sees the checked-out tree.** The change not checked out → cg describes the base; use git
   and grep for the change and say so in coverage. Never check out, stash or create a worktree to
-  fix this. `target: null` + `ambiguousIn` → retry with `filePath`.
+  fix this. `target: null` + `ambiguousIn` → retry with `--file`.
 - Index unavailable (server down, git operation in progress) → grep and git; coverage says
   `cg unavailable`.
 

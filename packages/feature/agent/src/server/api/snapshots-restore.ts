@@ -13,6 +13,7 @@ import { Effect } from 'effect';
 import { handler, ok, parseJsonRaw } from '@cockpit/effect-runtime/server';
 import { ValidationError } from '@cockpit/effect-core';
 import { SnapshotService } from '@cockpit/effect-services';
+import { buildProjectLink } from '@cockpit/shared-utils/sessionLink';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -30,6 +31,7 @@ export const POST = handler((req) =>
       return yield* Effect.fail(new ValidationError({ field: 'files', reason: 'must be an array of paths' }));
     }
     const svc = yield* SnapshotService;
-    return ok(yield* svc.restore(body.cwd, body.base, body.files as string[] | undefined));
+    // The board link (PDR-0004): the project whose files were put back.
+    return ok({ ...(yield* svc.restore(body.cwd, body.base, body.files as string[] | undefined)), link: buildProjectLink(body.cwd) });
   })
 );

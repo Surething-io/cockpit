@@ -19,6 +19,12 @@
  *
  * Pinned to globalThis for the same reason as sessionRunHub: the request and the
  * answer arrive through separately bundled route modules.
+ *
+ * Without a run (a caller outside Cockpit — PDR-0004), the request becomes a
+ * board card instead: it joins `listExternalSecrets`, every global-state client
+ * is nudged with `secret-requests-changed` and fetches the list, and the card
+ * names the caller (`x-cockpit-caller`) so the user can tell it from a request
+ * made inside one of their sessions. Same answer route, same timeout.
  */
 import { randomUUID } from 'crypto';
 import { Deferred, Effect, Schedule } from 'effect';
@@ -33,8 +39,21 @@ const RUN_CHECK_INTERVAL = '1 second';
 export type SecretOutcome = 'submitted' | 'cancelled' | 'expired';
 
 interface PendingSecret {
-  runKey: string;
+  /** The run whose chat shows the card; null for a board card. */
+  runKey: string | null;
   answer: Deferred.Deferred<string | null>;
+  /** Board cards only: what the card shows. */
+  external?: ExternalSecret;
+}
+
+/** A board card: a request from a caller outside any Cockpit run. Never the value. */
+export interface ExternalSecret {
+  id: string;
+  prompt: string;
+  command?: string;
+  caller: string;
+  at: number;
+  expiresAt: number;
 }
 
 const g = globalThis as unknown as { __cockpitSecretRequests?: Map<string, PendingSecret> };
@@ -93,4 +112,54 @@ export const answerSecret = (secretId: string, value: string | null): Effect.Eff
   const entry = pending.get(secretId);
   if (!entry) return false;
   return yield* Deferred.succeed(entry.answer, value);
+});
+
+const SECRET_REQUEST_TIMEOUT_MS = 10 * 60_000;
+
+/** Nudge every global-state client to refetch the board cards (desktop and /m). */
+const notifyExternal = Effect.sync(() => {
+  const shared = globalThis as unknown as { __cockpitGlobalStateClients?: Set<{ readyState: number; send: (data: string) => void }> };
+  const message = JSON.stringify({ type: 'secret-requests-changed' });
+  for (const client of shared.__cockpitGlobalStateClients ?? []) {
+    if (client.readyState !== 1) continue;
+    try { client.send(message); } catch { /* a dead socket drops out on its own */ }
+  }
+});
+
+/** The board cards waiting for an answer, oldest first. */
+export function listExternalSecrets(): ExternalSecret[] {
+  return [...pending.values()]
+    .flatMap((p) => (p.external ? [p.external] : []))
+    .sort((a, b) => a.at - b.at);
+}
+
+/**
+ * Ask the user for a value through a board card — the caller is not a Cockpit
+ * run. Succeeds with the value, or with null when the user cancels, the caller
+ * disconnects or the request times out.
+ */
+export const awaitExternalSecret = (
+  request: { prompt: string; command?: string; caller: string },
+  signal?: AbortSignal,
+): Effect.Effect<{ value: string | null; outcome: SecretOutcome }> => Effect.gen(function* () {
+  const secretId = randomUUID();
+  const answer = yield* Deferred.make<string | null>();
+  const at = Date.now();
+  pending.set(secretId, {
+    runKey: null,
+    answer,
+    external: {
+      id: secretId, prompt: request.prompt, caller: request.caller, at, expiresAt: at + SECRET_REQUEST_TIMEOUT_MS,
+      ...(request.command ? { command: request.command } : {}),
+    },
+  });
+  yield* notifyExternal;
+  const value = yield* Effect.raceAll([
+    Deferred.await(answer),
+    aborted(signal).pipe(Effect.as(null)),
+    Effect.sleep(SECRET_REQUEST_TIMEOUT).pipe(Effect.as(null)),
+  ]).pipe(Effect.ensuring(Effect.sync(() => pending.delete(secretId)).pipe(Effect.zipRight(notifyExternal))));
+  const outcome: SecretOutcome = value !== null ? 'submitted'
+    : (yield* Deferred.isDone(answer)) ? 'cancelled' : 'expired';
+  return { value, outcome };
 });

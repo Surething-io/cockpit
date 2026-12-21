@@ -91,6 +91,7 @@
     "server.mjs",
     "packages/shared/utils/src/remoteAccess.mjs",
     "packages/shared/utils/src/remoteAccessFileName.mjs",
+    "packages/shared/utils/src/activityLedger.mjs",
     "dist",
     ".next-prod",
     "!.next-prod/cache",

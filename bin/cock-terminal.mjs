@@ -30,6 +30,8 @@
  */
 
 import { serverPort } from './cockpitHome.mjs';
+import { EXIT, HttpError, cockpitFetch, exitCodeOf, isUnreachable, logicalCwd, projectDir, serverBase } from './cli/client.mjs';
+import { countBy, emitList } from './cli/list.mjs';
 
 const args = process.argv.slice(2);
 
@@ -37,30 +39,29 @@ const args = process.argv.slice(2);
 /* Bootstrap                                                                 */
 /* ───────────────────────────────────────────────────────────────────────── */
 
-const port = serverPort();
-const baseUrl = `http://localhost:${port}`;
+const baseUrl = serverBase();
 
 async function post(path, body, timeoutMs = 10000) {
   try {
-    const res = await fetch(`${baseUrl}${path}`, {
+    const res = await cockpitFetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body || {}),
       signal: AbortSignal.timeout(timeoutMs),
     });
     const data = await res.json().catch(() => null);
-    if (!res.ok || !data?.ok) {
-      const msg = data?.error || `HTTP ${res.status}`;
-      throw new Error(msg);
-    }
+    if (!res.ok) throw new HttpError(res.status, data);
+    if (!data?.ok) throw new Error(data?.error || 'unknown error');
     return data.data;
   } catch (err) {
-    if (err.cause?.code === 'ECONNREFUSED') {
+    if (isUnreachable(err)) {
       console.error(`Connection refused: Cockpit server not running at ${baseUrl}`);
-    } else {
-      console.error(`Error: ${err.message}`);
+      process.exit(EXIT.UNREACHABLE);
     }
-    process.exit(1);
+    console.error(`Error: ${err.message}`);
+    // A failed request exits as every command does (PDR-0004); ok:false on a
+    // 200 is the action failing.
+    process.exit(err instanceof HttpError ? exitCodeOf(err) : 1);
   }
 }
 
@@ -159,25 +160,18 @@ Quick orientation if you don't have an id yet:
 async function cmdList(rest) {
   const { flags } = parseFlags(rest, { json: 'boolean' });
   const list = await post('/api/terminal/list', {});
-  if (flags.json) {
-    process.stdout.write(JSON.stringify({ terminals: list }) + '\n');
-    return;
-  }
-  if (list.length === 0) {
-    console.log('No connected terminals.');
-    console.log('Start one with: cockpit terminal open "<command>"  — or ask the user to');
-    console.log('connect an existing one (click its id badge in the Console).');
-    return;
-  }
-  for (const t of list) {
-    const dot = t.running ? '●' : '○';
-    const ptyTag = t.usePty ? ' [pty]' : '';
-    console.log(`${dot} ${t.shortId}  ${t.running ? 'running' : 'stopped'}${ptyTag}  ${t.command}`);
-  }
-  // Hint AI to the next step. The cheat sheet on the meta page is the real
-  // entry point — list alone doesn't tell you how to act on any of these ids.
-  console.log('');
-  console.log(`Next: cockpit terminal <shortId>   (status + full action cheat sheet)`);
+  const listed = emitList({
+    key: 'terminals', items: list, noun: 'terminal', json: flags.json,
+    breakdown: countBy(list, (t) => (t.running ? 'running' : 'stopped')),
+    line: (t) => `${t.running ? '●' : '○'} ${t.shortId}  ${t.running ? 'running' : 'stopped'}${t.usePty ? ' [pty]' : ''}  ${t.command}`,
+  });
+  if (flags.json) return;
+  // Hint the next step. The cheat sheet on the meta page is the real entry
+  // point — list alone doesn't tell you how to act on any of these ids.
+  process.stderr.write(listed
+    ? `# next: ${cockBin} terminal <shortId>   (status + full action cheat sheet)\n`
+    : `# start one with: ${cockBin} terminal open "<command>"  — or ask the user to connect an existing one (click its id badge in the Console)\n`);
+  if (!listed) process.exitCode = EXIT.EMPTY;
 }
 
 /* ───────────────────────────────────────────────────────────────────────── */
@@ -185,7 +179,7 @@ async function cmdList(rest) {
 /* ───────────────────────────────────────────────────────────────────────── */
 
 // Dev server (3456) is only reachable via `cockpit-dev`, which has no alias.
-const cockBin = String(port) === '3456' ? 'cockpit-dev' : 'cockpit';
+const cockBin = String(serverPort()) === '3456' ? 'cockpit-dev' : 'cockpit';
 
 async function cmdOpen(rest) {
   if (rest.includes('--help') || rest.includes('-h')) {
@@ -209,7 +203,7 @@ running with no Cockpit window open; close it with \`<id> close\`.
   }
   const data = await post('/api/terminal/open', {
     command,
-    cwd: flags.cwd || process.cwd(),
+    cwd: flags.cwd ? projectDir(flags.cwd) : logicalCwd(),
     ...(flags.pty ? { pty: true } : {}),
   }, 30000);
   if (flags.json) {
@@ -342,7 +336,8 @@ Wait — pick exactly one mode:
   --print             Echo received output to stdout
   --json              JSON envelope
 
-Wait exit codes: 0=condition met, 124=timeout (GNU convention), 2=bad usage, 1=other.
+Wait exit codes: 0=condition met, 1=timed out or other failure, 2=bad usage, 3=server unreachable.
+(Before 1.1.21 a timeout exited 124.)
 
 Common workflows:
   # Find error candidates with global line numbers
@@ -570,9 +565,9 @@ Common:
 
 Exit codes:
   0    condition satisfied
-  124  timeout (GNU \`timeout\` convention)
-  2    bad usage
-  1    other error
+  1    timed out before it was (or another failure) — was 124 before 1.1.21
+  2    bad usage, or the server rejected the request
+  3    server unreachable
 `);
 }
 
@@ -610,7 +605,9 @@ async function cmdWait(id, rest) {
     if (data.output) process.stdout.write(data.output);
     process.stderr.write(JSON.stringify(data) + '\n');
   }
-  process.exit(data.outcome === 'timeout' ? 124 : 0);
+  // A timeout is "the condition did not happen" — the PDR-0004 code for an
+  // empty result, like every other command (it was GNU timeout's 124).
+  process.exit(data.outcome === 'timeout' ? 1 : 0);
 }
 
 /* ───────────────────────────────────────────────────────────────────────── */
@@ -619,6 +616,12 @@ async function cmdWait(id, rest) {
 
 async function run() {
   if (args.length === 0 || args[0] === '--help' || args[0] === '-h') {
+    printTopHelp();
+    return;
+  }
+  // `list --help` / `<id> close --help` explain, never act. (open, output, wait
+  // and send print their own, more detailed help.)
+  if ((args[0] === 'list' || args[1] === 'close') && (args.includes('--help') || args.includes('-h'))) {
     printTopHelp();
     return;
   }

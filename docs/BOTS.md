@@ -58,7 +58,7 @@ Cockpit 不介入 Bot 目录的读写。Bot 目录就是普通文件夹，用户
 
   | | 读者 | 内容 | 失败时 |
   | --- | --- | --- | --- |
-  | `bot-run` | 派发方（主会话） | 写 brief → delegate → 汇报（常驻），另按需加载 `wait.md`（轮询循环 / 预算 / 状态语义）、`followup.md`（续会话） | 写不出文件时**内联**正文，否则 `@bot` 变成没有派发方法的空标签 |
+  | `bot-run` | 派发方（主会话） | 写 brief → `cockpit session delegate` → `session <id> wait` → 汇报（常驻），另按需加载 `followup.md`（续会话） | 写不出文件时**内联**正文，否则 `@bot` 变成没有派发方法的空标签 |
   | `bot-turn` | 执行方（子会话） | 读取规则 + 汇报规则（常驻），另按需加载 `writing.md`（条目格式 / 写入门槛 / 写锁）、`review.md`（复盘）、`attach.md`（装 skill）、`export.md`（导出模版） | **不内联** —— 它是写给 child 的，内联等于把 Bot 的全部操作手册塞进唯一不该拿到它的会话 |
 
   判据是**加载时机**：写锁在用户说"记一下"的那一刻执行，那一刻 `/bot` 没被加载（它是斜杠命令）、`bot-run` 也不在（那是派发方的文件），只有 `BOT.md` 和 child 手上的东西在。所以写锁既不能放 `/bot` 也不能放 `bot-run`，必须有第三份、且由 `bot-run` 指示 child 去读。
@@ -68,6 +68,8 @@ Cockpit 不介入 Bot 目录的读写。Bot 目录就是普通文件夹，用户
 - **两个隐藏 skill 都渐进式加载。** 一个 builtin skill 目录下除 `SKILL.md` 外的 `*.md` 会被一并复制到 `~/.cockpit/skills/<cmd>/` 并做同样的占位符替换（它们不是命令：注册表只认"含 SKILL.md 的目录"）。`bot-turn` 因此常驻 ~80 行、其余 240 行按需打开——契约本身就规定"默认只读"，所以绝大多数轮次根本用不到写锁与条目格式。代价是模型可能不去读就动手，所以 `SKILL.md` 里把它写成硬停止而不是建议：**要改文件而本轮没打开过 `writing.md`，就停下来先打开**；再配合每轮末尾"列出读了哪些、改了哪些"，违例在那张清单里看得见。
 
   `bot-run` 后来按同一判据拆了一次：13.7KB → 9.2KB，轮询（`wait.md`）与续会话（`followup.md`）移出常驻部分。它和 `bot-turn` 的形状并不一样——六节里有四节在关键路径上，所以**能拆的不是"大的"而是"有明确触发条件的"**。两条界线值得记下来：`[main·@name]` 那节只有 978 字节却必须留在常驻部分（模型看不到它就会把本地那一行照样派发出去，而且没有任何报错）；轮询那节最大却可以移走，因为 `bot-turn` 早有先例——**最危险的写锁本来就在 `writing.md` 里**，安全感来自响亮的触发条件（"POST 已返回而本轮没打开过 `wait.md`，停下先打开"），不是来自内联。
+
+  2026-12：轮询循环收进了 `cockpit session <id> wait`（PDR-0004），剩下的等待规则只有十几行，`wait.md` 并回常驻部分后删除；拆分判据不变。
 
 - **等待不设固定上限，优先后台执行。** 一次 Bot 轮次经常跑赢单次 bash 调用的工具超时 —— 两次实测的工作区 code review 分别是 7 分 18 秒和 **11 分 08 秒**，后者直接越过了曾经写死的 10 分钟上限。`bot-run` 因此首选 `run_in_background` 之类的后台执行（超时约束整个消失、完成时被通知、期间主会话可以干别的，这是模型自己在真实运行里找到的更优解）；不支持时退化为分段前台轮询：按 `BUDGET` 秒跑一段、打印状态、退出，还在 `running` 的带着剩下的 sessionId 再跑一次。原来那个 `seq 1 46` 循环还有个更硬的错：光 sleep 就是 630s，**超过单次调用 600s 的上限**，根本跑不到最后一行。跑过约半小时就停止静默等待、把链接交给用户。
 
@@ -121,7 +123,7 @@ Cockpit 不介入 Bot 目录的读写。Bot 目录就是普通文件夹，用户
 
 ### 2.2 续会话
 
-派发出去的子会话不是一次性的：`POST /api/chat`（claude；其它引擎为 `/api/chat/<engine>`）带上 `{ cwd, sessionId, prompt }` 就是往那个会话追发一条消息，返回 `{ runKey, sessionId }`，之后照 `bot-run/wait.md` 同样轮询 `/api/sessions/status`。会话正在跑时返回 `409 session is already running`（`orchestrator.ts` 的单活跃 run 守卫），等它结束再发。
+派发出去的子会话不是一次性的：`cockpit session <id> send` 就是往那个会话追发一条消息（走 `POST /api/sessions/delegate` 带 `sessionId`，会话保持自己的引擎；正在跑时消息并入当前 run，不再像旧的 `/api/chat/<engine>` 那样返回 409），回执里的 `input` id 交给 `session <id> wait --input` 跟踪这一条的回答。（2026-12 起改走 CLI，见 PDR-0004；此前是按引擎选 `/api/chat/<engine>` 路由。）
 
 `bot-run/followup.md` 专门写了这条，因为**缺了它的代价不显眼**：实测有一次派发方判定"Cockpit 没有续会话的接口"，于是重新 delegate 了一个新会话，把上一轮的结论浓缩成一段 brief 带过去——新会话从零开始重读 Bot 的文件，上一轮查过什么、排除过什么、用户已经回答过什么全部丢失，同一件事付了两次钱。
 
@@ -290,8 +292,7 @@ Bot 自己长出来的 skill 放 `<bot>/skills/<name>/SKILL.md`，在同一张�
 | `skills/bot/SKILL.md` | 内置 skill：**只负责创建** Bot（`/bot`）|
 | `POST /api/sessions/delegate` | 起子会话。`engine` 省略时继承发起方（`x-cockpit-run-id` → run registry → `spec.name`），只有它才知道这轮聊天走的哪条路由 |
 | `packages/feature/agent/src/server/sessionRunHub.ts` | `RunState.engine` + `getRunInfo`：上面那条继承的唯一数据源。`engine` 与 `sessionId` 相互独立，否则新会话第一轮就读不到 |
-| `skills/bot-run/SKILL.md` | 隐藏内置 skill，**派发方**读，常驻部分：主会话/子会话分流 + 分流表 + 写 brief + delegate + 汇报 |
-| `skills/bot-run/wait.md` | 按需：轮询循环、预算、状态语义。**POST 返回后、发任何 status 之前必读** |
+| `skills/bot-run/SKILL.md` | 隐藏内置 skill，**派发方**读，常驻部分：主会话/子会话分流 + 分流表 + 写 brief + delegate + wait + 汇报。轮询循环已收进 `cockpit session <id> wait`，原来的 `wait.md` 删除 |
 | `skills/bot-run/followup.md` | 按需：往已存在的子会话续发消息（而不是再派发一个） |
 | `skills/bot-turn/SKILL.md` | 隐藏内置 skill，**执行方**读，常驻部分：分流表 + 读取规则 + 汇报规则 |
 | `skills/bot-turn/writing.md` | 按需：条目元信息、写入门槛、写锁。**改 Bot 文件前必读** |

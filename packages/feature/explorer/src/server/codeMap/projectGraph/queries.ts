@@ -377,9 +377,14 @@ function normalizeForSearch(s: string): string {
 }
 
 /** Options for `searchIndex`. All optional, backward-compatible defaults. */
+/** The deepest a search page may reach (offset + limit) per category. */
+export const MAX_SEARCH_WINDOW = 5000;
+
 export interface SearchIndexOptions {
   /** Normalized project-relative directory, including descendants. */
   directory?: string;
+  /** Skip the best `offset` hits per category (paging; see MAX_SEARCH_WINDOW). */
+  offset?: number;
   /** Drops test files; only files that would have produced a hit are counted. */
   tests?: TestScope;
   /** When true, also walk `IndexedFile.literals` and surface matches in
@@ -437,10 +442,15 @@ export function searchIndex(
   }
   const q = normalizeForSearch(qRaw);
   if (!q) return opts.includeLiterals ? { files: [], symbols: [], literals: [] } : { files: [], symbols: [] };
-  const cap = Math.min(500, Math.max(0, Math.floor(limit) || 0));
+  const pageSize = Math.min(500, Math.max(0, Math.floor(limit) || 0));
+  const offset = Math.min(Math.max(0, Math.floor(opts.offset ?? 0)), Math.max(0, MAX_SEARCH_WINDOW - pageSize));
+  // Keep the best offset + limit, then drop the first offset: a stable page,
+  // since candidates compare by rank, then path, qname and line.
+  const cap = offset + pageSize;
   const fileMatches = new SearchTopK<RankedSearchCandidate<IndexedFile>>(cap, compareSearchCandidates);
   const symbolMatches = new SearchTopK<RankedSearchCandidate<IndexedSymbol>>(cap, compareSearchCandidates);
   const literalMatches = new SearchTopK<RankedSearchCandidate<IndexedLiteral>>(cap, compareSearchCandidates);
+  const totals = { files: 0, symbols: 0, literals: 0 };
 
   for (const f of index.files.values()) {
     if (opts.directory && !f.path.startsWith(`${opts.directory}/`)) continue;
@@ -448,38 +458,38 @@ export function searchIndex(
     const pathRank = searchRank(f.path, qRaw, q);
     if (pathRank >= 0) {
       const nameRank = searchRank(basename(f.path), qRaw, q);
-      hits.push(() => fileMatches.add({ rank: nameRank >= 0 ? Math.min(nameRank, pathRank) : pathRank,
-        filePath: f.path, qname: '', line: 0, value: f }));
+      hits.push(() => { totals.files++; fileMatches.add({ rank: nameRank >= 0 ? Math.min(nameRank, pathRank) : pathRank,
+        filePath: f.path, qname: '', line: 0, value: f }); });
     }
     for (const s of f.flatSymbols) {
       // Synthetic blocks exist only to cover source lines in the chip view.
       if (s.kind === 'unknown') continue;
       const rank = searchRank(s.name, qRaw, q);
-      if (rank >= 0) hits.push(() => symbolMatches.add({ rank, filePath: f.path, qname: s.qualifiedName, line: s.declLine, value: s }));
+      if (rank >= 0) hits.push(() => { totals.symbols++; symbolMatches.add({ rank, filePath: f.path, qname: s.qualifiedName, line: s.declLine, value: s }); });
     }
     if (opts.includeLiterals) {
       for (const lit of f.literals) {
         const rank = searchRank(lit.value, qRaw, q);
-        if (rank >= 0) hits.push(() => literalMatches.add({ rank, filePath: f.path, qname: lit.value, line: lit.line, value: lit }));
+        if (rank >= 0) hits.push(() => { totals.literals++; literalMatches.add({ rank, filePath: f.path, qname: lit.value, line: lit.line, value: lit }); });
       }
     }
     // Ask only for files with a hit, so `filtered` counts tests that would have matched.
     if (!hits.length || opts.tests?.skip(f.path)) continue;
     for (const add of hits) add();
   }
-  const files: SearchHit[] = fileMatches.sorted().map(({ value: f }) => ({
+  const files: SearchHit[] = fileMatches.sorted().slice(offset).map(({ value: f }) => ({
     type: 'file', label: basename(f.path), hint: f.path, target: { filePath: f.path },
   }));
-  const symbols: SearchHit[] = symbolMatches.sorted().map(({ value: s }) => ({
+  const symbols: SearchHit[] = symbolMatches.sorted().slice(offset).map(({ value: s }) => ({
     type: 'symbol', label: s.name, hint: `${s.kind} · ${s.filePath}`,
     target: toFunctionNode(s),
   }));
-  if (!opts.includeLiterals) return { files, symbols };
-  const literals: LiteralHit[] = literalMatches.sorted().map(({ filePath, value: lit }) => ({
+  if (!opts.includeLiterals) return { files, symbols, totals: { files: totals.files, symbols: totals.symbols } };
+  const literals: LiteralHit[] = literalMatches.sorted().slice(offset).map(({ filePath, value: lit }) => ({
     type: 'literal', value: lit.value, filePath, line: lit.line,
     ...(lit.enclosingQname ? { enclosingSymbol: lit.enclosingQname } : {}),
   }));
-  return { files, symbols, literals };
+  return { files, symbols, literals, totals };
 }
 
 // ============================================================================

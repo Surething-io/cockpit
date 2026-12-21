@@ -355,6 +355,20 @@ interface Planned {
   readonly cwd: string | null | undefined
 }
 
+/** Project directories `sessionId` is stored under, across every engine's store. */
+const locateImpl = (cockpitDir: string, sessionId: string): Effect.Effect<ReadonlyArray<string>, FSError> =>
+  Effect.gen(function* () {
+    const sources = (yield* listCorpusSources).filter((s) => s.sessionId === sessionId)
+    if (sources.length === 0) return []
+    const lookup = yield* buildCwdLookup(cockpitDir, sources.flatMap((s) => (s.cwd ? [s.cwd] : [])))
+    const cwds = new Set<string>()
+    for (const source of sources) {
+      const cwd = yield* resolveCwd(source, lookup)
+      if (cwd) cwds.add(cwd)
+    }
+    return [...cwds]
+  })
+
 const syncImpl = (cockpitDir: string, corpusDir: string): Effect.Effect<CorpusSyncStats, FSError> =>
   Effect.gen(function* () {
     // v2: corpus text is rendered from the transcript index. A v1 manifest (text from
@@ -514,7 +528,7 @@ const readCorpusHeader = (corpusPath: string): Effect.Effect<CorpusMeta | null, 
 const searchImpl = (
   corpusDir: string,
   query: SessionSearchQuery
-): Effect.Effect<ReadonlyArray<SessionSearchHit>, AppError> =>
+): Effect.Effect<{ hits: ReadonlyArray<SessionSearchHit>; total: number }, AppError> =>
   Effect.gen(function* () {
     const grouped = groupMatches(parseRgJson(yield* runRipgrep(corpusDir, query.terms)), query.terms)
     const cwdPrefix = query.cwd ? query.cwd.replace(/\/+$/, "") : undefined
@@ -538,7 +552,8 @@ const searchImpl = (
         b.matchCount - a.matchCount ||
         b.updatedAt - a.updatedAt
     )
-    return hits.slice(0, query.limit)
+    const offset = Math.max(0, query.offset ?? 0)
+    return { hits: hits.slice(offset, offset + query.limit), total: hits.length }
   })
 
 // ─────────────────────────────────────────────────────────
@@ -559,7 +574,14 @@ export const SessionSearchServiceLive = Layer.effect(
         .withPermits(CORPUS_LOCK_PERMITS)(syncImpl(cfg.cockpitDir, corpusDir))
         .pipe(Effect.withSpan("sessionSearch.sync")),
       search: (query: SessionSearchQuery) =>
-        corpusLock.withPermits(1)(searchImpl(corpusDir, query)).pipe(Effect.withSpan("sessionSearch.search")),
+        corpusLock.withPermits(1)(searchImpl(corpusDir, query)).pipe(
+          Effect.map((page) => page.hits),
+          Effect.withSpan("sessionSearch.search"),
+        ),
+      searchPage: (query: SessionSearchQuery) =>
+        corpusLock.withPermits(1)(searchImpl(corpusDir, query)).pipe(Effect.withSpan("sessionSearch.searchPage")),
+      locate: (sessionId: string) =>
+        locateImpl(cfg.cockpitDir, sessionId).pipe(Effect.withSpan("sessionSearch.locate")),
     })
   })
 )

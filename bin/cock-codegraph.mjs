@@ -8,10 +8,10 @@
  *   cockpit codegraph <sub> ... [--json]      All subcommands accept --json
  *
  * Each subcommand is one HTTP endpoint; the CLI is a thin shim that shares
- * the running server's live CodeIndex (no per-invocation parse). The
- * directory analyses in HTTP_ONLY have no subcommand — reach them over HTTP
- * (the /cg skill shows how). contracts.test.ts holds every agent-facing
- * endpoint to one of the two lists.
+ * the running server's live CodeIndex (no per-invocation parse). The verbs are
+ * the registry's (bin/cli/registry.mjs); the directory analyses marked
+ * `forwards` there pass their flags to the endpoint as given (cmdForward).
+ * contracts.test.ts holds every agent-facing endpoint to a registry verb.
  *
  * Exit codes:
  *   0  output produced
@@ -19,21 +19,18 @@
  *   2  argument / usage / 4xx server error
  *   3  Cockpit server not reachable on COCKPIT_PORT (default 3457)
  */
-import { argv, cwd, exit, stderr, stdin, stdout } from 'node:process';
-import { serverPort } from './cockpitHome.mjs';
+import { argv, exit, stderr, stdin, stdout } from 'node:process';
+import { readFileSync } from 'node:fs';
+import { cockpitFetch, exitCodeForStatus, logicalCwd, projectDir, serverBase } from './cli/client.mjs';
+import { findDomain } from './cli/registry.mjs';
+import { nextCommand } from './cli/list.mjs';
 
-// The CLI always talks to the co-located server over loopback — same contract
-// as /cg's agent curls. We deliberately do NOT honor COCKPIT_HOST here: pointing
-// the CLI at a remote/public host would go through the auth gate, and the only
-// real consumer is the server running on this machine.
-const PORT = serverPort();
-const BASE = `http://localhost:${PORT}`;
+// Requests go through the CLI's one client (bin/cli/client.mjs): loopback to
+// the co-located server, caller header, auto-start.
+const BASE = serverBase();
 
-const SUBCMDS = [
-  'search', 'symbols', 'callers', 'callees', 'impact', 'file', 'coedit',
-  'related', 'affected',
-];
-const HTTP_ONLY = ['edges', 'maps', 'clones', 'crap'];
+const VERBS = findDomain('codegraph').collection;
+const FORWARDS = VERBS.filter((v) => v.forwards).map((v) => v.verb);
 
 const sub = argv[2];
 
@@ -43,14 +40,9 @@ if (!sub || sub === '-h' || sub === '--help') {
   exit(0);
 }
 
-if (HTTP_ONLY.includes(sub)) {
-  stderr.write(`cockpit codegraph: "${sub}" is HTTP only — GET /api/projectGraph/${sub} (see /cg)\n`);
-  exit(2);
-}
-
-if (!SUBCMDS.includes(sub)) {
+if (!VERBS.some((v) => v.verb === sub)) {
   stderr.write(`cockpit codegraph: unknown subcommand "${sub}"\n`);
-  stderr.write(`Available: ${SUBCMDS.join(', ')}\n`);
+  stderr.write(`Available: ${VERBS.map((v) => v.verb).join(', ')}\n`);
   exit(2);
 }
 
@@ -79,6 +71,7 @@ try {
     case 'coedit':   await cmdCoedit(); break;
     case 'related':  await cmdRelated(); break;
     case 'affected': await cmdAffected(); break;
+    default:         await cmdForward(sub); break;
   }
 } catch (err) {
   stderr.write(`codegraph ${sub}: ${err?.message || err}\n`);
@@ -91,7 +84,7 @@ try {
 
 async function get(path, params) {
   const url = new URL(`${BASE}${path}`);
-  url.searchParams.set('cwd', cwd());
+  url.searchParams.set('cwd', logicalCwd());
   for (const [k, v] of Object.entries(params)) {
     if (v === undefined || v === null || v === '') continue;
     if (Array.isArray(v)) {
@@ -102,7 +95,7 @@ async function get(path, params) {
   }
   let resp;
   try {
-    resp = await fetch(url);
+    resp = await cockpitFetch(url.pathname + url.search);
   } catch (err) {
     stderr.write(
       `codegraph: cannot reach Cockpit at ${BASE}\n` +
@@ -114,7 +107,7 @@ async function get(path, params) {
   if (!resp.ok) {
     const text = await resp.text();
     stderr.write(`codegraph: server returned ${resp.status}\n${text}\n`);
-    exit(2);
+    exit(exitCodeForStatus(resp.status));
   }
   return resp;
 }
@@ -122,7 +115,7 @@ async function get(path, params) {
 async function post(path, body) {
   let resp;
   try {
-    resp = await fetch(`${BASE}${path}`, {
+    resp = await cockpitFetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
@@ -138,7 +131,7 @@ async function post(path, body) {
   if (!resp.ok) {
     const text = await resp.text();
     stderr.write(`codegraph: server returned ${resp.status}\n${text}\n`);
-    exit(2);
+    exit(exitCodeForStatus(resp.status));
   }
   return resp;
 }
@@ -239,6 +232,85 @@ async function emitJson(obj) {
   await writeOutput(JSON.stringify(obj, null, 2) + '\n');
 }
 
+/** The list summary (bin/cli/list.mjs contract): one `# ` line on stderr, written
+ *  before the rows (cut output keeps its head) and awaited so it lands first. */
+function note(line) {
+  return new Promise((resolve) => stderr.write(`# ${line}\n`, () => resolve()));
+}
+
+/** A complete lookup as a list document: how many, and that nothing is left to page.
+ *  (`truncated` stays the server's own — impact's traversal bound.) */
+function counted(data, items) {
+  const n = Array.isArray(items) ? items.length : 0;
+  return { ...data, total: n, offset: 0, truncated: !!data.truncated, next: null };
+}
+
+// Function declarations, not consts: the dispatch at the top runs before this
+// line is reached.
+function plural(n, one, many = `${one}s`) { return `${n} ${n === 1 ? one : many}`; }
+
+// ============================================================================
+// directory analyses — flags forwarded as given (registry `forwards`)
+// ============================================================================
+
+/** --max-files → maxFiles */
+function camel(flag) {
+  return flag.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+}
+
+async function cmdForward(name) {
+  const params = {};
+  const add = (key, value) => {
+    if (params[key] === undefined) params[key] = value;
+    else params[key] = [].concat(params[key], value);
+  };
+  for (let i = 0; i < subArgs.length; i++) {
+    const a = subArgs[i];
+    if (a === '--json') continue;
+    if (readTestFlag(params, a, () => subArgs[++i])) continue;
+    if (!a.startsWith('--')) {
+      if (params.path === undefined) { params.path = a; continue; }
+      throw new Error(`unexpected argument "${a}" (one directory, or --path)`);
+    }
+    const key = camel(a.slice(2));
+    const next = subArgs[i + 1];
+    // A flag without a value is a boolean switch: --reach → reach=true.
+    if (next === undefined || next.startsWith('--')) { add(key, 'true'); continue; }
+    i++;
+    if (key === 'cwd') { params.cwd = projectDir(next); continue; }
+    if (next.startsWith('@')) {
+      try { add(key, readFileSync(next.slice(1), 'utf8')); } catch { throw new Error(`${a}: cannot read ${next.slice(1)}`); }
+    } else {
+      add(key, next);
+    }
+  }
+  const resp = await get(`/api/projectGraph/${name}`, params);
+  const text = await resp.text();
+  let doc = null;
+  try { doc = JSON.parse(text); } catch { /* not a document: pass it through */ }
+  const items = doc && pagedDoc(name) ? doc[pagedDoc(name).key] : undefined;
+  if (!Array.isArray(items) || typeof doc.total !== 'number') {
+    await writeOutput(text.endsWith('\n') ? text : `${text}\n`);
+    exit(0);
+  }
+  // The document stays what the cg skill reads; it gains `next`, and stderr says
+  // how much of the whole it is.
+  const offset = doc.offset ?? 0;
+  const end = offset + items.length;
+  const next = doc.truncated ? { offset: end, command: nextCommand(end, { json: wantJson }) } : null;
+  const noun = pagedDoc(name).noun;
+  await note(doc.truncated || offset
+    ? `${items.length ? `${offset + 1}-${end}` : 'none'} of ${plural(doc.total, noun)}${next ? ` — rest: ${nextCommand(end)}` : ' (end)'}`
+    : plural(doc.total, noun));
+  await writeOutput(`${JSON.stringify({ ...doc, next })}\n`);
+  exit(0);
+}
+
+/** Forwarded documents that are one ranked list the server pages (limit/offset). */
+function pagedDoc(name) {
+  return { clones: { key: 'groups', noun: 'clone group' }, crap: { key: 'functions', noun: 'function' } }[name];
+}
+
 // ============================================================================
 // search
 // ============================================================================
@@ -261,26 +333,45 @@ async function cmdSearch() {
   if (path) params.path = path;
   Object.assign(params, testParamsFrom(subArgs));
   if (includeLiterals) params.includeLiterals = 'true';
+  const offset = getInt(subArgs, '--offset') ?? 0;
+  if (offset) params.offset = offset;
   const resp = await get('/api/projectGraph/search', params);
   const data = await resp.json();
   await reportFilteredTests(data);
-  if (wantJson) { await emitJson(data); exit(0); }
 
   const files = data.files || [];
   const syms = data.symbols || [];
   const literals = data.literals || [];
-  if (files.length === 0 && syms.length === 0 && literals.length === 0) exit(1);
+  // Each category is its own ranked list; one offset pages all of them.
+  const from = data.offset ?? offset;
+  const cats = [['file', files], ['symbol', syms], ...(includeLiterals ? [['literal', literals]] : [])]
+    .map(([noun, list]) => ({ noun, shown: list.length, total: data.totals?.[`${noun}s`] ?? from + list.length }));
+  const cut = cats.filter((c) => from + c.shown < c.total);
+  const truncated = cut.length > 0;
+  // A cut category returned a full page — the server's page size, which may be
+  // less than --limit asked for (it clamps).
+  const end = from + Math.max(0, ...cut.map((c) => c.shown));
+  const next = truncated ? { offset: end, command: nextCommand(end, { json: true }) } : null;
+  if (wantJson) {
+    const total = cats.reduce((sum, c) => sum + c.total, 0);
+    await emitJson({ ...data, total, offset: from, truncated, next });
+  } else {
+    const part = (c) => (from + c.shown < c.total || from
+      ? `${c.shown ? `${from + 1}-${from + c.shown}` : 'none'} of ${plural(c.total, c.noun)}`
+      : plural(c.total, c.noun));
+    await note(`${cats.map(part).join(' · ')}${truncated ? ` — rest: ${nextCommand(end)}` : ''}`);
+    for (const f of files) {
+      stdout.write(`file\t${f.target?.filePath ?? f.label}\n`);
+    }
+    for (const s of syms) {
+      const t = s.target;
+      stdout.write(`sym \t${t.filePath}:${t.declLine ?? t.startLine}\t${t.kind}\t${t.qualifiedName}\n`);
+    }
+    for (const hit of literals) stdout.write(`literal\t${hit.filePath}:${hit.line}\t${hit.value}\n`);
+    await writeOutput();
+  }
+  exit(wantJson || files.length || syms.length || literals.length ? 0 : 1);
 
-  for (const f of files) {
-    stdout.write(`file\t${f.target?.filePath ?? f.label}\n`);
-  }
-  for (const s of syms) {
-    const t = s.target;
-    stdout.write(`sym \t${t.filePath}:${t.declLine ?? t.startLine}\t${t.kind}\t${t.qualifiedName}\n`);
-  }
-  for (const hit of literals) stdout.write(`literal\t${hit.filePath}:${hit.line}\t${hit.value}\n`);
-  await writeOutput();
-  exit(0);
 }
 
 // ============================================================================
@@ -308,7 +399,7 @@ async function cmdSymbols() {
   const data = await resp.json();
   if (data.incomplete) stderr.write('# incomplete: source index coverage is incomplete\n');
   await reportFilteredTests(data);
-  if (wantJson) { await emitJson(data); exit(0); }
+  if (wantJson) { await emitJson(params.format === 'summary' ? data : counted(data, data.symbols)); exit(0); }
   if (params.format === 'summary') {
     stdout.write(`total\t${data.total}\tfiles\t${data.files}\n`);
     for (const row of data.byDirectory) {
@@ -318,12 +409,12 @@ async function cmdSymbols() {
     await writeOutput();
     exit(0);
   }
-  if (!data.symbols.length) exit(1);
+  await note(plural(data.symbols.length, 'symbol'));
   for (const s of data.symbols) {
     stdout.write(`${s.filePath}:${s.startLine}-${s.endLine}\t${s.kind}\t${s.qualifiedName}\n`);
   }
   await writeOutput();
-  exit(0);
+  exit(data.symbols.length ? 0 : 1);
 }
 
 // ============================================================================
@@ -351,17 +442,17 @@ async function runCallSide(kind) {
   const resp = await get(`/api/projectGraph/${kind}`, { qname, filePath });
   const data = await resp.json();
   await requireUnambiguous(data);
-  if (wantJson) { await emitJson(data); exit(0); }
+  if (wantJson) { await emitJson(counted(data, data[kind])); exit(0); }
 
   const list = data[kind] || [];
-  if (list.length === 0) exit(1);
+  await note(plural(list.length, kind.slice(0, -1)));
   for (const item of list) {
     const node = item.caller || item.callee;
     const lines = (item.callLines || []).join(',');
     stdout.write(`${node.filePath}:${node.declLine ?? node.startLine}\t${node.qualifiedName}\t[${lines}]\n`);
   }
   await writeOutput();
-  exit(0);
+  exit(list.length ? 0 : 1);
 }
 
 // ============================================================================
@@ -380,19 +471,19 @@ async function cmdImpact() {
   const resp = await get('/api/projectGraph/impact', { qname, filePath, depth });
   const data = await resp.json();
   await requireUnambiguous(data);
-  if (wantJson) { await emitJson(data); exit(0); }
+  if (wantJson) { await emitJson(counted(data, data.nodes)); exit(0); }
 
   const nodes = data.nodes || [];
-  if (data.truncated) {
-    stderr.write(`# impact truncated at server cap (500). Narrow the query or lower --depth.\n`);
-  }
-  if (nodes.length === 0) exit(1);
+  // A traversal bound, not a page: there is no offset that reaches the rest.
+  await note(data.truncated
+    ? `${plural(nodes.length, 'node')} within depth ${depth} (capped) — impact truncated at server cap (500). Narrow the query or lower --depth.`
+    : `${plural(nodes.length, 'node')} within depth ${depth}`);
   for (const n of nodes) {
     const s = n.symbol;
     stdout.write(`d=${n.depth}\t${s.filePath}:${s.declLine ?? s.startLine}\t${s.qualifiedName}\n`);
   }
   await writeOutput();
-  exit(0);
+  exit(nodes.length ? 0 : 1);
 }
 
 // ============================================================================
@@ -408,15 +499,15 @@ async function cmdFile() {
   }
   const resp = await get('/api/projectGraph/file', { path });
   const data = await resp.json();
-  if (wantJson) { await emitJson(data); exit(0); }
+  if (wantJson) { await emitJson(counted(data, data.symbols)); exit(0); }
 
   const syms = data.symbols || [];
-  if (syms.length === 0) exit(1);
+  await note(plural(syms.length, 'top-level symbol'));
   for (const s of syms) {
     stdout.write(`${s.kind}\t${s.startLine}-${s.endLine}\t${s.qualifiedName}\n`);
   }
   await writeOutput();
-  exit(0);
+  exit(syms.length ? 0 : 1);
 }
 
 // ============================================================================
@@ -433,7 +524,7 @@ async function cmdCoedit() {
   }
   const resp = await get('/api/projectGraph/coedit', { filePath, commits });
   const data = await resp.json();
-  if (wantJson) { await emitJson(data); exit(0); }
+  if (wantJson) { await emitJson(counted(data, [...(data.history ?? []), ...(data.uncommitted ?? [])])); exit(0); }
 
   const history = data.history || [];
   const uncommitted = data.uncommitted || [];
@@ -441,16 +532,12 @@ async function cmdCoedit() {
     stderr.write(`# no cooccurrence (totalCommits=${data.totalCommits})\n`);
     exit(1);
   }
-  if (history.length > 0) {
-    stdout.write(`# history (cooccurrence/total)\n`);
-    for (const h of history) {
-      stdout.write(`${h.cooccurrence}/${data.totalCommits}\t${h.filePath}\n`);
-    }
+  await note(`${plural(history.length + uncommitted.length, 'file')}: ${history.length} co-edited in the last ${plural(data.totalCommits, 'commit')} · ${uncommitted.length} uncommitted`);
+  // stdout is only rows: `n/total` rows are history, `-` rows the working tree.
+  for (const h of history) {
+    stdout.write(`${h.cooccurrence}/${data.totalCommits}\t${h.filePath}\n`);
   }
-  if (uncommitted.length > 0) {
-    stdout.write(`# uncommitted (working tree)\n`);
-    for (const f of uncommitted) stdout.write(`-\t${f}\n`);
-  }
+  for (const f of uncommitted) stdout.write(`-\t${f}\n`);
   await writeOutput();
   exit(0);
 }
@@ -474,17 +561,20 @@ async function cmdRelated() {
   });
   const data = await resp.json();
   await requireUnambiguous(data);
-  if (wantJson) { await emitJson(data); exit(0); }
+  if (wantJson) { await emitJson(counted(data, data.results)); exit(0); }
 
   if (data.degraded) stderr.write(`# degraded: ${data.degradedReason}\n`);
   const results = data.results || [];
-  if (results.length === 0) exit(1);
+  // A ranking cut, not a page: --top asks for more.
+  await note(results.length >= top
+    ? `top ${plural(results.length, 'related symbol')} (--top ${top}; raise it for more)`
+    : plural(results.length, 'related symbol'));
   for (const r of results) {
     const rels = (r.relations || []).map((x) => x.type).join(',');
     stdout.write(`${r.score.toFixed(2)}\t${r.filePath}:${r.declLine ?? r.startLine}\t${r.qualifiedName}\t<${rels}>\n`);
   }
   await writeOutput();
-  exit(0);
+  exit(results.length ? 0 : 1);
 }
 
 // ============================================================================
@@ -542,7 +632,7 @@ async function cmdAffected() {
   }
 
   const payload = {
-    cwd: cwd(),
+    cwd: logicalCwd(),
     files,
     depth,
     filter,
@@ -554,7 +644,7 @@ async function cmdAffected() {
 
   if (wantJson) {
     const data = await resp.json();
-    await emitJson(data);
+    await emitJson(counted(data, data.testFiles));
     exit(data?.testFiles?.length > 0 ? 0 : 1);
   }
 
@@ -582,10 +672,10 @@ async function cmdAffected() {
     await writeOutput(`${asCmd} ${paths.map((p) => JSON.stringify(p)).join(' ')}\n`);
     exit(0);
   }
-  if (paths.length === 0) exit(1);
-  stdout.write(paths.join('\n') + '\n');
+  await note(plural(paths.length, 'affected test file'));
+  if (paths.length) stdout.write(paths.join('\n') + '\n');
   await writeOutput();
-  exit(0);
+  exit(paths.length ? 0 : 1);
 }
 
 // ============================================================================
@@ -613,7 +703,10 @@ Derived queries (base index + on-demand git):
            [--as-cmd RUNNER]              Test files transitively affected (CI / xargs)
            [--include-all]
 
-Directory analyses (HTTP only, no subcommand): ${HTTP_ONLY.join(', ')} — see /cg.
+Directory analyses (${FORWARDS.join(', ')}): every --flag goes to the endpoint as given —
+  --path DIR, --limit N, --max-files N (→ maxFiles), --layers @layers.json (@ = a file's text),
+  --coverage lcov.info (repeatable). Prints the server's JSON (maps --format markdown: text).
+  See /cg for each analysis's options.
 
 Test files (search, symbols; --test/--not-test also on affected):
   Left out by default, by naming convention (*.test.*, __tests__/, tests/, test_*.py,
@@ -634,11 +727,15 @@ Plain output format (TAB-separated, one row per result):
   callees   <file>:<line>\\t<qname>\\t[<callLines>]
   impact    d=<depth>\\t<file>:<line>\\t<qname>
   file      <kind>\\t<startLine>-<endLine>\\t<qname>
-  coedit    <cooccur>/<total>\\t<file>               (after '# history' comment)
+  coedit    <cooccur>/<total>\\t<file>   or  -\\t<file>  (history / working tree)
   related   <score>\\t<file>:<line>\\t<qname>\\t<<relations>>
   affected  <file>                                  (one test path per line)
 
 Diagnostics on stderr (don't break shell pipelines):
+  # N <things>[ of TOTAL — rest: <command>]
+                              How many rows stdout has; when the server
+                              returned one page, the command for the next
+                              (search, clones, crap page with --offset N)
   # ambiguousIn: <files…>     No relations computed; pass --file (exit 2, also with --json)
   # degraded: <reason>        coedit-unavailable / truncated
   # incomplete: <reason>      Full export has incomplete source-index coverage
@@ -684,7 +781,7 @@ Examples:
 // call (which runs before this declaration is reached in module order)
 // doesn't hit a const TDZ.
 function getSubHelp() { return {
-  search: `Usage: cockpit codegraph search <query> [--limit N=50] [--path DIR]
+  search: `Usage: cockpit codegraph search <query> [--limit N=50] [--offset N] [--path DIR]
                               [--include-tests] [--test GLOB] [--not-test GLOB]
                               [--explain-tests] [--include-literals] [--json]
 
@@ -695,6 +792,7 @@ Purpose:  Find symbols by name and files by path, with case +
 
 Flags:
   --limit N            Per-category result cap (default 50, maximum 500)
+  --offset N           Skip the best N per category (the next page)
   --include-literals   Also search identifier-shaped string literals
                        in source (tool names / event names / config
                        keys / route paths). Off by default to keep
@@ -705,14 +803,16 @@ Flags:
   --test GLOB          Also treat matching paths as tests (repeatable)
   --not-test GLOB      Never treat matching paths as tests (repeatable)
   --explain-tests      List left-out test files that would have matched (stderr)
-  --json               Emit raw JSON {files: [...], symbols: [...], filtered: {tests}}
+  --json               Emit raw JSON {files: [...], symbols: [...], totals: {files, symbols},
+                       offset, truncated, next: {offset, command} | null, filtered: {tests}}
 
 Ranking: raw exact name, normalized exact, normalized prefix, then substring.
 All eligible candidates are scanned; only the best limit per category is retained.
 Point coordinates (<file>:<line>) are the declaration line. Ranges
 (<startLine>-<endLine>) also cover the doc comment glued above a declaration.
 Ties are stable by file path, qualified name, then line. Tests are left out by default;
-stderr says how many test files would have matched.
+stderr says how many test files would have matched, and how many matched per category:
+  # 1-50 of 312 symbols · 3 files — rest: cockpit codegraph search run --offset 50
 
 Output (plain, TAB-separated):
   sym <TAB> <file>:<line> <TAB> <kind> <TAB> <qname>
@@ -862,11 +962,9 @@ Flags:
   --commits N      Git log scan window (default 100, max 1000)
   --json           Raw JSON {target, totalCommits, history: [...], uncommitted: [...]}
 
-Output (plain, TAB-separated):
-  # history (cooccurrence/total)
-  <cooccur>/<total> <TAB> <coeditFile>
-  # uncommitted (working tree)
-  - <TAB> <file>
+Output (plain, TAB-separated; stderr says how many of each):
+  <cooccur>/<total> <TAB> <coeditFile>     co-edited in history
+  - <TAB> <file>                           uncommitted (working tree)
 
 Exit: 0=signal found, 1=no cooccurrence (totalCommits may be 0), 2=usage, 3=server
 

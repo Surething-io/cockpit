@@ -17,27 +17,24 @@ Write 3–8 short keywords that would literally appear in that conversation:
 
 ## 2. Search
 
-Each `q` is one keyword; repeat `q` for more (or join alternatives with `|`). Always URL-encode:
+Each argument is one keyword (join alternatives with `|`); quote any that contain spaces:
 
 ```bash
-curl -fsS --get "{{BASE_URL}}/api/sessions/search" \
-  --data-urlencode "q=<keyword 1>" \
-  --data-urlencode "q=<keyword 2>" \
-  --data-urlencode "q=<keyword 3>"
+{{COCKPIT_CLI}} session search "<keyword 1>" "<keyword 2>" "<keyword 3>"
 ```
 
 Optional filters:
 
-- `--data-urlencode "cwd=/abs/project/dir"` — only that project (and its subdirectories)
-- `--data-urlencode "since=2026-09-01"` — only sessions updated since (ISO date or epoch ms)
-- `--data-urlencode "limit=20"` — default 10, max 30
+- `--cwd /abs/project/dir` — only that project (and its subdirectories)
+- `--since 2026-09-01` — only sessions updated since (ISO date or epoch ms)
+- `--limit 20` — default 10, max 30
 
-Response: `results[]`, best first, each with `engine`, `cwd`, `title`, `updatedAt` (epoch ms), `matchedTerms`, `matchCount`, `snippets`, and `link` (null when the project directory is unknown). `corpus` reports indexing stats; the first call on a machine may take several seconds while the corpus is built.
+It prints the hits best first, each as a date / engine / title line, then its project (`cwd`), `id`, `link` and a few `…` snippets. Exit 1 means no hits. `--json` gives every field (`matchedTerms`, `matchCount`, `updatedAt` in epoch ms). The first search on a machine may take several seconds while the corpus is built.
 
 ## 3. Judge, refine if needed
 
 - Read the snippets; ranking is keyword-based, the judgment is yours
-- Too many plausible hits → add a distinctive keyword, or use `cwd` / `since` if the user hinted at a project or time
+- Too many plausible hits → add a distinctive keyword, or use `--cwd` / `--since` if the user hinted at a project or time
 - No hits → try synonyms, the other language, or shorter keywords
 - Stop after 3 rounds; say what you tried
 
@@ -51,4 +48,4 @@ Give 1–3 candidates, most likely first. For each: title, project (basename of 
    [Open session](<link>)
 ```
 
-If `link` is null, give the `cwd` and `sessionId` instead. Never invent or rewrite a link.
+If a hit has no link, give its project directory and id instead. Never invent or rewrite a link.

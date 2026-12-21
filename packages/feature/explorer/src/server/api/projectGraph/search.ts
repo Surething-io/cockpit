@@ -26,7 +26,7 @@ import { indexQueryError } from "@cockpit/feature-explorer/server/codeMap/projec
  *                      to keep Cmd+K palette responses lean.
  */
 import { Effect } from "effect"
-import { searchIndex } from "@cockpit/feature-explorer/server/codeMap/projectGraph/queries"
+import { MAX_SEARCH_WINDOW, searchIndex } from "@cockpit/feature-explorer/server/codeMap/projectGraph/queries"
 import { getCodeIndex } from "@cockpit/feature-explorer/server/codeMap/projectGraph/codeIndex"
 import { validateCwd } from "@cockpit/feature-explorer/server/files/shared"
 import { handler, ok } from "@cockpit/effect-runtime/server"
@@ -46,6 +46,8 @@ export const GET = handler((req) =>
       Math.max(parseInt(sp.get("limit") ?? "50", 10) || 50, 1),
       500
     )
+    // Paging: each category keeps its best offset + limit, then drops the first offset.
+    const offset = Math.min(Math.max(parseInt(sp.get("offset") ?? "0", 10) || 0, 0), MAX_SEARCH_WINDOW - limit)
     const filters = yield* Effect.try({
       try: () => {
         const directory = relativeQueryPath(sp.get("path") ?? ".", "path")
@@ -72,8 +74,8 @@ export const GET = handler((req) =>
       try: async () => {
         const index = await getCodeIndex(cwd)
         const tests = createTestScope(filters.tests)
-        const hits = searchIndex(index, q, limit, { includeLiterals, directory: filters.directory, tests })
-        return indexResponse(index, { ...hits, filtered: tests.filtered() })
+        const hits = searchIndex(index, q, limit, { includeLiterals, directory: filters.directory, tests, offset })
+        return indexResponse(index, { ...hits, offset, filtered: tests.filtered() })
       },
       catch: (cause) =>
         indexQueryError(cause, "Search failed"),

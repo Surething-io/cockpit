@@ -85,15 +85,14 @@ change. A written rule that endorses a costly pattern is a conflict for the user
 | **grep / rg** | every spelling and file type (SQL, YAML, docs), untracked files | names built at runtime |
 
 ```bash
-B="{{BASE_URL}}/api/projectGraph"   # coordinates only; read startLine..endLine, cite filePath:declLine
-curl -fsSG "$B/maps" --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>' \
-  --data-urlencode "layers=$(cat <scratch>/layers.json)" --data-urlencode 'format=markdown'
-curl -fsS "$B/affected?cwd=$PWD&files=<a,b>&depth=10"        # who imports these, transitively
-curl -fsS "$B/coedit?cwd=$PWD&filePath=<FILE>"                # co-changed files; compare `probability`
-curl -fsSG "$B/edges"  --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>'  # imports, calls, complexity
-curl -fsSG "$B/clones" --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>'  # same-shape functions
-curl -fsS "$B/search?cwd=$PWD&q=<NAME>&includeLiterals=true"  # definitions + string literals
-curl -fsS "$B/callers?cwd=$PWD&qname=<QNAME>&filePath=<FILE>" # 1 hop; `impact` for transitive
+G() { {{COCKPIT_CLI}} codegraph "$@"; }   # coordinates only; read startLine..endLine, cite filePath:declLine
+G maps '<DIR>' --layers @<scratch>/layers.json --format markdown
+G affected <a> <b> --depth 10 --json                  # who imports these, transitively
+G coedit '<FILE>' --json                              # co-changed files; compare `probability`
+G edges '<DIR>'                                       # imports, calls, complexity
+G clones '<DIR>'                                      # same-shape functions
+G search '<NAME>' --include-literals --json           # definitions + string literals
+G callers '<QNAME>' --file '<FILE>' --json            # 1 hop; `impact` for transitive
 ```
 
 `layers.json` is the declared layer stack, outermost first, globs per layer, pure layers named:
@@ -108,8 +107,8 @@ carries `file:line` — trace further with `callers` / `callees` and grep.
 - **cg sees the checked-out tree.** Change checked out → cg is the *after*; the *before* is
   `git show <base>:<file>`. Not checked out → cg is the base: say so, use git and grep. Never
   check out, stash or create a worktree to fix this.
-- `target: null` + `ambiguousIn` → retry with `filePath`; `truncated: true` → partial. `maps`
-  follows calls one hop only; `reach=true` paths are thin in object-heavy code: never read a
+- `target: null` + `ambiguousIn` → retry with `--file`; `truncated: true` → partial. `maps`
+  follows calls one hop only; `--reach` paths are thin in object-heavy code: never read a
   missing path as "no writes". `coedit` history may name
   pre-rename paths.
 - Index unavailable → git and grep; coverage says `cg unavailable`. Name the source of every

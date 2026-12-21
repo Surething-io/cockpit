@@ -63,9 +63,14 @@ describe('validateRequest', () => {
     return Exit.isFailure(exit) ? JSON.stringify(exit.cause) : 'ok';
   };
 
-  it('accepts a minimal body and defaults engine + title', async () => {
-    const exit = await run({ cwd: projectDir, prompt: 'Fix the flaky test\nmore detail' });
+  it('accepts a minimal body and defaults the title', async () => {
+    const exit = await run({ cwd: projectDir, engine: 'claude', prompt: 'Fix the flaky test\nmore detail' });
     expect(Exit.isSuccess(exit) && exit.value).toMatchObject({ cwd: projectDir, engine: 'claude', title: 'Fix the flaky test' });
+  });
+
+  // PDR-0004: a caller outside any agent run has no engine to inherit.
+  it('requires an engine when there is no calling run', async () => {
+    expect(await reason({ cwd: projectDir, prompt: 'x' })).toMatch(/engine.*required when the caller is not a Cockpit agent run/);
   });
 
   // A user talking to codex who writes `@bot` or `/dl` means "another one of
@@ -93,10 +98,8 @@ describe('validateRequest', () => {
       expect(await engineOf(body, 'run-fresh')).toBe('glm');
     });
 
-    it('falls back to claude with no header, an unknown run, or a non-delegatable engine', async () => {
+    it('falls back to claude for an unknown run or a non-delegatable engine', async () => {
       hub.startRun('run-builtin', projectDir, undefined, undefined, 'some-builtin-agent');
-      expect(await engineOf(body)).toBe('claude');
-      expect(await engineOf(body, null)).toBe('claude');
       expect(await engineOf(body, 'run-evicted')).toBe('claude');
       expect(await engineOf(body, 'run-builtin')).toBe('claude');
     });
@@ -114,8 +117,8 @@ describe('validateRequest', () => {
     expect(await reason({ cwd: 'relative', prompt: 'x' })).toMatch(/absolute/);
     expect(await reason({ cwd: path.join(root, 'nope'), prompt: 'x' })).toMatch(/does not exist/);
     expect(await reason({ cwd: projectDir, engine: 'gpt', prompt: 'x' })).toMatch(/expected one of/);
-    expect(await reason({ cwd: projectDir })).toMatch(/prompt or briefPath/);
-    expect(await reason({ cwd: projectDir, briefPath: path.join(root, 'missing.md') })).toMatch(/does not exist/);
+    expect(await reason({ cwd: projectDir, engine: 'claude' })).toMatch(/prompt or briefPath/);
+    expect(await reason({ cwd: projectDir, engine: 'claude', briefPath: path.join(root, 'missing.md') })).toMatch(/does not exist/);
   });
 });
 

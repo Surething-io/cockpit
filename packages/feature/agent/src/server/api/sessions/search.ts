@@ -1,5 +1,7 @@
 /**
- * GET /api/sessions/search?q=<term>[&q=<term>|<alt>…][&cwd=<abs dir>][&since=<ISO date|epoch ms>][&limit=<n>]
+ * GET /api/sessions/search?q=<term>[&q=<term>|<alt>…][&cwd=<abs dir>][&since=<ISO date|epoch ms>][&limit=<n>][&offset=<n>]
+ *
+ * Ranked hits are paged: `total` counts every match, `offset` + `limit` pick the page.
  *
  * Cross-project, cross-engine search over every past session's prompts and replies.
  * Brings the corpus up to date first (incremental; the very first call on a machine
@@ -32,10 +34,13 @@ export const GET = handler((req) =>
     const limitRaw = Number(searchParams.get('limit'));
     const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.floor(limitRaw), MAX_LIMIT) : DEFAULT_LIMIT;
     const cwd = searchParams.get('cwd') || undefined;
+    const offsetRaw = Number(searchParams.get('offset'));
+    const offset = Number.isFinite(offsetRaw) && offsetRaw > 0 ? Math.floor(offsetRaw) : 0;
 
     const search = yield* SessionSearchService;
     const corpus = yield* search.sync;
-    const results = yield* search.search({ terms, cwd, since, limit });
-    return ok({ terms, results, corpus });
+    const { hits: results, total } = yield* search.searchPage({ terms, cwd, since, limit, offset });
+    // `total` counts every matching session; this page is [offset, offset + results.length).
+    return ok({ terms, results, total, offset, truncated: offset + results.length < total, corpus });
   })
 );

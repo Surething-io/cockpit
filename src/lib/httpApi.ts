@@ -15,6 +15,7 @@ import { readFile } from "fs/promises"
 import { WebSocket } from "ws"
 import { broadcastToGlobalState } from "./globalStateBroadcast"
 import { getTerminalHistoryPath, tightenPrivateData, tightenSecretFiles } from "@cockpit/shared-utils"
+import { buildConsoleLink } from "@cockpit/shared-utils/sessionLink"
 import { resolve as resolvePath } from "path"
 import {
   getTerminalByShortId,
@@ -139,6 +140,22 @@ const HANDLED_TERMINAL_ACTIONS = new Set([
   "close",
 ])
 
+/**
+ * Attach the board link to a successful answer: inside `data` when that is an
+ * object (where the CLI modules read their result), else beside it. Errors and
+ * answers with no known target pass through unchanged.
+ */
+function withBoardLink(status: number, data: unknown, to: { cwd: string; bubble?: string } | null): unknown {
+  if (!to || status >= 300 || !data || typeof data !== "object") return data
+  const body = data as { ok?: unknown; data?: unknown }
+  if (body.ok !== true) return data
+  const link = buildConsoleLink(to.cwd, to.bubble)
+  if (body.data && typeof body.data === "object" && !Array.isArray(body.data)) {
+    return { ...body, data: { ...(body.data as object), link } }
+  }
+  return { ...body, link }
+}
+
 export async function handleTerminalApi(
   req: IncomingMessage,
   res: import("http").ServerResponse
@@ -190,9 +207,12 @@ export async function handleTerminalApi(
     body = {}
   }
 
+  // The board link a successful answer carries (PDR-0004): set once the
+  // request's terminal / browser is known, attached here for every action.
+  let linkTo: { cwd: string; bubble?: string } | null = null
   const sendJson = (status: number, data: unknown) => {
     res.writeHead(status, { "Content-Type": "application/json" })
-    res.end(JSON.stringify(data))
+    res.end(JSON.stringify(withBoardLink(status, data, linkTo)))
   }
 
   if (action === "list") {
@@ -245,6 +265,7 @@ export async function handleTerminalApi(
       const { pid } = await spawnDetachedCommand({
         commandId, command, cwd, projectCwd, tabId, usePty: !!body.pty, env,
       })
+      linkTo = { cwd: projectCwd, bubble: commandId }
       sendJson(200, {
         ok: true,
         data: { shortId: terminalShortId(tabId, commandId), commandId, command, cwd, projectCwd, pid, usePty: !!body.pty },
@@ -272,11 +293,12 @@ export async function handleTerminalApi(
         `Terminal "${id}" not found or not connected.\n` +
         `  A terminal the user started is off-limits until they click its id badge\n` +
         `  in the Console (green dot = connected). Terminals you started with\n` +
-        `  \`cockpit terminal open\` are connected from the start.\n` +
-        `  Run: cockpit terminal list`,
+        `  \`${cockpitCliName()} terminal open\` are connected from the start.\n` +
+        `  Run: ${cockpitCliName()} terminal list`,
     })
     return true
   }
+  if (entry.projectCwd) linkTo = { cwd: entry.projectCwd, bubble: entry.commandId }
 
   if (action === "close") {
     const target = findAuthorizedTerminal(id)
@@ -639,9 +661,12 @@ export async function handleBrowserApi(
 
   const { id, params: cmdParams = {}, timeout = 10000 } = body
 
+  // The board link a successful answer carries (PDR-0004): set once the
+  // request's terminal / browser is known, attached here for every action.
+  let linkTo: { cwd: string; bubble?: string } | null = null
   const sendJson = (status: number, data: unknown) => {
     res.writeHead(status, { "Content-Type": "application/json" })
-    res.end(JSON.stringify(data))
+    res.end(JSON.stringify(withBoardLink(status, data, linkTo)))
   }
 
   // `list`: what Cockpit is working with — bubbles, plus tabs it opened or
@@ -699,6 +724,7 @@ export async function handleBrowserApi(
         const opened = await openBrowserTab({
           url, projectCwd, show: !!(cmdParams as { show?: unknown }).show, timeout: Math.max(5000, waitMs),
         })
+        linkTo = { cwd: projectCwd }
         sendJson(200, { ok: true, data: { ...opened, url, projectCwd, kind: "tab", registered: true, cli: cockpitCliName() } })
       } catch (err) {
         sendJson(503, { ok: false, error: (err as Error).message })
@@ -713,6 +739,7 @@ export async function handleBrowserApi(
         await new Promise((r) => setTimeout(r, 100))
         registered = !!getBrowserByShortId(opened.shortId)
       }
+      linkTo = { cwd: opened.projectCwd, bubble: opened.fullId }
       sendJson(200, { ok: true, data: { ...opened, url, registered } })
     } catch (err) {
       sendJson(500, { ok: false, error: (err as Error).message })
@@ -752,6 +779,10 @@ export async function handleBrowserApi(
   if (!id) {
     sendJson(400, { ok: false, error: "Missing browser id" })
     return true
+  }
+  {
+    const known = getBrowserByShortId(id)
+    if (known?.projectCwd) linkTo = { cwd: known.projectCwd, bubble: known.kind === "bubble" ? known.fullId : undefined }
   }
 
   // `close` — destroy the bubble. Handled before the registry lookup below
@@ -815,7 +846,7 @@ export async function handleBrowserApi(
       error:
         `Browser "${id}" not found.${hint}\n` +
         `  If it is a bubble, its project must be open in a Cockpit window (it is woken automatically).\n` +
-        `  Run: cockpit browser list   (tabs: cockpit browser tabs)`,
+        `  Run: ${cockpitCliName()} browser list   (tabs: ${cockpitCliName()} browser tabs)`,
     })
     return true
   }
@@ -826,8 +857,8 @@ export async function handleBrowserApi(
         `Browser "${id}" is disconnected (the bubble's UI socket is closed).\n` +
         `  Recover:\n` +
         `    1. Open (or reload) the project in Cockpit so the bubble re-registers.\n` +
-        `    2. Run \`cockpit browser list\` to confirm the shortId.\n` +
-        `    3. If the bubble is gone, re-open it: cockpit browser open <url>`,
+        `    2. Run \`${cockpitCliName()} browser list\` to confirm the shortId.\n` +
+        `    3. If the bubble is gone, re-open it: ${cockpitCliName()} browser open <url>`,
     })
     return true
   }

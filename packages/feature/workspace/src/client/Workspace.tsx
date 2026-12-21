@@ -11,6 +11,7 @@ import { TokenStatsModal } from '@cockpit/feature-agent';
 import { NoteModal } from './NoteModal';
 import { SkillsModal } from '@cockpit/feature-skills';
 import { BotsModal } from './BotsModal';
+import { ActivityModal } from './ActivityModal';
 import { SessionCompleteToastContainer, showSessionCompleteToast } from '@cockpit/feature-agent';
 import { useEffectQuery } from '@cockpit/effect-react';
 import { browserUuid } from '@cockpit/shared-utils/browserUuid';
@@ -40,6 +41,7 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
   const [noteProjectCwd, setNoteProjectCwd] = useState<string | null>(null);
   const [isSkillsOpen, setIsSkillsOpen] = useState(false);
   const [isBotsOpen, setIsBotsOpen] = useState(false);
+  const [isActivityOpen, setIsActivityOpen] = useState(false);
   const [isHtmlAppsOpen, setIsHtmlAppsOpen] = useState(false);
   const [htmlAppPreviews, setHtmlAppPreviews] = useState<HtmlAppPreview[]>([]);
   const [activeHtmlAppPreviewPath, setActiveHtmlAppPreviewPath] = useState<string | null>(null);
@@ -723,6 +725,7 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
         onOpenNote={(cwd) => { setNoteProjectCwd(cwd ?? null); setIsNoteOpen(true); }}
         onOpenSkills={() => setIsSkillsOpen(true)}
         onOpenBots={() => setIsBotsOpen(true)}
+        onOpenActivity={() => setIsActivityOpen(true)}
         onOpenApps={() => setIsHtmlAppsOpen(true)}
         htmlAppPreviews={htmlAppPreviews}
         activeHtmlAppPreviewPath={activeHtmlAppPreviewPath}
@@ -824,6 +827,11 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
         isOpen={isBotsOpen}
         onClose={() => setIsBotsOpen(false)}
         onOpenSession={handleSwitchProject}
+      />
+
+      <ActivityModal
+        isOpen={isActivityOpen}
+        onClose={() => setIsActivityOpen(false)}
       />
 
       {/* HTML Apps Modal */}

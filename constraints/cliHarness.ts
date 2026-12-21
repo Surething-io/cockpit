@@ -1,0 +1,212 @@
+/**
+ * Shared harness for the CLI constraints (PDR-0004 / ADR-0005).
+ *
+ * Runs the real entry point (`bin/cockpit.mjs`) the way an external agent would:
+ * an environment with no COCKPIT_* routing, a throwaway COCKPIT_HOME whose
+ * server.json points at a stub server, so nothing here can reach (or start) a
+ * real Cockpit instance.
+ */
+import { spawn } from 'child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { createServer, type IncomingHttpHeaders, type Server } from 'http';
+import type { AddressInfo } from 'net';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { pathToFileURL } from 'url';
+
+export const ROOT = join(__dirname, '..');
+export const ENTRY = join(ROOT, 'bin/cockpit.mjs');
+export const REGISTRY_PATH = join(ROOT, 'bin/cli/registry.mjs');
+export const CLIENT_PATH = join(ROOT, 'bin/cli/client.mjs');
+
+/** Printed by every write command: the stub hands it out as the board link. */
+export const PROBE_LINK = 'http://localhost:1/__probe_link__';
+export const PROBE_SESSION_ID = '00000000-0000-4000-8000-000000000000';
+
+export interface Verb {
+  verb: string;
+  summary: string;
+  endpoint?: { method: string; path: string };
+  writes: boolean;
+  example: string[];
+}
+export interface Domain {
+  name: string;
+  summary: string;
+  idPattern: RegExp | null;
+  handler?: string;
+  collection: Verb[];
+  instance: Verb[];
+}
+export interface Registry {
+  OUTPUT_VERSION: number;
+  DOMAINS: Domain[];
+}
+
+export async function loadRegistry(): Promise<Registry> {
+  try {
+    return (await import(pathToFileURL(REGISTRY_PATH).href)) as Registry;
+  } catch (e) {
+    throw new Error(`bin/cli/registry.mjs could not be loaded (ADR-0005): ${(e as Error).message}`);
+  }
+}
+
+export interface Example {
+  domain: string;
+  scope: 'collection' | 'instance';
+  verb: Verb;
+  /** argv after `cockpit`. */
+  argv: string[];
+}
+
+export function examplesOf(reg: Registry): Example[] {
+  const out: Example[] = [];
+  for (const d of reg.DOMAINS) {
+    for (const scope of ['collection', 'instance'] as const) {
+      for (const v of d[scope]) out.push({ domain: d.name, scope, verb: v, argv: [d.name, ...v.example] });
+    }
+  }
+  return out;
+}
+
+export interface Hit {
+  method: string;
+  url: string;
+  headers: IncomingHttpHeaders;
+  body: string;
+}
+
+/** `contentType` other than JSON sends `body` as-is (a string), like Next's own 404 page. */
+export type Responder = (hit: Hit) => { status?: number; body: unknown; contentType?: string } | undefined;
+
+/**
+ * One response shape every client can read: the empty collections each list
+ * command looks for, a finished session, a snapshot hash, a secret value, and
+ * the link a write command must print.
+ */
+export const GENERIC_BODY = {
+  ok: true,
+  data: [],
+  files: [],
+  symbols: [],
+  literals: [],
+  results: [],
+  tasks: [],
+  bots: [],
+  skills: [],
+  tabs: [],
+  callers: [],
+  callees: [],
+  nodes: [],
+  history: [],
+  messages: [],
+  comments: [],
+  entries: [],
+  uncommitted: [],
+  testFiles: [],
+  byInput: [],
+  unresolved: [],
+  stats: { visited: 0, bfsMs: 0, truncated: false },
+  target: null,
+  sessionId: PROBE_SESSION_ID,
+  cwd: '/tmp',
+  engine: 'claude',
+  status: 'done',
+  lastReply: '',
+  lastReplyTruncated: false,
+  hash: '0'.repeat(40),
+  value: 'probe-secret',
+  link: PROBE_LINK,
+};
+
+/**
+ * Endpoints whose answer is one object rather than the generic collection
+ * shape — as the real server answers them.
+ */
+const SHAPED_BODIES: Record<string, unknown> = {
+  '/api/browser/open': {
+    ok: true,
+    data: { kind: 'tab', shortId: 'abcd', url: 'http://localhost:1/probe', registered: true, link: PROBE_LINK },
+  },
+};
+
+const cleanups: Array<() => void> = [];
+export function cleanupAll(): void {
+  while (cleanups.length) cleanups.pop()!();
+}
+
+export async function startStub(respond?: Responder): Promise<{ port: number; hits: Hit[] }> {
+  const hits: Hit[] = [];
+  const server: Server = createServer((req, res) => {
+    let body = '';
+    req.on('data', (c) => { body += c; });
+    req.on('end', () => {
+      const hit: Hit = { method: req.method ?? '', url: req.url ?? '', headers: req.headers, body };
+      // /api/version is only the entry point's "is a server running" probe, not a command's request.
+      if (!hit.url.startsWith('/api/version')) hits.push(hit);
+      const r = respond?.(hit) ?? { status: 200, body: SHAPED_BODIES[hit.url.split('?')[0]] ?? GENERIC_BODY };
+      res.statusCode = r.status ?? 200;
+      const type = r.contentType ?? 'application/json';
+      res.setHeader('Content-Type', type);
+      res.end(type.includes('json') ? JSON.stringify(r.body) : String(r.body));
+    });
+  });
+  cleanups.push(() => server.close());
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return { port: (server.address() as AddressInfo).port, hits };
+}
+
+/** A COCKPIT_HOME whose server.json names the stub. */
+export function homeFor(port: number): string {
+  const home = mkdtempSync(join(tmpdir(), 'cockpit-cli-constraint-'));
+  cleanups.push(() => rmSync(home, { recursive: true, force: true }));
+  writeFileSync(join(home, 'server.json'), JSON.stringify({ pid: process.pid, port }));
+  return home;
+}
+
+/** The environment of a plain terminal: nothing Cockpit would have set. */
+export function callerEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
+  const env: Record<string, string | undefined> = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (k.startsWith('COCKPIT_') || k === 'PORT') continue;
+    env[k] = v;
+  }
+  return { ...env, ...extra } as NodeJS.ProcessEnv;
+}
+
+export interface RunResult {
+  code: number | null;
+  stdout: string;
+  stderr: string;
+  /**
+   * bin/cockpit.mjs read the first word as a project directory instead of a
+   * command (it then creates that directory and opens or starts a server).
+   */
+  fellThrough: boolean;
+}
+
+export async function runCli(
+  argv: string[],
+  opts: { port: number; env?: Record<string, string>; nodeArgs?: string[]; timeoutMs?: number; cwd?: string },
+): Promise<RunResult> {
+  const home = homeFor(opts.port);
+  // Guard rails for an argv bin/cockpit.mjs does not know (it would treat it as
+  // a project path): run inside the throwaway home so a created directory lands
+  // there, point its "is a server running" probe (PORT) at the stub so it never
+  // starts or opens a real instance, and never open a browser.
+  const child = spawn(process.execPath, [...(opts.nodeArgs ?? []), ENTRY, ...argv], {
+    cwd: opts.cwd ?? home,
+    env: callerEnv({ COCKPIT_HOME: home, PORT: String(opts.port), COCKPIT_NO_OPEN: '1', ...(opts.env ?? {}) }),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (d) => { stdout += d; });
+  child.stderr.on('data', (d) => { stderr += d; });
+  const code = await new Promise<number | null>((resolve) => {
+    const timer = setTimeout(() => { child.kill('SIGKILL'); resolve(null); }, opts.timeoutMs ?? 10_000);
+    child.on('exit', (c) => { clearTimeout(timer); resolve(c); });
+  });
+  const fellThrough = /Cockpit is already running|^Created \//m.test(stdout);
+  return { code, stdout, stderr, fellThrough };
+}

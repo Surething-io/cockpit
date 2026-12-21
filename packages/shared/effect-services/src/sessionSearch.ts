@@ -19,6 +19,8 @@ export interface SessionSearchQuery {
   /** Only sessions updated at or after this epoch-ms instant. */
   readonly since?: number
   readonly limit: number
+  /** Skip this many of the ranked hits first — the next page starts at the previous offset + limit. */
+  readonly offset?: number
 }
 
 export interface SessionSearchHit {
@@ -47,6 +49,14 @@ export interface SessionSearchService {
   readonly search: (
     query: SessionSearchQuery
   ) => Effect.Effect<ReadonlyArray<SessionSearchHit>, AppError>
+  /** `search`, plus how many sessions matched before the limit cut the list —
+   *  so a caller can say "10 of 37" instead of passing 10 off as everything. */
+  readonly searchPage: (
+    query: SessionSearchQuery
+  ) => Effect.Effect<{ readonly hits: ReadonlyArray<SessionSearchHit>; readonly total: number }, AppError>
+  /** Project directories a session id is stored under — normally exactly one. Reads
+   *  the session stores directly, so it does not wait for (or need) a corpus sync. */
+  readonly locate: (sessionId: string) => Effect.Effect<ReadonlyArray<string>, FSError>
 }
 
 export const SessionSearchService = Context.GenericTag<SessionSearchService>(

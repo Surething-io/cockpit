@@ -1,55 +1,56 @@
 ---
 name: cc
-description: "Drive the running Cockpit server through the `cockpit` CLI — open and control Chrome tabs and console bubbles, observe terminals, query the codegraph."
+description: "Drive the running Cockpit server through its CLI — Chrome tabs and console bubbles, terminals, the codegraph, past sessions, the user's code comments, snapshots, scheduled tasks."
 ---
 
 Enter Cockpit CLI operation mode.
 
 The Cockpit CLI is a thin local client over the running Cockpit server: each invocation forwards to the server and reuses its CodeIndex / caches / git views.
 
-CLI entry point selection (**default = prod**):
+**Which CLI.** Run it as `{{COCKPIT_CLI}}` — exactly as written here. That is the CLI of the server this session runs under (same version, same data directory), whatever `cockpit` happens to be first on PATH. The one exception: when the user explicitly addresses the dev instance — they write `cockpit-dev …`, or the first word after `/cc` is `dev` (`/cc dev terminal aqou check the errors`) — use `cockpit-dev` from PATH for that request.
 
-- Default: **`cockpit`** (prod, port 3457) — use this when no explicit dev signal is given.
-- Switch to `cockpit-dev` (dev, port 3456) ONLY when the user explicitly signals dev mode, via one of:
-  1. They write `cockpit-dev ...` directly in the task text.
-  2. The first word after `/cc` is `dev` (e.g. `/cc dev terminal bmfb check the errors`).
+## What it reaches
 
-Examples below use `cockpit`; only swap in `cockpit-dev` when one of the two dev signals above is present.
+```
+{{COCKPIT_CLI}} <domain> <verb> [args]        e.g. {{COCKPIT_CLI}} codegraph impact searchIndex
+{{COCKPIT_CLI}} <domain> <id> <verb> [args]   e.g. {{COCKPIT_CLI}} browser mpcw snapshot
+```
 
-## Subcommands
+- **terminal / browser / connection** — the console bubbles and Chrome tabs (sections below)
+- **codegraph** — the project's code graph: search, callers, impact, affected tests, …
+- **session** — past and running agent sessions: `search`, `<id> read` (what was said), `status`, `wait`, `send`; `delegate` starts one
+- **comment** — `comment list`: the comments the user left on code in the Explorer. "Look at my comments" / "fix what I marked" starts here
+- **snapshot** — mark the project tree, diff against a mark, restore files
+- **task** — scheduled prompts: `list`, `add --in / --every / --cron`, pause, run, …
+- **activity** — `activity list`: what cockpit commands changed, by whom
+- **secret** — ask the user for a password or code (section below)
+- **bot / skill** — `list`: the Bots and skills on offer
 
-| Subcommand | Purpose |
-|---|---|
-| (none) / `.` / `<path>` | Start server in the foreground, open the last / current / given project |
-| `start` / `stop` / `restart` | Run the server in the background (survives closing the terminal) / stop it / restart it (`--force` drops a token gate) |
-| `status` | Whether the server is running, and where |
-| `connection list [--cwd …]` | Every bubble (terminal + browser) with its user-set title — see below |
-| `browser open <url\|path>` | Web page → a Chrome tab; local HTML/file → a console bubble. Prints its id |
-| `browser tabs` | Every open Chrome tab with its id |
-| `browser <id> <action>` | Drive a tab or bubble |
-| `terminal <id> [<action>]` | Read-only observation of a terminal ring buffer |
-| `codegraph <subcmd>` | Project code graph (search/symbols/callers/callees/impact/file/coedit/related/affected) |
-| `secret "<prompt>"` | Ask the user for a password / code in the chat; prints it to stdout |
-| `update` | Upgrade to latest npm version |
-| `app install\|update\|uninstall` | Manage the desktop app (macOS / Windows) |
+The full, current reference is generated from the CLI itself — read it rather than guessing flags:
 
-Global options: `--port <port>` (default 3457, works with `start` too), `--token <token>` (require a token for remote access; local stays open), `--no-open` (don't open a browser after start), `-v` / `--version`, `-h` / `--help`.
+```bash
+{{COCKPIT_CLI}} guide                 # every domain and verb, exit codes, --json
+{{COCKPIT_CLI}} <domain> --help       # one domain: flags, output, examples
+```
+
+**Read Cockpit's data only through these commands** — never from files under the data directory (`~/.cockpit/…`): their layout is internal, and the commands resolve ids, projects and links for you.
+
+**Lists say how many.** A list starts with a `# N …` count (on stderr), then one item per line on stdout. When that line reads `# 1-10 of 37 sessions — rest: <command>`, the server returned one page: run that command for the next one (with `--json`: `total`, `truncated`, `next.command`). Don't conclude "that's all" from a page, or from `| head`.
 
 ## Typical usage pattern
 
-Terminal / browser bubbles in the UI carry a 4-char short id (e.g. `bmfb` / `mpcw`). After `/cc` users typically follow with `cockpit <subcmd> <id> <what to do>`, e.g.:
+Terminal / browser bubbles in the UI carry a 4-char short id (e.g. `bmfb` / `mpcw`). After `/cc` users typically follow with `<domain> <id> <what to do>`, e.g.:
 
 ```
-/cc cockpit terminal bmfb look at the recent error logs           ← default prod (cockpit)
-/cc cockpit browser mpcw take a screenshot of the current page    ← default prod (cockpit)
-/cc cockpit codegraph impact searchIndex assess the impact          ← default prod (cockpit)
-/cc dev terminal aqou check the errors                            ← dev signal #2 → use cockpit-dev
-/cc cockpit-dev codegraph file packages/...                       ← dev signal #1 → use cockpit-dev
+/cc terminal bmfb look at the recent error logs
+/cc browser mpcw take a screenshot of the current page
+/cc codegraph impact searchIndex assess the impact
+/cc dev terminal aqou check the errors              ← addresses the dev instance → cockpit-dev
 ```
 
 When you receive such input:
 1. Treat `<id>` as the concrete bubble identifier and pass it to the subcommand
-2. Run `cockpit <subcmd> <id>` (or `<subcmd> --help`) first to see supported actions
+2. Run `{{COCKPIT_CLI}} <domain> <id>` (or `<domain> --help`) first to see supported actions
 3. Pick the right action to fulfil the user's task
 
 ## When you don't know which id to use — list bubbles first
@@ -57,10 +58,10 @@ When you receive such input:
 If the user refers to a bubble semantically ("the alloydb proxy terminal" / "the admin page") rather than by id, list every bubble in the current project — each one carries any user-set title:
 
 ```bash
-cockpit connection list --cwd $PWD
+{{COCKPIT_CLI}} connection list --cwd $PWD
 ```
 
-Output rows are TAB-separated: `<type>  <shortId>  <title>  <projectCwd>  <command-or-url>`. Match the user's reference against the title, take the `<shortId>`, then proceed with the typical usage pattern. Unnamed bubbles show `(none)` for title — fall back to the `<command>` column (terminal's command string / browser's URL) to disambiguate.
+Output rows are TAB-separated: `<type>  <shortId>  <title>  <projectCwd>  <command-or-url>` (the count goes to stderr, so the rows stay clean for `cut`/`awk`). Match the user's reference against the title, take the `<shortId>`, then proceed with the typical usage pattern. Unnamed bubbles show `(none)` for title — fall back to the `<command>` column (terminal's command string / browser's URL) to disambiguate.
 
 ## Opening pages yourself
 
@@ -73,20 +74,20 @@ Do not ask the user to open a page by hand. `open` decides by what you give it:
   the project that owns `--cwd` (default: your shell's cwd).
 
 ```bash
-cockpit browser open http://localhost:3000     # → "wxyz  →  tab opened in Google Chrome"
-cockpit browser wxyz snapshot                  # drive it
-cockpit browser wxyz close                     # close the tab you opened
+{{COCKPIT_CLI}} browser open http://localhost:3000     # → "wxyz  →  tab opened in Google Chrome"
+{{COCKPIT_CLI}} browser wxyz snapshot                  # drive it
+{{COCKPIT_CLI}} browser wxyz close                     # close the tab you opened
 
-cockpit browser open ./report.html             # → "abcd  →  registered and ready" (bubble)
+{{COCKPIT_CLI}} browser open ./report.html             # → "abcd  →  registered and ready" (bubble)
 ```
 
-Tabs the user already has open are addressable too: `cockpit browser tabs`
+Tabs the user already has open are addressable too: `{{COCKPIT_CLI}} browser tabs`
 lists every tab with its id (the user sees the same id in the OpenCockpit
 Bridge toolbar popup). The first command on a tab the user has not allowed
 brings it to the front and waits for them to approve it (per tab); if it times
 out with "Waiting for the user to allow control", ask them to approve and
 re-run — do not loop. When you are done with a tab the user allowed, run
-`cockpit browser <id> release` to hand it back. `close` only closes tabs
+`{{COCKPIT_CLI}} browser <id> release` to hand it back. `close` only closes tabs
 Cockpit opened, never the user's own. While you act on a tab Chrome may show
 "started debugging this browser"; that is expected.
 
@@ -116,7 +117,7 @@ user:
 
 In a background tab Chrome cannot deliver real input into a cross-origin
 iframe or turn the wheel; those fall back to DOM events and the output says
-so. Run `cockpit browser <id> show` first when real input matters there.
+so. Run `{{COCKPIT_CLI}} browser <id> show` first when real input matters there.
 Chrome also does not render a background tab, so pages that load more as you
 scroll may not: `scroll`, `evaluate` and `wait` then print a `note:` on stderr
 saying so. Take it as "nothing may have happened" and `show` the tab first.
@@ -130,32 +131,22 @@ it. It is NOT a reason to retry.
 
 Two things to know about bubbles: they only work for projects that are open in
 a Cockpit window, and **previewing a local `.html` runs it with full shell
-access** — treat `cockpit browser open ./some.html` as executing that file.
+access** — treat `{{COCKPIT_CLI}} browser open ./some.html` as executing that file.
 
 ## Asking the user for a password or code
 
 A command that needs a password, passphrase or one-time code (remote `sudo`,
 `ssh`, a 2FA prompt) cannot be answered from your shell, and the user must not
-paste it into the chat. Ask for it with `cockpit secret`: the user gets an input
+paste it into the chat. Ask for it with `{{COCKPIT_CLI}} secret`: the user gets an input
 card in this session's chat (desktop and phone), and the value comes back on
 stdout. Pipe it straight into the command that needs it:
 
 ```bash
-cockpit secret "sudo password for build-host" | ssh build-host 'sudo -S -p "" systemctl restart nginx'
-cockpit secret "sudo password" | sudo -S -p "" true
+{{COCKPIT_CLI}} secret "sudo password for build-host" | ssh build-host 'sudo -S -p "" systemctl restart nginx'
+{{COCKPIT_CLI}} secret "sudo password" | sudo -S -p "" true
 ```
 
-Never capture it (`x=$(cockpit secret …)`, `| tee`, a file): that puts the value
+Never capture it (`x=$({{COCKPIT_CLI}} secret …)`, `| tee`, a file): that puts the value
 in the transcript. The card shows the user your full command line so they can
 decline a call that does. Exit 1 means declined, expired, or the run ended — ask
 the user, do not retry in a loop.
-
-## Getting detailed usage
-
-Every subcommand's `--help` is the canonical reference — **it includes usage, flags, output format, exit codes, and examples.** Read it first:
-
-```bash
-cockpit --help
-cockpit <subcommand> --help
-cockpit codegraph <subsubcmd> --help
-```

@@ -1,9 +1,10 @@
 /**
  * GET /api/projectGraph/crap?cwd=<abs>&path=<dir>[&coverage=<report>]…
- *   [&limit=100][&excludeTests=true][&test=<glob>…][&notTest=<glob>…][&explainTests=false]
+ *   [&limit=100][&offset=0][&excludeTests=true][&test=<glob>…][&notTest=<glob>…][&explainTests=false]
  *
  * Per-function cyclomatic complexity, test coverage and CRAP score
- * (CC² × (1 − coverage)³ + CC) for every function under `path`, worst first.
+ * (CC² × (1 − coverage)³ + CC) for every function under `path`, worst first;
+ * `limit` / `offset` page through them (`truncated` = more after this page).
  * Coverage comes from reports that already exist — this never runs tests.
  * `coverage` (repeatable; absolute or cwd-relative) names the reports; without
  * it the usual locations are tried (see REPORT_CANDIDATES). LCOV and Go
@@ -39,11 +40,14 @@ function parseCrapOptions(params: URLSearchParams) {
   const rawLimit = params.get('limit');
   const limit = rawLimit ? Number(rawLimit) : 100;
   if (!Number.isInteger(limit) || limit < 1 || limit > 5000) throw new ValidationError({ field: 'limit', reason: 'expected an integer in [1, 5000]' });
+  const offset = Number(params.get('offset') || 0);
+  if (!Number.isInteger(offset) || offset < 0) throw new ValidationError({ field: 'offset', reason: 'expected a whole number' });
   return {
     directory: relativeQueryPath(params.get('path') ?? '.', 'path'),
     tests: parseTestScope(params),
     reports: params.getAll('coverage').filter(Boolean),
     limit,
+    offset,
   };
 }
 
@@ -139,9 +143,10 @@ export const GET = handler(req => Effect.gen(function* () {
     ambiguous: [...new Set(ambiguous)].sort(),
     measured: functions.filter(f => f.coverage !== null).length,
     total: functions.length,
-    truncated: functions.length > options.limit,
+    offset: options.offset,
+    truncated: options.offset + options.limit < functions.length,
     staleFiles: staleFiles.sort(),
-    functions: functions.slice(0, options.limit),
+    functions: functions.slice(options.offset, options.offset + options.limit),
     filtered: tests.filtered(),
   });
 }));

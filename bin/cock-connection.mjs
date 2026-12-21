@@ -15,13 +15,12 @@
  * By default only alive bubbles (running terminal / connected browser)
  * are returned. Pass `--all` to include stale entries.
  */
-import { resolve } from 'path';
-import { serverPort } from './cockpitHome.mjs';
+import { cockpitFetch, exitCodeForStatus, projectDir, serverBase } from './cli/client.mjs';
+import { countBy, emitList, oneLine } from './cli/list.mjs';
 
 const argv = process.argv.slice(2);
 
-const port = serverPort();
-const baseUrl = `http://localhost:${port}`;
+const baseUrl = serverBase();
 
 const { stdout, stderr, exit } = process;
 
@@ -43,6 +42,8 @@ Flags:
   --all               Include dead entries (exited terminals,
                       disconnected browsers). Off by default.
   --json              Emit raw JSON instead of TAB-separated lines.
+
+stderr gets one "# N connections: …" summary line; stdout is only the rows.
 
 Output (plain, TAB-separated):
   <type> <TAB> <shortId> <TAB> <title-or-(none)> <TAB> <projectCwd-or-?> <TAB> <command-or-empty>
@@ -96,9 +97,9 @@ for (let i = 0; i < rest.length; i++) {
 let data;
 try {
   const body = {};
-  if (flags.cwd) body.cwd = resolve(flags.cwd);
+  if (flags.cwd) body.cwd = projectDir(flags.cwd);
   if (flags.all) body.all = true;
-  const res = await fetch(`${baseUrl}/api/connection/list`, {
+  const res = await cockpitFetch('/api/connection/list', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -107,7 +108,7 @@ try {
   const j = await res.json().catch(() => null);
   if (!res.ok || !j?.ok) {
     stderr.write(`HTTP ${res.status}: ${j?.error || 'unknown error'}\n`);
-    exit(3);
+    exit(res.ok ? 3 : exitCodeForStatus(res.status));
   }
   data = j.data;
 } catch (err) {
@@ -119,24 +120,17 @@ try {
   exit(3);
 }
 
-if (!Array.isArray(data) || data.length === 0) {
-  // Empty list — exit 1 so callers can short-circuit cleanly.
-  exit(1);
-}
-
-if (flags.json) {
-  stdout.write(JSON.stringify({ connections: data }, null, 2) + '\n');
-  exit(0);
-}
-
-// Plain text: TAB-separated, one line per bubble.
+// Plain text: TAB-separated, one line per bubble (the summary goes to stderr).
 //   <type>  <shortId>  <title>  <projectCwd>  <command-or-empty>
 const TYPE_LABEL = { terminal: 'term', browser: 'brow' };
-for (const c of data) {
-  const type = TYPE_LABEL[c.type] || c.type;
-  const title = c.title || '(none)';
-  const cwd = c.projectCwd || '?';
-  const command = (c.command || '').replace(/\s+/g, ' ').slice(0, 120);
-  stdout.write(`${type}\t${c.shortId}\t${title}\t${cwd}\t${command}\n`);
-}
-exit(0);
+const rows = Array.isArray(data) ? data : [];
+const listed = emitList({
+  key: 'connections', items: rows, noun: 'connection', json: flags.json,
+  breakdown: countBy(rows, (c) => c.type),
+  line: (c) => [
+    TYPE_LABEL[c.type] || c.type, c.shortId, c.title || '(none)', c.projectCwd || '?',
+    (c.command || '').replace(/\s+/g, ' ').slice(0, 120),
+  ].map(oneLine).join('\t'),
+});
+// Empty list — exit 1 so callers can short-circuit cleanly.
+exit(listed ? 0 : 1);

@@ -26,9 +26,12 @@ CodeGraph = pre-built symbol + call-graph index + git co-edit view. One endpoint
 Test files are left out of search / symbols results by default, and every such response says how many in
 `filtered.tests` — see **Test files** below before trusting an absence.
 
-All responses are coordinates / file paths — never source bodies. (One exception: `search&includeLiterals=true` echoes each matched literal's own text in `value`.) More precise than grep's textual match, cheaper in tokens than Reading whole files.
+All responses are coordinates / file paths — never source bodies. (One exception: `search --include-literals` echoes each matched literal's own text in `value`.) More precise than grep's textual match, cheaper in tokens than Reading whole files.
 
-## Graph endpoints ({{BASE_URL}})
+## Graph commands
+
+Every command runs against the current directory's project (`cd` there first), prints coordinates as TAB-separated lines, and with `--json` prints the endpoint's
+JSON (the shapes below, plus a top-level `version`). Exit 1 = no result.
 
 ```bash
 # search: find symbols by name → hits carry the same node shape as every other
@@ -38,49 +41,43 @@ All responses are coordinates / file paths — never source bodies. (One excepti
 # All eligible candidates are scanned. Ranking: raw exact name > normalized exact
 # > normalized prefix > normalized substring; ties use path, qualifiedName, then line.
 # path limits the directory (including descendants). Test files are left out of every category
-# (excludeTests=false keeps them; see "Test files"). Small limits still find exact definitions after many fuzzy matches.
-# Pass includeLiterals=true to also search identifier-shaped string literals (tool names, event names,
+# (--include-tests keeps them; see "Test files"). Small limits still find exact definitions after many fuzzy matches.
+# Pass --include-literals to also search identifier-shaped string literals (tool names, event names,
 # config keys, route paths — the "looks like a name but isn't an identifier" strings). The response
 # then carries an extra literals[] array with value / filePath / line / enclosingSymbol per hit.
-curl -fsS "{{BASE_URL}}/api/projectGraph/search?cwd=$PWD&q=<NAME>"
-curl -fsS "{{BASE_URL}}/api/projectGraph/search?cwd=$PWD&q=<NAME>&includeLiterals=true"
-curl -fsSG "{{BASE_URL}}/api/projectGraph/search" --data-urlencode "cwd=$PWD" \
-  --data-urlencode 'q=<NAME>' --data-urlencode 'path=apps/api/src/features' \
-  --data-urlencode 'limit=5'
+{{COCKPIT_CLI}} codegraph search '<NAME>' --json
+{{COCKPIT_CLI}} codegraph search '<NAME>' --include-literals --json
+{{COCKPIT_CLI}} codegraph search '<NAME>' --path apps/api/src/features --limit 5 --json
 
 # Full export: defaults to function + method, including indexed nested symbols.
 # path is a project-relative directory including descendants. Omit it for the whole project.
 # kind accepts a comma-separated list or all (real symbols only).
-# includeSynthetic=true also includes unknown UI blocks (__imports__, __code_*).
+# --include-synthetic also includes unknown UI blocks (__imports__, __code_*).
 # Repeat exclude for POSIX globs rooted at cwd. Quote globs; dot paths require explicit dots.
 # Start broad exploration with a summary; no result-count cap or export cache.
-curl -fsSG "{{BASE_URL}}/api/projectGraph/symbols" --data-urlencode "cwd=$PWD" \
-  --data-urlencode 'path=packages/feature' \
-  --data-urlencode 'kind=all' --data-urlencode 'format=summary'
+{{COCKPIT_CLI}} codegraph symbols --path packages/feature --kind all --summary --json
 
 # Save full exports to disk, then print only a bounded selection of candidates.
-curl -fsSG "{{BASE_URL}}/api/projectGraph/symbols" --data-urlencode "cwd=$PWD" \
-  --data-urlencode 'path=src' \
-  --data-urlencode 'exclude=**/generated/**' --data-urlencode 'exclude=**/*.spec.ts' \
-  -o /tmp/cg-symbols.json
+{{COCKPIT_CLI}} codegraph symbols --path src \
+  --exclude '**/generated/**' --exclude '**/*.spec.ts' --json > /tmp/cg-symbols.json
 
 # callers / callees: 1-hop call relations
-curl -fsS "{{BASE_URL}}/api/projectGraph/callers?cwd=$PWD&qname=<QNAME>"
-curl -fsS "{{BASE_URL}}/api/projectGraph/callees?cwd=$PWD&qname=<QNAME>"
+{{COCKPIT_CLI}} codegraph callers '<QNAME>' --json      # --file <REL_PATH> when the name is ambiguous
+{{COCKPIT_CLI}} codegraph callees '<QNAME>' --json
 
 # impact: transitive callers BFS (depth 1-5, default 2; out-of-range is clamped
 #   silently, not rejected). `truncated: true` = node ceiling hit, list is partial.
-curl -fsS "{{BASE_URL}}/api/projectGraph/impact?cwd=$PWD&qname=<QNAME>&depth=2"
+{{COCKPIT_CLI}} codegraph impact '<QNAME>' --depth 2 --json
 
 # file: file symbol tree (no source). Hierarchical: nested symbols live in
 #   children[] — always an array, empty for leaves (never null / never absent).
-curl -fsS "{{BASE_URL}}/api/projectGraph/file?cwd=$PWD&path=<REL_PATH>"
+{{COCKPIT_CLI}} codegraph file '<REL_PATH>' --json
 
 # coedit: files commonly edited alongside the target = git log history + current working-tree co-edits
 #   catches "conventional coupling" the call-graph can't see (parallel registries / double-writes / sibling .md configs)
 #   history[] entries may name PRE-RENAME paths (git --follow), so a path here need not exist today.
 #   `cooccurrence` is a RAW COUNT; the ratio ships alongside as `probability`.
-curl -fsS "{{BASE_URL}}/api/projectGraph/coedit?cwd=$PWD&filePath=<REL_PATH>"
+{{COCKPIT_CLI}} codegraph coedit '<REL_PATH>' --json
 ```
 
 ## Response shapes
@@ -100,7 +97,7 @@ const) and for languages without a tree-sitter grammar. `params: []` is differen
 it means "0 parameters", not "unknown".
 
 ```
-search    { files[], symbols[], literals?[] }      # literals only with includeLiterals=true
+search    { files[], symbols[], literals?[] }      # literals only with --include-literals
             files[]    = { type:'file',    label, hint?, target: { filePath } }
             symbols[]  = { type:'symbol',  label, hint?, target: NODE }
             literals[] = { type:'literal', value, filePath, line, enclosingSymbol? }
@@ -111,8 +108,8 @@ symbols   { revision, incomplete, total, symbols[]: NODE, excludedFiles[], filte
             #                 | { filePath, reason:"minified", sizeBytes }
             # exclusions cover the entire revision, before export filters
             # flat output; default kind=function,method; kind=all includes all real kinds
-            # unknown display blocks require includeSynthetic=true
-            # format=summary replaces symbols[] with files, byKind, byDirectory:
+            # unknown display blocks require --include-synthetic
+            # --summary replaces symbols[] with files, byKind, byDirectory:
             # [{path, total, files, byKind}]; groups are immediate child directories
             # of path. Direct files use path or '.'. All export filters apply.
             # total is the count after filters; incomplete describes source-index coverage
@@ -142,24 +139,30 @@ reuses unchanged parse facts and atomically publishes consistent relations.
 Watcher events only record changes; they never trigger parsing by themselves.
 Tracked `node_modules` files are excluded too. Tests remain indexed.
 
-## Analysis endpoints — one directory at a time
+## Analysis commands — one directory at a time
 
 ```bash
-B="{{BASE_URL}}/api/projectGraph"
+G() { {{COCKPIT_CLI}} codegraph "$@"; }
 # imports, cross-file calls (calls[].byName marks guesses), outside importers, complexity per function
-curl -fsSG "$B/edges"  --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>'
-# architecture, outside in; layers = the repo's declared layering (JSON), reach=true adds
-# multi-hop entry → write paths (a lead: the call graph is incomplete)
-curl -fsSG "$B/maps"   --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>' \
-  [--data-urlencode 'layers=<json>'] --data-urlencode 'format=markdown'
+G edges  --path '<DIR>'
+# architecture, outside in; --layers = the repo's declared layering (JSON; @file reads a file),
+# --reach adds multi-hop entry → write paths (a lead: the call graph is incomplete)
+G maps   --path '<DIR>' [--layers @layers.json] --format markdown
 # same-shape function groups (threshold=0.82, minLines=4, minNodes=20, limit=100) — leads, not merges
-curl -fsSG "$B/clones" --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>'
-# CRAP = CC² × (1 − coverage)³ + CC from reports that already exist (coverage=<file>, repeatable);
+G clones --path '<DIR>'
+# CRAP = CC² × (1 − coverage)³ + CC from reports that already exist (--coverage <file>, repeatable);
 # never runs tests — no report → complexity only
-curl -fsSG "$B/crap"   --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>'
+G crap   --path '<DIR>'
 ```
 
-These four are HTTP only: `cockpit codegraph` has no subcommand for them.
+These four pass every flag to the endpoint as a query parameter: `--min-lines 6` is
+`minLines=6`, a bare `--reach` is `reach=true`, `@file` sends the file's text. They print the
+endpoint's JSON (or markdown with `--format markdown`); the parameter names below apply as
+flags the same way.
+
+`clones` and `crap` return one page of a ranked list: `total` counts all of it, and when
+`truncated` is true `next.command` (also on stderr as `# 1-100 of N … — rest: …`) fetches the
+next page (`--offset N`). `search` pages the same way per category (`totals`, `next`).
 
 ## Test files
 
@@ -169,14 +172,14 @@ edges / maps / clones / crap) and for `affected`, which uses it to pick tests:
 - **Convention** (heuristic): `*.test.*` / `*.spec.*` / `*.e2e.*` names, `test/` `tests/`
   `__tests__/` directories, Python `test_*.py`, Go `*_test.go`. A Next.js route / page under
   `app/**/test/` is a URL, not a test.
-- **Default `excludeTests=true`**: filtering endpoints leave tests out and return
+- **Default `excludeTests=true`** (flag: `--include-tests` keeps them): filtering endpoints leave tests out and return
   `filtered: { tests: N }` (markdown outputs print one line). N counts files under `path`; for
   search, only tests that would have matched.
-- **Look before trusting an absence**: `explainTests=true` adds
+- **Look before trusting an absence**: `explainTests=true` (`--explain-tests`) adds
   `filtered.testFiles: [{ filePath, rule }]`, the rule being what matched
   (`directory tests/`, `name *.test|spec|e2e.*`, `test <glob>` …).
 - **Correct it** per query with repeatable POSIX globs rooted at cwd: `notTest=<glob>` (never a
-  test; wins) and `test=<glob>` (also a test, e.g. `e2e/**`). `affected` takes the same two, as
+  test; wins; `--not-test <glob>`) and `test=<glob>` (also a test, e.g. `e2e/**`; `--test <glob>`). `affected` takes the same two, as
   query params or JSON arrays in the POST body. `excludeTests=false` keeps every test.
 - `excludeTests`, `explainTests`, `includeLiterals`, `includeSynthetic` and `affected`'s
   `includeAll` accept `true` / `false` / `1` / `0` (in a POST body also as JSON booleans or
@@ -213,18 +216,17 @@ resolution exact.
 
 ```bash
 # Related = direct callers, callees, and frequent coedit partners.
-# include=structural skips Git; include=coedit skips direct call relations.
-curl -fsS "{{BASE_URL}}/api/projectGraph/related?cwd=$PWD&qname=<QNAME>&topK=10&include=all"
+# --include structural skips Git; --include coedit skips direct call relations.
+{{COCKPIT_CLI}} codegraph related '<QNAME>' --top 10 --include all --json
 
 # File-level reverse-import closure, with test-file recognition.
-curl -fsS "{{BASE_URL}}/api/projectGraph/affected?cwd=$PWD&files=<a.ts,b.ts>&depth=10"
+{{COCKPIT_CLI}} codegraph affected a.ts b.ts --depth 10 --json
 
-# For large input lists, cwd belongs in the JSON body.
-curl -fsS -X POST "{{BASE_URL}}/api/projectGraph/affected" -H 'content-type: application/json' \
-  -d '{"cwd":"'"$PWD"'","files":["a.ts","b.ts"],"depth":10}'
+# Large input lists: one path per line on stdin.
+git diff --name-only | {{COCKPIT_CLI}} codegraph affected --stdin --json
 
-# Plain format emits test paths; diagnostics are returned in headers.
-curl -fsS "{{BASE_URL}}/api/projectGraph/affected?cwd=$PWD&files=<a.ts>&format=plain"
+# Without --json it prints the test paths alone, one per line.
+{{COCKPIT_CLI}} codegraph affected a.ts
 ```
 
 `related.relations` contains `caller{callLines[]}`, `callee{callLines[]}`, or

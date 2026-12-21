@@ -247,7 +247,8 @@
     "starProject": "Add to favorites",
     "unstarProject": "Remove from favorites",
     "unsentDraft": "Unsent draft",
-    "bots": "Bots"
+    "bots": "Bots",
+    "activity": "Activity"
   },
   "mobile": {
     "useDesktop": "Desktop",
@@ -798,6 +799,8 @@
     "planApproveHint": "No approval dialog here — click to exit plan mode and execute",
     "approvePlanPrompt": "Approved — proceed with the plan above.",
     "secretTitle": "The agent is asking for input",
+    "secretExternalTitle": "Input requested from outside Cockpit",
+    "secretExternalCaller": "Asked by {{caller}} — not from a Cockpit session",
     "secretCommandLabel": "What you enter goes to this command:",
     "secretPlaceholder": "Type and press Enter",
     "secretSubmit": "Submit",
@@ -1645,5 +1648,19 @@
       "estimated_breakdown": "Per-category token counts are estimates; the total at the top is the engine's own number.",
       "usage_unknown": "The engine reported no context size for this session."
     }
+  },
+  "activity": {
+    "title": "Activity",
+    "subtitle": "Changes made through the cockpit CLI, by any caller — newest first",
+    "search": "Filter by caller, command, project",
+    "loadFailed": "Failed to load activity",
+    "empty": "No activity yet.\nChanges made with `cockpit` commands (tasks, terminals, snapshots…) show up here.",
+    "noMatch": "Nothing matches",
+    "colTime": "When",
+    "colCaller": "Caller",
+    "colCommand": "Command",
+    "colProject": "Project",
+    "colPath": "Path",
+    "runCaller": "session {{id}}"
   }
 }

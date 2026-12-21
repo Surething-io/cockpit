@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Effect, Either, Fiber, TestClock, TestContext } from 'effect';
 import { startRun, markRunIdle, getRunSnapshot } from './sessionRunHub';
-import { awaitSecret, answerSecret } from './secretRequests';
+import { awaitSecret, answerSecret, awaitExternalSecret, listExternalSecrets } from './secretRequests';
 
 type Frame = { type?: string; subtype?: string; secretId?: string; prompt?: string; command?: string; outcome?: string };
 const frames = (key: string, subtype: string) =>
@@ -87,5 +87,64 @@ describe('secret requests', () => {
   it('refuses a run id with no live run', async () => {
     const result = await run(Effect.either(awaitSecret('NO-SUCH-RUN', { prompt: 'x' })));
     expect(Either.isLeft(result)).toBe(true);
+  });
+
+  describe('outside a run: a board card', () => {
+    /** Collect what global-state clients are sent while `body` runs. */
+    const withClients = async <A>(body: (sent: string[]) => Promise<A>) => {
+      const shared = globalThis as unknown as { __cockpitGlobalStateClients?: Set<{ readyState: number; send: (d: string) => void }> };
+      const sent: string[] = [];
+      const client = { readyState: 1, send: (d: string) => { sent.push(d); } };
+      const set = shared.__cockpitGlobalStateClients ?? (shared.__cockpitGlobalStateClients = new Set());
+      set.add(client);
+      try { return await body(sent); } finally { set.delete(client); }
+    };
+    const askExternal = (signal?: AbortSignal) => Effect.gen(function* () {
+      const fiber = yield* Effect.fork(awaitExternalSecret({ prompt: 'deploy token', command: 'deploy.sh', caller: 'codex' }, signal));
+      while (listExternalSecrets().length === 0) yield* Effect.yieldNow();
+      return { fiber, card: listExternalSecrets()[0] };
+    });
+
+    it('lists the card with its caller, nudges every client, and hands over the value', async () => {
+      await withClients(async (sent) => {
+        const result = await run(Effect.gen(function* () {
+          const { fiber, card } = yield* askExternal();
+          expect(card).toMatchObject({ prompt: 'deploy token', command: 'deploy.sh', caller: 'codex' });
+          expect(card.expiresAt - card.at).toBe(10 * 60_000);
+          expect(yield* answerSecret(card.id, 's3cret')).toBe(true);
+          return yield* Fiber.join(fiber);
+        }));
+        expect(result).toEqual({ value: 's3cret', outcome: 'submitted' });
+        expect(listExternalSecrets()).toEqual([]);
+        // Asked and settled: two nudges, and never the value.
+        expect(sent.filter((m) => m.includes('secret-requests-changed'))).toHaveLength(2);
+        expect(sent.join('')).not.toContain('s3cret');
+      });
+    });
+
+    it('is withdrawn when declined, when the caller goes away, and after the timeout', async () => {
+      const declined = await run(Effect.gen(function* () {
+        const { fiber, card } = yield* askExternal();
+        yield* answerSecret(card.id, null);
+        return yield* Fiber.join(fiber);
+      }));
+      expect(declined).toEqual({ value: null, outcome: 'cancelled' });
+
+      const ac = new AbortController();
+      const gone = await run(Effect.gen(function* () {
+        const { fiber } = yield* askExternal(ac.signal);
+        ac.abort();
+        return yield* Fiber.join(fiber);
+      }));
+      expect(gone.value).toBeNull();
+
+      const expired = await run(Effect.gen(function* () {
+        const { fiber } = yield* askExternal();
+        yield* TestClock.adjust('11 minutes');
+        return yield* Fiber.join(fiber);
+      }));
+      expect(expired).toEqual({ value: null, outcome: 'expired' });
+      expect(listExternalSecrets()).toEqual([]);
+    });
   });
 });

@@ -312,4 +312,7 @@ export interface SearchResponse {
    *  Omitted (not `[]`) when the flag is off so callers can cheaply
    *  tell "didn't ask" apart from "asked, got nothing". */
   literals?: LiteralHit[];
+  /** Matches per category before the per-category `limit` kept the best — so
+   *  a caller can tell "50 of 212" from "all 50". Absent for an empty query. */
+  totals?: { files: number; symbols: number; literals?: number };
 }

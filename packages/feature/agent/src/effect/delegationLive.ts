@@ -148,7 +148,12 @@ export const validateRequest = (
     const sessionId = str(body.sessionId)
     const engine = sessionId
       ? yield* existingSessionEngine(cwd, sessionId, body)
-      : (str(body.engine) ?? inheritedEngine(parentRunId)) as DelegationEngine
+      : (str(body.engine) ?? (parentRunId ? inheritedEngine(parentRunId) : null)) as DelegationEngine | null
+    // A caller outside any Cockpit agent run (a plain terminal, another agent's loop)
+    // has no engine to inherit, and a silent default would pick one for it (PDR-0004).
+    if (!engine) {
+      return yield* Effect.fail(invalid("engine", `required when the caller is not a Cockpit agent run; one of ${DELEGATION_ENGINES.join(", ")}`))
+    }
     if (!DELEGATION_ENGINES.includes(engine)) {
       return yield* Effect.fail(invalid("engine", `expected one of ${DELEGATION_ENGINES.join(", ")}`))
     }

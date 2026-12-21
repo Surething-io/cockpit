@@ -54,7 +54,8 @@ export interface DelegationReceipt {
  * failed     — the last turn ended on an error the engine recorded
  * incomplete — anything else: stopped, interrupted, mid-tool, or never finished
  */
-export type SessionRunStatus = "running" | "done" | "failed" | "incomplete"
+export const SESSION_RUN_STATUSES = ["running", "done", "failed", "incomplete"] as const
+export type SessionRunStatus = (typeof SESSION_RUN_STATUSES)[number]
 
 export interface SessionStatusReport {
   readonly cwd: string

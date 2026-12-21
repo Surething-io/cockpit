@@ -73,7 +73,7 @@ and `review.md` says so again at the point it matters.
 
   | The cell | Resolve to |
   |---|---|
-  | no `/` in it — a registered skill's name | `curl -s {{BASE_URL}}/api/skills` and take the `path` of the entry whose `name` matches |
+  | no `/` in it — a registered skill's name | `{{COCKPIT_CLI}} skill list --json` (its `source: "registered"` entries): take the `path` of the entry whose `name` matches |
   | a relative path (`skills/<name>/SKILL.md`) | that path under the Bot's own directory |
   | an absolute path | itself — and it only exists on the machine the Bot was written on |
 

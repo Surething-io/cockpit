@@ -6,7 +6,7 @@
 import { mkdirSync, writeFileSync, readFileSync } from 'fs';
 import path, { join } from 'path';
 import type { BotSummary } from '@cockpit/effect-services';
-import { BOTS_FILE, COCKPIT_DIR, SKILLS_FILE } from '@cockpit/shared-utils';
+import { BOTS_FILE, COCKPIT_DIR, SKILLS_FILE, cockpitCliCommand } from '@cockpit/shared-utils';
 import { mentionableBots, resolveBot } from '../../shared/bots';
 import { matchSessionMention, type MentionableSession } from '../../shared/sessionMention';
 import { footerHeader } from '../../shared/commandPrompt';
@@ -83,6 +83,11 @@ type StepMarker = '/' | '/@' | '@';
 // the skill, it only picks the wording of the prose this function appends (the
 // reference-list headers and the degradation notes). The locus word is NOT part
 // of that — see locusWord.
+//
+// `{{COCKPIT_CLI}}` becomes the command that runs THIS server's CLI — the shim
+// the server wrote at boot (cockpitCliCommand, bin/cli/shim.mjs) — so a skill's
+// commands run the same code as the server that wrote it, whatever `cockpit` is
+// on PATH (PDR-0004: skills reach Cockpit through the CLI).
 //
 // `{{BASE_URL}}` placeholders are substituted at WRITE time with the loopback
 // base URL (http://localhost:<port>) — /cg's curl recipes are executed by the
@@ -590,5 +595,8 @@ function writeBuiltinSkill(cmd: string, content: string, baseUrl: string): strin
 
 /** Placeholder substitution, identical for a SKILL.md and its reference files. */
 function substitute(text: string, baseUrl: string): string {
-  return text.replaceAll('{{BASE_URL}}', baseUrl).replaceAll('{{COCKPIT_DIR}}', COCKPIT_DIR);
+  return text
+    .replaceAll('{{BASE_URL}}', baseUrl)
+    .replaceAll('{{COCKPIT_DIR}}', COCKPIT_DIR)
+    .replaceAll('{{COCKPIT_CLI}}', cockpitCliCommand());
 }

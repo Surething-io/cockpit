@@ -18,6 +18,21 @@ export function buildSessionLink(cwd: string, sessionId: string): string {
   return `/project?cwd=${encodeURIComponent(cwd)}&sessionId=${encodeURIComponent(sessionId)}&view=agent`;
 }
 
+/** A project, opened on whatever view it was last on — for work that has no narrower place. */
+export function buildProjectLink(cwd: string): string {
+  return `/project?cwd=${encodeURIComponent(cwd)}`;
+}
+
+/**
+ * A project's Console, revealing one bubble (terminal or browser) when given —
+ * the same shape the workspace's buildProjectUrl emits for that target, so the
+ * page opens on it. What a `cockpit terminal` / `cockpit browser` write answers
+ * with as its board link (PDR-0004).
+ */
+export function buildConsoleLink(cwd: string, bubble?: string): string {
+  return `/project?cwd=${encodeURIComponent(cwd)}${bubble ? `&bubble=${encodeURIComponent(bubble)}` : ''}&view=console`;
+}
+
 const RELATIVE_BASE = 'http://cockpit.invalid';
 
 /**

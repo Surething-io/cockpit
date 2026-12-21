@@ -26,7 +26,7 @@ Steps:
 
    | The SKILL.md is | Write |
    |---|---|
-   | registered — it appears in `curl -s {{BASE_URL}}/api/skills` | its **`name`**, nothing else |
+   | registered — it appears in `{{COCKPIT_CLI}} skill list --json` (its `source: "registered"` entries) | its **`name`**, nothing else |
    | inside this Bot (`<bot>/skills/<name>/SKILL.md`) | the path **relative to the Bot directory** |
    | neither | the absolute path, plus a plain warning that this row works on this machine only, and that registering the skill would turn it into a portable name |
 

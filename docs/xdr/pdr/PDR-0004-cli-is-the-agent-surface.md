@@ -1,0 +1,138 @@
+# PDR-0004 Every agent, Cockpit's own or any other, uses Cockpit through the `cockpit` CLI
+
+Status: proposed · 2026-12-20
+
+## Problem
+Builtin skills reach Cockpit by `curl`-ing `{{BASE_URL}}/api/…`: about 13 endpoints across 11
+skills (sessions, snapshots, project graph, bots, skills). That works only for an agent Cockpit
+started itself, because only there is `{{BASE_URL}}` filled in and `COCKPIT_RUN_ID` set.
+Protocol detail lives in skill prose: three copies of a ~70-line bash poll loop (`dl`,
+`session-run`, `bot-run` `wait.md`), a header every delegate call must remember, two different
+ways to follow up a session (`/api/sessions/delegate` vs `/api/chat/<engine>`).
+
+The CLI that exists does not fill the gap. It covers browser / terminal / connection /
+codegraph / secret, but each client was written on its own, `codegraph` refuses four of its
+own endpoints as "HTTP only", `secret` exits unless `COCKPIT_RUN_ID` is set, and a scheduled
+task can only be created against a chat tab the UI already has open.
+
+What we want instead: Cockpit's capabilities can be embedded in **any** agent loop — Claude
+Code or Codex in a plain terminal, an editor agent, a script — through the CLI. Cockpit is the
+resource hub (code graph, session history, snapshots, browser with the user's logins,
+terminals, engines, scheduled tasks) and the board the user comes back to when they want to
+look. This is the CLI's vision only; it does not change how the Cockpit UI is positioned.
+
+## Decision
+- **The CLI is the only agent surface.** Builtin skills call `cockpit …`, never `curl` an
+  `/api/` path; no curl fallback is kept. `/html-lib/*` stays a plain static URL.
+- **One grammar, domain first.**
+  `cockpit <domain> <collection-verb> [args]` acts on the domain;
+  `cockpit <domain> <id> <instance-verb> [args]` acts on one object. The existing
+  `browser <id> <action>` / `terminal <id> <action>` already have this shape and do not change.
+  Collection verbs are reserved words: an object id can never equal one (4-letter bubble ids
+  re-hash away from them).
+- **One handle per object.** A session is addressed by its id alone; `--cwd` is only needed to
+  disambiguate.
+- **The first command set** (more are added on demand, one registry row each):
+
+  ```
+  session   delegate · search                    <sid> read · status · wait · stop · send
+  task      add · list                           <id>  pause · resume · run · edit · rm · read
+  snapshot  mark                                 <hash> diff · restore
+  codegraph search … affected · edges · maps · clones · crap
+  browser · terminal · connection · secret       (unchanged)
+  comment list · activity list
+  bot list · skill list · guide [--install|--uninstall] [--for claude|codex]
+  ```
+
+  Following up a session is `session <sid> send`, which goes through the delegate endpoint —
+  the one way in, keeping the session's own engine and queueing behind a running turn.
+  `session <sid> wait` owns the poll loop, budget and terminal states the skills used to copy.
+- **Works from any caller.** No command may require `COCKPIT_RUN_ID` or `COCKPIT_PORT`. Where a
+  run id used to be the only context:
+  - `secret` without a run id puts the request on the board as a global card (desktop and
+    `/m`) and still prints the value to stdout;
+  - `session delegate` without a run id requires `--engine`, and the child's parent is recorded
+    as the external caller rather than a session;
+  - `task add` without a tab creates its own session in `--cwd`, as a delegation does.
+- **Callers are named.** Every request carries the caller: `--as <name>` > `COCKPIT_CALLER` >
+  the run id > a guess from the parent process (`claude`, `codex`, …).
+- **The user can come back to it.** Every command that changes something is recorded on the
+  board (caller, project, what, where) and prints a link to it. The record is the activity
+  ledger, `<COCKPIT_HOME>/activity.jsonl`, written at the server's request entry from the
+  command name the CLI sends; the sidebar's Activity view reads it and opens where a change
+  landed.
+- **Self-describing.** `cockpit guide` (and `--help --json`) is generated from the command
+  registry; `guide --install` adds a `cockpit` skill to each installed outside agent
+  (`~/.claude/skills/`, `~/.codex/skills/`) whose body points at `cockpit guide` — a pointer,
+  not a copy, so it never goes stale across versions. Its description carries the triggers
+  (a secret, cross-project code search, past sessions, a logged-in browser, …), since that is
+  all the agent keeps in context.
+- **Output is a public API.** `--json` output carries a version; exit codes are fixed —
+  0 ok · 1 empty result / declined · 2 usage or 4xx · 3 server unreachable. Breaking either is a
+  semver-major change.
+- **Lists say how many, and page.** A list prints one item per line on stdout and one `# `
+  count line on stderr, printed before the items: pipes never see it, and output cut at its
+  tail (`2>&1 | head`, a tool keeping the head of long output) still has it. A list the server
+  returns one page of says `1-N of TOTAL` and names the command for the rest (`--offset N`);
+  `--json` carries `total`, `truncated` and `next.command`. A cap paging cannot pass (impact's
+  traversal bound) says so with a hint. An agent once read 10 tasks out of `task list | head -50`
+  because each task took five lines, and session search kept 10 hits of 30 without a word.
+- **The server is started on demand.** A command that finds no server starts one in the
+  background (as `cockpit start`) instead of exiting 3; exit 3 remains for a start that fails.
+
+## Rejected
+- ✗ Verb-first flat commands (`cockpit wait`, `cockpit delegate`): `stop` / `status` already
+  mean the server, and `list` / `open` / `stop` recur across domains.
+- ✗ Commands named after skills (`cockpit dl …`): ties the CLI to skills an external agent does
+  not have, and skills stay independent of each other.
+- ✗ Keeping curl in skills as a fallback: two ways to do one thing drift, and the curl form
+  never worked outside a Cockpit-spawned agent anyway.
+- ✗ Wrapping every one of the ~60 route groups now: the registry makes each new command one
+  row; commands are added when an agent needs them.
+- ✗ MCP as the primary surface: a shell command reaches every agent loop. An MCP adapter can
+  be generated from the same registry later.
+- ✗ `guide --install` writing a marked block into `CLAUDE.md` / `AGENTS.md` (built, then
+  replaced): those files are the user's, so install meant splicing their text, and the block
+  sat in every session's context whether or not Cockpit was relevant. A skill is a directory of
+  our own and costs one description line until it is needed. Trade-off accepted: the agent
+  decides when to read it, so the "never ask for a secret in chat" rule holds only when the
+  description triggers it.
+
+## Cost
+- `--json` shapes and exit codes become a contract; changing one needs a major version.
+- Each CLI call pays a node start (~50–100 ms) where curl did not; irrelevant at agent pace.
+- The CLI an agent runs must match its server: a dev instance's agent must call that
+  instance's `bin/`, not the global `cockpit` (see ADR-0005).
+- The ledger is one more file in the data dir; it is cut back to its newest half once it
+  passes 2 MB.
+
+## Verified by
+- `constraints/skills-reach-cockpit-through-cli.test.ts`: no shipped skill names a Cockpit API URL.
+- `constraints/cli-registry-single-source.test.ts`: dispatch, help and guide come from the
+  registry; every registry endpoint is a real route.
+- `constraints/cli-one-http-client.test.ts`: every request a command makes leaves through one
+  client.
+- `constraints/cli-works-from-any-caller.test.ts`: every command works with no `COCKPIT_*`
+  in the environment, names its caller, and prints a link when it changes something.
+- `constraints/cli-verbs-never-collide-with-ids.test.ts`: no object id can equal a collection verb.
+- `constraints/session-wait-ends-on-server-states.test.ts`: `session wait` stops on exactly the
+  server's terminal states.
+- `constraints/cli-writes-land-on-the-activity-ledger.test.ts`: every write names itself on
+  the wire, and the server entry records exactly the named, answered changes.
+- `constraints/cli-sends-the-logical-cwd.test.ts`: from a symlinked directory, no command sends
+  the resolved path — Cockpit keys projects by the path they were opened with.
+- `constraints/cli-lists-say-how-many.test.ts`: every list verb prints one line per item and a
+  stderr count ahead of them, carries `total` / `truncated` / `next` in `--json`, and the command a page names
+  fetches the rest.
+- `constraints/cli-help-never-acts.test.ts`: `--help` on any command sends no request that acts.
+- `constraints/cli-guide-install-is-a-pointer.test.ts`: the installed skill is a pointer,
+  idempotent, never overwrites or removes a same-name skill it did not write, and uninstalls
+  without a trace.
+
+## Revisit when
+- A second agent surface (MCP, HTTP for remote agents) is wanted for real.
+- Remote agents need the CLI over a non-loopback link (today: loopback only, no auth).
+
+## Related
+- [ADR-0005](../adr/ADR-0005-cli-registry-and-one-client.md)
+- [skills/](../../../skills/) · [bin/cockpit.mjs](../../../bin/cockpit.mjs)

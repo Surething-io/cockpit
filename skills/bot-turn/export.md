@@ -62,7 +62,7 @@ them; an empty Bot with an honest `memory/facts.md` is the point.
 |---|---|
 | a registered skill's name (no `/`) | nothing — a name is already portable, and carrying it over is what lets the recipient supply the tool themselves |
 | a path inside the source Bot (`skills/…`) | nothing — it travelled with `skills/` and stays relative |
-| an absolute path | look it up in `curl -s {{BASE_URL}}/api/skills`; if a registered skill has that path, replace the cell with its **name**. If not, leave the path and list the row in the report as "works only on the author's machine" |
+| an absolute path | look it up in `{{COCKPIT_CLI}} skill list --json` (its `source: "registered"` entries); if a registered skill has that path, replace the cell with its **name**. If not, leave the path and list the row in the report as "works only on the author's machine" |
 
 Names are the whole reason a shared Bot's Skills table survives the trip: the recipient registers
 a skill under that name — their own copy, their own location — and the row resolves for them

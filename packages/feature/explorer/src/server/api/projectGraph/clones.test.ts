@@ -61,6 +61,10 @@ describe('clones API', () => {
     expect(json.groups[0].members.map((m: { qualifiedName: string }) => m.qualifiedName))
       .toEqual(['invoiceShares', 'testShares', 'receiptShares']); // by path: receipt.test.ts < receipt.ts
     expect(json.groups[0].pairs).toBe(3);
+    const rest = await (await get({ path: 'src', excludeTests: 'false', minNodes: '5', limit: '1', offset: '1' })).json();
+    expect(rest).toMatchObject({ total: 2, offset: 1, truncated: false });
+    const both = await (await get({ path: 'src', excludeTests: 'false', minNodes: '5', limit: '2' })).json();
+    expect([...json.groups, ...rest.groups]).toEqual(both.groups);
   });
 
   it('rejects an out-of-range threshold', async () => {

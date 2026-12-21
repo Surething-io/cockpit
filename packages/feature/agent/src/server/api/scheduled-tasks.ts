@@ -7,7 +7,9 @@
  * field validation, and the ok() exit.
  */
 import { existsSync } from "fs"
+import { randomUUID } from "crypto"
 import { Effect } from "effect"
+import { taskLink, OWN_SESSION_TAB_ID } from "../taskLink"
 import {
   getNextCronTime,
   nextIntervalFire,
@@ -17,6 +19,7 @@ import { handler, ok, parseJsonRaw } from "@cockpit/effect-runtime/server"
 import { ValidationError } from "@cockpit/effect-core"
 import type { RawPatchRequest } from "../../contract/scheduledTasks"
 import {
+  getTasksEff,
   getTasksAndUnreadEff,
   addTaskEff,
   deleteTaskEff,
@@ -86,6 +89,17 @@ const validateTaskSourceEff = (
     return { message: "", taskFile: file }
   })
 
+const linkOfTaskEff = (id: unknown) =>
+  typeof id !== "string"
+    ? Effect.succeed(undefined)
+    : getTasksEff.pipe(
+        Effect.map((tasks) => {
+          const task = tasks.find((t) => t.id === id)
+          return task ? taskLink(task) : undefined
+        }),
+        Effect.orElseSucceed(() => undefined),
+      )
+
 export const GET = handler((req) =>
   Effect.gen(function* () {
     if (new URL(req.url).searchParams.get("readBoundary") === "1") {
@@ -132,11 +146,24 @@ export const POST = handler((req) =>
       startAt: rawStartAt,
       cron,
     } = body
-    if (!cwd || !tabId || !sessionId || !type) {
+    if (!cwd || !type) {
       return yield* Effect.fail(
         new ValidationError({
-          field: "cwd|tabId|sessionId|type",
+          field: "cwd|type",
           reason: "missing",
+        })
+      )
+    }
+    // No session: the task runs in one of its own (PDR-0004 — a caller outside
+    // a chat tab, e.g. `cockpit task add`). The id names no session yet, so the
+    // first fire starts a fresh one and binds the task to it (the same path a
+    // resume target that went missing takes). With no session to inherit an
+    // engine from, the caller has to name one.
+    if (!sessionId && !engine) {
+      return yield* Effect.fail(
+        new ValidationError({
+          field: "engine",
+          reason: `required when the task has no session; one of ${SCHEDULABLE_ENGINES.join(", ")}`,
         })
       )
     }
@@ -179,8 +206,8 @@ export const POST = handler((req) =>
     const task: Omit<ScheduledTask, "port"> = {
       id: `task-${now}-${Math.random().toString(36).slice(2, 8)}`,
       cwd,
-      tabId,
-      sessionId,
+      tabId: tabId || OWN_SESSION_TAB_ID,
+      sessionId: sessionId || randomUUID(),
       engine,
       // model snapshot only matters for engines whose chat route accepts it
       model: engine && MODEL_AWARE_ENGINES.has(engine) ? model : undefined,
@@ -199,7 +226,7 @@ export const POST = handler((req) =>
       createdAt: now,
     }
     const created = yield* addTaskEff(task)
-    return ok({ task: created })
+    return ok({ task: created, link: taskLink(created) })
   })
 )
 
@@ -209,8 +236,9 @@ export const PATCH = handler((req) =>
     // dispatchPatchEff validates it per-branch.
     const body = (yield* parseJsonRaw(req)) as RawPatchRequest
     const result = yield* dispatchPatchEff(body)
-    if (result.simpleSuccess) return ok({ success: true })
-    return ok({ task: result.task })
+    const link = yield* linkOfTaskEff(body.id)
+    if (result.simpleSuccess) return ok({ success: true, ...(link ? { link } : {}) })
+    return ok({ task: result.task, ...(link ? { link } : {}) })
   })
 )
 
@@ -222,7 +250,9 @@ export const DELETE = handler((req) =>
         new ValidationError({ field: "id", reason: "missing" })
       )
     }
+    // Read before it is gone: the link is where its work stays visible.
+    const link = yield* linkOfTaskEff(body.id)
     yield* deleteTaskEff(body.id)
-    return ok({ success: true })
+    return ok({ success: true, ...(link ? { link } : {}) })
   })
 )

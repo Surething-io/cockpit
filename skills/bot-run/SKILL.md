@@ -8,7 +8,8 @@ hidden: true
 
 Every `[subagent·@name]` line in the message is that Bot's work, not yours. Hand it to a session of
 its own and wait for the answer — you are the dispatcher for these lines, not the executor. The
-turn is: write a brief (§1), POST it (§2), wait (`wait.md`), report (§3).
+turn is: write a brief (§1), delegate it (§2), wait (§2b), report (§3). Every step is a
+`{{COCKPIT_CLI}} session` command; `{{COCKPIT_CLI}} session --help` is the full reference.
 
 Do **not** read the `BOT.md` or `bot-turn` of a Bot you are delegating to. They are listed at the
 end of the message under "pass the path along; do not open them yourself" — that is the only
@@ -22,27 +23,18 @@ session's own working directory**. There is nothing to delegate — you are alre
 files a child would have been started to reach. Read the `bot-turn` path, then that Bot's
 `BOT.md` — both are in the "read these skill files first" list rather than the handoff list,
 because you are their reader this time — and do the task yourself, in the voice its identity files
-define. Nothing else in this file applies to such a line: no brief, no delegate call, no polling.
+define. Nothing else in this file applies to such a line: no brief, no delegate call, no wait.
 
-A message may carry both tags. When it does, the order matters: **POST every `[subagent·@name]`
-brief first, then do your own `[main·@name]` work, then poll.** The children run while you
+A message may carry both tags. When it does, the order matters: **Delegate every `[subagent·@name]`
+brief first, then do your own `[main·@name]` work, then wait.** The children run while you
 work; doing your own part first only makes them start late. In that message `bot-turn` is listed
 in both blocks on purpose — you read it for your own line and hand the same path over for theirs.
 
 ## What else to open, and when
 
-Two files live next to this one and are opened only when the turn reaches them — **check this
-table before you act, not after**:
-
 | Open | When | Why it is not here |
 |---|---|---|
-| `{{COCKPIT_DIR}}/skills/bot-run/wait.md` | **The moment a delegate POST has returned** — before any status call | The poll loop, the budget rule, and what each status means. Every delegation needs it and no `[main·@name]` line does, so it stays one read away rather than in front of a session that never delegates |
 | `{{COCKPIT_DIR}}/skills/bot-run/followup.md` | The Bot asked something back, or the user answers your report | Continuing a session that already exists. Usually a later turn, and the turn that delegates does not need it in hand |
-
-**Never poll from memory of how this works.** If a POST has returned and you have not opened
-`wait.md` this turn, stop and open it. Hand-rolled status checks fail in one direction only —
-they exit at once and you report a result the child never produced — and that failure is invisible
-from here, because a confident summary of a run that never finished reads exactly like a real one.
 
 ## 1. Write a self-contained brief
 
@@ -69,28 +61,16 @@ actually came from ("the user said so in this conversation"), and leave its memo
 ## 2. Delegate — fire every @bot line before waiting on any of them
 
 ```bash
-BRIEF=$(mktemp /tmp/cockpit-brief.XXXXXX)
-cat > "$BRIEF" <<'EOF_BRIEF'
+{{COCKPIT_CLI}} session delegate --title "@<name>: <short label>" --brief - <<'EOF_BRIEF'
 <the brief>
 EOF_BRIEF
-
-curl -sS --fail-with-body -X POST "{{BASE_URL}}/api/sessions/delegate" \
-  -H "Content-Type: application/json" -H "x-cockpit-run-id: $COCKPIT_RUN_ID" \
-  --data-binary @- <<EOF_JSON
-{"cwd": "${COCKPIT_CWD:-$PWD}", "title": "@<name>: <short label>", "briefPath": "$BRIEF"}
-EOF_JSON
 ```
 
-The body is `{ cwd, engine?, model?, title?, prompt? | briefPath? }`:
+- **`--cwd` has two right answers, decided by what the line asks for:**
 
-- **Do not delete the brief file.** The POST returns before the child has read it: the endpoint
-  only checks that the file exists, and the child is handed the *path*. Tidying up `$BRIEF` after
-  the call leaves it with a task it cannot read.
-- **`cwd` has two right answers, decided by what the line asks for:**
-
-  | The `@name` line is | `cwd` |
+  | The `@name` line is | `--cwd` |
   |---|---|
-  | ordinary work | `${COCKPIT_CWD:-$PWD}` — exactly as written above, a variable you never resolve yourself |
+  | ordinary work | leave it out — the child runs in this session's own working directory |
   | "导出 / export", "复盘 / review", "装上 / attach" | the Bot's own directory: `dirname` of the BOT.md path listed at the end of the message |
 
   Ordinary work happens in the project, and the Bot reaches its own files by absolute path. The
@@ -100,37 +80,69 @@ The body is `{ cwd, engine?, model?, title?, prompt? | briefPath? }`:
   would not work at all. Taking `dirname` of that path is not opening it; the rule against reading
   it stands.
 
-  **`COCKPIT_CWD` is this session's own working directory, exported by Cockpit.** Leave it as a
-  variable in the JSON — the heredoc expands it. Never substitute a path you worked out instead:
-  not the git root, not the nearest directory with a CLAUDE.md, not any parent that looks more
-  like a project than where you are. Doing that silently moves the child one or more levels above
-  where the user is working, and its transcript then lands under a different project in the
-  session list — which is what happened when a session working inside a subdirectory delegated a
-  child at the repository root instead. It is also not `pwd`: `pwd` follows any `cd` this turn has
-  made, which is why the fallback is only there for a Cockpit too old to export the variable.
-- **Leave `engine` unset unless the user named one.** Omitted, the child inherits the engine this
-  session is running on — the `x-cockpit-run-id` header is what tells the server which that is, so
-  send the header exactly as written above. Set it only when the `@name` line says which engine to
-  use ("用 codex 跑一下", "run this one on glm"); one of `claude`, `codex`, `deepseek`, `kimi`,
-  `glm`, `ark`, `bailian`, `ollama`. Never open `BOT.md` to invent a preference — a Bot manifest has only `name` and
+  **For ordinary work never pass a directory you worked out instead** — not the git root, not the
+  nearest directory with a CLAUDE.md, not any parent that looks more like a project than where you
+  are, not `$PWD` after a `cd`. Left out, the CLI uses this session's own directory (Cockpit
+  exports it); a guessed one silently moves the child one or more levels above where the user is
+  working, and its transcript then lands under a different project in the session list — which is
+  what happened when a session working inside a subdirectory delegated a child at the repository
+  root instead.
+- **Leave `--engine` out unless the user named one.** Left out, the child inherits the engine this
+  session is running on. Set it only when the `@name` line says which engine to use ("用 codex 跑一下",
+  "run this one on glm"); one of `claude`, `codex`, `deepseek`, `kimi`, `glm`, `ark`, `bailian`,
+  `ollama`. Never open `BOT.md` to invent a preference — a Bot manifest has only `name` and
   `description`, and it is not where this decision lives.
-- Leave `model` unset. It is not inherited: the engine picks its own default, and a model chosen
+- Leave `--model` out. It is not inherited: the engine picks its own default, and a model chosen
   for this conversation would otherwise be multiplied across every child you start.
-- `title` is optional but always worth setting — it is how the session is listed later.
-- For a one-line task you may send `"prompt": "..."` instead of `briefPath` (escape `"` and `\`).
-  A Bot task rarely is one: the brief carries the accumulated context, which is the whole point.
-- The receipt comes back at once: `{ cwd, engine, model?, sessionId, link, title, createdAt,
-  parent? }`. Post every Bot's brief first, **then open `wait.md`** — one wait covers them all.
-- A 400 names the problem — cwd missing, relative, or not a directory; a brief file that does not
-  exist; too many delegated sessions already running. Report what it says; do not retry blindly.
+- `--title` is optional but always worth setting — it is how the session is listed later.
+- `--prompt "<text>"` works for a one-line task. A Bot task rarely is one: the brief carries the
+  accumulated context, which is the whole point.
+- The brief is kept in a file the child reads after the command returns; nothing to clean up.
+- It prints the receipt at once: title, engine, project, `session <id>` and `link`. Delegate every
+  Bot first, **then wait** (§2b).
+- Exit 2 names the problem — a directory that does not exist, too many delegated sessions already
+  running. Report what it says; do not retry blindly.
+
+## 2b. Wait
+
+```bash
+{{COCKPIT_CLI}} session <id> wait --budget 540
+```
+
+A Bot turn routinely outlasts a single Bash call — a working-tree code review measured 11 minutes
+against a 10-minute ceiling — so size the wait to your tool:
+
+- **If your Bash tool can run in the background** (`run_in_background`, a job that notifies you on
+  exit), run the waits there with `--budget 3600` — one command per id, chained with `;` — and you
+  are free in the meantime. Reach for this first.
+- **Otherwise** run them in the foreground with `--budget` about 10% under your Bash timeout (540
+  for a 600 s timeout; 100 if you cannot tell). A wait that ends with status `running` and "still
+  running — run the same wait again" ran out of budget: run it again. That is the normal path, not
+  a failure.
+
+Several Bots: wait on each id in turn — one that has already finished returns at once.
+
+Each wait ends on the first status that is not `running` and prints that report: status, project,
+link and the last reply. `retrying` lines on stderr mean the status call itself failed; they are
+never an outcome. Exit 2 means the id is wrong — fix it, do not loop.
+
+**There is no fixed cap.** Keep waiting while the user is waiting on the answer — a Bot review sweep
+reads a whole directory and takes longer than a code review. Once it has run past roughly half an
+hour, stop waiting silently — say it is still going, hand over the links, and let the user decide.
+
+**Never state an outcome you have not seen a non-`running` status for.** A confident summary of a
+run that never finished reads exactly like a real one.
+
+`done` = the last turn finished normally; `failed` = the engine recorded an error;
+`incomplete` = stopped or interrupted, and the user can open it and carry on.
 
 ## 3. Report
 
 One short section per Bot: its conclusion in a few lines, then `[open session](<link>)`. The full
 answer lives in that session — do not paste it wholesale, and do not restate it as your own.
-`lastReply` is cut at 4000 characters; when `lastReplyTruncated` is true and you need the rest,
-repeat the status call with `--data-urlencode "full=1"`. Use the receipt's `link` exactly as
-returned — it is the only record of the delegation, and tool output is not searchable later.
+The last reply is cut at 4000 characters; when you need the rest, run
+`{{COCKPIT_CLI}} session <id> status --full`. Use the receipt's `link` exactly as printed — it is the
+only record of the delegation, and tool output is not searchable later.
 
 **A `[main·@name]` line has no link**, because it happened here. Give it its own section
 alongside the delegated ones and close it the way `bot-turn` §2 requires — the answer, then the

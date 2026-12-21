@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Bot, Joystick } from 'lucide-react';
+import { Activity, Bot, Joystick } from 'lucide-react';
 import { ProjectItem, type ProjectSessionBadge } from './ProjectItem';
 import { GlobalSessionMonitor, GlobalSession } from '@cockpit/feature-agent';
 import { PinnedSessionsPanel } from '@cockpit/feature-agent';
@@ -51,6 +51,8 @@ interface ProjectSidebarProps {
   onOpenNote: (cwd?: string) => void;
   onOpenSkills: () => void;
   onOpenBots: () => void;
+  /** Opens the activity board: what `cockpit` commands changed. */
+  onOpenActivity: () => void;
   onOpenApps: () => void;
   htmlAppPreviews: HtmlAppPreview[];
   activeHtmlAppPreviewPath: string | null;
@@ -257,6 +259,7 @@ export function ProjectSidebar({
   onOpenNote,
   onOpenSkills,
   onOpenBots,
+  onOpenActivity,
   onOpenApps,
   htmlAppPreviews,
   activeHtmlAppPreviewPath,
@@ -641,6 +644,15 @@ export function ProjectSidebar({
         >
           <Bot className="w-5 h-5 flex-shrink-0" />
           {!collapsed && <span className="text-sm">{t('workspace.bots')}</span>}
+        </button>
+        {/* Activity: changes `cockpit` commands made, from any caller */}
+        <button
+          className={`w-full flex items-center gap-2 px-2 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-hover transition-colors ${collapsed ? 'justify-center' : ''}`}
+          onClick={onOpenActivity}
+          title={collapsed ? t('workspace.activity') : undefined}
+        >
+          <Activity className="w-5 h-5 flex-shrink-0" />
+          {!collapsed && <span className="text-sm">{t('workspace.activity')}</span>}
         </button>
         {/* Settings row — the whole row is one click target (opens the
             Settings modal). Help is a secondary action nested inside the

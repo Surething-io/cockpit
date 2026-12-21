@@ -1,11 +1,11 @@
 /**
  * GET /api/projectGraph/clones?cwd=<abs>&path=<dir>[&threshold=0.82][&minLines=4]
- *   [&minNodes=20][&limit=100][&excludeTests=true][&test=<glob>…][&notTest=<glob>…][&explainTests=false]
+ *   [&minNodes=20][&limit=100][&offset=0][&excludeTests=true][&test=<glob>…][&notTest=<glob>…][&explainTests=false]
  *
  * Groups of functions / methods under `path` whose syntax trees have nearly the
  * same shape once local names and literals are dropped (Jaccard similarity of
  * structural fingerprints, see codeMap/analytics/clones.ts); `limit` counts
- * groups. Candidates for a reviewer to read — never a merge instruction. Each file in scope is parsed
+ * groups, `offset` skips that many (paging; `truncated` = more after this page). Candidates for a reviewer to read — never a merge instruction. Each file in scope is parsed
  * again on request: fingerprints are not kept in the index.
  */
 import { Effect } from 'effect';
@@ -40,6 +40,7 @@ function parseClonesOptions(params: URLSearchParams) {
     minLines: numberParam(params, 'minLines', 4, 1, 10_000, true),
     minNodes: numberParam(params, 'minNodes', 20, 1, 100_000, true),
     limit: numberParam(params, 'limit', 100, 1, 1000, true),
+    offset: numberParam(params, 'offset', 0, 0, 1_000_000, true),
   };
 }
 
@@ -77,8 +78,9 @@ export const GET = handler(req => Effect.gen(function* () {
     threshold: options.threshold,
     functions: units.length,
     total: groups.length,
-    truncated: groups.length > options.limit,
-    groups: groups.slice(0, options.limit),
+    offset: options.offset,
+    truncated: options.offset + options.limit < groups.length,
+    groups: groups.slice(options.offset, options.offset + options.limit),
     filtered: tests.filtered(),
   });
 }));

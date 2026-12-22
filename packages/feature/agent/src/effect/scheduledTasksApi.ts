@@ -9,11 +9,10 @@
  * untouched (BACKLOG): replacing the timer with a SchedulerLive Fiber requires
  * a separate pass and involves HMR / dual-instance / reentrancy pitfalls.
  */
-import { Effect } from "effect"
+import { DateTime, Effect, Option } from "effect"
 import { AppError, NotFoundError, ValidationError } from "@cockpit/effect-core"
 import {
   scheduledTaskManager,
-  getNextCronTime,
   nextIntervalFire,
   buildTaskPrompt,
   type ScheduledTask,
@@ -73,6 +72,18 @@ export const getTasksAndUnreadEff: Effect.Effect<
 // Write — CRUD
 // ─────────────────────────────────────────────────────────
 
+/** Omit to preserve the zone on edit. An empty selection restores server time. */
+export function taskTimeZoneEff(value: unknown, type: unknown): Effect.Effect<string | undefined, ValidationError> {
+  if (value == null || value === "") return Effect.succeed(undefined)
+  if (type !== undefined && type !== "cron") {
+    return Effect.fail(new ValidationError({ field: "timeZone", reason: "only supported for cron tasks" }))
+  }
+  if (typeof value !== "string" || /^[+-]/.test(value) || Option.isNone(DateTime.zoneMakeNamed(value))) {
+    return Effect.fail(new ValidationError({ field: "timeZone", reason: "expected an IANA name such as Asia/Shanghai" }))
+  }
+  return Effect.succeed(value)
+}
+
 export const addTaskEff = (
   task: ScheduledTask
 ): Effect.Effect<ScheduledTask, AppError> =>
@@ -86,11 +97,11 @@ export const addTaskEff = (
 export const updateTaskEff = (
   id: string,
   fields: Partial<ScheduledTask>
-): Effect.Effect<ScheduledTask, AppError | NotFoundError> =>
+): Effect.Effect<ScheduledTask, AppError | NotFoundError | ValidationError> =>
   Effect.tryPromise({
     try: () => scheduledTaskManager.updateTask(id, fields),
     catch: (cause) =>
-      new AppError({ message: "scheduler.updateTask failed", cause }),
+      cause instanceof ValidationError ? cause : new AppError({ message: "scheduler.updateTask failed", cause }),
   }).pipe(
     Effect.flatMap((task) =>
       task
@@ -348,10 +359,10 @@ export const dispatchPatchEff = (
       const KEEP: Record<string, string[]> = {
         once: ["delayMinutes"],
         interval: ["intervalMinutes", "activeFrom", "activeTo"],
-        cron: ["cron"],
+        cron: ["cron", "timeZone"],
       }
       const keep = KEEP[fields.type] ?? []
-      for (const key of ["delayMinutes", "intervalMinutes", "activeFrom", "activeTo", "cron"]) {
+      for (const key of ["delayMinutes", "intervalMinutes", "activeFrom", "activeTo", "cron", "timeZone"]) {
         if (!keep.includes(key)) updatedFields[key] = undefined
       }
     }
@@ -375,11 +386,10 @@ export const dispatchPatchEff = (
         fields.intervalMinutes as number,
         now
       )
-    } else if (fields.type === "cron" && fields.cron) {
-      updatedFields.nextFireTime = getNextCronTime(fields.cron as string)
     }
     updatedFields.paused = false
-    return updateTaskEff(id, updatedFields).pipe(
+    return taskTimeZoneEff(fields.timeZone, fields.type).pipe(
+      Effect.flatMap((timeZone) => updateTaskEff(id, "timeZone" in fields ? { ...updatedFields, timeZone } : updatedFields)),
       Effect.map((task) => ({ task, simpleSuccess: false }))
     )
   }

@@ -10,6 +10,7 @@ lands in the same commit as the code that carries it; dates are UTC. Copy `pdr/_
 | [PDR-0002](pdr/PDR-0002-queue-next-turn-beside-inject.md) | A message can wait for the next turn as well as join the current one, and a quick-instruction group runs as such a queue | accepted 2026-12-15 |
 | [PDR-0003](pdr/PDR-0003-gemini-through-antigravity-cli.md) | Gemini is offered through the Antigravity CLI (`agy acp`), not gemini-cli | accepted 2026-12-19 |
 | [PDR-0004](pdr/PDR-0004-cli-is-the-agent-surface.md) | Every agent, Cockpit's own or any other, uses Cockpit through the `cockpit` CLI | proposed 2026-12-20 |
+| [PDR-0005](pdr/PDR-0005-cron-task-time-zone.md) | Each cron task can follow its own time zone | accepted 2026-12-22 |
 
 | ADR | Title | Status |
 |---|---|---|

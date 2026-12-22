@@ -4,6 +4,7 @@ const WHEN = [
   ['--in 10m', 'once, after a delay (m, h, d; a bare number is minutes)'],
   ['--every 30m', 'repeatedly; with --active 09:00-18:00 and --start ISO-time'],
   ['--cron "0 9 * * *"', 'on a cron schedule'],
+  ['--timezone ZONE', 'cron only: IANA name (e.g. Asia/Shanghai) or local for server time'],
 ];
 const WHAT = [
   ['--prompt TEXT', 'what to send'],
@@ -26,7 +27,7 @@ export const verbs = {
     output: 'stderr: `# N tasks …`; stdout: one line per task: id, schedule, state, prompt',
   },
   add: {
-    args: '(--in D | --every D | --cron EXPR) (--prompt TEXT | --file PATH) [--session ID | --engine E] [--model M] [--cwd DIR]',
+    args: '(--in D | --every D | --cron EXPR [--timezone ZONE]) (--prompt TEXT | --file PATH) [--session ID | --engine E] [--model M] [--cwd DIR]',
     flags: [...WHEN, ...WHAT, ...WHO],
     output: 'the new task\'s id and when it fires next',
     examples: ['task add --every 1d --active 09:00-10:00 --prompt "Summarise yesterday\'s CI failures" --engine claude'],
@@ -35,6 +36,7 @@ export const verbs = {
   resume: { args: '', output: 'one line' },
   run: { args: '', about: ['Fires it now; the schedule is unchanged.'], output: 'one line' },
   edit: {
+    examples: ['task task-1-probe edit --cron "30 16 * * 1-5" --timezone Asia/Shanghai'],
     args: '[WHEN] [WHAT] [--session ID | --engine E] [--model M]',
     about: ['Changes only what you pass.'],
     flags: [...WHEN, ...WHAT, ...WHO.slice(0, 3)],

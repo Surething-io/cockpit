@@ -364,6 +364,8 @@
     "quickSelect": "Quick Select",
     "customCron": "Custom Cron Expression",
     "customDuration": "Custom duration",
+    "timeZone": "Time zone",
+    "serverTimeZone": "Use server time zone",
     "cronPlaceholder": "e.g. 0 9 * * 1-5 (weekdays at 9am)",
     "cronFormat": "Format: min hour day month weekday (e.g. 0 9 * * 1-5)",
     "amountPlaceholder": "Amount",

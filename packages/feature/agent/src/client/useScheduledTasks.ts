@@ -38,6 +38,7 @@ export interface ScheduledTask {
   activeTo?: string;
   startAt?: number | null;
   cron?: string;
+  timeZone?: string;
   nextFireTime: number;
   paused: boolean;
   completed?: boolean;
@@ -80,6 +81,7 @@ interface CreateTaskParams {
   activeTo?: string;
   startAt?: number | null;
   cron?: string;
+  timeZone?: string;
 }
 
 const NOTIFY_TYPE = 'SCHEDULED_TASKS_CHANGED'; // v1 legacy listeners reference this string
@@ -191,7 +193,7 @@ export function useScheduledTasks() {
       fields: Partial<
         Pick<
           ScheduledTask,
-          'message' | 'taskFile' | 'type' | 'delayMinutes' | 'intervalMinutes' | 'activeFrom' | 'activeTo' | 'startAt' | 'cron'
+          'message' | 'taskFile' | 'type' | 'delayMinutes' | 'intervalMinutes' | 'activeFrom' | 'activeTo' | 'startAt' | 'cron' | 'timeZone'
         >
       >,
       // Editing re-stamps the language, so a task written before the user switched

@@ -66,6 +66,7 @@ export interface CreateScheduledTaskParams {
   activeTo?: string
   startAt?: number | null
   cron?: string
+  timeZone?: string
 }
 
 /**

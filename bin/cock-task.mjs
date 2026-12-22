@@ -4,7 +4,7 @@
  *   cockpit task list [--cwd DIR] [--long]
  *   cockpit task add (--in 10m | --every 30m | --cron "0 9 * * *") (--prompt TEXT | --file PATH)
  *                    [--engine E] [--model M] [--cwd DIR] [--session ID]
- *                    [--active 09:00-18:00] [--start ISO]
+ *                    [--active 09:00-18:00] [--start ISO] [--timezone ZONE]
  *   cockpit task <id> pause | resume | run | read | rm
  *   cockpit task <id> edit [the add flags to change]
  *
@@ -68,6 +68,12 @@ function fieldsFrom(flags, { required }) {
   if (flags.every !== undefined) Object.assign(out, { type: 'interval', intervalMinutes: minutes(flags.every, 'every') });
   if (flags.cron !== undefined) Object.assign(out, { type: 'cron', cron: String(flags.cron) });
 
+  if ('timezone' in flags) {
+    if (!flags.timezone?.trim() || flags.timezone.startsWith('--')) usage('--timezone needs an IANA name or local');
+    if (out.type && out.type !== 'cron') usage('--timezone only applies to --cron');
+    out.timeZone = flags.timezone === 'local' ? null : flags.timezone.trim();
+  }
+
   if (flags.active !== undefined) {
     const m = /^(\d{1,2}:\d{2})-(\d{1,2}:\d{2})$/.exec(String(flags.active));
     if (!m) usage('--active takes a range like 09:00-18:00');
@@ -106,7 +112,7 @@ function span(min) {
 
 function schedule(t) {
   if (t.type === 'once') return `once, ${span(t.delayMinutes)} after creation`;
-  if (t.type === 'cron') return `cron ${t.cron}`;
+  if (t.type === 'cron') return ['cron', t.cron, t.timeZone].filter(Boolean).join(' ');
   const window = t.activeFrom && t.activeTo ? ` (${t.activeFrom}-${t.activeTo})` : '';
   return `every ${span(t.intervalMinutes)}${window}`;
 }
@@ -118,8 +124,8 @@ function state(t) {
   return 'scheduled';
 }
 
-function when(ms) {
-  return ms ? new Date(ms).toLocaleString() : '-';
+function when(ms, timeZone) {
+  return ms ? new Date(ms).toLocaleString(undefined, { timeZone }) : '-';
 }
 
 function taskWhat(t) {
@@ -132,7 +138,7 @@ function taskDetail(t) {
     `  what:     ${t.taskFile ? `file ${t.taskFile}` : oneLine(t.message)}`,
     `  project:  ${t.cwd}`,
     `  engine:   ${t.engine ?? 'claude'}${t.model ? ` (${t.model})` : ''}   session ${t.sessionId}`,
-    `  next:     ${state(t) === 'scheduled' ? when(t.nextFireTime) : '-'}   last: ${t.lastFiredAt ? `${when(t.lastFiredAt)} ${t.lastResult ?? ''}` : 'never'}`,
+    `  next:     ${state(t) === 'scheduled' ? when(t.nextFireTime, t.timeZone) : '-'}   last: ${t.lastFiredAt ? `${when(t.lastFiredAt, t.timeZone)} ${t.lastResult ?? ''}` : 'never'}`,
   ].join('\n');
 }
 

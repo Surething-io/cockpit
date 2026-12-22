@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { memo, useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18n from '@cockpit/shared-i18n';
 import { modKey } from '@cockpit/shared-utils';
@@ -112,6 +112,7 @@ export interface TaskParams {
   activeTo?: string;
   startAt?: number | null;
   cron?: string;
+  timeZone?: string;
 }
 
 interface ScheduleTaskPopoverProps {
@@ -121,18 +122,7 @@ interface ScheduleTaskPopoverProps {
   unanchored?: boolean;
   onCreate: (params: TaskParams) => void;
   /** Edit mode: pass in existing task data */
-  editTask?: {
-    id: string;
-    message: string;
-    taskFile?: string;
-    type: 'once' | 'interval' | 'cron';
-    delayMinutes?: number;
-    intervalMinutes?: number;
-    activeFrom?: string;
-    activeTo?: string;
-    startAt?: number | null;
-    cron?: string;
-  };
+  editTask?: TaskParams & { id: string };
   onUpdate?: (id: string, params: TaskParams) => void;
 }
 
@@ -176,6 +166,32 @@ function toLocalInputValue(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+// Keep the zone list out of message keystroke renders. ICU versions can
+// disagree about aliases, so always include the value the server returned.
+const CronTimeZone = memo(function CronTimeZone({ value, onChange }: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useTranslation();
+  const [zones] = useState(() => Array.from(new Set([
+    'UTC', 'Asia/Shanghai', ...Intl.supportedValuesOf('timeZone'),
+  ])));
+  return (
+    <label className="block text-xs text-muted-foreground mt-3">
+      {t('scheduledTasks.timeZone')}
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="block w-full mt-1 px-2 py-1.5 text-sm border border-border rounded bg-card text-foreground"
+      >
+        <option value="">{t('scheduledTasks.serverTimeZone')}</option>
+        {value && !zones.includes(value) && <option value={value}>{value}</option>}
+        {zones.map((zone) => <option key={zone} value={zone}>{zone}</option>)}
+      </select>
+    </label>
+  );
+});
+
 export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, onUpdate }: ScheduleTaskPopoverProps) {
   const { t } = useTranslation();
   const isEdit = !!editTask;
@@ -193,6 +209,7 @@ export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, o
   });
   const [customAmount, setCustomAmount] = useState(initialAmount ? String(initialAmount.value) : '');
   const [customUnit, setCustomUnit] = useState<DurationUnit>(initialAmount?.unit ?? 'minute');
+  const [timeZone, setTimeZone] = useState(editTask?.timeZone || '');
   const [customCron, setCustomCron] = useState(editTask?.cron || '');
   const [activeFrom, setActiveFrom] = useState(editTask?.activeFrom || '09:00');
   const [activeTo, setActiveTo] = useState(editTask?.activeTo || '18:00');
@@ -258,7 +275,7 @@ export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, o
     } else if (type === 'cron') {
       const cron = (selectedPreset as string) || customCron.trim();
       if (!cron) return;
-      params = { ...sourceFields, type: 'cron', cron };
+      params = { ...sourceFields, type: 'cron', cron, timeZone };
     }
 
     if (!params) return;
@@ -270,7 +287,7 @@ export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, o
     }
 
     onClose();
-  }, [message, source, taskFile, type, selectedPreset, customAmount, customUnit, customCron, startAtInput, useTimeRange, activeFrom, activeTo, onCreate, onClose, isEdit, editTask, onUpdate]);
+  }, [message, source, taskFile, type, selectedPreset, customAmount, customUnit, customCron, timeZone, startAtInput, useTimeRange, activeFrom, activeTo, onCreate, onClose, isEdit, editTask, onUpdate]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     // The command menu (when open) already swallowed Escape / Enter / arrows via
@@ -429,6 +446,7 @@ export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, o
                   {describeCron(customCron.trim()) || <span className="text-destructive">{t('scheduledTasks.cronFormat')}</span>}
                 </div>
               )}
+              <CronTimeZone value={timeZone} onChange={setTimeZone} />
             </>
           ) : (
             <div className="flex gap-1">

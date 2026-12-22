@@ -22,6 +22,7 @@ import {
   getTasksEff,
   getTasksAndUnreadEff,
   addTaskEff,
+  taskTimeZoneEff,
   deleteTaskEff,
   dispatchPatchEff,
 } from "../../effect/scheduledTasksApi"
@@ -128,6 +129,7 @@ export const POST = handler((req) =>
       activeTo?: string
       startAt?: number | null
       cron?: string
+      timeZone?: string
     }
     const {
       cwd,
@@ -180,6 +182,7 @@ export const POST = handler((req) =>
       )
     }
 
+    const timeZone = yield* taskTimeZoneEff(body.timeZone, type)
     const now = Date.now()
     const startAt =
       type === "interval" && typeof rawStartAt === "number" && rawStartAt > 0
@@ -192,8 +195,8 @@ export const POST = handler((req) =>
       nextFireTime = startAt
         ? nextIntervalFire(startAt, intervalMinutes, now)
         : now + intervalMinutes * 60000
-    } else if (type === "cron" && cron) {
-      nextFireTime = getNextCronTime(cron)
+    } else if (type === "cron" && typeof cron === "string" && cron.trim()) {
+      nextFireTime = getNextCronTime(cron, new Date(now), timeZone)
     } else {
       return yield* Effect.fail(
         new ValidationError({
@@ -221,6 +224,7 @@ export const POST = handler((req) =>
       activeTo: type === "interval" ? activeTo : undefined,
       startAt,
       cron: type === "cron" ? cron : undefined,
+      timeZone,
       nextFireTime,
       paused: false,
       createdAt: now,

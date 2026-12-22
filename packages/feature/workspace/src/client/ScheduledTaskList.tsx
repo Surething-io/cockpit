@@ -53,7 +53,7 @@ function whenLabel(task: ScheduledTask, t: (key: string, opts?: Record<string, u
   if (task.firingSince) return t('scheduledTasks.inFlight');
   if (isTaskFinished(task)) return taskResultText(task, t);
   if (task.paused) return t('scheduledTasks.paused');
-  return formatNextFire(task.nextFireTime, t);
+  return formatNextFire(task.nextFireTime, t, task.timeZone);
 }
 
 interface ScheduledTaskListProps {

@@ -364,6 +364,8 @@
     "quickSelect": "快捷选择",
     "customCron": "自定义 Cron 表达式",
     "customDuration": "自定义时长",
+    "timeZone": "时区",
+    "serverTimeZone": "跟随服务器时区",
     "cronPlaceholder": "例: 0 9 * * 1-5 (工作日9点)",
     "cronFormat": "格式：分 时 日 月 星期（如 0 9 * * 1-5）",
     "amountPlaceholder": "数值",

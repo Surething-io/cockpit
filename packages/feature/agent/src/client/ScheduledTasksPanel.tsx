@@ -34,13 +34,13 @@ interface ScheduledTasksPanelProps {
   onResume: (id: string) => void;
   onTrigger: (id: string) => void;
   onDelete: (id: string) => void;
-  onUpdateTask: (id: string, fields: Partial<Pick<ScheduledTask, 'message' | 'taskFile' | 'type' | 'delayMinutes' | 'intervalMinutes' | 'activeFrom' | 'activeTo' | 'startAt' | 'cron'>>) => void;
+  onUpdateTask: (id: string, fields: Partial<Pick<ScheduledTask, 'message' | 'taskFile' | 'type' | 'delayMinutes' | 'intervalMinutes' | 'activeFrom' | 'activeTo' | 'startAt' | 'cron' | 'timeZone'>>) => void;
   /** The count badge was clicked. Set = the badge becomes a button of its own;
    *  the rest of the entry still opens the board. */
   onBadgeClick?: () => void;
 }
 
-export function formatNextFire(ts: number, t: (key: string, opts?: Record<string, unknown>) => string): string {
+export function formatNextFire(ts: number, t: (key: string, opts?: Record<string, unknown>) => string, timeZone?: string): string {
   if (!ts) return '-';
   const diff = ts - Date.now();
   if (diff <= 0) return t('scheduledTasks.aboutToTrigger');
@@ -51,7 +51,7 @@ export function formatNextFire(ts: number, t: (key: string, opts?: Record<string
     const m = Math.ceil((diff % 3600000) / 60000);
     return m > 0 ? t('scheduledTasks.hoursMinutesLater', { h, m }) : t('scheduledTasks.hoursLater', { h });
   }
-  return new Date(ts).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return new Date(ts).toLocaleDateString('zh-CN', { timeZone, month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
 /** Grid anchor label: once it has passed only the time of day still matters. */
@@ -70,7 +70,7 @@ export function formatType(task: ScheduledTask, t: (key: string, opts?: Record<s
     if (task.activeFrom && task.activeTo) return `${base} (${task.activeFrom}-${task.activeTo})`;
     return base;
   }
-  if (task.type === 'cron') return task.cron || 'cron';
+  if (task.type === 'cron') return [task.cron || 'cron', task.timeZone].filter(Boolean).join(' · ');
   return task.type;
 }
 
@@ -481,6 +481,7 @@ export function ScheduledTasksPanel({
    */
   const renderCard = (task: ScheduledTask) => {
     const isSelected = task.id === selectedId;
+    const schedule = formatType(task, t);
     return (
       <div
         key={task.id}
@@ -515,7 +516,7 @@ export function ScheduledTasksPanel({
 
         {/* Schedule + next fire */}
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span className="truncate">{formatType(task, t)}</span>
+          <span className="truncate" title={schedule}>{schedule}</span>
           <span>·</span>
           {/* A completed task keeps a stale `nextFireTime` from its last arming,
               so it must never be rendered as a countdown. */}
@@ -526,7 +527,7 @@ export function ScheduledTasksPanel({
               ? resultText(task, t)
               : task.paused
                 ? t('scheduledTasks.paused')
-                : formatNextFire(task.nextFireTime, t)}
+                : formatNextFire(task.nextFireTime, t, task.timeZone)}
           </span>
           {!isFinished(task) && !task.firingSince && task.lastFiredAt && (
             <>
@@ -708,18 +709,7 @@ export function ScheduledTasksPanel({
           <ScheduleTaskPopover
             onClose={closeEdit}
             onCreate={() => {}}
-            editTask={{
-              id: editingTask.id,
-              message: editingTask.message,
-              taskFile: editingTask.taskFile,
-              type: editingTask.type,
-              delayMinutes: editingTask.delayMinutes,
-              intervalMinutes: editingTask.intervalMinutes,
-              activeFrom: editingTask.activeFrom,
-              activeTo: editingTask.activeTo,
-              startAt: editingTask.startAt,
-              cron: editingTask.cron,
-            }}
+            editTask={editingTask}
             onUpdate={(id, params) => {
               onUpdateTask(id, params);
               closeEdit();

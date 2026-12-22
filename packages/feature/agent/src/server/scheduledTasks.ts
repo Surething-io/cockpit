@@ -13,9 +13,9 @@ import { findCodexSession } from '../effect/transcriptIndexLive';
 import { isRunActive, getRunSnapshot, getRunSessionId, requestStop } from './sessionRunHub';
 import { dispatchChat } from './engines/orchestrator';
 import { getEngineSpec } from './engines/registry';
-import { Effect } from 'effect';
+import { DateTime, Effect } from 'effect';
 import i18n from '@cockpit/shared-i18n';
-import { AgentError, type AgentProvider } from '@cockpit/effect-core';
+import { AgentError, ValidationError, type AgentProvider } from '@cockpit/effect-core';
 import { AppRuntime } from '@cockpit/effect-runtime/server';
 
 // ============================================
@@ -39,6 +39,7 @@ export interface ScheduledTask {
   activeTo?: string;       // type=interval active time range end, "18:00"
   startAt?: number;        // type=interval first fire (ms); runs stay on startAt + k * interval
   cron?: string;           // type=cron, e.g. "0 9 * * *"
+  timeZone?: string;       // cron wall clock (IANA); omitted = server local time
   nextFireTime: number;    // timestamp ms
   paused: boolean;
   completed?: boolean;     // type=once: set when its scheduled run is claimed
@@ -114,6 +115,7 @@ function parseCronField(field: string, min: number, max: number): number[] {
     } else if (part.includes('/')) {
       const [range, stepStr] = part.split('/');
       const step = parseInt(stepStr, 10);
+      if (!(step > 0)) continue;
       const start = range === '*' ? min : parseInt(range, 10);
       for (let i = start; i <= max; i += step) values.push(i);
     } else if (part.includes('-')) {
@@ -129,7 +131,7 @@ function parseCronField(field: string, min: number, max: number): number[] {
 /**
  * Calculate the next fire time for a cron expression.
  */
-export function getNextCronTime(cronExpr: string, after: Date = new Date()): number {
+export function getNextCronTime(cronExpr: string, after: Date = new Date(), timeZone?: string): number {
   const parts = cronExpr.trim().split(/\s+/);
   if (parts.length !== 5) return after.getTime() + 60000; // fallback 1 min
 
@@ -139,29 +141,33 @@ export function getNextCronTime(cronExpr: string, after: Date = new Date()): num
   const months = parseCronField(parts[3], 1, 12);
   const dows = parseCronField(parts[4], 0, 6); // 0=Sunday
 
-  // Scan minute-by-minute starting from after + 1 min; cap at 366 days
-  const candidate = new Date(after);
-  candidate.setSeconds(0, 0);
-  candidate.setMinutes(candidate.getMinutes() + 1);
-
-  const limit = 366 * 24 * 60; // max iterations
-  for (let i = 0; i < limit; i++) {
-    const m = candidate.getMinutes();
-    const h = candidate.getHours();
-    const d = candidate.getDate();
-    const mo = candidate.getMonth() + 1;
-    const dow = candidate.getDay();
-
-    if (
-      minutes.includes(m) &&
-      hours.includes(h) &&
-      doms.includes(d) &&
-      months.includes(mo) &&
-      dows.includes(dow)
-    ) {
-      return candidate.getTime();
+  // Walk the task's calendar using UTC accessors on wall-clock fields. Only
+  // resolve matches to instants, so sparse schedules need few zone lookups.
+  const zone = timeZone ? DateTime.zoneUnsafeMakeNamed(timeZone) : DateTime.zoneMakeLocal();
+  const wall = DateTime.toDate(DateTime.unsafeMakeZoned(after, { timeZone: zone }));
+  wall.setUTCSeconds(0, 0);
+  wall.setUTCMinutes(wall.getUTCMinutes() + 1);
+  const limit = wall.getTime() + 366 * 86400000;
+  while (wall.getTime() < limit) {
+    if (!months.includes(wall.getUTCMonth() + 1) || !doms.includes(wall.getUTCDate()) || !dows.includes(wall.getUTCDay())) {
+      wall.setUTCHours(24, 0);
+      continue;
     }
-    candidate.setMinutes(candidate.getMinutes() + 1);
+    if (!hours.includes(wall.getUTCHours())) {
+      wall.setUTCMinutes(60);
+      continue;
+    }
+    if (minutes.includes(wall.getUTCMinutes())) {
+      // Choose the first occurrence of a repeated minute. A missing minute
+      // normalizes to a different wall time, so skip it instead of firing late.
+      const match = DateTime.unsafeMakeZoned(wall, {
+        timeZone: zone, adjustForTimeZone: true, disambiguation: 'earlier',
+      });
+      if (match.epochMillis > after.getTime() && DateTime.toDate(match).getTime() === wall.getTime()) {
+        return match.epochMillis;
+      }
+    }
+    wall.setUTCMinutes(wall.getUTCMinutes() + 1);
   }
   return after.getTime() + 86400000; // fallback 1 day
 }
@@ -470,7 +476,7 @@ function nextOccurrence(t: ScheduledTask, now: number): number {
   // nextFireTime is always a grid point (create / edit seed it from startAt or
   // "now + interval"), so stepping from it keeps the same grid with no extra state.
   if (t.type === 'interval' && t.intervalMinutes) return nextIntervalFire(t.nextFireTime, t.intervalMinutes, now);
-  if (t.type === 'cron' && t.cron) return getNextCronTime(t.cron, new Date(now));
+  if (t.type === 'cron' && t.cron) return getNextCronTime(t.cron, new Date(now), t.timeZone);
   return t.nextFireTime;
 }
 
@@ -704,7 +710,23 @@ class ScheduledTaskManager {
   async updateTask(id: string, fields: Partial<ScheduledTask>): Promise<ScheduledTask | null> {
     await this.ensureInit();
     const patch = withoutServerOwned(fields);
-    const task = await this.store.update(id, () => patch);
+    const task = await this.store.update(id, (current) => {
+      // Partial edits can change just the expression or just the zone. Resolve
+      // both from the same locked record that will hold the new timestamp.
+      if ('cron' in patch || 'timeZone' in patch || patch.type === 'cron') {
+        const merged = { ...current, ...patch };
+        if (merged.type === 'cron') {
+          if (typeof merged.cron !== 'string' || !merged.cron.trim()) {
+            throw new ValidationError({ field: 'cron', reason: 'missing expression' });
+          }
+          return { ...patch, nextFireTime: getNextCronTime(merged.cron, new Date(), merged.timeZone) };
+        }
+        if (merged.timeZone) {
+          throw new ValidationError({ field: 'timeZone', reason: 'only supported for cron tasks' });
+        }
+      }
+      return patch;
+    });
     if (task) await this.arm(task);
     return task;
   }

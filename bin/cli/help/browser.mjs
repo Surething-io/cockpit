@@ -112,7 +112,7 @@ export const verbs = {
       ...VERIFY,
     ],
     output: REF_RESULT + '; a warning on stderr when nothing visible changed',
-    examples: ['abcd click --text "Sign in"', `abcd click --selector 'button[type="submit"]'`],
+    examples: ['<id> click --text "Sign in"', `<id> click --selector 'button[type="submit"]'`],
   },
   fill: {
     args: '<ref> <value> | --selector CSS --value V',
@@ -120,7 +120,7 @@ export const verbs = {
       'React-controlled inputs where typing key by key is ignored.'],
     flags: [['--selector CSS', 'the input to fill'], ['--value V', 'the value']],
     output: REF_RESULT,
-    examples: [`abcd fill --selector 'input[name="email"]' --value "user@example.com"`],
+    examples: [`<id> fill --selector 'input[name="email"]' --value "user@example.com"`],
   },
   type: {
     args: '<ref> <text> [--insert]',
@@ -196,7 +196,7 @@ export const verbs = {
       ['--timeout MS', 'give up after MS'],
     ],
     output: 'what it waited for and how long; exit 1 on timeout',
-    examples: [`abcd wait --selector '[role="status"]'`, 'abcd wait --network-idle --quiet-ms 800'],
+    examples: [`<id> wait --selector '[role="status"]'`, '<id> wait --network-idle --quiet-ms 800'],
   },
   assert: {
     args: '--selector CSS [--text X | --visible B | --attr k=v] | --url P | --title T | …',
@@ -212,7 +212,7 @@ export const verbs = {
     ],
     output: 'PASS, or FAIL and each failure on stderr (exit 1)',
     exit: 'Exit: 0 pass · 1 fail · 2 usage · 3 server unreachable',
-    examples: [`abcd assert --selector '[role="status"]' --text Saved`, `abcd assert --fetch /api/items --jsonpath '$.count' --equals 5`],
+    examples: [`<id> assert --selector '[role="status"]' --text Saved`, `<id> assert --fetch /api/items --jsonpath '$.count' --equals 5`],
   },
   evaluate: {
     args: '<js> [--all-frames]',
@@ -225,7 +225,7 @@ export const verbs = {
     ],
     flags: [['--all-frames', 'run in every frame, results per frame']],
     output: 'the value (JSON for objects); a hint on stderr when it is undefined',
-    examples: [`abcd evaluate "await fetch('/api/me').then(r => r.json())"`],
+    examples: [`<id> evaluate "await fetch('/api/me').then(r => r.json())"`],
   },
   fetch: {
     args: '<url> [--method M] [--body B] [--json PATH]',
@@ -277,7 +277,7 @@ export const verbs = {
       ['', '--expires DATE'],
     ],
     output: REF_RESULT,
-    examples: ['abcd set --type cookie --name auth --value abc123 --secure'],
+    examples: ['<id> set --type cookie --name auth --value abc123 --secure'],
   },
   reset: {
     args: '[--cookies] [--storage] [--cache] [--reload]',

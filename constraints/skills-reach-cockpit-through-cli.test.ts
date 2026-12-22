@@ -3,7 +3,10 @@
  *
  * Every builtin skill reaches Cockpit through the `cockpit` CLI. No file under
  * skills/ names a Cockpit `/api/` URL, templated (`{{BASE_URL}}/api/…`) or
- * literal (`http://localhost:3457/api/…`). `/html-lib/*` stays a plain static URL.
+ * literal (`http://localhost:3457/api/…`), and no `curl` takes its URL from a
+ * shell variable (`curl "$B/crap"`) — the shape every old recipe had after its
+ * base was set once, which the URL patterns cannot see. `/html-lib/*` stays a
+ * plain static URL.
  *
  * And every command is spelled `{{COCKPIT_CLI}} <command>`, never `cockpit
  * <command>`: the placeholder expands to the CLI of the server that runs the
@@ -27,6 +30,8 @@ const SKILLS = join(ROOT, 'skills');
 
 /** A Cockpit API URL in any spelling an agent could run. */
 const API_URL = /(\{\{BASE_URL\}\}|https?:\/\/(localhost|127\.0\.0\.1)(:\d+|:\$\{?\w+\}?)?)\/api\//;
+/** A curl whose URL starts with a shell variable: a base set elsewhere, i.e. a server. */
+const CURL_FROM_VAR = /\bcurl\b[^\n`]*\s["']?\$\{?\w+\}?\//;
 
 /** `cockpit` followed by any command the registry knows (domains and local commands). */
 async function barePattern() {
@@ -50,7 +55,7 @@ describe('SkillsReachCockpitThroughCli', () => {
     for (const file of walk(SKILLS)) {
       const lines = readFileSync(file, 'utf8').split('\n');
       lines.forEach((line, i) => {
-        if (API_URL.test(line)) offenders.push(`${relative(ROOT, file)}:${i + 1}: ${line.trim().slice(0, 120)}`);
+        if (API_URL.test(line) || CURL_FROM_VAR.test(line)) offenders.push(`${relative(ROOT, file)}:${i + 1}: ${line.trim().slice(0, 120)}`);
       });
     }
     expect(offenders, `use the cockpit CLI instead:\n${offenders.join('\n')}`).toEqual([]);

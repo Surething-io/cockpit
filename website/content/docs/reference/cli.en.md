@@ -524,10 +524,11 @@ matching symbols. Start broad exploration with a summary; save full exports to
 disk and inspect a bounded selection. HTTP equivalents are `format=summary`
 and `includeSynthetic=true`.
 
-Ambiguous `callers`, `callees`, `impact`, and `related` requests return HTTP 200
-with `target: null`, empty relations, and candidate paths in `ambiguousIn`.
-Pass `filePath` (CLI `--file`) to select a target. The CLI exits 2 on ambiguity,
-including JSON mode, and still emits the JSON response.
+`callers`, `callees`, `impact`, and `related` need one symbol. An unknown name,
+or one defined in several files, returns HTTP 200 with `target: null`, empty
+relations and (when ambiguous) candidate paths in `ambiguousIn`. The CLI exits 2
+for both — an unknown name is not "no callers" — including JSON mode, where it
+still emits the response; stderr says what to run next (`--file`, or `search`).
 
 ```bash
 cockpit codegraph symbols --path packages/feature --kind all --exclude-tests --summary
@@ -558,8 +559,10 @@ Pass `--json` to get the full structured payload instead.
 Designed so warnings don't break shell pipelines:
 
 ```text
+# incomplete: …             The index misses files: an absence is not proof
+# tests left out: N         Test files filtered out (--include-tests keeps them)
+# not found: <qname> — …    No such symbol (or, on an incomplete index, not seen)
 # ambiguousIn: <files…>     Same qname in multiple files — pass --file
-# degraded: <reason>        coedit-unavailable / truncated
 ```
 
 ### Exit codes
@@ -568,7 +571,7 @@ Designed so warnings don't break shell pipelines:
 |---|---|
 | `0` | Output produced |
 | `1` | Empty result (no callers, no tests, no hits) — short-circuits shell pipelines |
-| `2` | Argument or 4xx server error |
+| `2` | Argument or 4xx server error, or a symbol that is unknown or in several files |
 | `3` | Cockpit server not reachable. Start it with `cockpit <project-path>`. |
 
 ### Prerequisites

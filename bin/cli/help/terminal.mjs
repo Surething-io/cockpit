@@ -41,8 +41,9 @@ export const verbs = {
       ['--keep-cr', 'keep \\r overwrites (folded by default; --collapse-cr)'],
       ['--max-bytes N', 'cap the answer (default 65536; the oldest lines go first)'],
     ],
-    output: 'the lines',
-    examples: ['abcd output --grep error -i --tail 200'],
+    output: 'the lines; stderr: one JSON line with the cursor (next, totalLines, truncated, matched)',
+    exit: 'Exit: 0 ok · 1 --grep matched nothing · 2 usage / no such terminal · 3 server unreachable',
+    examples: ['<id> output --grep error -i --tail 200'],
   },
   wait: {
     args: '--pattern RE | --idle SEC | --exit [--timeout SEC=30] [--print]',
@@ -56,7 +57,7 @@ export const verbs = {
     ],
     output: 'what happened (matched line, idle, exit code)',
     exit: 'Exit: 0 condition met · 1 timed out · 2 usage / rejected · 3 server unreachable',
-    examples: [`abcd wait --pattern 'Ready in' --timeout 90`],
+    examples: [`<id> wait --pattern 'Ready in' --timeout 90`],
   },
   send: {
     args: '[text] [--no-enter | --ctrl-c | --ctrl-d]',
@@ -67,8 +68,8 @@ export const verbs = {
       ['--ctrl-c', 'interrupt (SIGINT); the bubble stays, unlike close'],
       ['--ctrl-d', 'end of input (EOF)'],
     ],
-    output: 'one line',
-    examples: [`abcd wait --pattern '\\[y/N\\]' --timeout 60 && cockpit terminal abcd send y`],
+    output: 'one line (--json: { id, sent })',
+    examples: [`<id> wait --pattern '\\[y/N\\]' --timeout 60 && cockpit terminal <id> send y`],
   },
   close: { args: '', about: ['Kills the command and removes its bubble.'], output: 'one line' },
 };

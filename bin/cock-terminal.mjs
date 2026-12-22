@@ -131,13 +131,14 @@ async function cmdList(rest) {
     breakdown: countBy(list, (t) => (t.running ? 'running' : 'stopped')),
     line: (t) => `${t.running ? '●' : '○'} ${t.shortId}  ${t.running ? 'running' : 'stopped'}${t.usePty ? ' [pty]' : ''}  ${t.command}`,
   });
+  // Empty is exit 1 in either format (constraints/cli-exit-code-ignores-format).
+  if (!listed) process.exitCode = EXIT.EMPTY;
   if (flags.json) return;
   // Hint the next step. The meta page (status + verb list) is the real entry
   // point — list alone doesn't tell you how to act on any of these ids.
   process.stderr.write(listed
     ? `# next: ${cockBin} terminal <shortId>   (its status and verbs)\n`
     : `# start one with: ${cockBin} terminal open "<command>"  — or ask the user to connect an existing one (click its id badge in the Console)\n`);
-  if (!listed) process.exitCode = EXIT.EMPTY;
 }
 
 /* ───────────────────────────────────────────────────────────────────────── */
@@ -186,8 +187,9 @@ async function cmdSend(id, rest) {
     return;
   }
   const { flags, positional } = parseFlags(rest, {
-    ['no-enter']: 'boolean', ['ctrl-c']: 'boolean', ['ctrl-d']: 'boolean',
+    ['no-enter']: 'boolean', ['ctrl-c']: 'boolean', ['ctrl-d']: 'boolean', json: 'boolean',
   });
+  const report = (sent, human) => console.log(flags.json ? JSON.stringify({ id, sent }) : human);
   const text = positional.join(' ');
   const control = flags['ctrl-c'] ? '\x03' : flags['ctrl-d'] ? '\x04' : null;
   if (control !== null) {
@@ -196,7 +198,8 @@ async function cmdSend(id, rest) {
       process.exit(2);
     }
     await post('/api/terminal/stdin', { id, data: control });
-    console.log(`sent ${flags['ctrl-c'] ? 'Ctrl-C' : 'Ctrl-D'} to ${id}`);
+    const key = flags['ctrl-c'] ? 'Ctrl-C' : 'Ctrl-D';
+    report(key, `sent ${key} to ${id}`);
     return;
   }
   const enter = !flags['no-enter'];
@@ -205,8 +208,8 @@ async function cmdSend(id, rest) {
     process.exit(2);
   }
   await post('/api/terminal/stdin', { id, data: text, enter });
-  console.log(`sent ${JSON.stringify(text)}${enter ? ' + Enter' : ''} to ${id}`);
-  console.log(`  check: ${cockBin} terminal ${id} output --tail 20`);
+  report(enter ? `${text}\n` : text, `sent ${JSON.stringify(text)}${enter ? ' + Enter' : ''} to ${id}`);
+  if (!flags.json) console.log(`  check: ${cockBin} terminal ${id} output --tail 20`);
 }
 
 async function cmdClose(id, rest) {
@@ -334,6 +337,9 @@ async function cmdOutput(id, rest) {
   };
 
   const data = await post('/api/terminal/output', body, 30000);
+  const matches = data.matches ?? [];
+  // Like grep: a --grep that matched nothing is exit 1, in either format.
+  if (flags.grep && !matches.length) process.exitCode = EXIT.EMPTY;
 
   if (flags.json) {
     process.stdout.write(JSON.stringify(data) + '\n');
@@ -347,7 +353,7 @@ async function cmdOutput(id, rest) {
   if (flags['with-lineno']) withLineno = true;
   if (flags['no-prefix']) withLineno = false;
 
-  for (const m of data.matches) {
+  for (const m of matches) {
     if (withLineno) {
       process.stdout.write(`${m.lineno}: ${m.text}\n`);
     } else {
@@ -360,11 +366,11 @@ async function cmdOutput(id, rest) {
   // After strip-ansi + collapse-cr these collapse to empty strings, so the
   // user sees blank lines and may think the call is broken. Tell them.
   if (
-    data.matches.length > 0 &&
-    data.matches.every((m) => m.text === '')
+    matches.length > 0 &&
+    matches.every((m) => m.text === '')
   ) {
     process.stderr.write(
-      `(${data.matches.length} lines returned, all empty after strip-ansi + ` +
+      `(${matches.length} lines returned, all empty after strip-ansi + ` +
       `collapse-cr — likely an idle interactive shell. ` +
       `Use --keep-ansi --keep-cr to see raw bytes, ` +
       `or wait for actual command output.)\n`,
@@ -378,7 +384,7 @@ async function cmdOutput(id, rest) {
     totalLines: data.totalLines,
     truncated: data.truncated,
     running: data.running,
-    matched: data.matches.length,
+    matched: matches.length,
   };
   process.stderr.write(JSON.stringify(meta) + '\n');
 }

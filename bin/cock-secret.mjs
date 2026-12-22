@@ -22,10 +22,12 @@ import { execFileSync } from 'child_process';
 import { serverPort } from './cockpitHome.mjs';
 import { callerName, cockpitFetch, exitCodeForStatus, serverBase } from './cli/client.mjs';
 import { domainHelp } from './cli/help.mjs';
+import { findDomain } from './cli/registry.mjs';
 
-// `cockpit secret ask "<prompt>"` and `cockpit secret "<prompt>"` are the same.
+// `cockpit secret ask "<prompt>"` and `cockpit secret "<prompt>"` are the same
+// (the registry's `bareVerb`).
 const args = process.argv.slice(2);
-if (args[0] === 'ask') args.shift();
+if (args[0] === findDomain('secret').bareVerb) args.shift();
 
 if (!args.length || args.includes('--help') || args.includes('-h')) {
   process.stdout.write(`${domainHelp('secret')}\n`);

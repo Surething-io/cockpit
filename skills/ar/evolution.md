@@ -30,7 +30,7 @@ Four kinds, rising danger:
 |---|---|---|
 | Which surfaces are in scope | — | `git diff --name-only <base>... \| rg '<contract paths>'`; audit: list them from reviewer.md "Instantiate" |
 | Who consumes a file / symbol | `affected` on the contract file (importers in another deployable make it a contract, whatever its directory); `callers` / `impact` per exported symbol | `rg` the import path |
-| Who shares only a string | `search … includeLiterals=true` on enum values, event names, routes, config keys | `rg -F '<value>'` across all file types |
+| Who shares only a string | `search … --include-literals` on enum values, event names, routes, config keys | `rg -F '<value>'` across all file types |
 | What was broken in place | — | `git diff <base>... \| rg '^-' \| rg 'DROP COLUMN\|ALTER .*TYPE\|^-.*export (type\|interface\|enum)\|^-\s*\w+\s*='`; audit: `git log -S'<name>'` on surfaces |
 
 Then grep what cg cannot parse (SQL, YAML, dashboards, scripts, other repos named in docs) and

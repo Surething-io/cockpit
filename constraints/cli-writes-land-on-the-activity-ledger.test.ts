@@ -22,7 +22,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ROOT, cleanupAll, examplesOf, loadRegistry, runCli, startStub, type Registry } from './cliHarness';
+import { ROOT, cleanupAll, probesOf, loadRegistry, runCli, startStub, type Registry } from './cliHarness';
 
 const LEDGER = join(ROOT, 'packages/shared/utils/src/activityLedger.mjs');
 
@@ -58,7 +58,7 @@ const tempHome = () => {
 describe('CliWritesLandOnTheActivityLedger', () => {
   it('every write names itself on its changing request; no read does', async () => {
     const problems: string[] = [];
-    for (const ex of examplesOf(reg)) {
+    for (const ex of probesOf(reg)) {
       const { port, hits } = await startStub();
       const r = await runCli(ex.argv, { port, env: {} });
       const name = `${ex.domain} ${ex.verb.verb}`;

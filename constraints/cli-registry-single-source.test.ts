@@ -2,7 +2,7 @@
  * Constraint: CliRegistrySingleSource (architecture rule, L2 + L3) — ADR-0005.
  *
  * `bin/cli/registry.mjs` is the one place that says what the CLI can do:
- *   - every domain is well-formed and every verb carries a runnable example;
+ *   - every domain is well-formed and every verb carries a runnable probe;
  *   - every endpoint a verb names is a real route (a Next route file exporting
  *     that method, or a prefix the custom server intercepts in server.mjs);
  *   - bin/cockpit.mjs routes from the registry, not from its own list of names;
@@ -18,7 +18,7 @@ import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  ENTRY, ROOT, cleanupAll, examplesOf, loadRegistry, runCli, startStub,
+  ENTRY, ROOT, cleanupAll, probesOf, loadRegistry, runCli, startStub,
   type Registry,
 } from './cliHarness';
 
@@ -66,7 +66,7 @@ function routeProblem(method: string, path: string): string | null {
 }
 
 describe('CliRegistrySingleSource — the registry itself', () => {
-  it('is well-formed: unique domains, unique verbs per domain, a runnable example on every verb', () => {
+  it('is well-formed: unique domains, unique verbs per domain, a runnable probe on every verb', () => {
     expect(Number.isInteger(reg.OUTPUT_VERSION) && reg.OUTPUT_VERSION > 0).toBe(true);
     const names = reg.DOMAINS.map((d) => d.name);
     expect(new Set(names).size, 'duplicate domain').toBe(names.length);
@@ -79,14 +79,14 @@ describe('CliRegistrySingleSource — the registry itself', () => {
       for (const v of [...d.collection, ...d.instance]) {
         expect(v.summary, `${d.name} ${v.verb}.summary`).toBeTruthy();
         expect(typeof v.writes, `${d.name} ${v.verb}.writes`).toBe('boolean');
-        expect(Array.isArray(v.example) && v.example.length > 0, `${d.name} ${v.verb}.example`).toBe(true);
+        expect(Array.isArray(v.probe) && v.probe.length > 0, `${d.name} ${v.verb}.probe`).toBe(true);
       }
     }
   });
 
   it('every endpoint a verb names is a real route', () => {
     const problems: string[] = [];
-    for (const ex of examplesOf(reg)) {
+    for (const ex of probesOf(reg)) {
       const ep = ex.verb.endpoint;
       if (!ep) continue;
       const p = routeProblem(ep.method, ep.path);
@@ -149,7 +149,7 @@ describe('CliRegistrySingleSource — what is derived from it', () => {
   it('`cockpit guide` names every domain and verb', async () => {
     const r = await runCli(['guide'], { port });
     expect(r.code, r.stderr).toBe(0);
-    const missing = examplesOf(reg)
+    const missing = probesOf(reg)
       .filter((ex) => !r.stdout.includes(`${ex.domain} `) || !new RegExp(`\\b${ex.verb.verb}\\b`).test(r.stdout))
       .map((ex) => `${ex.domain} ${ex.verb.verb}`);
     expect(missing).toEqual([]);

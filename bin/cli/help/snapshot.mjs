@@ -13,6 +13,7 @@ export const verbs = {
     args: '[LABEL] [--cwd DIR]',
     flags: [CWD],
     output: 'the hash alone (stdout), so `base=$(cockpit snapshot mark)` works',
+    examples: ['$ base=$(cockpit snapshot mark "before refactor")'],
   },
   diff: {
     args: '--base HASH [--head HASH] [--file PATH]… [--cwd DIR]',
@@ -23,6 +24,7 @@ export const verbs = {
       CWD,
     ],
     output: 'stderr: `# N files changed`; stdout: one line per file, or the diff with --file',
+    examples: ['snapshot diff --base "$base"', 'snapshot diff --base "$base" --file src/app.ts'],
   },
   restore: {
     args: '--base HASH (--file PATH… | --all) [--cwd DIR]',
@@ -34,5 +36,6 @@ export const verbs = {
       CWD,
     ],
     output: 'the files restored',
+    examples: ['snapshot restore --base "$base" --file src/app.ts'],
   },
 };

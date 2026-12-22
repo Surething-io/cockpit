@@ -53,7 +53,7 @@ function flagRows(flags) {
   return flags.map(([f, desc]) => `  ${pad(f, width)}${desc}`.trimEnd());
 }
 
-/** One verb: usage, what it does, its flags, what it prints, examples, exit codes. */
+/** One verb: usage, what it does, its flags, what it prints, examples (where one helps), exit codes. */
 export function verbHelp(domainName, verbName, { id } = {}) {
   const d = findDomain(domainName);
   const found = d && lookup(d, verbName);
@@ -67,13 +67,18 @@ export function verbHelp(domainName, verbName, { id } = {}) {
   if (h.flags?.length) out.push('', 'Flags:', ...flagRows(h.flags));
   out.push('', `Output: ${h.output}`);
   // Examples are argv after `cockpit` (the domain may be left out); `$ …` is a
-  // whole shell line, printed as written.
-  const examples = [verb.example.join(' '), ...(h.examples ?? [])].map((e) => {
-    if (e.startsWith('$ ')) return e.slice(2);
-    const line = e.startsWith(`${d.name} `) ? e : `${d.name} ${e}`;
-    return `${cli} ${id ? line.replace(/^(\S+) abcd /, `$1 ${id} `) : line}`;
+  // whole shell line. In both, every `<id>` becomes the id the caller named (or
+  // this domain's id word) and every `cockpit` the CLI that is running, so a
+  // chained second command is as runnable as the first. Only the help data's
+  // own: the registry `probe` is for the constraints (stub ids, localhost:1).
+  const fill = (s) => s
+    .replace(/<id>/g, idWord(d, id))
+    .replace(/(^|[\s($])cockpit (?=[a-z])/g, `$1${cli} `);
+  const examples = (h.examples ?? []).map((e) => {
+    if (e.startsWith('$ ')) return fill(e.slice(2));
+    return fill(`cockpit ${e.startsWith(`${d.name} `) ? e : `${d.name} ${e}`}`);
   });
-  out.push('', 'Examples:', ...[...new Set(examples)].map((e) => `  ${e}`));
+  if (examples.length) out.push('', 'Examples:', ...examples.map((e) => `  ${e}`));
   out.push('', h.exit ?? dh.exit ?? DEFAULT_EXIT);
   out.push(`More: ${cli} ${d.name} --help`);
   return out.join('\n');
@@ -92,13 +97,13 @@ export function domainHelp(domainName, { id } = {}) {
   const width = Math.min(30, Math.max(...rows.map(([u]) => u.length)) + 2);
   out.push(...rows.map(([u, s]) => `  ${pad(u, width)}${s}`));
   if (dh.notes?.length) out.push('', ...dh.notes);
-  out.push('', `${cli} ${d.name} <verb> --help: one verb's flags, output and examples.`);
+  out.push('', `${cli} ${d.name} <verb> --help: one verb's flags, output, exit codes (and examples where one helps).`);
   out.push('Every command: --json (one JSON document) · --as NAME (who you are, on the board) · --help');
   out.push(dh.exit ?? DEFAULT_EXIT);
   return out.join('\n');
 }
 
-/** `cockpit --help --json`: the registry, minus internals (handler modules, examples). */
+/** `cockpit --help --json`: the registry, minus internals (handler modules, probes). */
 export function helpJson(version) {
   return {
     version: OUTPUT_VERSION,
@@ -189,7 +194,7 @@ export function guideText(version) {
     'cockpit <domain> <id> <verb> [args]    act on one object (e.g. cockpit browser abcd snapshot)',
     '```',
     '',
-    '- `cockpit <domain> <verb> --help` explains one verb: flags, output, examples (`cockpit <domain> --help` lists the verbs).',
+    '- `cockpit <domain> <verb> --help` explains one verb: flags, output, exit codes, examples where one helps (`cockpit <domain> --help` lists the verbs).',
     '- `--json` prints one JSON document; its `version` field is the output version' +
       ` (now ${OUTPUT_VERSION}).`,
     '- Name yourself with `--as <name>` or `COCKPIT_CALLER=<name>`, so the user sees who did what.',

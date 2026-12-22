@@ -16,7 +16,7 @@ the most dangerous**: changing A breaks B and nobody can see the line.
 | Blast radius | `affected` on the scope files: how many modules transitively import them; did the scope make a file more central? | `rg` the import paths |
 | Leaks and cycles | `maps` Dependencies: back edges vs the declared order, outside importers reaching internals, cycles touching the scope; Public API: `private` names imported from outside | `git diff <base>... \| rg '^\+.*(import\|from\|require)'` |
 | Module span (change) | — | `git diff --name-only <base>... \| rg -o '<MODROOT>/([^/]+)' -r '$1' \| sort -u`; ≥ 3 → lead |
-| Concept scatter | `search … includeLiterals=true` on the concern's names and keys; `clones` across modules | `git grep -liE '<concern words>'`, count modules |
+| Concept scatter | `search … --include-literals` on the concern's names and keys; `clones` across modules | `git grep -liE '<concern words>'`, count modules |
 
 Repo audit adds the module co-change matrix (`<DEPTH>` = where the module name sits in the path;
 drop formatting-only commits):

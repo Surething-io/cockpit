@@ -82,7 +82,7 @@ G() { {{COCKPIT_CLI}} codegraph "$@"; }
 G affected <a> <b> --depth 10 --json
 # repo layout the naming convention misses → --test <glob> (repeatable); a false hit → --not-test <glob>
 G affected <a> --depth 10 --test '<glob>' --json
-G search '<NAME>' --include-literals --include-tests --json
+G search '<NAME>' --include-literals --include-tests
 ```
 
 - cg indexes only some languages and recognises tests by convention (`*.test.*` / `*.spec.*` /
@@ -177,7 +177,7 @@ check of the contract's second half (code breaks ⟹ red).
 
 `mutation_points` — change mode: the changed lines and the boundaries they depend on, first;
 audit: the area's decision points, highest complexity first
-(`curl -fsSG "$B/crap" --data-urlencode "cwd=$PWD" --data-urlencode 'path=<DIR>'`, a lead).
+(`G crap '<DIR>'`, a lead).
 List all points before judging any.
 
 | Operator | Example |

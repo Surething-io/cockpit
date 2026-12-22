@@ -4,7 +4,7 @@ description: "Delegate a sub-task to a new Cockpit session in any project on any
 argument-hint: "[--wait] <what to delegate, and optionally which engine / project>"
 ---
 
-Hand a sub-task to a brand-new session that runs on its own — in another project directory and/or on another engine (codex, deepseek, kimi, glm, ark, bailian, ollama, claude). By default you do NOT wait for it: you get a receipt back at once, and the child notifies the user when it finishes.
+Hand a sub-task to a brand-new session that runs on its own — in another project directory and/or on another engine (`{{COCKPIT_CLI}} session --help` lists them). By default you do NOT wait for it: you get a receipt back at once, and the child notifies the user when it finishes.
 
 **`--wait`** — when the arguments contain `--wait`, wait for the child to finish and carry on with its result in this same turn. Strip `--wait` from the task itself. Only the flag decides this: without it, never wait, even when later steps look like they depend on the result — delegate, restate the receipt, and say the result can be checked later.
 
@@ -36,12 +36,7 @@ It prints the receipt: title, engine, project, `session <id>` and `link <url>`.
 {{COCKPIT_CLI}} session <id> wait --budget 540
 ```
 
-A child routinely outlasts one Bash call, so size the wait to your tool:
-
-- **If your Bash tool can run in the background** (`run_in_background`, a job that notifies you on exit), run it there once with `--budget 3600`.
-- **Otherwise** run it in the foreground with `--budget` about 10% under your Bash timeout (540 for a 600 s timeout; 100 if you cannot tell). When it ends with status `running` and "still running — run the same wait again", run the same command again. That is the normal path, not a failure.
-
-It ends on the first status that is not `running` and prints that report: status, project, link and the last reply. `retrying` lines on stderr mean the status call itself failed; it keeps trying, and they are never an outcome. Exit 2 means the id is wrong — fix it, do not loop.
+How to size `--budget` and what each ending means: `{{COCKPIT_CLI}} session wait --help`. Read it before the first wait.
 
 **There is no fixed cap.** Keep waiting while the user is waiting on the answer. Once it has run past roughly half an hour, stop waiting silently — say it is still going, hand over the link, and let the user decide. **Never state an outcome you have not seen a non-`running` status for.**
 
@@ -66,8 +61,7 @@ With `--wait`, add the outcome right under it — the status and a summary of th
 {{COCKPIT_CLI}} session <id> status
 ```
 
-3. Report the status — `running`, `done` (the last turn finished normally), `failed` (the engine recorded an error) or `incomplete` (stopped, interrupted or never finished; the user can open it and continue) — summarize the last reply, and give the link.
-   The last reply is cut to 4000 characters; add `--full` when you need all of it.
+3. Report the status, summarize the last reply, and give the link (`session status --help` says what each status means).
 
 ## 4. When the user asks to stop it
 

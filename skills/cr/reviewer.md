@@ -138,10 +138,10 @@ read `startLine..endLine`, cite `filePath:declLine`.
 
 ```bash
 G() { {{COCKPIT_CLI}} codegraph "$@"; }
-G callers '<QNAME>' --file '<FILE>' --json      # 1 hop
-G impact '<QNAME>' --depth 3 --json             # transitive callers; truncated = partial
+G callers '<QNAME>' --file '<FILE>'             # 1 hop
+G impact '<QNAME>' --depth 3                    # transitive callers; a truncated note = partial
 G affected <a> <b> --depth 10 --json            # who imports these files, transitively
-G search '<NAME>' --include-literals --json     # defs + string literals (event
+G search '<NAME>' --include-literals            # defs + string literals (event
                                                  # names, enum values, routes, keys)
 ```
 
@@ -150,7 +150,7 @@ G search '<NAME>' --include-literals --json     # defs + string literals (event
   non-code files (SQL, YAML, config) before concluding "no other consumer / caller".
 - **cg sees the checked-out tree.** The change not checked out → cg describes the base; use git
   and grep for the change and say so in coverage. Never check out, stash or create a worktree to
-  fix this. `target: null` + `ambiguousIn` → retry with `--file`.
+  fix this. Exit 2 is not "none": do what its `#` line on stderr says, then retry.
 - Index unavailable (server down, git operation in progress) → grep and git; coverage says
   `cg unavailable`.
 

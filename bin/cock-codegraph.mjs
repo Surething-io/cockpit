@@ -51,6 +51,9 @@ const subArgs = argv.slice(3);
 
 // Common flag: --json / --help.
 const wantJson = subArgs.includes('--json');
+/** Set when the server says its index does not cover every source file: then an
+ *  absence (a name not found, no callers) is "not seen", never "does not exist". */
+let indexIncomplete = false;
 const wantHelp = subArgs.includes('--help') || subArgs.includes('-h');
 
 if (wantHelp) {
@@ -82,6 +85,12 @@ try {
 // HTTP helpers
 // ============================================================================
 
+function noteIndexCoverage(resp) {
+  if (indexIncomplete || resp.headers.get('X-Code-Index-Incomplete') !== '1') return;
+  indexIncomplete = true;
+  stderr.write('# incomplete: the index does not cover every source file — an absence is not proof\n');
+}
+
 async function get(path, params) {
   const url = new URL(`${BASE}${path}`);
   url.searchParams.set('cwd', logicalCwd());
@@ -109,6 +118,7 @@ async function get(path, params) {
     stderr.write(`codegraph: server returned ${resp.status}\n${text}\n`);
     exit(exitCodeForStatus(resp.status));
   }
+  noteIndexCoverage(resp);
   return resp;
 }
 
@@ -133,6 +143,7 @@ async function post(path, body) {
     stderr.write(`codegraph: server returned ${resp.status}\n${text}\n`);
     exit(exitCodeForStatus(resp.status));
   }
+  noteIndexCoverage(resp);
   return resp;
 }
 
@@ -236,6 +247,13 @@ async function emitJson(obj) {
  *  before the rows (cut output keeps its head) and awaited so it lands first. */
 function note(line) {
   return new Promise((resolve) => stderr.write(`# ${line}\n`, () => resolve()));
+}
+
+/** The one exit rule for a lookup, whatever the format (PDR-0004): 0 when it
+ *  found something, 1 when it found nothing. `--json` changes what is printed,
+ *  never this (constraints/cli-exit-code-ignores-format.test.ts). */
+function exitFound(n) {
+  exit(n > 0 ? 0 : 1);
 }
 
 /** A complete lookup as a list document: how many, and that nothing is left to page.
@@ -370,7 +388,7 @@ async function cmdSearch() {
     for (const hit of literals) stdout.write(`literal\t${hit.filePath}:${hit.line}\t${hit.value}\n`);
     await writeOutput();
   }
-  exit(wantJson || files.length || syms.length || literals.length ? 0 : 1);
+  exitFound(files.length + syms.length + literals.length);
 
 }
 
@@ -397,9 +415,11 @@ async function cmdSymbols() {
   }
   const resp = await get('/api/projectGraph/symbols', params);
   const data = await resp.json();
-  if (data.incomplete) stderr.write('# incomplete: source index coverage is incomplete\n');
   await reportFilteredTests(data);
-  if (wantJson) { await emitJson(params.format === 'summary' ? data : counted(data, data.symbols)); exit(0); }
+  if (wantJson) {
+    await emitJson(params.format === 'summary' ? data : counted(data, data.symbols));
+    exitFound(params.format === 'summary' ? data.total : data.symbols.length);
+  }
   if (params.format === 'summary') {
     stdout.write(`total\t${data.total}\tfiles\t${data.files}\n`);
     for (const row of data.byDirectory) {
@@ -407,14 +427,14 @@ async function cmdSymbols() {
       stdout.write(`${row.path}\t${row.total}\t${row.files}\t${kinds}\n`);
     }
     await writeOutput();
-    exit(0);
+    exitFound(data.total);
   }
   await note(plural(data.symbols.length, 'symbol'));
   for (const s of data.symbols) {
     stdout.write(`${s.filePath}:${s.startLine}-${s.endLine}\t${s.kind}\t${s.qualifiedName}\n`);
   }
   await writeOutput();
-  exit(data.symbols.length ? 0 : 1);
+  exitFound(data.symbols.length);
 }
 
 // ============================================================================
@@ -424,9 +444,21 @@ async function cmdSymbols() {
 async function cmdCallers() { await runCallSide('callers'); }
 async function cmdCallees() { await runCallSide('callees'); }
 
-async function requireUnambiguous(data) {
-  if (!data.ambiguousIn?.length) return;
-  stderr.write(`# ambiguousIn: ${data.ambiguousIn.join(', ')} — pass --file to disambiguate; no relations computed\n`);
+/** Relations only mean something for one symbol the index found: an ambiguous
+ *  name (several files) or an unknown one (target: null) stops here with exit 2,
+ *  so "no callers" is never what an unknown name looks like. On an incomplete
+ *  index an unknown name is "not seen", not "no such symbol". */
+async function requireOneTarget(data) {
+  const qname = positional(subArgs)[0];
+  if (data.ambiguousIn?.length) {
+    stderr.write(`# ambiguousIn: ${data.ambiguousIn.join(', ')} — pass --file to disambiguate; no relations computed\n`);
+  } else if (data.target === null) {
+    const where = getFlag(subArgs, '--file') ? ' in that file' : '';
+    const what = indexIncomplete ? `not in the index${where}, which is incomplete — it may still exist` : `no symbol of that name${where}`;
+    stderr.write(`# not found: ${qname} — ${what}; find it with: codegraph search ${qname.split('>').pop()}\n`);
+  } else {
+    return;
+  }
   if (wantJson) await emitJson(data);
   exit(2);
 }
@@ -441,8 +473,8 @@ async function runCallSide(kind) {
   }
   const resp = await get(`/api/projectGraph/${kind}`, { qname, filePath });
   const data = await resp.json();
-  await requireUnambiguous(data);
-  if (wantJson) { await emitJson(counted(data, data[kind])); exit(0); }
+  await requireOneTarget(data);
+  if (wantJson) { await emitJson(counted(data, data[kind])); exitFound(data[kind]?.length ?? 0); }
 
   const list = data[kind] || [];
   await note(plural(list.length, kind.slice(0, -1)));
@@ -452,7 +484,7 @@ async function runCallSide(kind) {
     stdout.write(`${node.filePath}:${node.declLine ?? node.startLine}\t${node.qualifiedName}\t[${lines}]\n`);
   }
   await writeOutput();
-  exit(list.length ? 0 : 1);
+  exitFound(list.length);
 }
 
 // ============================================================================
@@ -470,8 +502,8 @@ async function cmdImpact() {
   }
   const resp = await get('/api/projectGraph/impact', { qname, filePath, depth });
   const data = await resp.json();
-  await requireUnambiguous(data);
-  if (wantJson) { await emitJson(counted(data, data.nodes)); exit(0); }
+  await requireOneTarget(data);
+  if (wantJson) { await emitJson(counted(data, data.nodes)); exitFound(data.nodes?.length ?? 0); }
 
   const nodes = data.nodes || [];
   // A traversal bound, not a page: there is no offset that reaches the rest.
@@ -483,7 +515,7 @@ async function cmdImpact() {
     stdout.write(`d=${n.depth}\t${s.filePath}:${s.declLine ?? s.startLine}\t${s.qualifiedName}\n`);
   }
   await writeOutput();
-  exit(nodes.length ? 0 : 1);
+  exitFound(nodes.length);
 }
 
 // ============================================================================
@@ -499,7 +531,7 @@ async function cmdFile() {
   }
   const resp = await get('/api/projectGraph/file', { path });
   const data = await resp.json();
-  if (wantJson) { await emitJson(counted(data, data.symbols)); exit(0); }
+  if (wantJson) { await emitJson(counted(data, data.symbols)); exitFound(data.symbols?.length ?? 0); }
 
   const syms = data.symbols || [];
   await note(plural(syms.length, 'top-level symbol'));
@@ -507,7 +539,7 @@ async function cmdFile() {
     stdout.write(`${s.kind}\t${s.startLine}-${s.endLine}\t${s.qualifiedName}\n`);
   }
   await writeOutput();
-  exit(syms.length ? 0 : 1);
+  exitFound(syms.length);
 }
 
 // ============================================================================
@@ -524,7 +556,11 @@ async function cmdCoedit() {
   }
   const resp = await get('/api/projectGraph/coedit', { filePath, commits });
   const data = await resp.json();
-  if (wantJson) { await emitJson(counted(data, [...(data.history ?? []), ...(data.uncommitted ?? [])])); exit(0); }
+  if (wantJson) {
+    const rows = [...(data.history ?? []), ...(data.uncommitted ?? [])];
+    await emitJson(counted(data, rows));
+    exitFound(rows.length);
+  }
 
   const history = data.history || [];
   const uncommitted = data.uncommitted || [];
@@ -560,10 +596,9 @@ async function cmdRelated() {
     qname, filePath, topK: top, include,
   });
   const data = await resp.json();
-  await requireUnambiguous(data);
-  if (wantJson) { await emitJson(counted(data, data.results)); exit(0); }
+  await requireOneTarget(data);
+  if (wantJson) { await emitJson(counted(data, data.results)); exitFound(data.results?.length ?? 0); }
 
-  if (data.degraded) stderr.write(`# degraded: ${data.degradedReason}\n`);
   const results = data.results || [];
   // A ranking cut, not a page: --top asks for more.
   await note(results.length >= top
@@ -574,7 +609,7 @@ async function cmdRelated() {
     stdout.write(`${r.score.toFixed(2)}\t${r.filePath}:${r.declLine ?? r.startLine}\t${r.qualifiedName}\t<${rels}>\n`);
   }
   await writeOutput();
-  exit(results.length ? 0 : 1);
+  exitFound(results.length);
 }
 
 // ============================================================================
@@ -637,21 +672,22 @@ async function cmdAffected() {
     depth,
     filter,
     includeAll,
-    format: wantJson ? 'json' : 'plain',
+    // Always the JSON answer: plain output is rendered from the same document,
+    // so the two formats cannot disagree about what was found.
+    format: 'json',
     ...testGlobs,
   };
   const resp = await post('/api/projectGraph/affected', payload);
 
+  const data = await resp.json();
+  const paths = data.testFiles ?? [];
   if (wantJson) {
-    const data = await resp.json();
-    await emitJson(counted(data, data.testFiles));
-    exit(data?.testFiles?.length > 0 ? 0 : 1);
+    await emitJson(counted(data, paths));
+    exitFound(paths.length);
   }
 
-  const unresolvedHdr = parseInt(resp.headers.get('x-unresolved-count') ?? '0', 10) || 0;
-  const truncated = resp.headers.get('x-truncated') === 'true';
-  const text = await resp.text();
-  const paths = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  const unresolvedHdr = data.unresolved?.length ?? 0;
+  const truncated = !!data.stats?.truncated;
 
   if (unresolvedHdr > 0) {
     stderr.write(
@@ -675,7 +711,7 @@ async function cmdAffected() {
   await note(plural(paths.length, 'affected test file'));
   if (paths.length) stdout.write(paths.join('\n') + '\n');
   await writeOutput();
-  exit(paths.length ? 0 : 1);
+  exitFound(paths.length);
 }
 
 // Help: rendered from the registry and bin/cli/help/codegraph.mjs.

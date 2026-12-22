@@ -19,7 +19,7 @@
  */
 import { writeSync } from 'node:fs';
 import { OUTPUT_VERSION } from './registry.mjs';
-import { lastLink, serverBase } from './client.mjs';
+import { lastLink } from './client.mjs';
 
 function writeAll(text, fd = 1) {
   const buf = Buffer.from(text, 'utf8');
@@ -31,11 +31,6 @@ function writeAll(text, fd = 1) {
       if (err.code !== 'EAGAIN') throw err; // a non-blocking pipe that is full: try again
     }
   }
-}
-
-/** The link as something a person can open: root-relative links get the server origin. */
-function absolute(link) {
-  return link.startsWith('/') ? `${serverBase()}${link}` : link;
 }
 
 export function jsonDocument(text, link) {
@@ -50,9 +45,8 @@ export function jsonDocument(text, link) {
   } else {
     doc = { version: OUTPUT_VERSION, text: trimmed };
   }
+  // Links arrive absolute: the client settles them where responses enter.
   if (link && doc.link === undefined) doc = { ...doc, link };
-  // One form for every link a document carries: openable as printed.
-  if (typeof doc.link === 'string') doc = { ...doc, link: absolute(doc.link) };
   return `${JSON.stringify(doc)}\n`;
 }
 
@@ -73,8 +67,8 @@ export function shapeOutput({ json, writes }) {
     const link = writes ? lastLink() : null;
     if (json) { writeAll(jsonDocument(text, link)); return; }
     writeAll(text);
-    if (link && !text.includes(link) && !text.includes(absolute(link))) {
-      writeAll(`link  ${absolute(link)}\n`, 2);
+    if (link && !text.includes(link)) {
+      writeAll(`link  ${link}\n`, 2);
     }
   });
 }

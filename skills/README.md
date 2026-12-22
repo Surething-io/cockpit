@@ -56,8 +56,9 @@ Edits take effect on the next dispatch — no rebuild, no restart.
    ---
    ```
 
-2. Body is English prose. Use `{{BASE_URL}}` for any URL the agent must curl
-   on the server host.
+2. Body is English prose. Reach Cockpit through `{{COCKPIT_CLI}} <domain> <verb>`
+   and leave how a verb works to its `--help` (PDR-0004); `{{BASE_URL}}` is only
+   for static files the server hosts (`/html-lib/*`).
 
    Split it when one part is long and rarely needed: put that part in
    `skills/<cmd>/<file>.md` and have SKILL.md name the absolute path plus the

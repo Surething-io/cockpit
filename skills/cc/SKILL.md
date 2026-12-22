@@ -92,36 +92,18 @@ re-run — do not loop. When you are done with a tab the user allowed, run
 Cockpit opened, never the user's own. While you act on a tab Chrome may show
 "started debugging this browser"; that is expected.
 
-Tabs can do what a person at the keyboard can, so do not hand these to the
-user:
+Tabs can do what a person at the keyboard can — answer dialogs, upload files, act inside
+iframes, drag, screenshot one element or the whole page, emulate a phone, a dark theme or a slow
+network. Do not hand any of that to the user; `{{COCKPIT_CLI}} browser --help` lists the verbs and
+`browser <id> <verb> --help` their flags. What is yours to judge:
 
-- **Dialogs** — an `alert` / `confirm` / `prompt` / "Leave site?" prompt pauses
-  the page. The command that opened it says so, and every other command fails
-  at once with the dialog's text until you answer: `dialog accept [--text …]` /
-  `dialog dismiss`. For "Leave site?" (`navigate` / `reload` away from unsaved
-  edits), `accept` leaves and discards the edits, `dismiss` stays — on a tab the
-  user has been editing, ask them before accepting. `navigate <url>
-  --discard-changes` accepts it up front; use it only for changes that are
-  yours to throw away.
-- **Uploads** — `upload <ref> <file>…` on the file input (snapshot marks it
-  `file`) or on the button that opens the file chooser; no OS dialog appears.
-- **Inside iframes** — the snapshot includes them, cross-origin ones too; their
-  refs look like `f7:e3#v1` and work with every command.
-- **Drag** — `drag <ref> <to-ref|css>`, or `--dx/--dy` for sliders.
-- **Whole page / one element** — `screenshot --full`, `screenshot <ref>`.
-- **Test conditions** — `viewport iphone|android|ipad|<W>x<H>` (clicks become
-  taps; add `--reload` when the site picks mobile markup from the User-Agent),
-  `theme dark`, `emulate --network offline|slow-3g --cpu 4 --block "<pattern>"
-  --media print`. These stay on, with Chrome's debugging bar, until
-  `viewport reset` / `theme reset` / `emulate reset` — reset them when done.
-  Chrome does not let extensions fake a timezone or locale.
-
-In a background tab Chrome cannot deliver real input into a cross-origin
-iframe or turn the wheel; those fall back to DOM events and the output says
-so. Run `{{COCKPIT_CLI}} browser <id> show` first when real input matters there.
-Chrome also does not render a background tab, so pages that load more as you
-scroll may not: `scroll`, `evaluate` and `wait` then print a `note:` on stderr
-saying so. Take it as "nothing may have happened" and `show` the tab first.
+- **"Leave site?" on a tab the user has been editing** — ask them before `dialog accept`:
+  it discards their edits. `navigate --discard-changes` is only for changes that are yours.
+- **Emulation stays on** (`viewport`, `theme`, `emulate`, with Chrome's debugging bar) until you
+  reset it — reset when you are done. Timezone and locale cannot be faked.
+- **A background tab is not rendered.** Real input cannot reach its cross-origin iframes, the
+  wheel does not turn, and pages that load as you scroll may not. The output says so (a `note:`
+  on stderr): take it as "nothing may have happened" and `show` the tab first.
 
 Any bubble id the user shows you works directly, even if that bubble is asleep
 or its badge is grey: the command wakes and registers it (its project must be

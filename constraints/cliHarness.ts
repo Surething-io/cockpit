@@ -28,19 +28,23 @@ export interface Verb {
   summary: string;
   endpoint?: { method: string; path: string };
   writes: boolean;
-  example: string[];
+  probe: string[];
 }
 export interface Domain {
   name: string;
   summary: string;
   idPattern: RegExp | null;
   handler?: string;
+  /** The verb a bare argument means (`cockpit secret "<prompt>"` = `secret ask`). */
+  bareVerb?: string;
   collection: Verb[];
   instance: Verb[];
 }
 export interface Registry {
   OUTPUT_VERSION: number;
   DOMAINS: Domain[];
+  LOCAL_COMMANDS: { name: string; summary: string }[];
+  GLOBAL_OPTIONS: { flag: string; summary: string }[];
 }
 
 export async function loadRegistry(): Promise<Registry> {
@@ -51,7 +55,45 @@ export async function loadRegistry(): Promise<Registry> {
   }
 }
 
-export interface Example {
+/** One verb's entry in bin/cli/help/<domain>.mjs. */
+export interface VerbHelp {
+  args?: string;
+  about?: string[];
+  flags?: [string, string][];
+  output?: string;
+  examples?: string[];
+  exit?: string;
+}
+export interface DomainHelp { verbs: Record<string, VerbHelp>; notes?: string[]; exit?: string }
+
+/** Every domain's help data, by domain name; a domain whose module fails to load is left out. */
+export async function loadHelp(reg: Registry): Promise<Record<string, DomainHelp>> {
+  const out: Record<string, DomainHelp> = {};
+  for (const d of reg.DOMAINS) {
+    try {
+      out[d.name] = (await import(pathToFileURL(join(ROOT, 'bin/cli/help', `${d.name}.mjs`)).href)) as DomainHelp;
+    } catch { /* the caller reports a missing module */ }
+  }
+  return out;
+}
+
+/** `--flag` names (without dashes) written in a piece of help text, as whole tokens. */
+export const flagsIn = (text: string): string[] =>
+  [...text.matchAll(/(?:^|[\s[(|,])--([a-z][a-z0-9-]*)/g)].map((m) => m[1]);
+
+/** The flags one verb's help documents: its args line and its flag rows (not its prose). */
+export function verbFlags(v: VerbHelp | undefined): Set<string> {
+  const out = new Set<string>(flagsIn(v?.args ?? ''));
+  for (const [flag, desc] of v?.flags ?? []) for (const f of flagsIn(`${flag} ${desc}`)) out.add(f);
+  return out;
+}
+
+/** Flags every command accepts: the registry's global options plus --help / -h. */
+export function globalFlags(reg: Registry): Set<string> {
+  return new Set(['help', 'h', ...reg.GLOBAL_OPTIONS.flatMap((o) => flagsIn(o.flag))]);
+}
+
+export interface Probe {
   domain: string;
   scope: 'collection' | 'instance';
   verb: Verb;
@@ -59,11 +101,11 @@ export interface Example {
   argv: string[];
 }
 
-export function examplesOf(reg: Registry): Example[] {
-  const out: Example[] = [];
+export function probesOf(reg: Registry): Probe[] {
+  const out: Probe[] = [];
   for (const d of reg.DOMAINS) {
     for (const scope of ['collection', 'instance'] as const) {
-      for (const v of d[scope]) out.push({ domain: d.name, scope, verb: v, argv: [d.name, ...v.example] });
+      for (const v of d[scope]) out.push({ domain: d.name, scope, verb: v, argv: [d.name, ...v.probe] });
     }
   }
   return out;
@@ -107,7 +149,9 @@ export const GENERIC_BODY = {
   byInput: [],
   unresolved: [],
   stats: { visited: 0, bfsMs: 0, truncated: false },
-  target: null,
+  // A found symbol with no relations: `target: null` is the server's "no such
+  // symbol", which codegraph lookups rightly answer with exit 2.
+  target: { filePath: 'probe.ts', qualifiedName: 'probe', name: 'probe', kind: 'function', startLine: 1, endLine: 1, declLine: 1 },
   sessionId: PROBE_SESSION_ID,
   cwd: '/tmp',
   engine: 'claude',
@@ -123,7 +167,7 @@ export const GENERIC_BODY = {
  * Endpoints whose answer is one object rather than the generic collection
  * shape — as the real server answers them.
  */
-const SHAPED_BODIES: Record<string, unknown> = {
+export const SHAPED_BODIES: Record<string, unknown> = {
   '/api/browser/health': {
     ok: true,
     data: { found: true, kind: 'tab', ws: 'open', extension: 'connected', pendingCommands: 0, lastSuccessMs: null },

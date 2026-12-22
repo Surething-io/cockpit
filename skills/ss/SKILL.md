@@ -20,16 +20,12 @@ Write 3–8 short keywords that would literally appear in that conversation:
 Each argument is one keyword (join alternatives with `|`); quote any that contain spaces:
 
 ```bash
-{{COCKPIT_CLI}} session search "<keyword 1>" "<keyword 2>" "<keyword 3>"
+{{COCKPIT_CLI}} session search "<keyword 1>" "<keyword 2>" "<keyword 3>" --long
 ```
 
-Optional filters:
+`--long` is what makes this work: each hit then carries its project, id, **link** and the matching snippets — the default one-line-per-session form has no link to give. Exit 1 means no hits.
 
-- `--cwd /abs/project/dir` — only that project (and its subdirectories)
-- `--since 2026-09-01` — only sessions updated since (ISO date or epoch ms)
-- `--limit 20` — default 10, max 30
-
-It prints the hits best first, each as a date / engine / title line, then its project (`cwd`), `id`, `link` and a few `…` snippets. Exit 1 means no hits. `--json` gives every field (`matchedTerms`, `matchCount`, `updatedAt` in epoch ms). The first search on a machine may take several seconds while the corpus is built.
+Narrow with `--cwd /abs/project/dir` or `--since 2026-09-01` when the user hinted at a project or a time. Hits are paged, and stderr says when more matched than you see — refine first (§3) rather than paging through dozens. Other flags: `{{COCKPIT_CLI}} session search --help`. The first search on a machine may take several seconds while the corpus is built.
 
 ## 3. Judge, refine if needed
 

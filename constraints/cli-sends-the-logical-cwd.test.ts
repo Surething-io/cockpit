@@ -16,7 +16,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cleanupAll, examplesOf, loadRegistry, runCli, startStub, type Registry } from './cliHarness';
+import { cleanupAll, probesOf, loadRegistry, runCli, startStub, type Registry } from './cliHarness';
 
 let reg: Registry;
 let root: string;
@@ -42,7 +42,7 @@ describe('CliSendsTheLogicalCwd', () => {
   it('no command sends the resolved path of a symlinked cwd', async () => {
     const problems: string[] = [];
     let sentCwd = 0;
-    for (const ex of examplesOf(reg)) {
+    for (const ex of probesOf(reg)) {
       const argv = withDotCwd(ex.argv);
       const { port, hits } = await startStub();
       const r = await runCli(argv, { port, cwd: link, env: { PWD: link } });

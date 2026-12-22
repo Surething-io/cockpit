@@ -2,21 +2,25 @@
 
 const FILE = ['--file PATH', 'which file, when the name is defined in more than one (else exit 2)'];
 const TESTS = [
-  ['--include-tests', 'keep test files (left out by default: *.test.*, __tests__/, tests/,'],
-  ['', 'test_*.py, *_test.go; a Next.js route under app/**/test/ is not a test)'],
+  ['--include-tests', 'keep test files (left out by default: *.test|spec|e2e.*, test/ tests/'],
+  ['', '__tests__/, test_*.py, *_test.go; a Next.js route under app/**/test/ is not a test)'],
   ['--test GLOB', 'also a test (repeatable); --not-test GLOB: never one, wins (repeatable)'],
   ['--explain-tests', 'list each left-out file and the rule that matched (stderr)'],
 ];
+/** callers / callees / impact / related need one symbol the index found. */
+const ONE_TARGET_EXIT = 'Exit: 0 output · 1 none · 2 usage, or a name unknown or in several files · 3 server unreachable';
 const PATH = ['--path DIR', 'project-relative directory, with its descendants (default: the project)'];
 
 export const notes = [
   'Coordinates only: where things are and how they connect — read the code itself afterwards.',
   'Rows are TAB-separated. Diagnostics go to stderr as `# …` lines, before the rows:',
-  '`# ambiguousIn: <files>` (pass --file), `# degraded: <reason>`, `# tests left out: N`.',
+  '`# incomplete:` (the index misses files: an absence is not proof), `# tests left out: N`,',
+  'and for a symbol\'s relations `# not found:` / `# ambiguousIn: <files>` (exit 2 — an unknown',
+  'name is not "no callers"; the line says what to run next).',
   'edges, maps, clones and crap forward every flag to their endpoint (--min-lines → minLines,',
   '@file → the file\'s text) and print its JSON.',
 ];
-export const exit = 'Exit: 0 output · 1 empty result · 2 usage / 4xx / ambiguous · 3 server unreachable';
+export const exit = 'Exit: 0 output · 1 empty result · 2 usage / 4xx · 3 server unreachable';
 
 export const verbs = {
   search: {
@@ -37,7 +41,7 @@ export const verbs = {
   },
   symbols: {
     args: '[--path DIR] [--kind KINDS] [--exclude GLOB]… [--summary] [--include-synthetic] [test flags]',
-    about: ['Every matching symbol of the indexed project, no count cap (files over 2 MiB and',
+    about: ['Every matching symbol of the indexed project, no count cap (files over 512 KiB and',
       'minified bundles are skipped; JSON excludedFiles lists them).'],
     flags: [
       PATH,
@@ -56,23 +60,29 @@ export const verbs = {
     about: ['Direct callers (one hop); `impact` for transitive ones.'],
     flags: [FILE],
     output: '<file>:<declLine>  <callerQname>  [<callLine>,…]',
+    examples: ['codegraph callers getCodeIndex', "codegraph callers GET --file src/app/api/items/route.ts"],
+    exit: ONE_TARGET_EXIT,
   },
   callees: {
     args: '<qname> [--file PATH]',
     about: ['What it calls directly — `callers` in the other direction.'],
     flags: [FILE],
     output: '<file>:<declLine>  <calleeQname>  [<callLine>,…]',
+    exit: ONE_TARGET_EXIT,
   },
   impact: {
     args: '<qname> [--file PATH] [--depth N=2]',
     about: ['Transitive callers, breadth first, capped at 500 nodes (stderr says when).'],
     flags: [FILE, ['--depth N', 'hops (1-5, default 2)']],
     output: 'd=<depth>  <file>:<declLine>  <qname>',
+    examples: ['codegraph impact validateCwd --depth 3'],
+    exit: ONE_TARGET_EXIT,
   },
   file: {
     args: '<path>',
     about: ['What is in a file — e.g. to pick a qname for callers / related.'],
     output: '<kind>  <startLine>-<endLine>  <qname>   (--json: the tree)',
+    examples: ['codegraph file src/lib/auth.ts'],
   },
   coedit: {
     args: '<path> [--commits N=100]',
@@ -80,12 +90,15 @@ export const verbs = {
       'see (parallel registries, sibling docs). Squash-merged projects fall back to merges.'],
     flags: [['--commits N', 'how far back (default 100, max 1000)']],
     output: '<cooccur>/<total>  <file>  (history)   ·   -  <file>  (uncommitted now)',
+    examples: ['codegraph coedit src/lib/auth.ts --commits 500'],
   },
   related: {
     args: '<qname> [--file PATH] [--top N=10] [--include all|structural|coedit]',
     about: ['Callers, callees and frequent co-edits in one ranked list.'],
     flags: [FILE, ['--top N', 'how many (1-30, default 10)'], ['--include K', 'structural = callers/callees, coedit = co-edits only (default all)']],
     output: '<score>  <file>:<declLine>  <qname>  <caller,callee,frequent-coedit>',
+    examples: ['codegraph related getCodeIndex --top 5'],
+    exit: ONE_TARGET_EXIT,
   },
   affected: {
     args: '<files…> | --stdin [--depth N=10] [--filter GLOB] [--as-cmd RUNNER] [--include-all]',
@@ -122,6 +135,7 @@ export const verbs = {
       ...TESTS,
     ],
     output: 'the endpoint\'s JSON (or markdown)',
+    examples: ['codegraph maps src --format markdown'],
   },
   clones: {
     args: '[DIR | --path DIR] [--threshold X] [--min-lines N] [--min-nodes N] [--limit N] [--offset N]',

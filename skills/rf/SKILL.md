@@ -68,7 +68,7 @@ The main session prepares the scope, never the verdicts:
   session's rationale or invariants it added while fixing. Reviewers judge `scope` against it.
 - **Theme** — a map of the feature as it is: entry points → callees / impact → co-changed
   files, storage, config, docs, tests. The map is the scope.
-- **Repo** — the map: cg `symbols format=summary`, churn per file over 6 months (no git
+- **Repo** — the map: cg `symbols --summary`, churn per file over 6 months (no git
   history → say so; churn and co-change evidence are unavailable), hotspots
   (high churn × the cyclomatic complexity cg `edges` reports per function). Skip vendored and
   generated output.

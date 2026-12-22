@@ -146,18 +146,35 @@ function toResponse(status, statusText, rawHeaders, buf) {
 
 let link = null;
 /**
- * Remember the board link a response carries (`link`, or `data.link`), so the
- * dispatcher can print it for a command that changed something
- * (bin/cli/output.mjs) whichever module made the request.
+ * Every `link` a JSON response carries, at any depth, made absolute — the
+ * server answers root-relative (`/project?cwd=…`: it cannot know which host the
+ * caller reached it by), and whatever a module prints must open as printed
+ * (constraints/cli-links-open-as-printed.test.ts). Done here, where every
+ * response enters, so no command has to remember it. Also remembers the board
+ * link (`link`, or `data.link`) so the dispatcher can print it for a command
+ * that changed something (bin/cli/output.mjs) whichever module made the request.
  */
-function noteLink(type, buf) {
-  if (!/\bjson\b/i.test(String(type ?? '')) || buf.length > 1 << 20) return;
-  try {
-    const body = JSON.parse(buf.toString('utf8'));
-    const found = typeof body?.link === 'string' ? body.link
-      : typeof body?.data?.link === 'string' ? body.data.link : null;
-    if (found) link = found;
-  } catch { /* not ours to judge */ }
+function settleLinks(type, buf) {
+  // Cheap test first: most bodies (code graphs, transcripts) carry no link.
+  if (!/\bjson\b/i.test(String(type ?? '')) || !buf.includes('"link"')) return buf;
+  let body;
+  try { body = JSON.parse(buf.toString('utf8')); } catch { return buf; /* not ours to judge */ }
+  let changed = false;
+  const walk = (v) => {
+    if (Array.isArray(v)) { v.forEach(walk); return; }
+    if (!v || typeof v !== 'object') return;
+    for (const [k, x] of Object.entries(v)) {
+      if (k === 'link' && typeof x === 'string' && x.startsWith('/') && !x.startsWith('//')) {
+        v[k] = `${serverBase()}${x}`;
+        changed = true;
+      } else walk(x);
+    }
+  };
+  walk(body);
+  const found = typeof body?.link === 'string' ? body.link
+    : typeof body?.data?.link === 'string' ? body.data.link : null;
+  if (found) link = found;
+  return changed ? Buffer.from(JSON.stringify(body), 'utf8') : buf;
 }
 
 /** The last board link a response carried, or null. */
@@ -183,8 +200,7 @@ function once(path, init) {
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => {
         signal?.removeEventListener('abort', onAbort);
-        const buf = Buffer.concat(chunks);
-        noteLink(res.headers['content-type'], buf);
+        const buf = settleLinks(res.headers['content-type'], Buffer.concat(chunks));
         resolve(toResponse(res.statusCode ?? 0, res.statusMessage ?? '', res.headers, buf));
       });
       res.on('error', fail);

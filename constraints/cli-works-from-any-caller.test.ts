@@ -18,7 +18,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  PROBE_LINK, cleanupAll, examplesOf, loadRegistry, runCli, startStub,
+  PROBE_LINK, cleanupAll, probesOf, loadRegistry, runCli, startStub,
   type Hit, type Registry,
 } from './cliHarness';
 
@@ -29,10 +29,10 @@ afterAll(cleanupAll);
 async function runAll(
   extraArgs: string[],
   env: Record<string, string>,
-  check: (ex: ReturnType<typeof examplesOf>[number], r: Awaited<ReturnType<typeof runCli>>, hits: Hit[]) => string | null,
+  check: (ex: ReturnType<typeof probesOf>[number], r: Awaited<ReturnType<typeof runCli>>, hits: Hit[]) => string | null,
 ): Promise<string[]> {
   const problems: string[] = [];
-  for (const ex of examplesOf(reg)) {
+  for (const ex of probesOf(reg)) {
     const { port, hits } = await startStub();
     const r = await runCli([...ex.argv, ...extraArgs], { port, env });
     const p = r.fellThrough ? 'not a command: read as a project directory' : check(ex, r, hits);

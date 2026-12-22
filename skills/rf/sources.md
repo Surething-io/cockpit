@@ -18,19 +18,20 @@ cg to confirm and to find every copy, git to rank.
 
 ```bash
 G() { {{COCKPIT_CLI}} codegraph "$@"; }   # coordinates only; read startLine..endLine, cite filePath:declLine
-G search '<NAME>' --include-literals --json     # the query ignores naming style
-G callers '<QNAME>' --file '<FILE>' --json      # 1 hop
-G impact '<QNAME>' --depth 3 --json             # transitive; truncated:true = partial
-G coedit '<FILE>' --json                        # co-changed files
+G search '<NAME>' --include-literals            # the query ignores naming style
+G callers '<QNAME>' --file '<FILE>'             # 1 hop
+G impact '<QNAME>' --depth 3                    # transitive; a truncated note = partial
+G coedit '<FILE>'                               # co-changed files: <cooccur>/<total>
 G affected <a> <b> --depth 10 --json            # reverse imports + tests
-G symbols --path '<DIR>' --summary --json       # path is a directory
+G symbols --path '<DIR>' --summary              # path is a directory
 G edges '<DIR>'                                 # imports, calls, outside importers, complexity per fn
 G maps '<DIR>' --format markdown                # architecture maps — see "Maps"
 G clones '<DIR>'                                # same-shape functions, grouped — see "Clones"
 G crap '<DIR>'                                  # complexity, coverage, CRAP — see "Measures"
 ```
 
-- `target: null` + `ambiguousIn` (often a same-named mock in a test) → retry with `--file`.
+- Exit 2 is not "none": do what its `#` line on stderr says (a name in several files is often a
+  same-named mock in a test).
 - Empty `coedit` history for a file with commits → use `git log -- <file>` instead.
 - Index unavailable → the other sources; say so.
 
@@ -123,7 +124,7 @@ Outside in, five sections:
   (markdown caps long lists; JSON `states` has them all). File writes are grouped by kind, not
   path, so "several writers" of one file-write call may be several files.
 
-`reach=true` adds multi-hop entry → write paths. A lead, never complete: the call graph misses calls
+`--reach` adds multi-hop entry → write paths. A lead, never complete: the call graph misses calls
 on receivers whose type is unknown (`self.repo.save()`, most method calls in object-heavy code),
 dynamic dispatch and callbacks passed as values, and does not follow branches — a missing path
 proves nothing. In TS/JS a call edge is exact only when it is provable from the source (a plain or
@@ -145,9 +146,8 @@ files in scope → "maps skipped".
 ## Clones — functions with the same shape
 
 cg `clones` groups functions whose syntax trees match once local names, field names and literals
-are dropped; called names and operators stay (Jaccard of structural fingerprints, default
-`threshold=0.82`, `minLines=4`, `minNodes=20`; tests excluded unless `excludeTests=false`;
-`limit` counts groups). Each group lists its members with `filePath:declLine` and `nodes` (size),
+are dropped; called names and operators stay (Jaccard of structural fingerprints; thresholds and
+paging: `codegraph clones --help`; tests left out unless `--include-tests`). Each group lists its members with `filePath:declLine` and `nodes` (size),
 strongest and biggest first. TS / JS / Python / Go / Rust.
 
 A group is a lead for lens A, never a finding by itself: read the members and say whether they

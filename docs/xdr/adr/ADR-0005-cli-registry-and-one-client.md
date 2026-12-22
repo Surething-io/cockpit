@@ -100,8 +100,8 @@ taught curl instead. Bubble ids are 4 lowercase letters, so a bubble whose id ha
 
 ## Consequences
 - A new command is a registry row plus, at most, an output formatter.
-- The constraint tests run every registry example against a stub server, so a row without a
-  runnable example fails.
+- The constraint tests run every registry probe (`probe`: argv with stub ids, never shown as
+  help) against a stub server, so a row without a runnable probe fails.
 - `codegraph`'s own `SUBCMDS` / `HTTP_ONLY` lists go away; `contracts.test.ts` reads the
   registry instead.
 

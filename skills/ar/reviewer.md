@@ -88,11 +88,11 @@ change. A written rule that endorses a costly pattern is a conflict for the user
 G() { {{COCKPIT_CLI}} codegraph "$@"; }   # coordinates only; read startLine..endLine, cite filePath:declLine
 G maps '<DIR>' --layers @<scratch>/layers.json --format markdown
 G affected <a> <b> --depth 10 --json                  # who imports these, transitively
-G coedit '<FILE>' --json                              # co-changed files; compare `probability`
+G coedit '<FILE>'                                     # co-changed files: <cooccur>/<total> = probability
 G edges '<DIR>'                                       # imports, calls, complexity
 G clones '<DIR>'                                      # same-shape functions
-G search '<NAME>' --include-literals --json           # definitions + string literals
-G callers '<QNAME>' --file '<FILE>' --json            # 1 hop; `impact` for transitive
+G search '<NAME>' --include-literals                  # definitions + string literals
+G callers '<QNAME>' --file '<FILE>'                   # 1 hop; `impact` for transitive
 ```
 
 `layers.json` is the declared layer stack, outermost first, globs per layer, pure layers named:
@@ -107,7 +107,7 @@ carries `file:line` — trace further with `callers` / `callees` and grep.
 - **cg sees the checked-out tree.** Change checked out → cg is the *after*; the *before* is
   `git show <base>:<file>`. Not checked out → cg is the base: say so, use git and grep. Never
   check out, stash or create a worktree to fix this.
-- `target: null` + `ambiguousIn` → retry with `--file`; `truncated: true` → partial. `maps`
+- Exit 2 is not "none": do what its `#` line on stderr says. A cut `impact` is partial. `maps`
   follows calls one hop only; `--reach` paths are thin in object-heavy code: never read a
   missing path as "no writes". `coedit` history may name
   pre-rename paths.

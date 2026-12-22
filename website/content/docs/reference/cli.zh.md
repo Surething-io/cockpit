@@ -521,9 +521,10 @@ JSON 的 `excludedFiles[]` 列出整个索引版本中被排除文件的路径�
 文件数只计算包含匹配符号的文件。项目概览先看摘要，全量导出保存到文件再筛选阅读。
 HTTP 对应参数为 `format=summary` 和 `includeSynthetic=true`。
 
-`callers`、`callees`、`impact`、`related` 遇到同名歧义时返回 HTTP 200，
-其中 `target: null`、关系为空，`ambiguousIn` 列出候选路径。使用 `filePath`
-（CLI `--file`）选择目标后重试。CLI 遇到歧义退出码为 2，JSON 模式仍输出响应。
+`callers`、`callees`、`impact`、`related` 只针对一个符号。名字不存在、或在多个文件中同名时，
+返回 HTTP 200，其中 `target: null`、关系为空，歧义时 `ambiguousIn` 列出候选路径。
+两种情况 CLI 都以退出码 2 结束（名字不存在不等于"没有调用者"），JSON 模式仍输出响应；
+stderr 会说明下一步（加 `--file`，或先 `search`）。
 
 ```bash
 cockpit codegraph symbols --path packages/feature --kind all --exclude-tests --summary
@@ -554,8 +555,10 @@ affected  <file>                                     # 每行一个测试路径
 设计上不打断 pipeline：
 
 ```text
+# incomplete: …             索引未覆盖全部文件：查不到不代表不存在
+# tests left out: N         已过滤的测试文件数（--include-tests 保留）
+# not found: <qname> — …    没有该符号（索引不完整时为"未见到"）
 # ambiguousIn: <files…>     同名 qname 出现在多个文件 —— 用 --file 限定
-# degraded: <reason>        coedit-unavailable / truncated
 ```
 
 ### 退出码
@@ -564,7 +567,7 @@ affected  <file>                                     # 每行一个测试路径
 |---|---|
 | `0` | 有输出 |
 | `1` | 空结果（无 caller / 无测试 / 无命中）—— 配合 shell pipeline 短路 |
-| `2` | 参数错误 或 服务端 4xx |
+| `2` | 参数错误、服务端 4xx，或符号不存在 / 多文件同名 |
 | `3` | Cockpit 服务器无法连接。用 `cockpit <项目路径>` 把它拉起。 |
 
 ### 前置条件

@@ -29,7 +29,7 @@ others):
 | Question | cg (reviewer.md "Sources") | git / grep fallback |
 |---|---|---|
 | Can it be found? | `maps` Modules / Entry points: is each decision reachable by a name a newcomer would search for? `search` the concept's words — do they land on the owner? | list the tree; `rg -l '<concept>'`: one owner or many scattered places |
-| Names that misstate | `symbols format=summary` per directory: module / file / export names against what their code does | read the module's entry and its exports |
+| Names that misstate | `symbols --summary` per directory: module / file / export names against what their code does | read the module's entry and its exports |
 | Entries | `maps` Entry points: how many hops from a request / command to the code that does the work; registries, re-exports, event hops in between | trace one real request by reading |
 | Declared vs visible layering | `maps` Dependencies with the declared `layers.json`: can the layers be read off the directory tree? | compare the docs' layer list with `ls` of the roots |
 | Docs vs structure | — | architecture docs, module READMEs and contributor / agent guides the repo declares, against the current tree: modules, flows and names they describe that no longer exist |

@@ -15,6 +15,8 @@ const symbols: FunctionNode[] = paths.map((filePath, i) => ({ filePath, startLin
 let server: Server;
 let port: number;
 let data: unknown;
+/** Answer as an index that does not cover every source file (X-Code-Index-Incomplete). */
+let incomplete = false;
 
 beforeAll(async () => {
   server = createServer(async (req, res) => {
@@ -22,6 +24,7 @@ beforeAll(async () => {
     for await (const chunk of req) body += chunk;
     const plain = req.method === 'POST' && JSON.parse(body).format === 'plain';
     res.setHeader('Content-Type', plain ? 'text/plain' : 'application/json');
+    if (incomplete) res.setHeader('X-Code-Index-Incomplete', '1');
     res.end(plain ? paths.join('\n') + '\n' : JSON.stringify(data));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -105,5 +108,40 @@ describe('CLI output through slow OS pipes', () => {
     const empty = await run(['affected', 'core.ts', '--json']);
     expect(empty.code).toBe(1);
     expect(JSON.parse(empty.stdout)).toEqual({ ...(data as object), total: 0, offset: 0, truncated: false, next: null });
+  });
+});
+
+describe('an unknown target is not an empty answer', () => {
+  // The server answers an unknown name with target: null and empty relations; in
+  // plain output that read exactly like "no callers" (exit 1), the absence a
+  // review must never trust.
+  it.each([
+    ['callers', { qname: 'nope', target: null, callers: [] }],
+    ['callees', { qname: 'nope', target: null, callees: [] }],
+    ['impact', { qname: 'nope', target: null, nodes: [], truncated: false }],
+    ['related', { target: null, results: [], coedit: [], degraded: false }],
+  ])('%s exits 2 and says so, plain and --json', async (sub, body) => {
+    data = body;
+    const plain = await run([sub, 'nope']);
+    expect(plain.code).toBe(2);
+    expect(plain.stderr).toMatch(/^# not found: nope /);
+    expect(plain.stdout).toBe('');
+    const json = await run([sub, 'nope', '--json']);
+    expect(json.code).toBe(2);
+    expect(JSON.parse(json.stdout).target).toBeNull();
+  });
+
+  it('on an incomplete index, says so first and does not claim the name is absent', async () => {
+    data = { qname: 'nope', target: null, callers: [] };
+    incomplete = true;
+    try {
+      const r = await run(['callers', 'nope']);
+      expect(r.code).toBe(2);
+      const lines = r.stderr.trim().split('\n');
+      expect(lines[0]).toMatch(/^# incomplete: /);
+      expect(lines[1]).toMatch(/^# not found: nope — not in the index, which is incomplete — it may still exist;/);
+    } finally {
+      incomplete = false;
+    }
   });
 });

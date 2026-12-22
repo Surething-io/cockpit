@@ -226,7 +226,10 @@ describe('symbols CLI over the real API', () => {
 
   it('handles empty output, malformed arguments and server validation', async () => {
     await start();
-    expect(JSON.parse((await run(['symbols', '--path', 'missing', '--json'])).stdout)).toMatchObject({ total: 0, symbols: [] });
+    // Empty is exit 1 in both formats; --json still prints the document.
+    const empty = await run(['symbols', '--path', 'missing', '--json']).catch((e: { code: number; stdout: string }) => e);
+    expect((empty as { code?: number }).code).toBe(1);
+    expect(JSON.parse((empty as { stdout: string }).stdout)).toMatchObject({ total: 0, symbols: [] });
     await expect(run(['symbols', '--path', 'missing'])).rejects.toMatchObject({ code: 1, stdout: '' });
     await expect(run(['symbols', '--path'])).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining('requires a value') });
     await expect(run(['symbols', '--unknown'])).rejects.toMatchObject({ code: 2 });

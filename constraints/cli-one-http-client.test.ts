@@ -2,7 +2,7 @@
  * Constraint: CliOneHttpClient (invariant, L3) — ADR-0005.
  *
  * Every request a `cockpit <command>` sends to the Cockpit server leaves through
- * bin/cli/client.mjs. Checked by running every registry example with a preload
+ * bin/cli/client.mjs. Checked by running every registry probe with a preload
  * that wraps `fetch` and `http(s).request/get` and records the first stack frame
  * outside the preload: for every request that reached the stub, that frame must
  * be client.mjs.
@@ -19,7 +19,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { CLIENT_PATH, cleanupAll, examplesOf, loadRegistry, runCli, startStub, type Registry } from './cliHarness';
+import { CLIENT_PATH, cleanupAll, probesOf, loadRegistry, runCli, startStub, type Registry } from './cliHarness';
 
 const PRELOAD = `
 import { appendFileSync } from 'node:fs';
@@ -78,7 +78,7 @@ describe('CliOneHttpClient', () => {
   it('every request any registry command sends to the server comes from bin/cli/client.mjs', async () => {
     const strays: string[] = [];
     let total = 0;
-    for (const ex of examplesOf(reg)) {
+    for (const ex of probesOf(reg)) {
       const trace = join(dir, `${ex.domain}-${ex.verb.verb}.jsonl`);
       const r = await runCli(ex.argv, { port, nodeArgs: ['--import', preloadUrl], env: { CLI_TRACE_FILE: trace } });
       if (r.fellThrough) { strays.push(`cockpit ${ex.argv.join(' ')}: not a command (read as a project directory)`); continue; }

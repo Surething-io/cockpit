@@ -18,7 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  PROBE_SESSION_ID, ROOT, cleanupAll, examplesOf, loadRegistry, runCli, startStub,
+  PROBE_SESSION_ID, ROOT, cleanupAll, probesOf, loadRegistry, runCli, startStub,
   type Registry,
 } from './cliHarness';
 
@@ -32,7 +32,7 @@ const CLI_VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
 describe('CliNamesTheVersionSkew', () => {
   it('a command the server has no route for names both versions and exits 2', async () => {
     const problems: string[] = [];
-    for (const ex of examplesOf(reg)) {
+    for (const ex of probesOf(reg)) {
       if (!ex.verb.endpoint) continue;
       const { port } = await startStub((hit) => hit.url.startsWith('/api/version')
         ? { body: { version: SERVER_VERSION } }

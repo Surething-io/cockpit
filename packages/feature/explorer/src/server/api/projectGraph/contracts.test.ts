@@ -16,8 +16,10 @@
  * T0 keeps the table complete: every endpoint directory must be listed, with
  * its contracts or the recorded reason it is exempt.
  * T1 keeps what users read in step with it: every agent-facing endpoint is a
- * row of the /cg skill's question table and either a `cockpit codegraph`
- * verb in the CLI registry (bin/cli/registry.mjs) — so neither can silently drift.
+ * row of the /cg skill's question table (its last cell names the codegraph
+ * verb) and a `cockpit codegraph` verb in the CLI registry
+ * (bin/cli/registry.mjs) — so neither can silently drift; and the CLI help
+ * names every test-file convention the index applies (TEST_FILE_CONVENTIONS).
  */
 import { execFileSync } from 'node:child_process';
 import { promises as fs, readdirSync } from 'node:fs';
@@ -26,6 +28,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { invalidateIndex } from '../../codeMap/projectGraph/codeIndex';
+import { TEST_FILE_CONVENTIONS } from '../../codeMap/projectGraph/testFiles';
 
 type Handler = (req: Request) => Promise<Response>;
 type Module = { GET?: Handler; POST?: Handler };
@@ -118,7 +121,8 @@ describe('T1 what users read lists every agent-facing endpoint', () => {
   const agentFacing = Object.entries(CONTRACTS).filter(([, c]) => !c.uiOnly).map(([name]) => name);
   it('the /cg skill has a question-table row for each', async () => {
     const skill = await fs.readFile(path.resolve('skills/cg/SKILL.md'), 'utf8');
-    const rows = new Set([...skill.matchAll(/^\|[^\n]*\|\s*([a-z-]+)\?[^|\n]*\|\s*$/gm)].map(m => m[1]));
+    // The last cell names the command: `G search X`, `G callers X` … (the verbs carry the endpoint names).
+    const rows = new Set([...skill.matchAll(/^\|[^\n]*\|\s*`G ([a-z-]+)\b[^|\n]*\|\s*$/gm)].map(m => m[1]));
     for (const name of agentFacing) expect(rows.has(name), name).toBe(true);
   });
   it('the CLI has a codegraph verb calling each', async () => {
@@ -127,6 +131,13 @@ describe('T1 what users read lists every agent-facing endpoint', () => {
     };
     const called = new Set(registry.findDomain('codegraph').collection.map(v => v.endpoint?.path));
     for (const name of agentFacing) expect(called.has(`/api/projectGraph/${name}`), name).toBe(true);
+  });
+  it('the CLI help names every test-file convention the index applies', async () => {
+    const help = await import(pathToFileURL(path.resolve('bin/cli/help/codegraph.mjs')).href) as {
+      verbs: Record<string, { flags?: [string, string][] }>;
+    };
+    const text = (help.verbs.search.flags ?? []).map(([, d]) => d).join(' ');
+    for (const c of TEST_FILE_CONVENTIONS) expect(text, c).toContain(c);
   });
 });
 

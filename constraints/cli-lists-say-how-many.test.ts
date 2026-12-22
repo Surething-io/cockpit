@@ -149,7 +149,7 @@ function listed(): Array<{ name: string; argv: string[]; verb: ListVerb }> {
   const out = [];
   for (const d of reg.DOMAINS) {
     for (const v of [...d.collection, ...d.instance] as ListVerb[]) {
-      if (v.list) out.push({ name: `${d.name} ${v.verb}`, argv: [d.name, ...v.example], verb: v });
+      if (v.list) out.push({ name: `${d.name} ${v.verb}`, argv: [d.name, ...v.probe], verb: v });
     }
   }
   return out;

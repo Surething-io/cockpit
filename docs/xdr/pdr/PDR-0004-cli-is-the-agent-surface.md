@@ -62,12 +62,17 @@ look. This is the CLI's vision only; it does not change how the Cockpit UI is po
   command name the CLI sends; the sidebar's Activity view reads it and opens where a change
   landed.
 - **Help is per verb.** `cockpit <domain> [<id>] <verb> --help` explains that one verb —
-  usage, flags, output, examples, exit codes, at most 30 lines; `cockpit <domain> --help` is an
+  usage, flags, output, examples where one helps, exit codes, at most 30 lines; `cockpit <domain> --help` is an
   index of its verbs (about one line each); `cockpit --help` names the domains and their verbs.
   An agent pays for every line it reads and trusts every flag it is shown, so each documented
   flag is one the code reads, and each flag the code reads is documented. (Before: every
   browser verb printed the same 290-line manual, codegraph's analyses a 75-line overview, and
   bot / skill one line with no output or exit codes.)
+- **Skills say when and why; the CLI says how.** A builtin skill names the verbs it uses and the
+  few flags that carry its own judgement (`session search --long` because the reply needs the
+  link); how a verb behaves — its output, limits, paging, waiting — lives once, in `<verb> --help`.
+  Every copy of that in a skill drifted: `/ss` kept promising a link the default output had
+  stopped printing, and two skills listed eight of the ten engines.
 - **Self-describing.** `cockpit guide` (and `--help --json`) is generated from the command
   registry; `guide --install` adds a `cockpit` skill to each installed outside agent
   (`~/.claude/skills/`, `~/.codex/skills/`) whose body points at `cockpit guide` — a pointer,
@@ -76,7 +81,16 @@ look. This is the CLI's vision only; it does not change how the Cockpit UI is po
   all the agent keeps in context.
 - **Output is a public API.** `--json` output carries a version; exit codes are fixed —
   0 ok · 1 empty result / declined · 2 usage or 4xx · 3 server unreachable. Breaking either is a
-  semver-major change.
+  semver-major change. `--json` changes what is printed, never the exit code: the same answer
+  exits the same way in both formats (until 2026-12 codegraph exited 0 for an empty `--json`
+  answer and 1 for the same answer in plain text). Every link printed, in either format, opens
+  as printed — the server answers root-relative links and the CLI makes them absolute where
+  responses enter it (a receipt and every search hit once printed `/project?cwd=…`). A lookup that cannot name the one object it was asked about — a
+  codegraph symbol the index does not know, or knows in several files — is a usage error (2),
+  never an empty result: until 2026-12 an unknown name exited 1 exactly like "no callers", the
+  absence an agent must never trust. That was exit 1 misapplied, not a new meaning, so it was
+  fixed without a major bump; on an index that misses files the line says the name may still
+  exist.
 - **Lists say how many, and page.** A list prints one item per line on stdout and one `# `
   count line on stderr, printed before the items: pipes never see it, and output cut at its
   tail (`2>&1 | head`, a tool keeping the head of long output) still has it. A list the server
@@ -114,7 +128,20 @@ look. This is the CLI's vision only; it does not change how the Cockpit UI is po
   passes 2 MB.
 
 ## Verified by
-- `constraints/skills-reach-cockpit-through-cli.test.ts`: no shipped skill names a Cockpit API URL.
+- `constraints/skills-reach-cockpit-through-cli.test.ts`: no shipped skill names a Cockpit API URL
+  or curls a URL held in a shell variable.
+- `constraints/skills-call-the-cli-as-it-is.test.ts`: every CLI command a skill writes — directly
+  or through a shell alias it defines — names a real verb and only flags that verb's help
+  documents in its args line or flag rows.
+- `constraints/cli-exit-code-ignores-format.test.ts`: every command exits the same with and
+  without `--json`.
+- `constraints/cli-links-open-as-printed.test.ts`: no command prints a root-relative link.
+- `constraints/cli-help-is-per-verb.test.ts`: per-verb help matches the flags the code reads, and
+  the engine list it states is the server's.
+- `packages/feature/explorer/src/server/api/projectGraph/codegraph-cli.test.ts`: an unknown symbol
+  exits 2 and is never shown as an empty answer; on an incomplete index it is "may still exist".
+- `packages/feature/explorer/src/server/api/projectGraph/contracts.test.ts` (T1): the /cg skill
+  and the CLI help name every agent-facing endpoint and every test-file convention.
 - `constraints/cli-registry-single-source.test.ts`: dispatch, help and guide come from the
   registry; every registry endpoint is a real route.
 - `constraints/cli-one-http-client.test.ts`: every request a command makes leaves through one

@@ -10,6 +10,8 @@
  *   ③ domain help stays an index: about one line per verb;
  *   ④ every flag the help documents is read somewhere in the domain's code;
  *   ⑤ every flag the domain module reads is documented.
+ *   ⑥ a fact help states that the server owns (the delegation engines) is the
+ *     server's list, not a copy.
  *
  * Why: each module hand-wrote its help. `cockpit browser <id> click --help`
  * printed all 290 lines of the browser manual, codegraph's forwarded analyses
@@ -21,13 +23,12 @@ import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ROOT, cleanupAll, examplesOf, loadRegistry, runCli, startStub, type Registry } from './cliHarness';
-
-interface VerbHelp { args?: unknown; output?: unknown; flags?: [string, string][] }
-interface DomainHelp { verbs: Record<string, VerbHelp>; notes?: string[] }
+import {
+  ROOT, cleanupAll, probesOf, globalFlags, loadHelp, loadRegistry, runCli, startStub, verbFlags,
+  type DomainHelp, type Registry,
+} from './cliHarness';
 
 const MAX_VERB_LINES = 30;
-const GLOBAL_FLAGS = new Set(['json', 'help', 'h', 'as', 'port', 'token']);
 
 /**
  * Flags a module reads on purpose without documenting them, each with why.
@@ -39,21 +40,18 @@ const UNDOCUMENTED: Record<string, Record<string, string>> = {
 };
 
 let reg: Registry;
-const help: Record<string, DomainHelp> = {};
+let help: Record<string, DomainHelp> = {};
+let GLOBAL_FLAGS: Set<string>;
 beforeAll(async () => {
   reg = await loadRegistry();
-  for (const d of reg.DOMAINS) {
-    try {
-      help[d.name] = (await import(pathToFileURL(join(ROOT, 'bin/cli/help', `${d.name}.mjs`)).href)) as DomainHelp;
-    } catch { /* reported by ① */ }
-  }
+  help = await loadHelp(reg); // a domain left out is reported by ①
+  GLOBAL_FLAGS = globalFlags(reg);
 });
 afterAll(cleanupAll);
 
 const verbsOf = (d: Registry['DOMAINS'][number]) => [...d.collection, ...d.instance].map((v) => v.verb);
 const kebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 const camel = (s: string) => s.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
-const flagsIn = (text: string) => [...text.matchAll(/(?:^|[\s[(|])--([a-z][a-z0-9-]*)/g)].map((m) => m[1]);
 
 function read(path: string): string {
   try { return readFileSync(join(ROOT, path), 'utf8'); } catch { return ''; }
@@ -77,10 +75,7 @@ function sourcesOf(domain: string, handler: string): string {
 
 function documentedFlags(h: DomainHelp): Set<string> {
   const out = new Set<string>();
-  for (const v of Object.values(h.verbs ?? {})) {
-    for (const f of flagsIn(String(v.args ?? ''))) out.add(f);
-    for (const [flag, desc] of v.flags ?? []) for (const f of flagsIn(`${flag} ${desc}`)) out.add(f);
-  }
+  for (const v of Object.values(h.verbs ?? {})) for (const f of verbFlags(v)) out.add(f);
   return out;
 }
 
@@ -106,7 +101,7 @@ describe('CliHelpIsPerVerb', () => {
     const domainHelp: Record<string, string> = {};
     for (const d of reg.DOMAINS) domainHelp[d.name] = (await runCli([d.name, '--help'], { port, env: {} })).stdout;
     const problems: string[] = [];
-    for (const ex of examplesOf(reg)) {
+    for (const ex of probesOf(reg)) {
       const argv = [...ex.argv, '--help'];
       const r = await runCli(argv, { port, env: {} });
       const where = `cockpit ${argv.join(' ')}`;
@@ -177,5 +172,11 @@ describe('CliHelpIsPerVerb', () => {
       }
     }
     expect(problems).toEqual([]);
+  });
+
+  it('⑥ the engines session help names are the ones delegate accepts', async () => {
+    const { DELEGATION_ENGINES } = await import('../packages/feature/agent/src/effect/delegationLive');
+    const { ENGINES } = (await import(pathToFileURL(join(ROOT, 'bin/cli/help/session.mjs')).href)) as { ENGINES: string[] };
+    expect([...ENGINES].sort()).toEqual([...DELEGATION_ENGINES].sort());
   });
 });

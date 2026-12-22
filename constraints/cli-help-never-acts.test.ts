@@ -2,7 +2,7 @@
  * Constraint: CliHelpNeverActs (invariant, L3) — PDR-0004.
  *
  * `--help` (or `-h`) anywhere in a command line asks how the command works; it
- * never runs it. For every registry command, its example with `--help`
+ * never runs it. For every registry command, its probe with `--help`
  * appended exits 0, prints usage, and sends no request that does the work —
  * the only request allowed is a read the help itself shows (a bubble's status
  * next to its actions), and never one to the verb's own endpoint.
@@ -13,7 +13,7 @@
  * `rm` that is the worst moment to act.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { cleanupAll, examplesOf, loadRegistry, runCli, startStub, type Registry } from './cliHarness';
+import { cleanupAll, probesOf, loadRegistry, runCli, startStub, type Registry } from './cliHarness';
 
 let reg: Registry;
 beforeAll(async () => { reg = await loadRegistry(); });
@@ -23,7 +23,7 @@ describe('CliHelpNeverActs', () => {
   for (const flag of ['--help', '-h']) {
     it(`every command with ${flag} prints usage and does nothing`, async () => {
       const problems: string[] = [];
-      for (const ex of examplesOf(reg)) {
+      for (const ex of probesOf(reg)) {
         const argv = [...ex.argv, flag];
         const { port, hits } = await startStub();
         const r = await runCli(argv, { port, env: {} });

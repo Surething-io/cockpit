@@ -57,29 +57,17 @@ EOF_MSG
 {{COCKPIT_CLI}} session <sessionId> wait --input <input id> --budget 540
 ```
 
-The target may take longer than one Bash call, so size the wait to your tool:
-
-- **If your Bash tool can run in the background** (`run_in_background`, a job that notifies you on
-  exit), run it there once with `--budget 3600`.
-- **Otherwise** run it in the foreground with `--budget` about 10% under your Bash timeout (540 for
-  a 600 s timeout; 100 if you cannot tell). When it ends with status `running` and "still running —
-  run the same wait again", run the same command again. That is the normal path, not a failure.
+How to size `--budget` and what each ending means: `{{COCKPIT_CLI}} session wait --help`. Read it before the first wait.
 
 Several lines: send them all first (§2), then wait on each in turn — one that has already finished
 returns at once.
 
-It ends on the first status that is not `running` and prints that report. With `--input`, the last
-reply is the answer to YOUR message, and `incomplete` with "not delivered" means the session
-stopped before taking it in — say so; do not present an older answer. The reply is cut to 4000
-characters; add `--full` when you need all of it. `retrying` lines on stderr mean the status call
-itself failed; they are never an outcome. Exit 2 means the id is wrong — fix it, do not loop.
+With `--input`, the reply is the answer to YOUR message, and `incomplete` with "not delivered"
+means the session stopped before taking it in — say so; do not present an older answer.
 
 **There is no fixed cap.** Once it has run past roughly half an hour, stop waiting silently — say
 it is still going, hand over the link, and let the user decide. **Never state an outcome you have
 not seen a non-`running` status for.**
-
-`done` = the turn finished normally; `failed` = the engine recorded an error; `incomplete` =
-stopped or interrupted, and the user can open it and carry on.
 
 ## 4. Reply — always restate the receipt
 

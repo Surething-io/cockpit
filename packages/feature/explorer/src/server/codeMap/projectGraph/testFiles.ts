@@ -22,6 +22,16 @@ function testDirectory(filePath: string): string | null {
   return m ? `directory ${m[2]}/` : null;
 }
 
+/**
+ * Every convention, as users read it (`cockpit codegraph search --help`, the
+ * /cg skill). contracts.test.ts T1 holds the CLI help to this list, so a rule
+ * added above shows up there or fails the test.
+ */
+export const TEST_FILE_CONVENTIONS: readonly string[] = [
+  'test/', 'tests/', '__tests__/',
+  ...NAME_RULES.map(([, label]) => label.replace(/^name /, '')),
+];
+
 /** The naming convention that makes `filePath` a test, or null. Shown to callers
  *  by `explainTests` so they can tell a misclassification from a real test. */
 export function testFileRule(filePath: string): string | null {

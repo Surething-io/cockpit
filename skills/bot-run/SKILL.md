@@ -89,8 +89,7 @@ EOF_BRIEF
   root instead.
 - **Leave `--engine` out unless the user named one.** Left out, the child inherits the engine this
   session is running on. Set it only when the `@name` line says which engine to use ("用 codex 跑一下",
-  "run this one on glm"); one of `claude`, `codex`, `deepseek`, `kimi`, `glm`, `ark`, `bailian`,
-  `ollama`. Never open `BOT.md` to invent a preference — a Bot manifest has only `name` and
+  "run this one on glm"); `{{COCKPIT_CLI}} session --help` lists the engine names. Never open `BOT.md` to invent a preference — a Bot manifest has only `name` and
   `description`, and it is not where this decision lives.
 - Leave `--model` out. It is not inherited: the engine picks its own default, and a model chosen
   for this conversation would otherwise be multiplied across every child you start.
@@ -109,22 +108,11 @@ EOF_BRIEF
 {{COCKPIT_CLI}} session <id> wait --budget 540
 ```
 
-A Bot turn routinely outlasts a single Bash call — a working-tree code review measured 11 minutes
-against a 10-minute ceiling — so size the wait to your tool:
-
-- **If your Bash tool can run in the background** (`run_in_background`, a job that notifies you on
-  exit), run the waits there with `--budget 3600` — one command per id, chained with `;` — and you
-  are free in the meantime. Reach for this first.
-- **Otherwise** run them in the foreground with `--budget` about 10% under your Bash timeout (540
-  for a 600 s timeout; 100 if you cannot tell). A wait that ends with status `running` and "still
-  running — run the same wait again" ran out of budget: run it again. That is the normal path, not
-  a failure.
+A Bot turn routinely outlasts a single Bash call (a working-tree code review measured 11 minutes).
+How to size `--budget` and what each ending means: `{{COCKPIT_CLI}} session wait --help`. Read it before the first wait.
+With several ids in the background, chain one wait per id with `;`.
 
 Several Bots: wait on each id in turn — one that has already finished returns at once.
-
-Each wait ends on the first status that is not `running` and prints that report: status, project,
-link and the last reply. `retrying` lines on stderr mean the status call itself failed; they are
-never an outcome. Exit 2 means the id is wrong — fix it, do not loop.
 
 **There is no fixed cap.** Keep waiting while the user is waiting on the answer — a Bot review sweep
 reads a whole directory and takes longer than a code review. Once it has run past roughly half an
@@ -133,16 +121,12 @@ hour, stop waiting silently — say it is still going, hand over the links, and 
 **Never state an outcome you have not seen a non-`running` status for.** A confident summary of a
 run that never finished reads exactly like a real one.
 
-`done` = the last turn finished normally; `failed` = the engine recorded an error;
-`incomplete` = stopped or interrupted, and the user can open it and carry on.
-
 ## 3. Report
 
 One short section per Bot: its conclusion in a few lines, then `[open session](<link>)`. The full
 answer lives in that session — do not paste it wholesale, and do not restate it as your own.
-The last reply is cut at 4000 characters; when you need the rest, run
-`{{COCKPIT_CLI}} session <id> status --full`. Use the receipt's `link` exactly as printed — it is the
-only record of the delegation, and tool output is not searchable later.
+Use the receipt's `link` exactly as printed — it is the only record of the delegation, and tool
+output is not searchable later.
 
 **A `[main·@name]` line has no link**, because it happened here. Give it its own section
 alongside the delegated ones and close it the way `bot-turn` §2 requires — the answer, then the

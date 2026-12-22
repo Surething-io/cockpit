@@ -150,6 +150,12 @@ if (process.argv[2] === 'app') {
   await flushAndExit(code);
 }
 
+if (process.argv[2] === 'doctor') {
+  // Local checks, no server needed — see cock-doctor.mjs.
+  const { runDoctor } = await import('./cock-doctor.mjs');
+  await flushAndExit(await runDoctor(process.argv.slice(3)));
+}
+
 if (process.argv[2] === 'update') {
   // Two mechanisms, picked by whether a server is live — see cock-service.mjs.
   const svc = await import('./cock-service.mjs');

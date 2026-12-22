@@ -373,6 +373,7 @@ export const LOCAL_COMMANDS = [
   { name: 'stop', summary: 'Stop the background server' },
   { name: 'restart', summary: 'Restart it (--force to drop a token gate)' },
   { name: 'status', summary: 'Whether the server is running, and where' },
+  { name: 'doctor', summary: 'What is missing for Cockpit to work here, and how to fix it (--json for agents)' },
   { name: 'update', summary: 'Update to the latest version' },
   { name: 'app', summary: 'Manage the desktop app: install | update | uninstall' },
   { name: 'guide', summary: 'How an agent uses this CLI (--install [--for claude|codex] adds it as a skill of an outside agent; --uninstall)' },

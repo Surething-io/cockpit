@@ -69,7 +69,7 @@ async function probe(port, timeoutMs = 1000, expectedHome = COCKPIT_HOME_DIR) {
 }
 
 /** The live instance for this data dir, or null. */
-async function findRunning() {
+export async function findRunning() {
   const rec = readRecord();
   const port = rec?.port || defaultPort();
   const health = await probe(port);

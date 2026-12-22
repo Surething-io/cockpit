@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { GlobalSession } from '@cockpit/feature-agent';
-import { handleProjectSidebarMessage } from './projectSidebarMessages';
+import { handleProjectSidebarMessage, isTaskListMessage } from './projectSidebarMessages';
 
 const sessions: GlobalSession[] = [
   { cwd: '/project-a', sessionId: 'a', status: 'loading', lastActive: 1 },
@@ -28,12 +30,20 @@ describe('project sidebar global-state messages', () => {
     expect(update).toHaveBeenCalledExactlyOnceWith([]);
   });
 
-  it('reloads scheduled tasks without replacing the session snapshot', () => {
+  it.each(['task-fired', 'tasks-changed'])('reloads scheduled tasks on %s without replacing the session snapshot', (type) => {
     const update = vi.fn();
     const reload = vi.fn();
-    handleProjectSidebarMessage({ type: 'task-fired', data: { sessions: [] } }, update, reload);
+    handleProjectSidebarMessage({ type, data: { sessions: [] } }, update, reload);
     expect(reload).toHaveBeenCalledTimes(1);
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it('knows every task push server.mjs sends (a push nobody handles leaves the board stale)', () => {
+    const server = readFileSync(join(__dirname, '../../../../../server.mjs'), 'utf8');
+    const sent = [...server.matchAll(/broadcastToGlobalState\(\{ type: '([^']+)'/g)].map((m) => m[1]);
+    const taskPushes = sent.filter((type) => type.includes('task'));
+    expect(taskPushes.sort()).toEqual(['task-fired', 'tasks-changed']);
+    for (const type of taskPushes) expect(isTaskListMessage({ type }), type).toBe(true);
   });
 
   it.each([

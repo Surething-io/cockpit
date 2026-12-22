@@ -19,12 +19,13 @@ import {
 } from '@cockpit/feature-agent';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
+import { isTaskListMessage } from './projectSidebarMessages';
 
 const projectName = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).pop() || cwd;
 
 /**
  * Scheduled tasks for the column's task scope, fetched in this iframe (the list
- * is small). Kept fresh the way the sidebar panel is: a `task-fired` push on
+ * is small). Kept fresh the way the sidebar panel is: a task push on
  * the global-state socket this page already holds (same URL, so no extra
  * socket), plus SCHEDULED_TASKS_CHANGED — which useScheduledTasks listens for
  * and the workspace relays from the other project iframes.
@@ -32,7 +33,7 @@ const projectName = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).pop() ||
 export function useColumnScheduledTasks(): ScheduledTask[] {
   const { tasks, reload } = useScheduledTasks();
   const onMessage = useCallback((msg: unknown) => {
-    if ((msg as { type?: string } | null)?.type === 'task-fired') reload();
+    if (isTaskListMessage(msg)) reload();
   }, [reload]);
   useWebSocket({ url: GLOBAL_STATE_FEED_URL, onMessage });
   return tasks;

@@ -17,16 +17,16 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ENTRY, callerEnv, cleanupAll, homeFor, loadRegistry, startStub } from './cliHarness';
-import { spawnSync } from 'child_process';
+import { cleanupAll, loadRegistry, runCli, startStub } from './cliHarness';
 
 let names: Set<string>;
 let port: number;
-let hits: { url: string }[];
+/** Every request the stub got, the "is a server running" probe included (harness `hits` leaves it out). */
+const requests: string[] = [];
 beforeAll(async () => {
   const reg = await loadRegistry() as unknown as { commandNames: () => Set<string> };
   names = reg.commandNames();
-  ({ port, hits } = await startStub());
+  ({ port } = await startStub((hit) => { requests.push(hit.url); return undefined; }));
 });
 afterAll(cleanupAll);
 
@@ -44,17 +44,16 @@ function words(count: number, seed = 20261221): string[] {
   return out;
 }
 
-function run(argv: string[], cwd: string) {
-  return spawnSync(process.execPath, [ENTRY, ...argv], {
-    cwd,
-    env: callerEnv({ COCKPIT_HOME: homeFor(port), PORT: String(port), COCKPIT_NO_OPEN: '1' }),
-    encoding: 'utf8',
-    timeout: 10_000,
-  });
-}
+/**
+ * Never spawnSync here: the stub answers from this process, so a blocked event
+ * loop leaves the CLI's probe unanswered. It then concludes no server is running
+ * and starts one — which fails without a production build (CI) — and a request
+ * an unknown word did make would not be seen either.
+ */
+const run = (argv: string[], cwd: string) => runCli(argv, { port, cwd });
 
 describe('CliUnknownWordIsAnError', () => {
-  it('an unknown word exits 2 and touches nothing', () => {
+  it('an unknown word exits 2 and touches nothing', async () => {
     const candidates = [
       // typos of real commands, and domains an older CLI would not know
       'sesion', 'brwser', 'codgraph', 'snapshot', 'task', 'skill', 'bot',
@@ -64,12 +63,12 @@ describe('CliUnknownWordIsAnError', () => {
     for (const w of candidates) {
       const cwd = mkdtempSync(join(tmpdir(), 'cockpit-unknown-'));
       try {
-        const before = hits.length;
-        const r = run([w, 'wait'], cwd);
-        if (r.status !== 2) problems.push(`${w}: exit ${r.status} (${(r.stdout + r.stderr).trim().slice(0, 100)})`);
+        const before = requests.length;
+        const r = await run([w, 'wait'], cwd);
+        if (r.code !== 2) problems.push(`${w}: exit ${r.code} (${(r.stdout + r.stderr).trim().slice(0, 100)})`);
         else if (!/unknown command/i.test(r.stderr)) problems.push(`${w}: stderr does not say "unknown command"`);
         if (readdirSync(cwd).length > 0) problems.push(`${w}: created ${readdirSync(cwd).join(', ')}`);
-        if (hits.length !== before) problems.push(`${w}: contacted the server`);
+        if (requests.length !== before) problems.push(`${w}: contacted the server`);
       } finally {
         rmSync(cwd, { recursive: true, force: true });
       }
@@ -77,25 +76,28 @@ describe('CliUnknownWordIsAnError', () => {
     expect(problems).toEqual([]);
   }, 120_000);
 
-  it('the error suggests the path spelling for opening a new directory', () => {
+  it('the error suggests the path spelling for opening a new directory', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'cockpit-unknown-'));
     try {
-      const r = run(['myproj'], cwd);
+      const r = await run(['myproj'], cwd);
       expect(r.stderr).toContain('./myproj');
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
   });
 
-  it('something that reads as a path still opens (and creates) a project', () => {
+  it('something that reads as a path still opens (and creates) a project', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'cockpit-path-'));
     try {
-      const r = run(['./newproj'], cwd);
-      expect(r.status, r.stderr).toBe(0);
+      const r = await run(['./newproj'], cwd);
+      expect(r.code, r.stderr).toBe(0);
+      // Handed to the running server, not started as a second one.
+      expect(r.stdout).toContain('already running');
       expect(existsSync(join(cwd, 'newproj'))).toBe(true);
       // An existing directory named like a word is a path too.
-      const r2 = run(['newproj'], cwd);
-      expect(r2.status, r2.stderr).toBe(0);
+      const r2 = await run(['newproj'], cwd);
+      expect(r2.code, r2.stderr).toBe(0);
+      expect(r2.stdout).toContain('already running');
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

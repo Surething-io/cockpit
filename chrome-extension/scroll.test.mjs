@@ -49,7 +49,11 @@ describe.skipIf(!CHROME)('page-core scroll moves what the wheel would', () => {
   beforeAll(async () => {
     profile = mkdtempSync(join(tmpdir(), 'cockpit-scroll-'));
     chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0',
-      `--user-data-dir=${profile}`, '--window-size=800,600', 'about:blank'], { stdio: 'ignore' });
+      `--user-data-dir=${profile}`, '--window-size=800,600', 'about:blank'], {
+      stdio: 'ignore',
+      // Own process group (POSIX), so teardown can stop Chrome's helpers too.
+      detached: process.platform !== 'win32',
+    });
     let port;
     for (let i = 0; i < 100 && !port; i++) {
       await sleep(100);
@@ -64,10 +68,23 @@ describe.skipIf(!CHROME)('page-core scroll moves what the wheel would', () => {
       if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
     };
   }, 30_000);
-  afterAll(() => {
+  afterAll(async () => {
     try { ws?.close(); } catch { /* gone */ }
-    try { chrome?.kill('SIGKILL'); } catch { /* gone */ }
-    if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+    // Chrome and its helpers write the profile until they exit, and a file created
+    // while it is being removed fails the removal (ENOTEMPTY): stop the whole group
+    // and wait for it first, as evaluate.test.mjs does.
+    if (chrome && chrome.exitCode === null) {
+      const exited = new Promise((r) => chrome.once('exit', r));
+      try {
+        if (process.platform === 'win32') chrome.kill();
+        else process.kill(-chrome.pid, 'SIGTERM');
+      } catch { /* already gone */ }
+      await Promise.race([exited, sleep(5000)]);
+    }
+    if (chrome && process.platform !== 'win32') {
+      try { process.kill(-chrome.pid, 'SIGKILL'); } catch { /* group already gone */ }
+    }
+    if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
 
   it('an app shell: the inner container under the centre moves, not the locked page', async () => {

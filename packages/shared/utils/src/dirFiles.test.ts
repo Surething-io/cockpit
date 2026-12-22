@@ -56,7 +56,8 @@ describe('missing versus unreadable', () => {
     expect(await listDirFiles(join(root, 'gone'))).toEqual({ files: [], truncated: false })
   })
 
-  it('throws when a path exists but cannot be read, instead of calling it missing', async () => {
+  // Windows has no read bit for chmod to clear, so nothing there becomes unreadable this way.
+  it.skipIf(process.platform === 'win32')('throws when a path exists but cannot be read, instead of calling it missing', async () => {
     const locked = join(root, 'locked')
     mkdirSync(locked)
     writeFileSync(join(locked, 'a.md'), 'a')

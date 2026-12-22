@@ -59,7 +59,7 @@ describe('cockpit doctor', () => {
     const key = 'sk-doctor-must-not-print-0123456789';
     const checks = await collectChecks({
       ...healthy,
-      readFile: (p) => (p.includes('/kimi/') ? JSON.stringify({ apiKey: key }) : JSON.stringify({ apiKey: '  ' })),
+      readFile: (p) => (p === join(healthy.home, 'kimi', 'credentials.json') ? JSON.stringify({ apiKey: key }) : JSON.stringify({ apiKey: '  ' })),
     });
     expect(byId(checks, 'api-keys')?.summary).toBe('API key saved for Kimi');
     expect(byId(checks, 'api-keys-missing')?.summary).toContain('DeepSeek');

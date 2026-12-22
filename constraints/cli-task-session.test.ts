@@ -3,6 +3,7 @@
  * schedule, the prompt, engine and model, and the session's "No history
  * context" toggle — and `show` reads one task back in full.
  */
+import { resolve } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { cleanupAll, runCli, startStub } from './cliHarness';
 
@@ -40,7 +41,7 @@ it('moves a task onto another session; the server looks the session up', async (
   expect((await edit('--session', 'chat-2')).code).toBe(0);
   expect(JSON.parse(hits[0].body)).toEqual({ id, action: 'update', fields: { sessionId: 'chat-2' } });
   expect((await edit('--session', 'chat-2', '--cwd', '/tmp/p')).code).toBe(0);
-  expect(JSON.parse(hits[1].body).fields).toEqual({ sessionId: 'chat-2', cwd: '/tmp/p' });
+  expect(JSON.parse(hits[1].body).fields).toEqual({ sessionId: 'chat-2', cwd: resolve('/tmp/p') }); // drive-qualified on Windows
 });
 
 it('shows one task with its prompt in full, and exits 1 for an id it does not see', async () => {

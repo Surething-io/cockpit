@@ -4,8 +4,9 @@ import { openSessionLink, type OpenSessionLinkDeps } from './openSessionLink';
 const target = { cwd: '/Users/me/proj', sessionId: 's-1' };
 const href = '/project?cwd=%2FUsers%2Fka%2Fproj&sessionId=s-1&view=agent';
 
-const deps = (framed: boolean) => ({
+const deps = (framed: boolean, mobile = false) => ({
   isFramed: () => framed,
+  isMobile: () => mobile,
   publishOpenProject: vi.fn(),
   navigate: vi.fn(),
 }) satisfies OpenSessionLinkDeps;
@@ -23,5 +24,11 @@ describe('openSessionLink', () => {
     openSessionLink(target, href, d);
     expect(d.navigate).toHaveBeenCalledWith(href);
     expect(d.publishOpenProject).not.toHaveBeenCalled();
+  });
+
+  it('stays inside /m by navigating to its own session deep link', () => {
+    const d = deps(false, true);
+    openSessionLink(target, href, d);
+    expect(d.navigate).toHaveBeenCalledWith('/m?cwd=%2FUsers%2Fme%2Fproj&sessionId=s-1');
   });
 });

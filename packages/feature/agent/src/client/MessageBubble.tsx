@@ -349,7 +349,7 @@ const TextPartRow = memo(function TextPartRow({
   const { t } = useTranslation();
 
   const handleFileLinkClick = useMemo(() => {
-    if (isUser || !onOpenFileLink) return undefined;
+    if (isUser || (!onOpenFileLink && !onPreviewFile)) return undefined;
 
     /**
      * A file outside the tab's project can't go to the Explorer: that tree is
@@ -371,12 +371,27 @@ const TextPartRow = memo(function TextPartRow({
       onPreviewFile(abs);
     };
 
+    /**
+     * A project file goes to the Explorer when the host has one. A host without
+     * it (the /m phone UI) previews it in this message's modal instead — never
+     * returns unconsumed, or the anchor navigates the whole page away.
+     */
+    const openInProject = (target: { rel: string; lineNumber?: number }) => {
+      if (onOpenFileLink) {
+        onOpenFileLink({ path: target.rel, ...(target.lineNumber ? { lineNumber: target.lineNumber } : {}) });
+      } else if (cwd) {
+        openOutsideProject(`${cwd.replace(/[\\/]+$/, '')}/${target.rel}`);
+      } else {
+        toast(t('toast.fileOutsideProject'), 'error');
+      }
+    };
+
     return (href: string) => {
       const target = parseLocalFileLink(href, cwd);
       if (!target) return false;
 
       if (!target.abs) {
-        onOpenFileLink({ path: target.rel, ...(target.lineNumber ? { lineNumber: target.lineNumber } : {}) });
+        openInProject(target);
         return true;
       }
       if (!cwd) {
@@ -392,7 +407,7 @@ const TextPartRow = memo(function TextPartRow({
       BrowserRuntime.runPromise(fetchFileStat(cwd, target.rel))
         .then((res) => {
           if (res.ok && res.data?.exists) {
-            onOpenFileLink({ path: target.rel, ...(target.lineNumber ? { lineNumber: target.lineNumber } : {}) });
+            openInProject(target);
           } else {
             openOutsideProject(target.abs!);
           }
@@ -1161,8 +1176,9 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                     // while the turn runs on, so it gets full markdown, not a raw tail.
                     isStreaming={!!message.isStreaming && !message.pendingTextBreak && i === textParts.length - 1}
                     onOpenFileLink={onOpenFileLink}
-                    // Stable callback, so TextPartRow's memo holds.
-                    onPreviewFile={openLinkedFilePreview}
+                    // Stable callback, so TextPartRow's memo holds. Withheld
+                    // under disableOverlays: the modal would open behind the host.
+                    onPreviewFile={disableOverlays ? undefined : openLinkedFilePreview}
                     cwd={cwd}
                   />
                 ))}
@@ -1577,6 +1593,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
             content={previewContent}
             cwd={cwd || ''}
             onClose={closeFilePreview}
+            onOpenLinkedFile={openLinkedFilePreview}
           />
         ) : (
           <TextPreviewModal

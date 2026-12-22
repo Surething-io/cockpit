@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useCallback } from 'react';
 import { Portal, MenuContainerProvider, useOverlayDismiss } from '@cockpit/shared-ui';
 import { InteractiveMarkdownPreview } from '@cockpit/feature-explorer';
 
@@ -17,6 +17,11 @@ interface MdPreviewModalProps {
    * surface that launched it.
    */
   zClassName?: string;
+  /**
+   * A local link inside the document → this absolute path. Without it such a
+   * link is left to the browser, which navigates the whole page away.
+   */
+  onOpenLinkedFile?: (absPath: string) => void;
 }
 
 /**
@@ -31,7 +36,15 @@ interface MdPreviewModalProps {
  * (the chat stream branches on image/html first, the task board reads one known
  * path), and folding those together would buy nothing.
  */
-export function MdPreviewModal({ filePath, content, cwd, onClose, zClassName = 'z-50' }: MdPreviewModalProps) {
+export function MdPreviewModal({ filePath, content, cwd, onClose, zClassName = 'z-50', onOpenLinkedFile }: MdPreviewModalProps) {
+  // The preview hands back a project-relative path, or an absolute one when the
+  // document itself lives outside cwd; the anchor is dropped (no in-modal jump).
+  const handleLocalFileLink = useCallback((target: string) => {
+    if (!onOpenLinkedFile) return;
+    const isAbs = /^([A-Za-z]:)?[\\/]/.test(target);
+    onOpenLinkedFile(isAbs || !cwd ? target : `${cwd.replace(/[\\/]+$/, '')}/${target}`);
+  }, [cwd, onOpenLinkedFile]);
+
   // Phone: swipe right from the left edge / system Back = the ✕.
   const overlayRef = useRef<HTMLDivElement>(null);
   useOverlayDismiss(overlayRef, onClose);
@@ -55,6 +68,7 @@ export function MdPreviewModal({ filePath, content, cwd, onClose, zClassName = '
               filePath={filePath}
               cwd={cwd}
               onClose={onClose}
+              onLocalFileLink={onOpenLinkedFile ? handleLocalFileLink : undefined}
             />
           </MenuContainerProvider>
         </div>

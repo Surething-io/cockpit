@@ -30,8 +30,10 @@ const EDGE_SLACK = 40;
 interface SessionTranscriptPreviewProps {
   cwd: string;
   sessionId: string;
-  /** Second header line under the project name (task message, session title). */
-  subtitle: string;
+  /** Second header line under the project name (task message, session title).
+   *  Omit it when the host already has a detail header naming the session —
+   *  the pane then drops its own header rather than repeat that one. */
+  subtitle?: string;
   /** Shown once loaded when the session has no messages (or cannot be read). */
   emptyText: string;
   onOpenSession: () => void;
@@ -114,21 +116,26 @@ export function SessionTranscriptPreview({ cwd, sessionId, subtitle, emptyText, 
   }, [syncScrollEdge, messages]);
 
   return (
-    // flex-1 (not just h-full): the parent is a flex ROW, so without it the pane
+    // flex-1 (not just h-full): in a flex ROW parent, without it the pane
     // shrinks to its content width and the transcript wraps into a sliver.
-    <div className="flex-1 flex flex-col h-full min-w-0">
+    // min-h-0: in a flex COLUMN parent (a detail header above it — Tasks, session
+    // Bots) the default min-height is the whole transcript, so the pane grows
+    // past the board and its bottom is clipped instead of scrolling.
+    <div className="flex-1 flex flex-col h-full min-w-0 min-h-0">
       {/* Header — identity only. Navigating to the session sits at the end of the
           transcript instead, where the user has just finished reading. */}
-      <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border flex-shrink-0">
-        <div className="min-w-0 flex-1">
-          <div className="text-xs font-medium text-foreground truncate" data-tooltip={cwd}>
-            {projectNameOf(cwd)}
-          </div>
-          <div className="text-[11px] text-muted-foreground truncate" data-tooltip={subtitle}>
-            {subtitle}
+      {subtitle !== undefined && (
+        <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border flex-shrink-0">
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-medium text-foreground truncate" data-tooltip={cwd}>
+              {projectNameOf(cwd)}
+            </div>
+            <div className="text-[11px] text-muted-foreground truncate" data-tooltip={subtitle}>
+              {subtitle}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Transcript — keep the scroll surface full-width, but use the same
           gutter and centred conversation column as MessageList. User/assistant

@@ -34,7 +34,7 @@ const CLAUDE_EFFORTS: ReadonlyArray<{ id: ClaudeEffort; label: string }> = [
   { id: 'ultrathink', label: 'Ultrathink' },
 ];
 
-const CLAUDE_MODELS: ReadonlyArray<{
+export const CLAUDE_MODELS: ReadonlyArray<{
   id: ClaudeModelId;
   label: string;
   effort?: ReadonlyArray<ClaudeEffort>;
@@ -96,7 +96,7 @@ const CODEX_REASONING: ReadonlyArray<{ id: CodexReasoningEffort; label: string; 
   { id: 'ultra', label: 'Ultra', description: 'Max reasoning with parallel agents' },
 ];
 
-const CODEX_MODELS: ReadonlyArray<{
+export const CODEX_MODELS: ReadonlyArray<{
   id: CodexModelId;
   label: string;
   reasoning: ReadonlyArray<CodexReasoningEffort>;

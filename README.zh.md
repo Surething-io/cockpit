@@ -72,7 +72,8 @@ Claude Code 和 Codex 都已经有了自己的桌面 App，多会话、终端、
 - **自定义 Skill** —— 任意 `SKILL.md`，在 Skills 侧栏添加后出现在 `/` 菜单里。
 - **Bots** —— 常驻、以文件为本的子 agent：用 `/bot` 创建，`@名字` 召唤；每一轮都在独立、可查看的会话里跑。已有的会话也能这样 `@`。→ [Bots](https://opencockpit.dev/zh/docs/agent/bots/)
 - **委派与查找** —— `/dl` 把子任务交给任意项目、任意引擎上的新会话；`/ss` 用一句话找回过去的会话。
-- **串联与定时** —— 一条消息里写多行 `/` 或 `@`，按[工作流](https://opencockpit.dev/zh/docs/agent/workflows/)依次执行；一次性、按间隔或 cron 的[定时任务](https://opencockpit.dev/zh/docs/agent/scheduled-tasks/)。
+- **工作流** —— 一条消息里写多行 `/` 或 `@`，按[工作流](https://opencockpit.dev/zh/docs/agent/workflows/)依次执行。
+- **定时任务** —— 一次性、按间隔或 cron（可设时区）的[定时任务](https://opencockpit.dev/zh/docs/agent/scheduled-tasks/)：接着当前会话发，或在自己的会话里跑；打开「不带历史上下文」后每次运行互不影响。`/task` 能把当前对话做过的事整理成可复用的 `TASK.md` 任务目录。
 
 ### 4. 随处可用
 

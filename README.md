@@ -70,7 +70,8 @@ Open two chats side by side and send a message to the other pane to compare answ
 - **Custom Skills** — any `SKILL.md`, added from the Skills sidebar, shows up in the `/` menu.
 - **Bots** — persistent, file-native subagents: create one with `/bot`, tag it with `@name`; each turn runs in its own inspectable session. Any existing session can be tagged the same way. → [Bots](https://opencockpit.dev/en/docs/agent/bots/)
 - **Delegate and find** — `/dl` hands a sub-task to a new session in any project on any engine; `/ss` finds a past session from one sentence.
-- **Chain and schedule** — several `/` or `@` lines in one message run as a [workflow](https://opencockpit.dev/en/docs/agent/workflows/); one-time, interval or cron [scheduled tasks](https://opencockpit.dev/en/docs/agent/scheduled-tasks/).
+- **Workflows** — Run several `/` or `@` lines in one message as a [workflow](https://opencockpit.dev/en/docs/agent/workflows/).
+- **Scheduled tasks** — One-time, interval or cron (with a time zone) [scheduled tasks](https://opencockpit.dev/en/docs/agent/scheduled-tasks/) that continue the current chat or run in a session of their own; with No history context on, each run starts clean. `/task` turns what the chat just did into a reusable `TASK.md` folder.
 
 ### 4. Anywhere
 

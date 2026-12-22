@@ -34,6 +34,8 @@ const MODEL_MAP_KEY: Record<string, string> = {
   ...Object.fromEntries(API_KEY_ENGINES.map((engine) => [engine, engineModelMapKey(engine)])),
   claude: 'claudeModels',
   codex: 'codexModels',
+  grok: 'grokModels',
+  agy: 'agyModels',
 };
 
 /** Only the slice this module owns; every other key is carried through untouched. */

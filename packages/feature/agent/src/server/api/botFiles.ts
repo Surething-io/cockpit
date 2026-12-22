@@ -9,7 +9,7 @@
  * as /api/skills/files, so the board renders both with one component.
  */
 import { Effect } from "effect"
-import { NotFoundError, ValidationError } from "@cockpit/effect-core"
+import { FSError, NotFoundError, ValidationError } from "@cockpit/effect-core"
 import { BotRegistryService } from "@cockpit/effect-services"
 import { handler, ok } from "@cockpit/effect-runtime/server"
 import { listDirFiles, readFileWithin } from "@cockpit/shared-utils/dirFiles"
@@ -29,15 +29,17 @@ export const GET = handler((req) =>
 
     const rel = params.get("path")
     if (rel === null) {
-      const listing = yield* Effect.tryPromise(() => listDirFiles(dir)).pipe(
-        Effect.orElseSucceed(() => ({ files: [], truncated: false })),
-      )
+      const listing = yield* Effect.tryPromise({
+        try: () => listDirFiles(dir),
+        catch: (cause) => new FSError({ path: dir, op: "read", cause }),
+      })
       return ok({ dir, ...listing })
     }
 
-    const read = yield* Effect.tryPromise(() => readFileWithin(dir, rel)).pipe(
-      Effect.orElseSucceed(() => ({ kind: "missing" as const })),
-    )
+    const read = yield* Effect.tryPromise({
+      try: () => readFileWithin(dir, rel),
+      catch: (cause) => new FSError({ path: dir, op: "read", cause }),
+    })
     if (read.kind === "outside") return yield* Effect.fail(new ValidationError({ field: "path", reason: "outside bot directory" }))
     if (read.kind === "missing") return yield* Effect.fail(new NotFoundError({ resource: "file", id: rel }))
     return ok({ path: rel, ...read })

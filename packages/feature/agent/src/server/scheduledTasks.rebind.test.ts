@@ -99,6 +99,18 @@ describe('scheduled task session rebind', () => {
     expect(t.sessionId).toBe(FRESH_SESSION); // ...but the next round resumes, not restarts
   });
 
+  it('carries the No history context toggle to the session it rebinds to', async () => {
+    const { setSessionNoHistory } = await import('./sessionNoHistory');
+    const { readJsonFile, getSessionFilePath } = await import('@cockpit/shared-utils');
+    const t = task('task-standalone-toggle');
+    await setSessionNoHistory(t.cwd, DEAD_SESSION, true);
+    expect(await Effect.runPromise(mod.sendChatMessageEff(t))).toBe(true);
+    const state = await readJsonFile<{ noHistories?: Record<string, boolean> }>(getSessionFilePath(t.cwd), {});
+    expect(state.noHistories?.[FRESH_SESSION]).toBe(true);
+    await setSessionNoHistory(t.cwd, DEAD_SESSION, false);
+    await setSessionNoHistory(t.cwd, FRESH_SESSION, false);
+  });
+
   it('rebinds the fresh session id when the run succeeds', async () => {
     const t = task('task-standalone-ok');
     const ok = await Effect.runPromise(mod.sendChatMessageEff(t));

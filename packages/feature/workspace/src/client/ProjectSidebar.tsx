@@ -314,7 +314,7 @@ export function ProjectSidebar({
     beginUpdate();
   }, [beginUpdate]);
   const { pinnedSessions, unpinSession, reorder } = usePinnedSessions();
-  const { tasks: scheduledTasks, unreadCount: scheduledUnread, reload: reloadScheduled, pauseTask, resumeTask, triggerTask, deleteTask: deleteScheduledTask, updateTask: updateScheduledTask } = useScheduledTasks();
+  const { tasks: scheduledTasks, unreadCount: scheduledUnread, reload: reloadScheduled, pauseTask, resumeTask, triggerTask, deleteTask: deleteScheduledTask, updateTask: updateScheduledTask, createTask: createScheduledTask } = useScheduledTasks();
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const [sessions, setSessions] = useState<GlobalSession[]>([]);
@@ -569,6 +569,7 @@ export function ProjectSidebar({
           onTrigger={triggerTask}
           onDelete={deleteScheduledTask}
           onUpdateTask={updateScheduledTask}
+          onCreateTask={createScheduledTask}
           onBadgeClick={showScheduledTaskList}
         />
         {/* Running terminals (all projects) */}
@@ -591,6 +592,14 @@ export function ProjectSidebar({
           </svg>
           {!collapsed && <span className="text-sm">{t('workspace.notes')}</span>}
         </button>
+        {/* Apps: opens the HTML apps board; the open apps sit inline. */}
+        <AppsEntry
+          collapsed={collapsed}
+          previews={htmlAppPreviews}
+          activePath={activeHtmlAppPreviewPath}
+          onOpenApps={onOpenApps}
+          onShowPreview={onShowHtmlAppPreview}
+        />
         {/* Skills */}
         <button
           className={`w-full flex items-center gap-2 px-2 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-hover transition-colors ${
@@ -628,14 +637,6 @@ export function ProjectSidebar({
           <Joystick className="w-5 h-5 flex-shrink-0" />
           {!collapsed && <span className="text-sm">{t('workspace.skills')}</span>}
         </button>
-        {/* Apps: opens the HTML apps board; the open apps sit inline. */}
-        <AppsEntry
-          collapsed={collapsed}
-          previews={htmlAppPreviews}
-          activePath={activeHtmlAppPreviewPath}
-          onOpenApps={onOpenApps}
-          onShowPreview={onShowHtmlAppPreview}
-        />
         {/* Bots */}
         <button
           className={`w-full flex items-center gap-2 px-2 py-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-hover transition-colors ${collapsed ? 'justify-center' : ''}`}

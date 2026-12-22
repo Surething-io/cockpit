@@ -85,5 +85,6 @@ describe('scheduleTask: once task that came due while the process was down', () 
     expect(t.lastFiredAt).toBeUndefined();
     // The marker that separates "never ran" from "ran and failed".
     expect(t.unread).toBe(true);
+    expect(t.lastResult).toBe('missed');
   });
 });

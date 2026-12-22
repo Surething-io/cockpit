@@ -11,12 +11,15 @@ import { randomUUID } from "crypto"
 import { Effect } from "effect"
 import { taskLink, OWN_SESSION_TAB_ID } from "../taskLink"
 import {
+  SCHEDULABLE_ENGINES,
   getNextCronTime,
   nextIntervalFire,
   type ScheduledTask,
 } from "../scheduledTasks"
 import { handler, ok, parseJsonRaw } from "@cockpit/effect-runtime/server"
 import { ValidationError } from "@cockpit/effect-core"
+import { DelegationService } from "@cockpit/effect-services"
+import { sessionCwd } from "./sessions/sessionCwd"
 import type { RawPatchRequest } from "../../contract/scheduledTasks"
 import {
   getTasksEff,
@@ -29,25 +32,6 @@ import {
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
-
-/** Engines sendChatMessageEff knows how to dispatch — keep in sync with the allowlist there. */
-const SCHEDULABLE_ENGINES = [
-  "claude",
-  "ollama",
-  "codex",
-  "kimi",
-  "deepseek",
-  "glm",
-  "ark",
-  "bailian",
-]
-
-/**
- * Engines whose chat route accepts a `model` param, so snapshotting the picker's choice on
- * the task means something. The others resolve their model themselves (claude from
- * the CLI config, codex from its own settings) and would silently ignore the field.
- */
-const MODEL_AWARE_ENGINES = new Set(["ollama", "deepseek", "kimi", "glm", "ark", "bailian"])
 
 /**
  * A task carries its instruction EITHER inline (`message`) OR by reference
@@ -130,6 +114,11 @@ export const POST = handler((req) =>
       startAt?: number | null
       cron?: string
       timeZone?: string
+      /** Start the task's session with "No history context" on (not stored on the task). */
+      noHistory?: boolean
+    }
+    if (body.noHistory !== undefined && typeof body.noHistory !== "boolean") {
+      return yield* Effect.fail(new ValidationError({ field: "noHistory", reason: "expected a boolean" }))
     }
     const {
       cwd,
@@ -189,14 +178,15 @@ export const POST = handler((req) =>
         ? rawStartAt
         : undefined
     let nextFireTime: number
-    if (type === "once" && delayMinutes) {
+    if (type === "once" && delayMinutes && Number.isFinite(delayMinutes) && delayMinutes > 0) {
       nextFireTime = now + delayMinutes * 60000
-    } else if (type === "interval" && intervalMinutes) {
+    } else if (type === "interval" && intervalMinutes && Number.isFinite(intervalMinutes) && intervalMinutes > 0) {
       nextFireTime = startAt
         ? nextIntervalFire(startAt, intervalMinutes, now)
         : now + intervalMinutes * 60000
     } else if (type === "cron" && typeof cron === "string" && cron.trim()) {
       nextFireTime = getNextCronTime(cron, new Date(now), timeZone)
+      if (!nextFireTime) return yield* Effect.fail(new ValidationError({ field: "cron", reason: "Invalid cron schedule" }))
     } else {
       return yield* Effect.fail(
         new ValidationError({
@@ -212,8 +202,8 @@ export const POST = handler((req) =>
       tabId: tabId || OWN_SESSION_TAB_ID,
       sessionId: sessionId || randomUUID(),
       engine,
-      // model snapshot only matters for engines whose chat route accepts it
-      model: engine && MODEL_AWARE_ENGINES.has(engine) ? model : undefined,
+      // The first run's model; the session's own record wins once it has one (taskRunModel).
+      model: typeof model === "string" && model.trim() ? model.trim() : undefined,
       language,
       message: validated.message,
       taskFile: validated.taskFile,
@@ -229,16 +219,36 @@ export const POST = handler((req) =>
       paused: false,
       createdAt: now,
     }
-    const created = yield* addTaskEff(task)
+    const created = yield* addTaskEff(task, { noHistory: body.noHistory })
     return ok({ task: created, link: taskLink(created) })
   })
 )
+
+/**
+ * Moving a task onto an existing session: the session is the container its runs
+ * land in, and it brings its project and engine — looked up here, never taken
+ * from the caller. A `cwd` given only disambiguates an id found in several
+ * projects (sessionCwd).
+ */
+const rebindTargetEff = (body: RawPatchRequest) =>
+  Effect.gen(function* () {
+    const fields = body.fields as Record<string, unknown> | undefined
+    if (body.action !== "update" || !fields || typeof fields.sessionId !== "string" || !fields.sessionId) {
+      return body
+    }
+    const cwd = yield* sessionCwd(fields.sessionId, typeof fields.cwd === "string" ? fields.cwd : null)
+    const report = yield* (yield* DelegationService).status(cwd, fields.sessionId)
+    if (!report.engine) {
+      return yield* Effect.fail(new ValidationError({ field: "sessionId", reason: "cannot tell which engine this session runs on" }))
+    }
+    return { ...body, fields: { ...fields, cwd, engine: report.engine } }
+  })
 
 export const PATCH = handler((req) =>
   Effect.gen(function* () {
     // No `id` gate here: whether `id` is required depends on the action, so
     // dispatchPatchEff validates it per-branch.
-    const body = (yield* parseJsonRaw(req)) as RawPatchRequest
+    const body = yield* rebindTargetEff((yield* parseJsonRaw(req)) as RawPatchRequest)
     const result = yield* dispatchPatchEff(body)
     const link = yield* linkOfTaskEff(body.id)
     if (result.simpleSuccess) return ok({ success: true, ...(link ? { link } : {}) })

@@ -25,6 +25,9 @@ const SPECS: Record<string, EngineSpec> = {
   agy: agySpec,
 };
 
+/** Every engine a scheduled task can dispatch to. */
+export const ENGINE_IDS: readonly string[] = Object.keys(SPECS);
+
 export function getEngineSpec(engine: string | undefined): EngineSpec | undefined {
   return SPECS[engine ?? 'claude'];
 }

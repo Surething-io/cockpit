@@ -50,6 +50,11 @@ describe('cron wall time', () => {
     expect(next('30 1 * * *', new Date('2027-11-07T09:10Z'), la)).toBe(Date.parse('2027-11-08T09:30Z'));
   });
 
+  it('stops stepping at the end of an hour range', () => {
+    expect(next('0 9-12/2 * * *', new Date('2027-03-15T11:00Z'), 'UTC'))
+      .toBe(Date.parse('2027-03-16T09:00Z'));
+  });
+
   it('keeps the server calendar for existing tasks', () => {
     expect(next(weekdays, new Date(2027, 2, 12, 16, 30))).toBe(new Date(2027, 2, 15, 16, 30).getTime());
   });
@@ -106,4 +111,16 @@ describe('task time zone API', () => {
       await api.DELETE(req('DELETE', { id: task.id }));
     }
   });
+});
+
+it('rejects malformed schedules and schedules with no matching date on both create and edit', async () => {
+  const { task } = await (await create(shanghai)).json();
+  try {
+    for (const cron of ['wrong', '*/0 * * * *', '0 9 31 2 *']) {
+      expect((await api.POST(req('POST', { cwd: home, engine: 'codex', type: 'cron', cron, message: 'Test' }))).status).toBe(400);
+      expect((await api.PATCH(req('PATCH', { id: task.id, action: 'update', fields: { cron } }))).status).toBe(400);
+    }
+  } finally {
+    await api.DELETE(req('DELETE', { id: task.id }));
+  }
 });

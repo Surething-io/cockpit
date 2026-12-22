@@ -82,10 +82,10 @@ export const loadSkillContent = <T = SkillPreviewLite>(
 
 /**
  * Directory browsing for the boards whose items are directories — skills,
- * Bots and HTML apps. Both routes take `?id=` (list) and `?id=&path=` (read one file) and
+ * Bots, HTML apps and task folders. The routes take `?id=` (list) and `?id=&path=` (read one file) and
  * answer the same shapes, so one component renders either.
  */
-export type DirFilesEndpoint = "/api/skills/files" | "/api/bots/files" | "/api/html-apps/files"
+export type DirFilesEndpoint = "/api/skills/files" | "/api/bots/files" | "/api/html-apps/files" | "/api/scheduled-tasks/files"
 
 /** One file of the directory. */
 export interface DirFileLite {

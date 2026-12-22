@@ -21,7 +21,7 @@ import { Effect } from "effect"
 import { HTML_APPS_FILE, readJsonFile } from "@cockpit/shared-utils"
 import { listDirFiles, readFileWithin } from "@cockpit/shared-utils/dirFiles"
 import { handler, ok } from "@cockpit/effect-runtime/server"
-import { NotFoundError, ValidationError } from "@cockpit/effect-core"
+import { FSError, NotFoundError, ValidationError } from "@cockpit/effect-core"
 import { listBuiltinApps } from "./builtins"
 
 export const runtime = "nodejs"
@@ -64,9 +64,10 @@ export const GET = handler((req) =>
         )
         return ok({ dir, files: [{ path: file, size }], truncated: false })
       }
-      const listing = yield* Effect.tryPromise(() => listDirFiles(dir)).pipe(
-        Effect.orElseSucceed(() => ({ files: [], truncated: false })),
-      )
+      const listing = yield* Effect.tryPromise({
+        try: () => listDirFiles(dir),
+        catch: (cause) => new FSError({ path: dir, op: "read", cause }),
+      })
       return ok({ dir, ...listing })
     }
 
@@ -74,9 +75,10 @@ export const GET = handler((req) =>
     if (shared && rel !== file) {
       return yield* Effect.fail(new ValidationError({ field: "path", reason: "outside app" }))
     }
-    const read = yield* Effect.tryPromise(() => readFileWithin(dir, rel)).pipe(
-      Effect.orElseSucceed(() => ({ kind: "missing" as const })),
-    )
+    const read = yield* Effect.tryPromise({
+      try: () => readFileWithin(dir, rel),
+      catch: (cause) => new FSError({ path: dir, op: "read", cause }),
+    })
     if (read.kind === "outside") return yield* Effect.fail(new ValidationError({ field: "path", reason: "outside app directory" }))
     if (read.kind === "missing") return yield* Effect.fail(new NotFoundError({ resource: "file", id: rel }))
     return ok({ path: rel, ...read })

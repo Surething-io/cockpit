@@ -1,11 +1,19 @@
 'use client';
 
-import { memo, useState, useRef, useEffect, useCallback } from 'react';
+import { memo, useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Clock, MessageSquareOff } from 'lucide-react';
 import i18n from '@cockpit/shared-i18n';
 import { modKey } from '@cockpit/shared-utils';
 import { useCommandAutocomplete, CommandAutocompleteMenu } from './commandAutocomplete';
 import { CommandTextarea } from './CommandTextarea';
+import { MenuSelect } from './MenuSelect';
+import { matchRank, offsetQuery, offsetRank } from './menuMatch';
+import { OptionToggle } from './OptionToggle';
+import { EngineModelFields } from './EngineModelFields';
+import { supportsIndependentTask } from '../shared/independentTask';
+import { DateTimeField, TimeField, validTime } from './TimeFields';
+import { validTaskCron } from '../shared/taskSchedule';
 import { splitMinutes, toMinutes, type DurationUnit } from './scheduleDuration';
 
 // Convert cron expression to human-readable description
@@ -113,6 +121,17 @@ export interface TaskParams {
   startAt?: number | null;
   cron?: string;
   timeZone?: string;
+  /** Only for a task with a session of its own (see `runner`). */
+  engine?: string;
+  model?: string;
+  noHistory?: boolean;
+}
+
+/** Who runs a task with a session of its own, and whether its runs see earlier turns. */
+export interface TaskRunner {
+  engine: string;
+  model: string;
+  noHistory: boolean;
 }
 
 interface ScheduleTaskPopoverProps {
@@ -120,10 +139,21 @@ interface ScheduleTaskPopoverProps {
   /** The caller positions the popover itself (e.g. a fixed portal) instead of
    *  it floating above its parent. Edit mode is always unanchored. */
   unanchored?: boolean;
+  /** Laid out inside a pane (the Tasks board's Settings tab) rather than floating:
+   *  no frame or title, no close on an outside click, and the pane scrolls. */
+  embedded?: boolean;
   onCreate: (params: TaskParams) => void;
   /** Edit mode: pass in existing task data */
   editTask?: TaskParams & { id: string };
   onUpdate?: (id: string, params: TaskParams) => void;
+  /**
+   * The session's "No history context" toggle, edited here too. Creating a task
+   * that starts a session of its own also picks that session's engine and
+   * model; editing never does — they are the session's, and change with it.
+   */
+  runner?: TaskRunner;
+  /** Create mode: open on the task-file source with this file filled in. */
+  initialTaskFile?: string;
 }
 
 // Quick presets - labels are i18n keys, resolved at render time
@@ -159,40 +189,74 @@ type TaskType = 'once' | 'interval' | 'cron';
 
 const DURATION_UNITS: DurationUnit[] = ['minute', 'hour', 'day'];
 
-/** epoch ms -> the "YYYY-MM-DDTHH:mm" local string a datetime-local input expects. */
+/** epoch ms -> the "YYYY-MM-DDTHH:mm" local string DateTimeField expects. */
 function toLocalInputValue(ms: number): string {
   const d = new Date(ms);
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/** "UTC+8", "UTC-3:30", "UTC" — the zone's offset right now (DST may shift it later). */
+function utcOffset(zone: string, now = new Date()): string {
+  try {
+    const name = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' })
+      .formatToParts(now).find(part => part.type === 'timeZoneName')?.value ?? '';
+    return name === 'GMT' ? 'UTC+0' : name.replace(/^GMT/, 'UTC');
+  } catch {
+    return '';
+  }
+}
+
+/** "UTC+5:30" → 330, for ordering; zones without a known offset sort last. */
+function offsetMinutes(offset: string): number {
+  const match = /^UTC([+-])(\d{1,2})(?::(\d{2}))?$/.exec(offset);
+  if (!match) return Number.POSITIVE_INFINITY;
+  return (match[1] === '-' ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3] ?? 0));
+}
+
+const zoneOption = (zone: string) => {
+  const offset = utcOffset(zone);
+  return { value: zone, label: offset ? `${offset} ${zone}` : zone, minutes: offsetMinutes(offset) };
+};
+
+// "utc+8" / "+0530" pick zones by offset; anything else is the fuzzy name search.
+const zoneRank = (option: { label: string; value: string }, query: string) => {
+  const offset = offsetQuery(query);
+  return offset ? offsetRank(option.label, offset) : matchRank(option.label, query);
+};
+
+// Every zone from UTC-12 to UTC+14, offset first in the label so the order
+// reads at a glance (name within an offset). Offsets are today's, so a DST
+// zone moves one slot with the seasons.
+
 // Keep the zone list out of message keystroke renders. ICU versions can
 // disagree about aliases, so always include the value the server returned.
-const CronTimeZone = memo(function CronTimeZone({ value, onChange }: {
+export const CronTimeZone = memo(function CronTimeZone({ value, onChange }: {
   value: string;
   onChange: (value: string) => void;
 }) {
   const { t } = useTranslation();
-  const [zones] = useState(() => Array.from(new Set([
-    'UTC', 'Asia/Shanghai', ...Intl.supportedValuesOf('timeZone'),
-  ])));
+  const [zones] = useState(() => Array.from(new Set(['UTC', ...Intl.supportedValuesOf('timeZone')]))
+    .map(zoneOption)
+    .sort((a, b) => a.minutes - b.minutes || a.value.localeCompare(b.value))
+    .map(({ value: zone, label }) => ({ value: zone, label })));
+  const options = useMemo(() => [
+    { value: '', label: t('scheduledTasks.serverTimeZone') },
+    ...(value && !zones.some(zone => zone.value === value) ? [zoneOption(value)].map(({ value: zone, label }) => ({ value: zone, label })) : []),
+    ...zones,
+  ], [t, value, zones]);
   return (
-    <label className="block text-xs text-muted-foreground mt-3">
+    <div className="block text-xs text-muted-foreground mt-3">
       {t('scheduledTasks.timeZone')}
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="block w-full mt-1 px-2 py-1.5 text-sm border border-border rounded bg-card text-foreground"
-      >
-        <option value="">{t('scheduledTasks.serverTimeZone')}</option>
-        {value && !zones.includes(value) && <option value={value}>{value}</option>}
-        {zones.map((zone) => <option key={zone} value={zone}>{zone}</option>)}
-      </select>
-    </label>
+      <MenuSelect value={value} onChange={onChange} options={options} ariaLabel={t('scheduledTasks.timeZone')}
+        searchable searchPlaceholder={t('scheduledTasks.searchTimeZone')} rank={zoneRank}
+        className="w-full mt-1 px-2 py-1.5 text-sm border border-border rounded bg-card text-foreground" />
+    </div>
   );
 });
 
-export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, onUpdate }: ScheduleTaskPopoverProps) {
+export function ScheduleTaskPopover({ onClose, unanchored, embedded, onCreate, editTask, onUpdate, runner: initialRunner, initialTaskFile }: ScheduleTaskPopoverProps) {
+  const [runner, setRunner] = useState(initialRunner);
   const { t } = useTranslation();
   const isEdit = !!editTask;
   const [type, setType] = useState<TaskType>(editTask?.type || 'once');
@@ -200,8 +264,8 @@ export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, o
   // Source mode is mutually exclusive: type a message, or point at a file the agent
   // reads at fire time. Both values are kept in state while the dialog is open so
   // toggling back and forth doesn't lose what was already typed.
-  const [source, setSource] = useState<'message' | 'file'>(editTask?.taskFile ? 'file' : 'message');
-  const [taskFile, setTaskFile] = useState(editTask?.taskFile || '');
+  const [source, setSource] = useState<'message' | 'file'>(editTask?.taskFile || initialTaskFile ? 'file' : 'message');
+  const [taskFile, setTaskFile] = useState(editTask?.taskFile || initialTaskFile || '');
   // Custom amount + unit; an edited task opens in the largest unit that fits evenly.
   const [initialAmount] = useState(() => {
     const minutes = editTask?.delayMinutes || editTask?.intervalMinutes;
@@ -236,6 +300,7 @@ export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, o
 
   // Close on outside click
   useEffect(() => {
+    if (embedded) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
         onClose();
@@ -243,9 +308,9 @@ export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, o
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [onClose]);
+  }, [onClose, embedded]);
 
-  const handleSubmit = useCallback(() => {
+  const handleSubmit = useCallback(async () => {
     // Send both keys every time, one of them empty: the server treats a blank as
     // "clear this", which is how switching an existing task between the two modes
     // drops the value it used to run on.
@@ -274,11 +339,22 @@ export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, o
       };
     } else if (type === 'cron') {
       const cron = (selectedPreset as string) || customCron.trim();
-      if (!cron) return;
+      if (!validTaskCron(cron)) return;
       params = { ...sourceFields, type: 'cron', cron, timeZone };
     }
 
     if (!params) return;
+    // The toggle only exists on engines that honor it; elsewhere it stays as it was.
+    if (runner) {
+      params = {
+        ...params,
+        ...(!isEdit && { engine: runner.engine, model: runner.model || undefined }),
+        // On edit, only a change: the toggle is the session's, and re-sending the value
+        // this form opened with would overwrite one changed since (chat, CLI).
+        ...(supportsIndependentTask(runner.engine) && (!isEdit || runner.noHistory !== initialRunner?.noHistory)
+          ? { noHistory: runner.noHistory } : {}),
+      };
+    }
 
     if (isEdit && editTask && onUpdate) {
       onUpdate(editTask.id, params);
@@ -287,26 +363,30 @@ export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, o
     }
 
     onClose();
-  }, [message, source, taskFile, type, selectedPreset, customAmount, customUnit, customCron, timeZone, startAtInput, useTimeRange, activeFrom, activeTo, onCreate, onClose, isEdit, editTask, onUpdate]);
+  }, [message, source, taskFile, type, selectedPreset, customAmount, customUnit, customCron, timeZone, startAtInput, useTimeRange, activeFrom, activeTo, onCreate, onClose, isEdit, editTask, onUpdate, runner, initialRunner?.noHistory]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     // The command menu (when open) already swallowed Escape / Enter / arrows via
     // stopPropagation in its own textarea handler, so anything reaching this
     // root-level handler is genuinely meant for the dialog.
     if (e.key === 'Escape') {
+      // Claimed, so a board hosting the embedded form does not also close on it.
+      e.preventDefault();
       onClose();
     } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-      handleSubmit();
+      if (isValid()) handleSubmit();
     }
   };
 
   const isValid = () => {
     if (source === 'file' ? !taskFile.trim() : !message.trim()) return false;
+    if (type === 'interval' && useTimeRange && !(validTime(activeFrom) && validTime(activeTo))) return false;
+    if (type === 'interval' && startAtInput && !validTime(startAtInput.split('T')[1] ?? '')) return false;
     if (type === 'once' || type === 'interval') {
       return !!(selectedPreset || toMinutes(customAmount, customUnit) > 0);
     }
     if (type === 'cron') {
-      return !!(selectedPreset || customCron.trim());
+      return validTaskCron(String(selectedPreset || customCron));
     }
     return false;
   };
@@ -314,15 +394,34 @@ export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, o
   return (
     <div
       ref={popoverRef}
-      className={`w-[28rem] max-w-[calc(100vw-1.5rem)] bg-popover border border-border rounded-lg shadow-lv2 z-50 ${isEdit || unanchored ? '' : 'absolute bottom-full left-0 mb-2'}`}
+      className={embedded ? 'w-full max-w-xl' : `w-[28rem] max-w-[calc(100vw-1.5rem)] bg-popover border border-border rounded-lg shadow-lv2 z-50 ${isEdit || unanchored ? '' : 'absolute bottom-full left-0 mb-2'}`}
       onKeyDown={handleKeyDown}
     >
-      <div className="px-3 py-2 border-b border-border bg-muted/50 rounded-t-lg">
-        <span className="text-sm font-medium">{isEdit ? t('scheduledTasks.editTask') : t('scheduledTasks.createTask')}</span>
-      </div>
+      {!embedded && (
+        <div className="px-3 py-2 border-b border-border bg-muted/50 rounded-t-lg">
+          <span className="text-sm font-medium">{t(isEdit ? 'scheduledTasks.editTask' : 'scheduledTasks.createTask')}</span>
+        </div>
+      )}
 
-      <div className="p-4 space-y-4 max-h-[min(52rem,calc(100dvh-3rem))] overflow-y-auto">
+      <div className={embedded ? 'space-y-4' : 'p-4 space-y-4 max-h-[min(52rem,calc(100dvh-3rem))] overflow-y-auto'}>
         {/* Task source — message or file, never both */}
+        {runner && (
+          <div className="space-y-2 text-xs text-muted-foreground">
+            {/* Engine and model are the session's. Only a task that is about to
+                start one of its own picks them; an existing task follows its
+                session (change the session to change them). */}
+            {!isEdit && (
+              <EngineModelFields engine={runner.engine} model={runner.model}
+                change={next => setRunner({ ...runner, ...next })} />
+            )}
+            {supportsIndependentTask(runner.engine) && (
+              <OptionToggle testId="schedule-no-history" icon={MessageSquareOff} label={t('chat.noHistory')}
+                description={t('chat.noHistoryDesc')} checked={runner.noHistory}
+                onChange={noHistory => setRunner({ ...runner, noHistory })} />
+            )}
+          </div>
+        )}
+
         <div>
           <div className="flex gap-1 mb-1.5">
             {(['message', 'file'] as const).map((src) => (
@@ -443,7 +542,7 @@ export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, o
               />
               {customCron.trim() && (
                 <div className="mt-1 text-xs text-muted-foreground">
-                  {describeCron(customCron.trim()) || <span className="text-destructive">{t('scheduledTasks.cronFormat')}</span>}
+                  {(validTaskCron(customCron) && describeCron(customCron.trim())) || <span className="text-destructive">{t('scheduledTasks.cronFormat')}</span>}
                 </div>
               )}
               <CronTimeZone value={timeZone} onChange={setTimeZone} />
@@ -451,11 +550,11 @@ export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, o
           ) : (
             <div className="flex gap-1">
               <input
-                type="number"
+                type="text"
+                inputMode="decimal"
                 value={customAmount}
-                onChange={(e) => { setCustomAmount(e.target.value); setSelectedPreset(null); }}
+                onChange={(e) => { setCustomAmount(e.target.value.replace(/[^\d.]/g, '')); setSelectedPreset(null); }}
                 placeholder={t('scheduledTasks.amountPlaceholder')}
-                min={1}
                 className="flex-1 min-w-0 px-2 py-1.5 text-sm border border-border rounded bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
               />
               {DURATION_UNITS.map((unit) => (
@@ -479,22 +578,8 @@ export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, o
         {type === 'interval' && (
           <div>
             <label className="text-xs text-muted-foreground mb-1 block">{t('scheduledTasks.startAt')}</label>
-            <div className="flex items-center gap-1">
-              <input
-                type="datetime-local"
-                value={startAtInput}
-                onChange={(e) => setStartAtInput(e.target.value)}
-                className="flex-1 min-w-0 px-2 py-1 text-sm border border-border rounded bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-              />
-              {startAtInput && (
-                <button
-                  onClick={() => setStartAtInput('')}
-                  className="px-2 py-1 text-xs rounded border border-border text-muted-foreground hover:text-foreground hover:border-foreground/30 transition-colors"
-                >
-                  {t('scheduledTasks.clear')}
-                </button>
-              )}
-            </div>
+            <DateTimeField value={startAtInput} onChange={setStartAtInput}
+              className="px-2 py-1 text-sm border border-border rounded bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-ring" />
             <p className="text-xs text-muted-foreground mt-1">{t('scheduledTasks.startAtHint')}</p>
           </div>
         )}
@@ -502,29 +587,24 @@ export function ScheduleTaskPopover({ onClose, unanchored, onCreate, editTask, o
         {/* Active time range (interval tasks only) */}
         {type === 'interval' && (
           <div>
-            <label className="flex items-center gap-2 text-xs text-muted-foreground mb-1 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={useTimeRange}
-                onChange={(e) => setUseTimeRange(e.target.checked)}
-                className="rounded border-border"
-              />
-              {t('scheduledTasks.limitTimeRange')}
-            </label>
+            <div className="mb-1 text-muted-foreground">
+              <OptionToggle testId="schedule-time-range" icon={Clock} label={t('scheduledTasks.limitTimeRange')}
+                description={t('scheduledTasks.limitTimeRange')} checked={useTimeRange} onChange={setUseTimeRange} />
+            </div>
             {useTimeRange && (
               <div className="flex items-center gap-2 mt-1">
-                <input
-                  type="time"
+                <TimeField
                   value={activeFrom}
-                  onChange={(e) => setActiveFrom(e.target.value)}
-                  className="flex-1 px-2 py-1 text-sm border border-border rounded bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                  onChange={setActiveFrom}
+                  ariaLabel={t('scheduledTasks.limitTimeRange')}
+                  className="flex-1 min-w-0 px-2 py-1 text-sm border border-border rounded bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                 />
                 <span className="text-xs text-muted-foreground">{t('scheduledTasks.to')}</span>
-                <input
-                  type="time"
+                <TimeField
                   value={activeTo}
-                  onChange={(e) => setActiveTo(e.target.value)}
-                  className="flex-1 px-2 py-1 text-sm border border-border rounded bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                  onChange={setActiveTo}
+                  ariaLabel={t('scheduledTasks.limitTimeRange')}
+                  className="flex-1 min-w-0 px-2 py-1 text-sm border border-border rounded bg-card text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                 />
               </div>
             )}

@@ -537,7 +537,8 @@ export type OllamaModelsResult =
   | { _tag: "not-installed"; message: string }
   | { _tag: "error"; message: string }
 
-const fetchOllamaModelsRaw = (): Effect.Effect<
+/** The installed models, without starting Ollama when it is not running. */
+export const fetchOllamaModelsRaw = (): Effect.Effect<
   OllamaModelsResult,
   AppError
 > =>

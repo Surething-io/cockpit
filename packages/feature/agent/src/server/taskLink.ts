@@ -1,11 +1,8 @@
 import { buildProjectLink, buildSessionLink } from "@cockpit/shared-utils/sessionLink"
 import type { ScheduledTask } from "./scheduledTasks"
+import { isSessionPending } from "../shared/taskLifecycle"
 
-/**
- * The tab id of a task created without a chat tab (`cockpit task add`, PDR-0004):
- * it runs in a session of its own, started at its first fire.
- */
-export const OWN_SESSION_TAB_ID = "cli"
+export { OWN_SESSION_TAB_ID, BOUND_SESSION_TAB_ID } from "../shared/taskLifecycle"
 
 /**
  * Where the user sees a task's work (the board link a write answers with): its
@@ -13,7 +10,7 @@ export const OWN_SESSION_TAB_ID = "cli"
  * does not exist until then; that one opens its project.
  */
 export function taskLink(task: Pick<ScheduledTask, "cwd" | "sessionId" | "tabId" | "lastResult">): string {
-  return task.tabId === OWN_SESSION_TAB_ID && !task.lastResult
+  return isSessionPending(task)
     ? buildProjectLink(task.cwd)
     : buildSessionLink(task.cwd, task.sessionId)
 }

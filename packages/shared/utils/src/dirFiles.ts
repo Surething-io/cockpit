@@ -21,6 +21,21 @@ const MAX_DEPTH = 8
 export const MAX_FILE_BYTES = 1024 * 1024
 const SKIP_DIRS = new Set(["node_modules", "__pycache__"])
 
+/**
+ * The one line between "not there" and "could not read it". Only a path that
+ * does not exist is a normal answer (`missing`, an empty listing); anything
+ * else — permissions, I/O — is thrown, so a caller reports a failure instead
+ * of telling the user a file they can see is not there.
+ */
+const isMissing = (error: unknown): boolean => {
+  const code = (error as NodeJS.ErrnoException | null)?.code
+  return code === "ENOENT" || code === "ENOTDIR"
+}
+const nullIfMissing = (error: unknown): null => {
+  if (isMissing(error)) return null
+  throw error
+}
+
 export interface DirFileEntry {
   /** POSIX path relative to the skill directory. */
   path: string
@@ -31,6 +46,7 @@ export interface DirFileEntry {
  * Every regular file under `dir`, sorted. Skipped: dot-entries, dependency
  * dirs, and symlinks (a Dirent for a link is neither file nor directory) —
  * so the tree never even shows a link that points out of the skill.
+ * A missing `dir` lists nothing; an unreadable one throws (see isMissing).
  */
 export async function listDirFiles(dir: string): Promise<{ files: DirFileEntry[]; truncated: boolean }> {
   const files: DirFileEntry[] = []
@@ -40,7 +56,9 @@ export async function listDirFiles(dir: string): Promise<{ files: DirFileEntry[]
     let entries
     try {
       entries = await readdir(abs, { withFileTypes: true })
-    } catch {
+    } catch (error) {
+      // The directory itself must be readable; a subdirectory that is not is skipped.
+      if (depth === 0 && !isMissing(error)) throw error
       return
     }
     for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
@@ -65,13 +83,13 @@ export type DirFileRead =
   | { kind: "binary" | "tooLarge"; size: number }
   | { kind: "outside" | "missing" }
 
-/** Read `rel` inside `dir`; refuses anything that resolves outside it. */
+/** Read `rel` inside `dir`; refuses anything that resolves outside it. Throws on a read failure (see isMissing). */
 export async function readFileWithin(dir: string, rel: string): Promise<DirFileRead> {
-  const realDir = await realpath(dir).catch(() => null)
-  const realFile = await realpath(nodePath.resolve(dir, rel)).catch(() => null)
+  const realDir = await realpath(dir).catch(nullIfMissing)
+  const realFile = await realpath(nodePath.resolve(dir, rel)).catch(nullIfMissing)
   if (!realDir || !realFile) return { kind: "missing" }
   if (!isPathWithin(realDir, realFile)) return { kind: "outside" }
-  const info = await stat(realFile).catch(() => null)
+  const info = await stat(realFile).catch(nullIfMissing)
   if (!info?.isFile()) return { kind: "missing" }
   if (info.size > MAX_FILE_BYTES) return { kind: "tooLarge", size: info.size }
   const buf = await readFile(realFile)

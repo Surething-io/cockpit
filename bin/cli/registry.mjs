@@ -201,10 +201,11 @@ export const DOMAINS = [
           probe: ['add', '--in', '10m', '--prompt', 'probe', '--engine', 'claude', '--cwd', '/'] }),
     ],
     instance: [
+      v('show', 'Its settings and its prompt in full', { endpoint: ['GET', '/api/scheduled-tasks'], probe: ['task-1-probe', 'show'] }),
       v('pause', 'Stop its schedule', { endpoint: ['PATCH', '/api/scheduled-tasks'], writes: true, probe: ['task-1-probe', 'pause'] }),
       v('resume', 'Restart its schedule', { endpoint: ['PATCH', '/api/scheduled-tasks'], writes: true, probe: ['task-1-probe', 'resume'] }),
       v('run', 'Fire it now', { endpoint: ['PATCH', '/api/scheduled-tasks'], writes: true, probe: ['task-1-probe', 'run'] }),
-      v('edit', 'Change its schedule, prompt, engine or model', { endpoint: ['PATCH', '/api/scheduled-tasks'], writes: true, probe: ['task-1-probe', 'edit', '--every', '1h'] }),
+      v('edit', 'Change its schedule, prompt or session', { endpoint: ['PATCH', '/api/scheduled-tasks'], writes: true, probe: ['task-1-probe', 'edit', '--every', '1h'] }),
       v('read', 'Clear its unread mark', { endpoint: ['PATCH', '/api/scheduled-tasks'], writes: true, probe: ['task-1-probe', 'read'] }),
       v('rm', 'Delete it', { endpoint: ['DELETE', '/api/scheduled-tasks'], writes: true, probe: ['task-1-probe', 'rm'] }),
     ],

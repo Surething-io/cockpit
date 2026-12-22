@@ -4,6 +4,7 @@ import { Topics } from '@cockpit/effect-services';
 import { Effect } from 'effect';
 import i18n from '@cockpit/shared-i18n';
 import { toast } from '@cockpit/shared-ui';
+import { failureMessage } from '@cockpit/shared-api';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import {
   loadScheduledTasks,
@@ -31,6 +32,9 @@ export interface ScheduledTask {
    * instruction. Read-only — never send it back.
    */
   resolvedPrompt?: string;
+  /** A file task's folder and its entry file's name in it, split by the server. */
+  taskDir?: string;
+  taskEntry?: string;
   type: 'once' | 'interval' | 'cron';
   delayMinutes?: number;
   intervalMinutes?: number;
@@ -44,11 +48,27 @@ export interface ScheduledTask {
   completed?: boolean;
   unread?: boolean;
   lastFiredAt?: number;
-  lastResult?: 'success' | 'error' | 'interrupted';
+  lastResult?: 'success' | 'error' | 'interrupted' | 'missed';
+  /**
+   * Server-computed: the session's "No history context" toggle as the next run
+   * reads it. Not a task field — set it through `updateTask({ noHistory })`.
+   */
+  noHistory?: boolean;
   firingSince?: number; // a run is in flight
   createdAt: number;
   sortIndex?: number;
 }
+
+/**
+ * What an edit may change: the instruction, the schedule, the session's toggle,
+ * and which existing session hosts the task (sessionId + cwd). Engine and model
+ * are the session's, never edited on a task (the server refuses them).
+ */
+export type TaskUpdate = Partial<Pick<
+  ScheduledTask,
+  'message' | 'taskFile' | 'type' | 'delayMinutes' | 'intervalMinutes' | 'activeFrom' | 'activeTo' | 'startAt' | 'cron' | 'timeZone'
+  | 'noHistory' | 'sessionId' | 'cwd'
+>>;
 
 /** Card / preview heading for a task: the last segment of its project path. */
 export function getProjectName(cwd: string): string {
@@ -65,12 +85,14 @@ export function getTaskSummary(task: ScheduledTask): string {
   return task.resolvedPrompt || task.message || task.taskFile || '';
 }
 
-interface CreateTaskParams {
+export interface CreateTaskParams {
   cwd: string;
-  tabId: string;
-  sessionId: string;
+  /** Both omitted: the task gets a session of its own (needs `engine`). */
+  tabId?: string;
+  sessionId?: string;
   engine?: string;
   model?: string;
+  noHistory?: boolean;
   language?: string;
   message: string;
   taskFile?: string;
@@ -144,7 +166,11 @@ export function useScheduledTasks() {
       const exit = await BrowserRuntime.runPromiseExit(
         createScheduledTask<ScheduledTask>({ language: i18n.language, ...params })
       );
-      if (exit._tag !== 'Success') return null;
+      if (exit._tag !== 'Success') {
+        // Say why: a silent failure reads as "scheduled".
+        toast(failureMessage(exit.cause, i18n.t('scheduledTasks.createFailed')), 'error');
+        return null;
+      }
       const data = exit.value;
       if (data.task) {
         reload();
@@ -156,12 +182,12 @@ export function useScheduledTasks() {
     [reload],
   );
 
-  // All PATCH-style operations funnel through this helper: silent fallback + reload + notifyChanged
+  // All PATCH-style operations funnel through this helper: a rejected change says
+  // so (a silent no-op reads as saved), then reload + notifyChanged either way.
   const runPatch = useCallback(
     async (body: ScheduledTaskPatchRequest) => {
-      await BrowserRuntime.runPromise(
-        patchScheduledTask(body).pipe(Effect.orElse(() => Effect.void))
-      );
+      const exit = await BrowserRuntime.runPromiseExit(patchScheduledTask(body));
+      if (exit._tag !== 'Success') toast(i18n.t('scheduledTasks.changeFailed'), 'error');
       reload();
       notifyChanged();
     },
@@ -190,12 +216,7 @@ export function useScheduledTasks() {
   const updateTask = useCallback(
     (
       id: string,
-      fields: Partial<
-        Pick<
-          ScheduledTask,
-          'message' | 'taskFile' | 'type' | 'delayMinutes' | 'intervalMinutes' | 'activeFrom' | 'activeTo' | 'startAt' | 'cron' | 'timeZone'
-        >
-      >,
+      fields: TaskUpdate,
       // Editing re-stamps the language, so a task written before the user switched
       // locales follows them over on the next edit instead of being frozen forever.
     ) => runPatch({

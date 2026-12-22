@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeAll, afterAll } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'fs'
+import { chmodSync, mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { listDirFiles, readFileWithin } from './dirFiles'
@@ -46,5 +46,28 @@ describe('readFileWithin', () => {
 
   it('reports binaries without serving them', async () => {
     expect(await readFileWithin(skill, 'blob.bin')).toMatchObject({ kind: 'binary' })
+  })
+})
+
+describe('missing versus unreadable', () => {
+  it('answers "missing" / an empty listing only when the path does not exist', async () => {
+    expect(await readFileWithin(skill, 'no-such.md')).toEqual({ kind: 'missing' })
+    expect(await readFileWithin(join(root, 'gone'), 'a.md')).toEqual({ kind: 'missing' })
+    expect(await listDirFiles(join(root, 'gone'))).toEqual({ files: [], truncated: false })
+  })
+
+  it('throws when a path exists but cannot be read, instead of calling it missing', async () => {
+    const locked = join(root, 'locked')
+    mkdirSync(locked)
+    writeFileSync(join(locked, 'a.md'), 'a')
+    chmodSync(join(locked, 'a.md'), 0o000)
+    try {
+      await expect(readFileWithin(locked, 'a.md')).rejects.toMatchObject({ code: 'EACCES' })
+      chmodSync(locked, 0o000)
+      await expect(listDirFiles(locked)).rejects.toMatchObject({ code: 'EACCES' })
+    } finally {
+      chmodSync(locked, 0o755)
+      chmodSync(join(locked, 'a.md'), 0o644)
+    }
   })
 })

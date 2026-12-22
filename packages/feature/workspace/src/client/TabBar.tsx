@@ -173,15 +173,23 @@ function NewTabButton({ onNewTab, onNewCodexTab, onNewGrokTab, onNewAgyTab, onNe
 function RowSchedulePopover({ anchor, onClose, onCreate }: { anchor: { top: number; left: number }; onClose: () => void; onCreate: (params: ScheduleTaskParams) => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(anchor.top);
+  const [left, setLeft] = useState(anchor.left);
+  const target = usePanelPortalTarget();
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const overflow = el.getBoundingClientRect().bottom - (window.innerHeight - 8);
-    setTop(overflow > 0 ? Math.max(8, anchor.top - overflow) : anchor.top);
-  }, [anchor.top]);
+    const place = () => {
+      setTop(Math.max(8, Math.min(anchor.top, window.innerHeight - el.offsetHeight - 8)));
+      setLeft(Math.max(8, Math.min(anchor.left, (target?.clientWidth || window.innerWidth) - el.offsetWidth - 8)));
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [anchor, target]);
   return (
     <Portal>
-      <div ref={ref} className="fixed z-[9999]" style={{ top, left: anchor.left }}>
+      <div ref={ref} className="fixed z-[9999]" style={{ top, left }}>
         <ScheduleTaskPopover unanchored onClose={onClose} onCreate={onCreate} />
       </div>
     </Portal>

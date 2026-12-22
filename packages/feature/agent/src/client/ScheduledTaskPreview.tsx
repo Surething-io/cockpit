@@ -2,7 +2,6 @@
 
 import { useTranslation } from 'react-i18next';
 import { SessionTranscriptPreview } from './SessionTranscriptPreview';
-import { getTaskSummary } from './useScheduledTasks';
 import type { ScheduledTask } from './useScheduledTasks';
 
 /**
@@ -18,6 +17,8 @@ import type { ScheduledTask } from './useScheduledTasks';
  * `task.sessionId` (server/scheduledTasks.ts), so earlier runs live in a session
  * this task no longer points at.
  *
+ * No header of its own: the board's detail header already names the task.
+ *
  * Mounted with `key={task.id}` by the board, so switching tasks remounts the
  * transcript.
  */
@@ -30,9 +31,10 @@ export function ScheduledTaskPreview({ task, onOpenSession }: ScheduledTaskPrevi
   const { t } = useTranslation();
   return (
     <SessionTranscriptPreview
+      // A task can move to another session; start that one's transcript clean.
+      key={`${task.cwd}\n${task.sessionId}`}
       cwd={task.cwd}
       sessionId={task.sessionId}
-      subtitle={getTaskSummary(task)}
       emptyText={t('scheduledTasks.noTaskMessages')}
       onOpenSession={onOpenSession}
     />

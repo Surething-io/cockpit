@@ -38,7 +38,12 @@ const httpJson = <A>(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      if (!res.ok) {
+        // Carry the server's reason (a ValidationError's "Invalid …: …") so the
+        // UI can say why, not just that it failed.
+        const body = (await res.json().catch(() => null)) as { error?: unknown } | null
+        throw new Error(typeof body?.error === "string" ? body.error : `HTTP ${res.status}`)
+      }
       return (await res.json()) as A
     },
     catch: (cause) =>
@@ -56,9 +61,15 @@ export interface ScheduledTasksListResponse<T> {
 
 export interface CreateScheduledTaskParams {
   cwd: string
-  tabId: string
-  sessionId: string
+  /** Both omitted: the task gets a session of its own (needs `engine`). */
+  tabId?: string
+  sessionId?: string
+  engine?: string
+  model?: string
+  noHistory?: boolean
+  language?: string
   message: string
+  taskFile?: string
   type: "once" | "interval" | "cron"
   delayMinutes?: number
   intervalMinutes?: number

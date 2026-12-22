@@ -15,9 +15,13 @@ import {
   scheduledTaskManager,
   nextIntervalFire,
   buildTaskPrompt,
+  readSessionNoHistory,
+  taskRunModel,
+  taskFolder,
   type ScheduledTask,
 } from "../server/scheduledTasks"
 import type { RawPatchRequest } from "../contract/scheduledTasks"
+import { BOUND_SESSION_TAB_ID } from "../server/taskLink"
 
 // ─────────────────────────────────────────────────────────
 // Read
@@ -32,38 +36,44 @@ export const getTasksEff: Effect.Effect<
     new AppError({ message: "scheduler.getTasks failed", cause }),
 })
 
-export const getUnreadCountEff: Effect.Effect<number, AppError> =
-  Effect.tryPromise({
-    try: () => scheduledTaskManager.getUnreadCount(),
-    catch: (cause) =>
-      new AppError({ message: "scheduler.getUnreadCount failed", cause }),
-  })
-
-/** Combined GET list + unread count; on failure falls back to an empty result. */
 /**
- * Each task is returned with `resolvedPrompt` — the exact string the dispatcher
- * will send. Computing it here rather than re-deriving it in the panel keeps the
- * card honest by construction: a taskFile task's prompt wording lives in exactly
- * one place (buildTaskPrompt), so changing it can't silently leave the UI
- * advertising a message the agent never receives.
+ * Combined GET list + unread count, from one read so the badge and the list
+ * describe the same snapshot. Each task is returned with `resolvedPrompt` — the
+ * exact string the dispatcher will send. Computing it here rather than
+ * re-deriving it in the panel keeps the card honest by construction: a taskFile
+ * task's prompt wording lives in exactly one place (buildTaskPrompt).
  *
  * Slash commands are still expanded later, at dispatch (resolveCommandPrompt) —
  * as they always have been for typed messages too.
  */
 export const getTasksAndUnreadEff: Effect.Effect<
   {
-    tasks: ReadonlyArray<ScheduledTask & { resolvedPrompt: string }>
+    tasks: ReadonlyArray<ScheduledTask & { resolvedPrompt: string; noHistory: boolean; taskDir?: string; taskEntry?: string }>
     unreadCount: number
   },
   never
 > = Effect.gen(function* () {
   const tasks = yield* getTasksEff
-  const unreadCount = yield* getUnreadCountEff
+  const unreadCount = tasks.filter((t) => t.unread).length
+  // The session's toggle as the next run will read it; a file that cannot be
+  // read counts as off, exactly as at fire time.
+  const noHistories = yield* Effect.forEach(tasks, (task) =>
+    Effect.promise(() => readSessionNoHistory(task, task.engine ?? "claude").catch(() => false)))
+  // Likewise the model: the session's own, which is what the next run uses.
+  const models = yield* Effect.forEach(tasks, (task) =>
+    Effect.promise(() => taskRunModel(task, task.engine ?? "claude").catch(() => task.model)))
   return {
-    tasks: tasks.map((task) => ({
-      ...task,
-      resolvedPrompt: buildTaskPrompt(task),
-    })),
+    tasks: tasks.map((task, i) => {
+      // A file task's folder, split by the server's path rules (taskFolder).
+      const folder = task.taskFile ? taskFolder(task.taskFile) : undefined
+      return {
+        ...task,
+        model: models[i],
+        resolvedPrompt: buildTaskPrompt(task),
+        noHistory: noHistories[i],
+        ...(folder && { taskDir: folder.dir, taskEntry: folder.entry }),
+      }
+    }),
     unreadCount,
   }
 }).pipe(Effect.orElseSucceed(() => ({ tasks: [], unreadCount: 0 })))
@@ -84,24 +94,36 @@ export function taskTimeZoneEff(value: unknown, type: unknown): Effect.Effect<st
   return Effect.succeed(value)
 }
 
+// The custom server and Next route load separate copies of effect-core.
+// Match the wire tag instead of relying on constructor identity across bundles.
+function schedulerError(cause: unknown, message: string) {
+  if (cause && typeof cause === "object" && "_tag" in cause && cause._tag === "ValidationError"
+    && "field" in cause && typeof cause.field === "string" && "reason" in cause && typeof cause.reason === "string") {
+    return new ValidationError({ field: cause.field, reason: cause.reason })
+  }
+  return new AppError({ message, cause })
+}
+
 export const addTaskEff = (
-  task: ScheduledTask
-): Effect.Effect<ScheduledTask, AppError> =>
+  task: ScheduledTask,
+  options: { noHistory?: boolean } = {}
+): Effect.Effect<ScheduledTask, AppError | ValidationError> =>
   Effect.tryPromise({
-    try: () => scheduledTaskManager.addTask(task),
+    try: () => scheduledTaskManager.addTask(task, options),
     catch: (cause) =>
-      new AppError({ message: "scheduler.addTask failed", cause }),
+      schedulerError(cause, "scheduler.addTask failed"),
   })
 
 /** updateTask: throws AppError on failure; throws NotFoundError when the task is not found. */
 export const updateTaskEff = (
   id: string,
-  fields: Partial<ScheduledTask>
+  fields: Partial<ScheduledTask>,
+  options: { noHistory?: boolean } = {}
 ): Effect.Effect<ScheduledTask, AppError | NotFoundError | ValidationError> =>
   Effect.tryPromise({
-    try: () => scheduledTaskManager.updateTask(id, fields),
+    try: () => scheduledTaskManager.updateTask(id, fields, options),
     catch: (cause) =>
-      cause instanceof ValidationError ? cause : new AppError({ message: "scheduler.updateTask failed", cause }),
+      schedulerError(cause, "scheduler.updateTask failed"),
   }).pipe(
     Effect.flatMap((task) =>
       task
@@ -131,11 +153,11 @@ export const deleteTaskEff = (
 
 export const pauseTaskEff = (
   id: string
-): Effect.Effect<ScheduledTask, AppError | NotFoundError> =>
+): Effect.Effect<ScheduledTask, AppError | NotFoundError | ValidationError> =>
   Effect.tryPromise({
     try: () => scheduledTaskManager.pauseTask(id),
     catch: (cause) =>
-      new AppError({ message: "scheduler.pauseTask failed", cause }),
+      schedulerError(cause, "scheduler.pauseTask failed"),
   }).pipe(
     Effect.flatMap((task) =>
       task
@@ -146,11 +168,11 @@ export const pauseTaskEff = (
 
 export const resumeTaskEff = (
   id: string
-): Effect.Effect<ScheduledTask, AppError | NotFoundError> =>
+): Effect.Effect<ScheduledTask, AppError | NotFoundError | ValidationError> =>
   Effect.tryPromise({
     try: () => scheduledTaskManager.resumeTask(id),
     catch: (cause) =>
-      new AppError({ message: "scheduler.resumeTask failed", cause }),
+      schedulerError(cause, "scheduler.resumeTask failed"),
   }).pipe(
     Effect.flatMap((task) =>
       task
@@ -329,13 +351,53 @@ export const dispatchPatchEff = (
     )
   }
   if (action === "update") {
-    if (!fields) {
+    if (!fields || typeof fields !== "object" || Array.isArray(fields)) {
       return Effect.fail(
         new ValidationError({ field: "fields", reason: "missing" })
       )
     }
+    if ("type" in fields && (typeof fields.type !== "string" || !["cron", "interval", "once"].includes(fields.type))) {
+      return Effect.fail(new ValidationError({ field: "type", reason: "Unknown schedule type" }))
+    }
+    if (fields.type === "once" || fields.type === "interval") {
+      const duration = fields.type === "once" ? fields.delayMinutes : fields.intervalMinutes
+      if (typeof duration !== "number" || !Number.isFinite(duration) || duration <= 0) {
+        return Effect.fail(new ValidationError({ field: "duration", reason: "Expected positive minutes" }))
+      }
+    }
+    // Not a task field: the session's "No history context" toggle, which the
+    // task's runs read at fire time (readSessionNoHistory).
+    if ("noHistory" in fields && typeof fields.noHistory !== "boolean") {
+      return Effect.fail(new ValidationError({ field: "noHistory", reason: "expected a boolean" }))
+    }
+    // Which session hosts the task: `sessionId` moves it onto an existing one,
+    // whose project and engine the route has already resolved into `cwd` /
+    // `engine` (rebindTargetEff). `cwd` and `tabId` are never set directly:
+    // they follow the session.
+    if ("sessionId" in fields && (typeof fields.sessionId !== "string" || !fields.sessionId)) {
+      return Effect.fail(new ValidationError({ field: "sessionId", reason: "expected a session id" }))
+    }
+    // Engine and model belong to the session and change only with it.
+    if (typeof fields.sessionId !== "string" && ("engine" in fields || "model" in fields)) {
+      return Effect.fail(new ValidationError({
+        field: "engine",
+        reason: "engine and model are the session's; move the task to another session instead",
+      }))
+    }
+    if (typeof fields.sessionId === "string" && "model" in fields) {
+      return Effect.fail(new ValidationError({ field: "model", reason: "an existing session brings its own model" }))
+    }
+    const { noHistory, cwd: _cwd, tabId: _tabId, ...taskFields } =
+      fields as Record<string, unknown> & { noHistory?: boolean }
     const now = Date.now()
-    const updatedFields: Record<string, unknown> = { ...fields }
+    const updatedFields: Record<string, unknown> = { ...taskFields }
+    if (typeof fields.sessionId === "string") {
+      if (typeof fields.cwd !== "string" || typeof fields.engine !== "string") {
+        return Effect.fail(new ValidationError({ field: "sessionId", reason: "unresolved session" }))
+      }
+      updatedFields.cwd = fields.cwd
+      updatedFields.tabId = BOUND_SESSION_TAB_ID
+    }
     // message and taskFile are mutually exclusive. updateTask merges fields onto the
     // stored task, so switching a task from one mode to the other has to blank the
     // other field explicitly — otherwise the old value survives and buildTaskPrompt,
@@ -362,6 +424,7 @@ export const dispatchPatchEff = (
         cron: ["cron", "timeZone"],
       }
       const keep = KEEP[fields.type] ?? []
+      updatedFields.completed = false
       for (const key of ["delayMinutes", "intervalMinutes", "activeFrom", "activeTo", "cron", "timeZone"]) {
         if (!keep.includes(key)) updatedFields[key] = undefined
       }
@@ -379,7 +442,6 @@ export const dispatchPatchEff = (
     if (fields.type === "once" && fields.delayMinutes) {
       updatedFields.nextFireTime =
         now + (fields.delayMinutes as number) * 60000
-      updatedFields.completed = false
     } else if (fields.type === "interval" && fields.intervalMinutes) {
       updatedFields.nextFireTime = nextIntervalFire(
         (updatedFields.startAt as number | undefined) ?? now,
@@ -387,9 +449,8 @@ export const dispatchPatchEff = (
         now
       )
     }
-    updatedFields.paused = false
     return taskTimeZoneEff(fields.timeZone, fields.type).pipe(
-      Effect.flatMap((timeZone) => updateTaskEff(id, "timeZone" in fields ? { ...updatedFields, timeZone } : updatedFields)),
+      Effect.flatMap((timeZone) => updateTaskEff(id, "timeZone" in fields ? { ...updatedFields, timeZone } : updatedFields, { noHistory })),
       Effect.map((task) => ({ task, simpleSuccess: false }))
     )
   }

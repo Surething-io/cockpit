@@ -53,7 +53,7 @@ afterAll(() => {
 });
 
 describe('scheduled task reads vs. an in-flight write', () => {
-  it('getTasks and getUnreadCount wait for the write instead of parsing a truncated file', async () => {
+  it('getTasks waits for the write instead of parsing a truncated file', async () => {
     let releaseWrite!: () => void;
     const writeHeld = new Promise<void>((r) => (releaseWrite = r));
 
@@ -63,14 +63,13 @@ describe('scheduled task reads vs. an in-flight write', () => {
       writeFileSync(file, JSON.stringify(TASKS), 'utf-8');
     });
 
-    const reads = Promise.all([mod.scheduledTaskManager.getTasks(), mod.scheduledTaskManager.getUnreadCount()]);
+    const reads = mod.scheduledTaskManager.getTasks();
     // Give an unlocked reader every chance to hit the empty file first.
     await new Promise((r) => setTimeout(r, 50));
     releaseWrite();
 
-    const [tasks, unread] = await reads;
+    const tasks = await reads;
     await write;
     expect(tasks.map((t) => t.id)).toEqual(['t1']);
-    expect(unread).toBe(0);
   });
 });

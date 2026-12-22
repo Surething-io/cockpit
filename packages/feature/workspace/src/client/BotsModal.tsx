@@ -391,6 +391,8 @@ function SessionBotDetail({ bot, confirmingRemove, onAskRemove, onCancelRemove, 
           <div className="text-xs text-muted-foreground mt-0.5 truncate">
             {bot.name ? t('bots.sessionUsage', { name: bot.name }) : t('bots.sessionNameInvalid')}
           </div>
+          {/* Where the session lives — the transcript below carries no header of its own. */}
+          <div className="text-xs text-muted-foreground mt-0.5 truncate font-mono" data-tooltip={bot.cwd}>{bot.cwd}</div>
         </div>
         {confirmingRemove ? (
           <div className="flex items-center gap-1 flex-shrink-0">
@@ -416,7 +418,6 @@ function SessionBotDetail({ bot, confirmingRemove, onAskRemove, onCancelRemove, 
         <SessionTranscriptPreview
           cwd={bot.cwd}
           sessionId={bot.sessionId}
-          subtitle={bot.title}
           emptyText={t('bots.noSessions')}
           onOpenSession={onOpenSession}
         />

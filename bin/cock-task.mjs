@@ -1,17 +1,28 @@
 /**
- * cockpit task — scheduled tasks (PDR-0004).
+ * cockpit task — scheduled tasks (PDR-0004, PDR-0006).
  *
  *   cockpit task list [--cwd DIR] [--long]
  *   cockpit task add (--in 10m | --every 30m | --cron "0 9 * * *") (--prompt TEXT | --file PATH)
- *                    [--engine E] [--model M] [--cwd DIR] [--session ID]
+ *                    [--engine E] [--model M] [--cwd DIR] [--session ID] [--no-history]
  *                    [--active 09:00-18:00] [--start ISO] [--timezone ZONE]
+ *   cockpit task <id> show
  *   cockpit task <id> pause | resume | run | read | rm
- *   cockpit task <id> edit [the add flags to change]
+ *   cockpit task <id> edit [the add flags to change] [--no-history | --with-history]
+ *                          [--session ID [--cwd DIR]]
  *
- * A task either continues a session (`--session`, as one made from a chat tab
- * does) or runs in one of its own, started at its first fire — what a caller
- * outside Cockpit gets. An own session has no engine to inherit, so `--engine`
- * is required then.
+ * A task is one session and one schedule. It either continues a session
+ * (`--session`, as one made from a chat tab does) or runs in one of its own,
+ * started at its first fire — what a caller outside Cockpit gets. An own
+ * session has no engine to inherit, so `--engine` is required then. Engine and
+ * model belong to the session — a run uses the model its session records — so
+ * `edit` changes them only by moving the task to another session.
+ *
+ * A session is the container a task's runs land in, and any session can host
+ * any number of tasks. `edit --session ID` moves a task onto an existing one
+ * (its project and engine come with it; the server looks them up).
+ *
+ * `--no-history` turns on the session's "No history context" toggle: each run
+ * is sent without the earlier turns, while the transcript keeps them all.
  *
  * Every call goes through bin/cli/client.mjs; the dispatcher adds the `--json`
  * envelope and the board link (bin/cli/output.mjs).
@@ -26,7 +37,7 @@ const ENDPOINT = '/api/scheduled-tasks';
 
 // ── args ─────────────────────────────────────────────────────────────────────
 
-const BOOLEAN = new Set(['json', 'help', 'long']);
+const BOOLEAN = new Set(['json', 'help', 'long', 'no-history', 'with-history']);
 
 function parse(argv) {
   const pos = [];
@@ -137,9 +148,17 @@ function taskDetail(t) {
     `${t.id}  ${state(t)}${t.unread ? ' · unread' : ''}  ${schedule(t)}`,
     `  what:     ${t.taskFile ? `file ${t.taskFile}` : oneLine(t.message)}`,
     `  project:  ${t.cwd}`,
-    `  engine:   ${t.engine ?? 'claude'}${t.model ? ` (${t.model})` : ''}   session ${t.sessionId}`,
+    `  engine:   ${t.engine ?? 'claude'}${t.model ? ` (${t.model})` : ''}   session ${t.sessionId}${t.noHistory ? ' · no history context' : ''}`,
     `  next:     ${state(t) === 'scheduled' ? when(t.nextFireTime, t.timeZone) : '-'}   last: ${t.lastFiredAt ? `${when(t.lastFiredAt, t.timeZone)} ${t.lastResult ?? ''}` : 'never'}`,
   ].join('\n');
+}
+
+/** The `--no-history` / `--with-history` choice, or undefined when neither is given. */
+function historyFlag(flags) {
+  if (flags['no-history'] && flags['with-history']) usage('pass --no-history or --with-history, not both');
+  if (flags['no-history']) return { noHistory: true };
+  if (flags['with-history']) return { noHistory: false };
+  return {};
 }
 
 function printTask(t) {
@@ -149,6 +168,25 @@ function printTask(t) {
 // ── commands ─────────────────────────────────────────────────────────────────
 
 const call = (method, body) => callJson(ENDPOINT, { method, body }).catch((err) => failWith('cockpit task', err));
+
+/** One task by id: its settings, then the prompt in full as the next run sends it. */
+async function show(id, flags) {
+  const data = await call('GET');
+  const task = (data?.tasks ?? []).find((t) => t.id === id);
+  if (!task) {
+    // Not seen in the list: exit 1 like an empty list, never "does not exist".
+    if (flags.json) process.stdout.write(`${JSON.stringify({ id, task: null })}\n`);
+    else process.stderr.write(`# no task ${id}; ids are printed by: cockpit task list\n`);
+    process.exit(EXIT.EMPTY);
+  }
+  if (flags.json) {
+    process.stdout.write(`${JSON.stringify({ id, task })}\n`);
+    return;
+  }
+  console.log(taskDetail(task));
+  console.log('  prompt:');
+  for (const line of String(task.resolvedPrompt ?? task.message ?? '').split('\n')) console.log(`    ${line}`);
+}
 
 async function list(flags) {
   const data = await call('GET');
@@ -182,7 +220,8 @@ async function add(flags) {
   } else if (!engine) {
     usage('a task with a session of its own needs --engine (or continue one with --session)');
   }
-  const data = await call('POST', { ...fields, cwd, engine, ...(sessionId ? { sessionId } : {}) });
+  if (flags['with-history']) usage('--with-history only changes a task (edit); a new session has history by default');
+  const data = await call('POST', { ...fields, cwd, engine, ...(sessionId ? { sessionId } : {}), ...historyFlag(flags) });
   report('scheduled', data?.task, flags, data?.link);
 }
 
@@ -211,11 +250,21 @@ async function run() {
   const [first, verb] = pos;
   if (first === 'list') return list(flags);
   if (first === 'add') return add(flags);
-  if (!verb) usage(`what to do with ${first}? pause | resume | run | read | edit | rm`);
+  if (!verb) usage(`what to do with ${first}? show | pause | resume | run | read | edit | rm`);
+  if (verb === 'show') return show(first, flags);
   if (PATCH_VERBS[verb]) return patch(first, PATCH_VERBS[verb], flags);
   if (verb === 'edit') {
-    const fields = fieldsFrom(flags, { required: false });
-    if (flags.engine !== undefined) fields.engine = String(flags.engine);
+    const fields = { ...fieldsFrom(flags, { required: false }), ...historyFlag(flags) };
+    // Engine and model are the session's: only a fresh one is started on them.
+    if (flags.engine !== undefined || flags.model !== undefined) {
+      usage('engine and model are the session\'s; to run elsewhere, move it with --session ID');
+    }
+    if ('session' in flags) {
+      if (typeof flags.session !== 'string' || !flags.session) usage('--session needs a session id');
+      fields.sessionId = flags.session;
+      // Only to tell apart an id found in more than one project.
+      if (flags.cwd !== undefined) fields.cwd = projectDir(String(flags.cwd));
+    }
     if (Object.keys(fields).length === 0) usage('nothing to change: pass the add flags to change');
     return patch(first, 'update', flags, fields);
   }

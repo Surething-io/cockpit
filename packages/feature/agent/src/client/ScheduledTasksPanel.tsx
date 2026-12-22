@@ -1,22 +1,25 @@
 'use client';
 
-import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AlarmClock } from 'lucide-react';
-import { toast, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
-import { BrowserRuntime } from '@cockpit/effect-runtime';
-import { getTaskSummary } from './useScheduledTasks';
+import { AlarmClock, FolderOpen, FolderPlus, Pause, Play, Trash2, X } from 'lucide-react';
+import { MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
+import { DirectoryPane } from '@cockpit/feature-explorer';
+import { publishTopic } from '@cockpit/effect-react';
+import { Topics } from '@cockpit/effect-services';
+import { canPauseOrResume, isSessionPending } from '../shared/taskLifecycle';
+import { getTaskSummary, type CreateTaskParams, type ScheduledTask, type TaskUpdate } from './useScheduledTasks';
 import { useCommandRegistry } from './commandAutocomplete';
 import { CommandText } from './CommandTextarea';
-import type { ScheduledTask } from './useScheduledTasks';
-import { ScheduleTaskPopover } from './ScheduleTaskPopover';
-import { MdPreviewModal } from './MdPreviewModal';
+import { ScheduleTaskPopover, type TaskParams } from './ScheduleTaskPopover';
 import { EngineBadge } from './EngineBadge';
 import { SessionNumberBadge } from './SessionNumberBadge';
 import { ScheduledTaskPreview } from './ScheduledTaskPreview';
-import { readFileForPreview } from './effect/agentClient';
 import { formatMinutes } from './scheduleDuration';
-import { groupByProject, ProjectGroupHeader } from './SessionRowParts';
+import { BrowserRuntime } from '@cockpit/effect-runtime';
+import { loadRecentSessions, type RecentSessionInfo } from './effect/agentClient';
+import { matchRank } from './menuMatch';
+import { groupByProject, projectNameOf, ProjectGroupHeader } from './SessionRowParts';
 
 interface ScheduledTasksPanelProps {
   collapsed?: boolean;
@@ -34,7 +37,9 @@ interface ScheduledTasksPanelProps {
   onResume: (id: string) => void;
   onTrigger: (id: string) => void;
   onDelete: (id: string) => void;
-  onUpdateTask: (id: string, fields: Partial<Pick<ScheduledTask, 'message' | 'taskFile' | 'type' | 'delayMinutes' | 'intervalMinutes' | 'activeFrom' | 'activeTo' | 'startAt' | 'cron' | 'timeZone'>>) => void;
+  onUpdateTask: (id: string, fields: TaskUpdate) => void;
+  /** Create a task; resolves to it, or null when the server refused (already toasted). */
+  onCreateTask: (params: CreateTaskParams) => Promise<ScheduledTask | null>;
   /** The count badge was clicked. Set = the badge becomes a button of its own;
    *  the rest of the entry still opens the board. */
   onBadgeClick?: () => void;
@@ -100,6 +105,7 @@ export function isFinished(task: ScheduledTask): boolean {
 /** Result label for a finished run. */
 export function resultText(task: ScheduledTask, t: (key: string) => string): string {
   if (task.lastResult === 'success') return t('scheduledTasks.success');
+  if (task.lastResult === 'missed') return t('scheduledTasks.missed');
   if (task.lastResult === 'interrupted') return t('scheduledTasks.interrupted');
   return t('scheduledTasks.failure');
 }
@@ -159,16 +165,46 @@ export function orderTasks(tasks: ScheduledTask[]): ScheduledTask[] {
 /** The first tier of orderTasks — what a group header counts as "to review". */
 const isPendingReview = (task: ScheduledTask) => !!task.unread || isFinished(task);
 
+/** The next-fire / outcome label: in flight, result once finished, paused, or the countdown. */
+function whenText(task: ScheduledTask, t: (key: string, opts?: Record<string, unknown>) => string): string {
+  if (task.firingSince) return t('scheduledTasks.inFlight');
+  // A completed task keeps a stale `nextFireTime` from its last arming, so it
+  // must never be rendered as a countdown.
+  if (isFinished(task)) return resultText(task, t);
+  if (task.paused) return t('scheduledTasks.paused');
+  return formatNextFire(task.nextFireTime, t, task.timeZone);
+}
+
+const rowIconButton = 'p-1 rounded text-muted-foreground hover:text-foreground hover:bg-hover';
+
 /**
- * ScheduledTasksPanel — the sidebar clock button plus the full-viewport task
- * board it opens.
- *
- * Shares MODAL_SHELL_CLASS with RecentSessionsModal and the other boards, so
- * the sidebar's "list of things happening elsewhere" surfaces size alike; the
- * body is a list + preview split rather than that modal's card grid. There is
- * no search box here and no loading /
- * error state: tasks arrive as props from useScheduledTasks and stay in the
- * low tens, so filtering would be dead weight.
+ * "Run now": a running figure, drawn in lucide's style (24 grid, 2px round
+ * stroke) since lucide has none. Play stays "resume" — the two sit side by side.
+ */
+function RunNowIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="15" cy="4" r="2" />
+      <path d="M5 11l3-3h5l2 3h3" />
+      <path d="M13 8l-2 6" />
+      <path d="M11 14l-3 6H5" />
+      <path d="M11 14l4 3v4" />
+    </svg>
+  );
+}
+
+/** Search over what a row shows and where the task runs. */
+function matchesTask(task: ScheduledTask, needle: string): boolean {
+  return [getTaskSummary(task), task.cwd, task.taskFile].some(v => v?.toLowerCase().includes(needle));
+}
+
+/**
+ * ScheduledTasksPanel — the sidebar entry plus the board it opens, laid out
+ * like the Skills and Bots boards: a header with search, tasks grouped by
+ * project on the left with each row's run and pause controls, and the selected
+ * task on the right — a detail header over its tabs: files (a task with a
+ * folder), session and settings.
  *
  * Uses a full-viewport `fixed inset-0` overlay so it escapes the three-panel
  * SwipeableViewContainer boundaries (see CLAUDE.md UI layout notes).
@@ -186,358 +222,133 @@ export function ScheduledTasksPanel({
   onTrigger,
   onDelete,
   onUpdateTask,
+  onCreateTask,
   onBadgeClick,
 }: ScheduledTasksPanelProps) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState('');
   // Command lines in a task message show as chips, as they will in the session it runs in.
   const { matchLine: matchCommandLine } = useCommandRegistry();
-  // Editing hangs off the row's Edit button as a popover, the same shape the
-  // create flow uses from ChatInput — so the anchor element travels with the state.
-  const [editingTask, setEditingTask] = useState<ScheduledTask | null>(null);
-  const editAnchorRef = useRef<HTMLElement | null>(null);
-  const editPopoverRef = useRef<HTMLDivElement>(null);
-  const [editPos, setEditPos] = useState<{ top: number; left: number } | null>(null);
-
-  const closeEdit = useCallback(() => {
-    setEditingTask(null);
-    editAnchorRef.current = null;
-    setEditPos(null);
-  }, []);
-  // Task-file preview: the path is set on click, the content arrives async.
-  const [previewPath, setPreviewPath] = useState<string | null>(null);
-  const [previewContent, setPreviewContent] = useState<string | null>(null);
-
-  // Which task the right-hand transcript follows. Reset on close so every open
-  // lands on the top of "pending review" again.
+  // Which task the right-hand side follows. Reset on close so every open lands
+  // on the top of "pending review" again.
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The header's "Add from a folder" dialog.
+  const [addingFromFolder, setAddingFromFolder] = useState(false);
 
-  // Delete is two-step (the SkillCard / HtmlAppCard pattern): the X arms the
-  // card, a second click on "confirm" deletes. Held panel-side rather than in
-  // each row because renderActions is a plain function, not a component — and a
-  // single id gives "arming another card disarms the previous one" for free.
-  // Disarmed on mouse-leave so a card can never sit armed waiting for the next
-  // hover (the rough edge the SkillsModal version has).
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const groups = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return groupByProject(orderTasks(needle ? tasks.filter(task => matchesTask(task, needle)) : tasks));
+  }, [tasks, query]);
+  const selectedTask = selectedId ? tasks.find(task => task.id === selectedId) ?? null : null;
 
-  const activeTasks = tasks.filter(t => !isFinished(t));
-  const runningCount = activeTasks.filter(t => !t.paused).length;
-
-  const groups = useMemo(() => groupByProject(orderTasks(tasks)), [tasks]);
-  const selectedTask = selectedId ? tasks.find(t => t.id === selectedId) ?? null : null;
-
-  // Auto-select the first card in board order — with pending-review tasks
+  // Auto-select the first row in board order — with pending-review tasks
   // ordered first, opening the board shows the newest finished run without a click.
   // Only fills a hole (nothing selected, or the selection was deleted); it never
   // steals a selection the user made.
   useEffect(() => {
     if (!isOpen || selectedTask) return;
-    const first = groups[0]?.items[0];
-    setSelectedId(first?.id ?? null);
+    setSelectedId(groups[0]?.items[0]?.id ?? null);
   }, [isOpen, selectedTask, groups]);
 
   // Auto-refresh display (countdown)
   const [, setTick] = useState(0);
   useEffect(() => {
     if (!isOpen) return;
-    const timer = setInterval(() => setTick(t => t + 1), 10000);
+    const timer = setInterval(() => setTick(n => n + 1), 10000);
     return () => clearInterval(timer);
   }, [isOpen]);
-
-  // Read the task file when a preview opens. The path is absolute and may sit
-  // outside any project, so this goes through /api/file rather than the
-  // cwd-relative file routes.
-  useEffect(() => {
-    if (!previewPath) return;
-    let cancelled = false;
-    // Drop any previous file's content first: the modal renders as soon as both
-    // are set, so a stale body would flash before this fetch lands.
-    setPreviewContent(null);
-    BrowserRuntime.runPromiseExit(readFileForPreview(previewPath)).then((exit) => {
-      if (cancelled) return;
-      if (exit._tag === 'Success' && exit.value.content !== undefined) {
-        setPreviewContent(exit.value.content);
-      } else {
-        // Deleted, moved, too large or binary — the same failure the dispatcher
-        // pre-checks for. Drop back to the board instead of showing an empty shell.
-        toast(t('toast.readFileFailed'), 'error');
-        setPreviewPath(null);
-      }
-    });
-    return () => { cancelled = true; };
-  }, [previewPath, t]);
-
-  const closePreview = useCallback(() => {
-    setPreviewPath(null);
-    setPreviewContent(null);
-  }, []);
-
-  /**
-   * One copy button per card, carrying whichever half of the mutually-exclusive
-   * pair the task actually uses: the absolute path for a file-backed task, the
-   * text for a typed one. Both are values the card can only ever show truncated.
-   */
-  const handleCopy = useCallback(async (task: ScheduledTask) => {
-    const isFile = !!task.taskFile;
-    try {
-      await navigator.clipboard.writeText(isFile ? task.taskFile! : task.message);
-      toast(t(isFile ? 'common.copiedPath' : 'toast.copiedMessage'), 'success');
-    } catch {
-      // Clipboard writes reject without a user gesture or on an insecure origin.
-      toast(t('common.copyFailed'), 'error');
-    }
-  }, [t]);
 
   const closeBoard = useCallback(() => {
     setIsOpen(false);
     setSelectedId(null);
+    setQuery('');
+    setAddingFromFolder(false);
   }, []);
 
-  // Close on ESC, innermost surface first: the preview, then the edit popover,
-  // then the board itself. The popover also handles ESC on its own container for
-  // the focused case; both paths just clear the same state, so a double fire is
-  // harmless — what matters is that ESC never closes the board out from under an
-  // open editor.
+  // ESC closes the innermost thing open: the folder dialog, then the board.
+  // The schedule forms handle ESC themselves and stop it there.
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (previewPath) { closePreview(); return; }
-      if (editingTask) { closeEdit(); return; }
-      closeBoard();
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (addingFromFolder) setAddingFromFolder(false);
+      else closeBoard();
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, editingTask, previewPath, closePreview, closeBoard, closeEdit]);
-
-  // Anchor the edit popover to the right of the Edit button, flipping to its
-  // left only when the right side runs out of room. Vertically it lines up with
-  // the button's top edge and slides up just enough to stay on screen, so it
-  // reads as hanging off that row rather than floating under it. Runs in a
-  // layout effect so the first paint is already in place. Re-runs on scroll
-  // (capture, to catch the list's own scroll container) and resize so the
-  // popover tracks its row.
-  useLayoutEffect(() => {
-    if (!editingTask) return;
-
-    const place = () => {
-      const anchor = editAnchorRef.current;
-      const el = editPopoverRef.current;
-      if (!anchor || !el) return;
-      const a = anchor.getBoundingClientRect();
-      // A zero rect means the row was re-mounted (regrouped) — keep the last spot
-      // rather than teleporting the popover to the corner.
-      if (!a.width && !a.height) return;
-      const { width, height } = el.getBoundingClientRect();
-      const GAP = 8;
-      const MARGIN = 8;
-      let left = a.right + GAP;
-      if (left + width > window.innerWidth - MARGIN) {
-        const toLeft = a.left - width - GAP;
-        left = toLeft >= MARGIN ? toLeft : Math.max(MARGIN, window.innerWidth - width - MARGIN);
-      }
-      const top = Math.max(MARGIN, Math.min(a.top, window.innerHeight - height - MARGIN));
-      // Same spot in, same object out: the ResizeObserver below fires on every
-      // size change and a fresh object each time would re-render for nothing.
-      setEditPos(prev => (prev && prev.top === top && prev.left === left ? prev : { top, left }));
-    };
-
-    place();
-    // The popover is not a fixed-height box: the message/file source toggle swaps
-    // a 5-row textarea for a one-line input, the type buttons add a cron hint or
-    // a time-range row, and the textarea itself is resize-y. Any of those can
-    // grow it past the bottom edge from a position that fit a moment ago, so
-    // re-place on its own size, not just on scroll/resize.
-    const observer = new ResizeObserver(place);
-    if (editPopoverRef.current) observer.observe(editPopoverRef.current);
-    window.addEventListener('scroll', place, true);
-    window.addEventListener('resize', place);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('scroll', place, true);
-      window.removeEventListener('resize', place);
-    };
-  }, [editingTask]);
+  }, [isOpen, closeBoard, addingFromFolder]);
 
   /**
-   * The board's only navigation path — a card click merely selects now, so
-   * jumping (and with it clearing `unread`) happens here and in the preview
-   * header. Selecting deliberately does NOT mark read: the card would jump out
-   * of "pending review" into another group under the cursor, moving the very
-   * row the user just clicked.
+   * Opening the session is what clears `unread` — selecting a row deliberately
+   * does NOT: the row would jump out of "pending review" into another group
+   * under the cursor, moving the very row the user just clicked.
    */
   const openSession = useCallback((task: ScheduledTask) => {
     onSwitchProject(task.cwd, task.sessionId);
     closeBoard();
   }, [onSwitchProject, closeBoard]);
 
-  const renderActions = (task: ScheduledTask) => (
-    confirmDeleteId === task.id ? (
-      /* Armed: the whole icon strip is replaced, so the second click cannot land
-         on a neighbouring action. The title next to it is `truncate flex-1`, so
-         it absorbs the extra width by clipping. */
-      <div className="flex-shrink-0 flex items-center gap-1">
-        <button
-          onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(null); onDelete(task.id); }}
-          className="px-2 py-0.5 text-[10px] rounded bg-red-9 text-white hover:bg-red-10"
-        >
-          {t('common.confirm')}
-        </button>
-        <button
-          onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(null); }}
-          className="px-2 py-0.5 text-[10px] rounded border border-border text-muted-foreground hover:text-foreground"
-        >
-          {t('common.cancel')}
-        </button>
-      </div>
-    ) : (
-    <div className="flex-shrink-0 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 touch:opacity-100 transition-opacity">
-      {/* Preview — only a file-backed task has something to show */}
-      {task.taskFile && (
-        <button
-          onClick={(e) => { e.stopPropagation(); setPreviewPath(task.taskFile!); }}
-          className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
-          title={t('common.preview')}
-        >
-          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-          </svg>
-        </button>
-      )}
-      {/* Copy — the path for a file task, the text for a typed one */}
-      <button
-        onClick={(e) => { e.stopPropagation(); handleCopy(task); }}
-        className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
-        title={t(task.taskFile ? 'common.copyPath' : 'common.copy')}
-      >
-        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <rect x="9" y="9" width="13" height="13" rx="2" strokeWidth={2} />
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1" />
-        </svg>
-      </button>
-      {/* Run immediately */}
-      <button
-        onClick={(e) => { e.stopPropagation(); onTrigger(task.id); }}
-        className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-brand"
-        title={t('scheduledTasks.runNow')}
-      >
-        <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24">
-          <path d="M8 5v14l11-7z" />
-        </svg>
-      </button>
-      {/* Edit */}
-      <button
-        onClick={(e) => { e.stopPropagation(); editAnchorRef.current = e.currentTarget; setEditingTask(task); }}
-        className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-foreground"
-        title={t('common.edit')}
-      >
-        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-        </svg>
-      </button>
-      {/* Pause/Resume — omitted once completed: resumeTask clears `paused` but not
-          `completed`, and updateTask only re-arms a timer when both are false, so
-          the button would be a no-op. Re-scheduling goes through Edit instead,
-          which does clear `completed` (see scheduledTasksApi dispatchPatch). */}
-      {isFinished(task) ? null : task.paused ? (
-        <button
-          onClick={(e) => { e.stopPropagation(); onResume(task.id); }}
-          className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-green-11"
-          title={t('scheduledTasks.resume')}
-        >
-          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
-          </svg>
-        </button>
-      ) : (
-        <button
-          onClick={(e) => { e.stopPropagation(); onPause(task.id); }}
-          className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-amber-11"
-          title={t('scheduledTasks.pause')}
-        >
-          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 9v6m4-6v6" />
-          </svg>
-        </button>
-      )}
-      {/* Delete — arms the card; the actual delete is the confirm button above */}
-      <button
-        onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(task.id); }}
-        className="p-0.5 rounded hover:bg-muted text-muted-foreground hover:text-destructive"
-        title={t('common.delete')}
-      >
-        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-        </svg>
-      </button>
-    </div>
-    )
-  );
-
   /**
-   * One task card. Clicking selects it for the right-hand preview — it no longer
-   * navigates; that moved to the preview header's "open session" button.
+   * One row: engine, what it sends, its run controls, then schedule and when.
+   * A div, not a button: the controls inside are buttons of their own. They
+   * show on hover and on the selected row; a click on them does not select.
    */
-  const renderCard = (task: ScheduledTask) => {
-    const isSelected = task.id === selectedId;
-    const schedule = formatType(task, t);
+  const renderRow = (task: ScheduledTask) => {
+    const selected = task.id === selectedId;
+    const act = (event: React.MouseEvent, run: () => void) => { event.stopPropagation(); run(); };
     return (
       <div
         key={task.id}
+        role="button"
+        tabIndex={0}
         onClick={() => setSelectedId(task.id)}
-        onMouseLeave={() => setConfirmDeleteId(id => (id === task.id ? null : id))}
-        className={`group rounded-md px-3 py-2 cursor-pointer transition-colors ${
-          isSelected
-            ? 'bg-brand/10'
-            : task.unread
-              ? 'bg-brand/5 hover:bg-hover'
-              : 'hover:bg-hover'
+        onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedId(task.id); } }}
+        className={`group w-full text-left rounded-md px-3 py-2 cursor-pointer transition-colors ${
+          selected ? 'bg-brand/10' : task.unread ? 'bg-brand/5 hover:bg-hover' : 'hover:bg-hover'
         } ${isFinished(task) ? 'opacity-70' : ''}`}
       >
-        {/* Engine + status. The project is the group header, so the row no
-            longer repeats it; task state is explicit in the status text and the
-            result row, so a leading colour dot would duplicate it. */}
-        <div className="flex items-center gap-1.5 mb-1">
+        <div className="flex items-center gap-1.5">
           <EngineBadge engine={getTaskEngine(task)} tooltip={getEngineTooltip(task)} />
-          {/* Status leads, beside the engine: with the project name gone this
-              line has room, and the right end is reserved for the hover actions. */}
-          <span className="text-[10px] text-muted-foreground flex-1 min-w-0 truncate">
-            {getStatusText(task, t)}
+          <span className="flex-1 min-w-0 text-xs text-foreground line-clamp-2 whitespace-pre-wrap break-words">
+            <CommandText text={getTaskSummary(task)} matchLine={matchCommandLine} variant="chip" />
           </span>
-          <SessionNumberBadge coordinate={sessionNumbers?.[`${task.cwd}\n${task.sessionId}`]} />
-          {renderActions(task)}
-        </div>
-
-        {/* Task message */}
-        <div className="text-xs text-foreground line-clamp-3 mb-1 whitespace-pre-wrap break-words" data-tooltip={getTaskSummary(task)}>
-          <CommandText text={getTaskSummary(task)} matchLine={matchCommandLine} variant="chip" />
-        </div>
-
-        {/* Schedule + next fire */}
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span className="truncate" title={schedule}>{schedule}</span>
-          <span>·</span>
-          {/* A completed task keeps a stale `nextFireTime` from its last arming,
-              so it must never be rendered as a countdown. */}
-          <span className="flex-shrink-0">
-            {task.firingSince
-              ? t('scheduledTasks.inFlight')
-              : isFinished(task)
-              ? resultText(task, t)
-              : task.paused
-                ? t('scheduledTasks.paused')
-                : formatNextFire(task.nextFireTime, t, task.timeZone)}
-          </span>
-          {!isFinished(task) && !task.firingSince && task.lastFiredAt && (
-            <>
-              <span>·</span>
-              <span className="flex-shrink-0">
-                {t('scheduledTasks.lastResult')}:{' '}
-                {task.lastResult === 'success' ? '✓' : task.lastResult === 'interrupted' ? t('scheduledTasks.interrupted') : '✗'}
+          <div className={`flex items-center flex-shrink-0 ${selected ? '' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 touch:opacity-100'}`}>
+            <button
+              onClick={(event) => act(event, () => onTrigger(task.id))}
+              disabled={!!task.firingSince}
+              className={`${rowIconButton} disabled:opacity-40`}
+              data-tooltip={t('scheduledTasks.runNow')}
+              aria-label={t('scheduledTasks.runNow')}
+            >
+              <RunNowIcon className="w-3.5 h-3.5" />
+            </button>
+            {/* Disabled exactly when the server would refuse (canPauseOrResume).
+                The tooltip sits on a wrapper — a disabled button gets no hover. */}
+            {!canPauseOrResume(task) ? (
+              <span data-tooltip={t('scheduledTasks.pauseFinished')}>
+                <button disabled className={`${rowIconButton} disabled:opacity-40 disabled:pointer-events-none`} aria-label={t('scheduledTasks.pauseFinished')}>
+                  <Pause className="w-3.5 h-3.5" />
+                </button>
               </span>
-            </>
-          )}
+            ) : task.paused ? (
+              <button onClick={(event) => act(event, () => onResume(task.id))} className={rowIconButton}
+                data-tooltip={t('scheduledTasks.resume')} aria-label={t('scheduledTasks.resume')}>
+                <Play className="w-3.5 h-3.5 text-green-11" />
+              </button>
+            ) : (
+              <button onClick={(event) => act(event, () => onPause(task.id))} className={rowIconButton}
+                data-tooltip={t('scheduledTasks.pause')} aria-label={t('scheduledTasks.pause')}>
+                <Pause className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <SessionNumberBadge coordinate={sessionNumbers?.[`${task.cwd}\n${task.sessionId}`]} />
+        </div>
+        <div className="flex items-center gap-1.5 mt-0.5 pl-[22px] text-[11px] text-muted-foreground">
+          <span className="truncate">{formatType(task, t)}</span>
+          <span>·</span>
+          <span className="flex-shrink-0">{whenText(task, t)}</span>
         </div>
       </div>
     );
@@ -589,134 +400,448 @@ export function ScheduledTasksPanel({
         ) : null}
       </div>
 
-      {/* Task board */}
       {isOpen && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center">
-          {/* Backdrop */}
           <div className="absolute inset-0 bg-scrim" onClick={closeBoard} />
-
-          {/* Modal */}
           <div className={MODAL_SHELL_CLASS}>
-            {/* Header */}
-            <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-              <div className="flex items-center gap-3 min-w-0">
-                <h2 className="text-sm font-medium text-foreground">{t('scheduledTasks.title')}</h2>
-                {activeTasks.length > 0 && (
-                  <span className="text-xs text-muted-foreground">
-                    {t('scheduledTasks.activeCount', { running: runningCount })}
-                    {activeTasks.length - runningCount > 0
-                      ? ` · ${t('scheduledTasks.pausedCount', { paused: activeTasks.length - runningCount })}`
-                      : ''}
-                  </span>
-                )}
+            <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border">
+              <h2 className="text-sm font-medium text-foreground">{t('scheduledTasks.title')}</h2>
+              <div className="flex items-center gap-2">
+                <input
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={t('tabBar.searchTasks')}
+                  className="px-2 py-1 text-xs border border-border rounded bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                />
+                {/* Like the Bots board's: schedule a folder that already has a
+                    TASK.md. Writing a new one is the /task skill's job. */}
+                <button
+                  onClick={() => setAddingFromFolder(true)}
+                  className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border border-border hover:bg-hover"
+                >
+                  <FolderPlus className="w-4 h-4" />
+                  {t('scheduledTasks.addFromFolder')}
+                </button>
+                <button onClick={closeBoard} className="p-1 text-muted-foreground hover:text-foreground" aria-label={t('common.close')}>
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button
-                onClick={closeBoard}
-                className="p-1 text-foreground-subtle hover:text-foreground hover:bg-hover rounded transition-colors"
-              >
-                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
             </div>
 
-            {/* Content — grouped task list on the left, transcript on the right */}
             <div className="flex-1 flex min-h-0">
-              {tasks.length === 0 ? (
-                <div className="flex-1 flex items-center justify-center">
-                  <div className="text-xs text-muted-foreground">{t('scheduledTasks.noScheduledTasks')}</div>
-                </div>
-              ) : (
-                <>
-                  {/* Left: one card per project, tasks in status order inside it.
-                      Fixed width because the right pane renders real message bubbles
-                      (code blocks, tool calls) and needs the remaining space. Below
-                      `md` the preview is dropped and the list takes the full width. */}
-                  {/* Keep padding off the scroll node. A sticky child uses the
-                      scrollport's padding edge as its inset, which left a strip
-                      of old cards visible above the group label while scrolling. */}
-                  <div className="w-full md:w-[360px] min-h-0 flex-shrink-0 md:border-r border-border overflow-y-auto">
-                    <div className="p-3 space-y-3">
-                      {groups.map((group) => {
-                        const pending = group.items.filter(isPendingReview).length;
-                        return (
-                          /* One card per project. No overflow-hidden here: it would
-                             make the card the sticky header's scroll container. */
-                          <div key={group.cwd} className="rounded-lg border border-border">
-                            <ProjectGroupHeader cwd={group.cwd} projectOrder={projectOrder} currentCwd={currentCwd}>
-                              {pending > 0 && (
-                                <span className="text-orange-11">· {t('scheduledTasks.pendingCount', { count: pending })}</span>
-                              )}
-                              <span className="ml-auto tabular-nums text-foreground-subtle">{group.items.length}</span>
-                            </ProjectGroupHeader>
-                            <div className="p-1 space-y-0.5">
-                              {group.items.map((task) => renderCard(task))}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Right: the selected task's session transcript */}
-                  <div className="hidden md:flex flex-1 min-w-0">
-                    {selectedTask ? (
-                      <ScheduledTaskPreview
-                        // Remount per task: the preview's transcript, fingerprint
-                        // and scroll position only make sense for one session, so
-                        // the key does the resetting instead of in-component code.
-                        key={selectedTask.id}
-                        task={selectedTask}
-                        onOpenSession={() => openSession(selectedTask)}
-                      />
-                    ) : (
-                      <div className="flex-1 flex items-center justify-center text-xs text-muted-foreground">
-                        {t('scheduledTasks.selectTaskHint')}
+              {/* Left: one card per project, tasks in status order inside it.
+                  Padding stays off the scroll node so the sticky group header
+                  does not leave a strip of rows above it. Below `md` the detail
+                  is dropped and the list takes the full width. */}
+              <div className="w-full md:w-[300px] min-h-0 flex-shrink-0 md:border-r border-border overflow-y-auto">
+                <div className="p-3 space-y-3">
+                  {groups.map((group) => {
+                    const pending = group.items.filter(isPendingReview).length;
+                    return (
+                      /* No overflow-hidden here: it would make the card the
+                         sticky header's scroll container. */
+                      <div key={group.cwd} className="rounded-lg border border-border">
+                        <ProjectGroupHeader cwd={group.cwd} projectOrder={projectOrder} currentCwd={currentCwd}>
+                          {pending > 0 && (
+                            <span className="text-orange-11">· {t('scheduledTasks.pendingCount', { count: pending })}</span>
+                          )}
+                          <span className="ml-auto tabular-nums text-foreground-subtle">{group.items.length}</span>
+                        </ProjectGroupHeader>
+                        <div className="p-1 space-y-0.5">{group.items.map(renderRow)}</div>
                       </div>
-                    )}
+                    );
+                  })}
+
+                  {tasks.length > 0 && groups.length === 0 && (
+                    <p className="text-center text-xs text-muted-foreground py-6">{t('tabBar.noMatchingTasks')}</p>
+                  )}
+
+                  {tasks.length === 0 && (
+                    <div className="text-center text-muted-foreground py-4 text-xs space-y-2">
+                      <p>{t('scheduledTasks.noScheduledTasks')}</p>
+                      <p>
+                        {t('scheduledTasks.createPrefix')}{' '}
+                        <code className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-xs">/task</code>
+                        {' '}{t('scheduledTasks.createSuffix')}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="hidden md:flex flex-1 min-w-0">
+                {selectedTask ? (
+                  <TaskDetail
+                    // Remount per task: the tab, the settings draft and the
+                    // transcript only make sense for one task.
+                    key={selectedTask.id}
+                    task={selectedTask}
+                    onOpenSession={() => openSession(selectedTask)}
+                    onDelete={() => onDelete(selectedTask.id)}
+                    onUpdate={(fields) => onUpdateTask(selectedTask.id, fields)}
+                    onOpenDirectory={closeBoard}
+                  />
+                ) : (
+                  <div className="flex-1 flex items-center justify-center text-xs text-muted-foreground">
+                    {t('scheduledTasks.selectTaskHint')}
                   </div>
-                </>
-              )}
+                )}
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Task file preview — z-[80] clears the board (z-[70]) but stays under the
-          edit dialog (z-[100]); Portal renders to <body>, so without this it
-          would land beneath the board that opened it. cwd is the file's own
-          directory, NOT task.cwd: a task file may live outside that project. */}
-      {previewPath && previewContent !== null && (
-        <MdPreviewModal
-          filePath={previewPath}
-          content={previewContent}
-          cwd={previewPath.slice(0, Math.max(0, previewPath.lastIndexOf('/')))}
-          onClose={closePreview}
-          zClassName="z-[80]"
+      {isOpen && addingFromFolder && (
+        <AddFromFolderDialog
+          onCancel={() => setAddingFromFolder(false)}
+          onCreate={onCreateTask}
+          onCreated={(task) => { setAddingFromFolder(false); setSelectedId(task.id); }}
         />
       )}
+    </>
+  );
+}
 
-      {/* Edit popover — anchored to the row's Edit button, matching the create
-          flow's popover from ChatInput. No scrim: ScheduleTaskPopover closes
-          itself on an outside mousedown, and a scrim here would make the board
-          behind it unscrollable while the popover tracks it. */}
-      {editingTask && (
-        <div
-          ref={editPopoverRef}
-          className="fixed z-[100]"
-          style={{ top: editPos?.top ?? 0, left: editPos?.left ?? 0, visibility: editPos ? 'visible' : 'hidden' }}
-        >
+/** `/a/b` or `/a/b/` → folder `/a/b`, file `/a/b/TASK.md`; a `.md` path is the file itself. */
+export function taskFolderOf(input: string): { folder: string; file: string } | null {
+  const value = input.trim().replace(/[\\/]+$/, '');
+  if (!value) return null;
+  if (/\.md$/i.test(value)) {
+    const cut = Math.max(value.lastIndexOf('/'), value.lastIndexOf('\\'));
+    return cut > 0 ? { folder: value.slice(0, cut), file: value } : null;
+  }
+  const sep = value.includes('\\') && !value.includes('/') ? '\\' : '/';
+  return { folder: value, file: `${value}${sep}TASK.md` };
+}
+
+interface AddFromFolderDialogProps {
+  readonly onCancel: () => void;
+  readonly onCreate: (params: CreateTaskParams) => Promise<ScheduledTask | null>;
+  readonly onCreated: (task: ScheduledTask) => void;
+}
+
+/**
+ * Schedule a folder that already holds a TASK.md: the folder is the task's
+ * working directory and TASK.md its prompt, in a session of its own with No
+ * history context on — what `/task` would have set up. Two steps: the folder,
+ * then the same schedule form the chat uses, with engine and model.
+ */
+function AddFromFolderDialog({ onCancel, onCreate, onCreated }: AddFromFolderDialogProps) {
+  const { t } = useTranslation();
+  const [path, setPath] = useState('');
+  const [target, setTarget] = useState<{ folder: string; file: string } | null>(null);
+  // The form closes itself right after handing over its fields; while the
+  // server decides, that close must not drop what was entered.
+  const submittingRef = useRef(false);
+
+  const create = useCallback(async (params: TaskParams) => {
+    if (!target) return;
+    submittingRef.current = true;
+    const task = await onCreate({ ...params, cwd: target.folder });
+    submittingRef.current = false;
+    if (task) onCreated(task);
+  }, [target, onCreate, onCreated]);
+
+  const next = () => {
+    const parsed = taskFolderOf(path);
+    if (parsed) setTarget(parsed);
+  };
+
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center">
+      <div className="absolute inset-0 bg-scrim" onClick={onCancel} />
+      {target ? (
+        <div className="relative">
           <ScheduleTaskPopover
-            onClose={closeEdit}
-            onCreate={() => {}}
-            editTask={editingTask}
-            onUpdate={(id, params) => {
-              onUpdateTask(id, params);
-              closeEdit();
+            unanchored
+            initialTaskFile={target.file}
+            runner={{ engine: 'claude', model: '', noHistory: true }}
+            onCreate={(params) => { void create(params); }}
+            onClose={() => { if (!submittingRef.current) onCancel(); }}
+          />
+        </div>
+      ) : (
+        <div className="relative w-full max-w-md rounded-xl border border-border bg-card p-5 shadow-xl">
+          <h3 className="text-sm font-medium text-foreground mb-4">{t('scheduledTasks.addFromFolder')}</h3>
+          <input
+            autoFocus
+            value={path}
+            onChange={(event) => setPath(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) next();
             }}
+            placeholder={t('scheduledTasks.folderPlaceholder')}
+            className="w-full px-3 py-2 text-sm font-mono border border-border rounded bg-background"
+          />
+          <p className="text-xs text-muted-foreground mt-3">{t('scheduledTasks.folderHint')}</p>
+          <div className="flex justify-end gap-2 mt-5">
+            <button onClick={onCancel} className="px-3 py-1.5 text-xs rounded border border-border">
+              {t('common.cancel')}
+            </button>
+            <button
+              disabled={!taskFolderOf(path)}
+              onClick={next}
+              className="px-3 py-1.5 text-xs rounded bg-brand text-white disabled:opacity-50"
+            >
+              {t('common.confirm')}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface TaskDetailProps {
+  readonly task: ScheduledTask;
+  readonly onOpenSession: () => void;
+  readonly onDelete: () => void;
+  readonly onUpdate: (fields: TaskUpdate) => void;
+  /** The folder opened in the Explorer; the board gets out of the way. */
+  readonly onOpenDirectory: () => void;
+}
+
+const iconButton = 'p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-hover';
+
+/** The selected task: a header with its actions, over its session or its settings. */
+function TaskDetail({ task, onOpenSession, onDelete, onUpdate, onOpenDirectory }: TaskDetailProps) {
+  const { t } = useTranslation();
+  // A task with a folder gets a Files tab and opens on it, like a Bot: the
+  // folder is what the task is. A message task opens on its session.
+  const home = task.taskDir ? 'files' : 'session';
+  const [tab, setTab] = useState<'files' | 'session' | 'settings'>(home);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // Every task has a directory: the folder its prompt file lives in (for a
+  // /task folder, the task itself), else the project it runs in.
+  // Split by the server (taskDir / taskEntry), never here: path rules are the platform's.
+  const fileFolder = task.taskDir ?? null;
+  const directory = fileFolder ?? task.cwd;
+  const openDirectory = () => {
+    publishTopic(Topics.OpenProject, fileFolder
+      ? { cwd: fileFolder, file: task.taskEntry }
+      : { cwd: task.cwd });
+    onOpenDirectory();
+  };
+  const subtitle = [
+    formatType(task, t),
+    whenText(task, t),
+    getEngineTooltip(task),
+    ...(task.noHistory ? [t('chat.noHistory')] : []),
+  ].join(' · ');
+
+  const tabButton = (key: typeof tab, label: string) => (
+    <button
+      onClick={() => setTab(key)}
+      className={`px-3 py-1 transition-colors ${
+        tab === key ? 'bg-brand text-white' : 'text-muted-foreground hover:text-foreground hover:bg-hover'
+      }`}
+    >
+      {label}
+    </button>
+  );
+
+  const controls: ReactNode = (
+    <div className="flex items-center gap-1 flex-shrink-0">
+      <div className="flex items-center rounded-md border border-border overflow-hidden text-xs mr-1">
+        {fileFolder && tabButton('files', t('scheduledTasks.tabFiles'))}
+        {tabButton('session', t('scheduledTasks.tabSession'))}
+        {tabButton('settings', t('scheduledTasks.tabSettings'))}
+      </div>
+      <button
+        onClick={openDirectory}
+        className={iconButton}
+        data-tooltip={t('scheduledTasks.openDirectory')}
+        aria-label={t('scheduledTasks.openDirectory')}
+      >
+        <FolderOpen className="w-4 h-4" />
+      </button>
+      {/* Two clicks: the task and its schedule go; its session stays. */}
+      {confirmingDelete ? (
+        <div className="flex items-center gap-1">
+          <button onClick={onDelete} className="px-2 py-1 text-xs rounded bg-red-9 text-white hover:bg-red-10">
+            {t('common.delete')}
+          </button>
+          <button onClick={() => setConfirmingDelete(false)} className="px-2 py-1 text-xs rounded border border-border text-muted-foreground hover:text-foreground">
+            {t('common.cancel')}
+          </button>
+        </div>
+      ) : (
+        <button
+          onClick={() => setConfirmingDelete(true)}
+          className="p-1.5 rounded text-muted-foreground hover:text-destructive hover:bg-red-9/10"
+          data-tooltip={t('common.delete')}
+          aria-label={t('common.delete')}
+        >
+          <Trash2 className="w-4 h-4" />
+        </button>
+      )}
+    </div>
+  );
+
+  if (tab === 'files' && fileFolder) {
+    return (
+      <DirectoryPane
+        endpoint="/api/scheduled-tasks/files"
+        id={task.id}
+        entryFile={task.taskEntry ?? ''}
+        title={getTaskSummary(task)}
+        actions={controls}
+        onClose={() => setTab('session')}
+      />
+    );
+  }
+
+  return (
+    <div className="flex-1 flex flex-col min-w-0 min-h-0">
+      <div className="flex items-center gap-3 px-4 py-3 border-b border-border flex-shrink-0">
+        <div className="flex-1 min-w-0">
+          <h2 className="text-sm font-medium text-foreground truncate" data-tooltip={getTaskSummary(task)}>{getTaskSummary(task)}</h2>
+          <div className="text-xs text-muted-foreground mt-0.5 truncate">{subtitle}</div>
+          <div className="text-xs text-muted-foreground mt-0.5 truncate font-mono" data-tooltip={directory}>{directory}</div>
+        </div>
+        {controls}
+      </div>
+
+      {tab === 'session' ? (
+        <ScheduledTaskPreview task={task} onOpenSession={onOpenSession} />
+      ) : (
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
+          <TaskSessionField task={task} onUpdate={onUpdate} />
+          <ScheduleTaskPopover
+            // The form's toggle is the bound session's: another session starts
+            // a fresh form from its values, never carrying the old one's.
+            key={`${task.cwd}\n${task.sessionId}`}
+            embedded
+            onClose={() => setTab(home)}
+            onCreate={() => {}}
+            editTask={task}
+            // Engine, model and the toggle are the session's: only the toggle
+            // is editable here, and only a change to it is sent.
+            runner={{ engine: task.engine ?? 'claude', model: task.model ?? '', noHistory: !!task.noHistory }}
+            onUpdate={(_, fields) => onUpdate(fields)}
           />
         </div>
       )}
-    </>
+    </div>
+  );
+}
+
+/**
+ * Which session hosts the task. A session is the container its runs land in;
+ * any session can host any number of tasks, and a task sits in exactly one.
+ * Moving it leaves the old session and its history where they are.
+ */
+function TaskSessionField({ task, onUpdate }: { task: ScheduledTask; onUpdate: (fields: TaskUpdate) => void }) {
+  const { t } = useTranslation();
+  const [picking, setPicking] = useState(false);
+  // Not started yet: an own-session task before its first run.
+  const pending = isSessionPending(task);
+  return (
+    <div className="max-w-xl">
+      <div className="text-xs text-muted-foreground mb-1">{t('scheduledTasks.session')}</div>
+      <div className="flex items-center gap-2 px-2 py-1.5 rounded border border-border bg-card">
+        <EngineBadge engine={getTaskEngine(task)} tooltip={getEngineTooltip(task)} />
+        <div className="flex-1 min-w-0">
+          <div className="text-xs text-foreground truncate" data-tooltip={task.cwd}>{projectNameOf(task.cwd)}</div>
+          <div className="text-[11px] text-muted-foreground truncate font-mono">
+            {pending ? t('scheduledTasks.sessionNotStarted') : task.sessionId}
+          </div>
+        </div>
+        <button
+          onClick={() => setPicking(true)}
+          className="px-2 py-1 text-xs rounded border border-border text-muted-foreground hover:text-foreground hover:bg-hover"
+        >
+          {t('scheduledTasks.changeSession')}
+        </button>
+      </div>
+      {picking && (
+        <SessionPickerDialog
+          current={task.sessionId}
+          onCancel={() => setPicking(false)}
+          onPick={(fields) => { setPicking(false); onUpdate(fields); }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Recent sessions across projects, searchable. */
+function SessionPickerDialog({ current, onCancel, onPick }: {
+  current: string;
+  onCancel: () => void;
+  onPick: (fields: TaskUpdate) => void;
+}) {
+  const { t } = useTranslation();
+  const [sessions, setSessions] = useState<ReadonlyArray<RecentSessionInfo> | null>(null);
+  const [query, setQuery] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    void BrowserRuntime.runPromiseExit(loadRecentSessions()).then((exit) => {
+      if (!cancelled) setSessions(exit._tag === 'Success' ? exit.value : []);
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  // Claims ESC before the board's own handler: this dialog closes, not the board.
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      onCancel();
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [onCancel]);
+
+  const rows = useMemo(() => {
+    const titled = (sessions ?? [])
+      .filter((s) => s.sessionId !== current)
+      .map((s) => ({ s, label: s.title || s.lastUserMessage || s.sessionId }));
+    const needle = query.trim();
+    if (!needle) return titled.slice(0, 200);
+    return titled
+      .map((row) => ({ row, rank: matchRank(`${row.label} ${projectNameOf(row.s.cwd)}`, needle) }))
+      .filter((r): r is { row: typeof titled[number]; rank: number } => r.rank !== null)
+      .sort((a, b) => a.rank - b.rank)
+      .map((r) => r.row)
+      .slice(0, 200);
+  }, [sessions, current, query]);
+
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center">
+      <div className="absolute inset-0 bg-scrim" onClick={onCancel} />
+      <div className="relative w-full max-w-lg max-h-[70dvh] flex flex-col rounded-xl border border-border bg-card shadow-xl">
+        <div className="p-4 border-b border-border">
+          <h3 className="text-sm font-medium text-foreground mb-3">{t('scheduledTasks.changeSession')}</h3>
+          <input
+            autoFocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t('scheduledTasks.searchSessions')}
+            className="w-full px-3 py-1.5 text-sm border border-border rounded bg-background"
+          />
+        </div>
+        <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-0.5">
+          {sessions === null ? (
+            <div className="text-xs text-muted-foreground text-center py-4">{t('common.loading')}</div>
+          ) : rows.map(({ s, label }) => (
+            <button
+              key={`${s.cwd}\n${s.sessionId}`}
+              onClick={() => onPick({ sessionId: s.sessionId, cwd: s.cwd })}
+              className="w-full flex items-center gap-2 text-left px-3 py-2 rounded hover:bg-hover"
+            >
+              <EngineBadge engine={s.engine ?? 'claude'} />
+              <span className="flex-1 min-w-0">
+                <span className="block text-xs text-foreground truncate">{label}</span>
+                <span className="block text-[11px] text-muted-foreground truncate" data-tooltip={s.cwd}>{projectNameOf(s.cwd)}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }

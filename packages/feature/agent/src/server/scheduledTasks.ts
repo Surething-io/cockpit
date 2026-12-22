@@ -1,19 +1,24 @@
 import { grokSessionPath } from '../effect/grokSessionLive';
 import { agySessionPath } from '../effect/agySessionLive';
+import { parseCron, validTaskCron } from '../shared/taskSchedule';
 import { supportsIndependentTask } from '../shared/independentTask';
+import { canPauseOrResume } from '../shared/taskLifecycle';
 import { findPiSession } from "../effect/piSessionLive";
 import { existsSync } from 'fs';
+import path from 'node:path';
+import { carrySessionNoHistory, setSessionNoHistory } from './sessionNoHistory';
 import {
   SCHEDULED_TASKS_FILE, readJsonFile, readJsonFileForUpdate, writeJsonFile, mutateJsonFile, withFileLock,
   getSessionFilePath,
   getClaudeSessionPath, isPiEngine, normalizeCodexSessionId,
 } from '@cockpit/shared-utils';
+import { readSessionModel } from './engines/sessionModel';
 import { updateGlobalState } from './state/globalState';
 import { findCodexSession } from '../effect/transcriptIndexLive';
 import { isRunActive, getRunSnapshot, getRunSessionId, requestStop } from './sessionRunHub';
 import { dispatchChat } from './engines/orchestrator';
 import { getEngineSpec } from './engines/registry';
-import { DateTime, Effect } from 'effect';
+import { DateTime, Effect, Option } from 'effect';
 import i18n from '@cockpit/shared-i18n';
 import { AgentError, ValidationError, type AgentProvider } from '@cockpit/effect-core';
 import { AppRuntime } from '@cockpit/effect-runtime/server';
@@ -22,13 +27,16 @@ import { AppRuntime } from '@cockpit/effect-runtime/server';
 // Types
 // ============================================
 
+/** Engines sendChatMessageEff can dispatch; the API validates against the same list. */
+export const SCHEDULABLE_ENGINES = ['claude', 'ollama', 'codex', 'kimi', 'deepseek', 'glm', 'ark', 'bailian', 'grok', 'agy'];
+
 export interface ScheduledTask {
   id: string;
   cwd: string;
   tabId: string;
   sessionId: string;       // chat session id
   engine?: string;         // ChatEngine at creation; absent = 'claude' (pre-persistence tasks)
-  model?: string;          // ollama/deepseek/kimi/glm: model name snapshot at creation
+  model?: string;          // the model picked at creation; used until the session records its own
   language?: string;       // UI language snapshot at creation; picks the taskFile prompt wording
   message: string;         // mutually exclusive with taskFile — exactly one is set
   taskFile?: string;       // absolute path to a file describing the task; referenced, never inlined
@@ -45,7 +53,8 @@ export interface ScheduledTask {
   completed?: boolean;     // type=once: set when its scheduled run is claimed
   unread?: boolean;
   lastFiredAt?: number;
-  lastResult?: 'success' | 'error' | 'interrupted'; // interrupted: process died mid-run
+  // interrupted: process died mid-run; missed: a once task came due while the server was down
+  lastResult?: 'success' | 'error' | 'interrupted' | 'missed';
   firingSince?: number;    // set while a run is in flight (claimed on disk before sending)
   consecutiveFailures?: number; // resets on success; recurring tasks auto-pause at the threshold
   createdAt: number;
@@ -103,51 +112,23 @@ export function buildTaskPrompt(
   return `${header}\n- ${task.taskFile}`;
 }
 
-// ============================================
-// Cron Parser (minimal, supports: min hour dom month dow)
-// ============================================
-
-function parseCronField(field: string, min: number, max: number): number[] {
-  const values: number[] = [];
-  for (const part of field.split(',')) {
-    if (part === '*') {
-      for (let i = min; i <= max; i++) values.push(i);
-    } else if (part.includes('/')) {
-      const [range, stepStr] = part.split('/');
-      const step = parseInt(stepStr, 10);
-      if (!(step > 0)) continue;
-      const start = range === '*' ? min : parseInt(range, 10);
-      for (let i = start; i <= max; i += step) values.push(i);
-    } else if (part.includes('-')) {
-      const [a, b] = part.split('-').map(Number);
-      for (let i = a; i <= b; i++) values.push(i);
-    } else {
-      values.push(parseInt(part, 10));
-    }
-  }
-  return values;
-}
-
 /**
  * Calculate the next fire time for a cron expression.
  */
 export function getNextCronTime(cronExpr: string, after: Date = new Date(), timeZone?: string): number {
-  const parts = cronExpr.trim().split(/\s+/);
-  if (parts.length !== 5) return after.getTime() + 60000; // fallback 1 min
-
-  const minutes = parseCronField(parts[0], 0, 59);
-  const hours = parseCronField(parts[1], 0, 23);
-  const doms = parseCronField(parts[2], 1, 31);
-  const months = parseCronField(parts[3], 1, 12);
-  const dows = parseCronField(parts[4], 0, 6); // 0=Sunday
+  const fields = parseCron(cronExpr);
+  if (!fields) return 0;
+  const { minutes, hours, doms, months, dows } = fields; // dows: 0=Sunday
 
   // Walk the task's calendar using UTC accessors on wall-clock fields. Only
   // resolve matches to instants, so sparse schedules need few zone lookups.
-  const zone = timeZone ? DateTime.zoneUnsafeMakeNamed(timeZone) : DateTime.zoneMakeLocal();
+  const zone = timeZone ? Option.getOrUndefined(DateTime.zoneMakeNamed(timeZone)) : DateTime.zoneMakeLocal();
+  if (!zone) return 0;
   const wall = DateTime.toDate(DateTime.unsafeMakeZoned(after, { timeZone: zone }));
   wall.setUTCSeconds(0, 0);
   wall.setUTCMinutes(wall.getUTCMinutes() + 1);
-  const limit = wall.getTime() + 366 * 86400000;
+  // Matching both a date and a weekday can take multiple years (e.g. a leap day).
+  const limit = wall.getTime() + 28 * 366 * 86400000;
   while (wall.getTime() < limit) {
     if (!months.includes(wall.getUTCMonth() + 1) || !doms.includes(wall.getUTCDate()) || !dows.includes(wall.getUTCDay())) {
       wall.setUTCHours(24, 0);
@@ -169,7 +150,7 @@ export function getNextCronTime(cronExpr: string, after: Date = new Date(), time
     }
     wall.setUTCMinutes(wall.getUTCMinutes() + 1);
   }
-  return after.getTime() + 86400000; // fallback 1 day
+  return 0; // No matching calendar date. Never dispatch on an arbitrary fallback day.
 }
 
 // ============================================
@@ -190,6 +171,8 @@ async function rebindTaskSession(task: ScheduledTask, key: string): Promise<bool
   if (!newSessionId) return false; // engine has not announced it yet
   if (newSessionId === task.sessionId) return true; // nothing to move
   console.warn(`[ScheduledTask] task ${task.id}: rebound session ${task.sessionId} → ${newSessionId}`);
+  // The toggle is keyed by session id; the new session keeps the task's setting.
+  await carrySessionNoHistory(task.cwd, task.sessionId, newSessionId);
   task.sessionId = newSessionId;
   await scheduledTaskManager.persistSessionRebind(task.id, newSessionId);
   return true;
@@ -227,6 +210,7 @@ const dispatchEngineMessageEff = (
       // instance. The run registers in sessionRunHub and streams to viewers via
       // /ws/session-stream exactly like an interactive request.
       const noHistory = await readSessionNoHistory(task, engine);
+      const model = await taskRunModel(task, engine);
       const outcome = await dispatchChat(spec, {
         prompt: buildTaskPrompt(task),
         // Omit sessionId to start a brand-new session when the resume target is gone;
@@ -234,7 +218,7 @@ const dispatchEngineMessageEff = (
         ...(startFresh ? {} : { sessionId: task.sessionId }),
         cwd: task.cwd,
         engine,
-        ...(task.model && { model: task.model }),
+        ...(model && { model }),
         ...(noHistory && { noHistory: true }),
       });
       if (!outcome.ok) {
@@ -297,6 +281,27 @@ interface ProjectSessionState {
 }
 
 /**
+ * The model a run uses, READ AT FIRE TIME: the session's own, as its chat tab
+ * shows and persists it (engines/sessionModel.ts owns where that lives). The
+ * session decides how its tasks run, so a model picked in the chat applies to
+ * the next run. `task.model` only covers a session that has none recorded yet —
+ * one of the task's own before anyone opened it, or a record from before this rule.
+ */
+export async function taskRunModel(task: ScheduledTask, engine: string): Promise<string | undefined> {
+  return (await readSessionModel(engine, task.cwd, task.sessionId)) ?? (task.model || undefined);
+}
+
+/**
+ * A file task's folder and its entry file's name within it — derived here, by the
+ * platform's own path rules, and nowhere else: the board's Files tab, its "open
+ * folder" button and /api/scheduled-tasks/files all take these. Splitting the
+ * path on the client got Windows paths wrong.
+ */
+export function taskFolder(taskFile: string): { dir: string; entry: string } {
+  return { dir: path.dirname(taskFile), entry: path.basename(taskFile) };
+}
+
+/**
  * "Independent task" (the noHistory toggle) for this session, READ AT FIRE TIME.
  *
  * It is a per-session UI preference, not a task field, so it is read at fire time rather
@@ -315,6 +320,7 @@ export async function readSessionNoHistory(
   const state = await readJsonFile<ProjectSessionState>(getSessionFilePath(task.cwd), {});
   return state.noHistories?.[task.sessionId] === true;
 }
+
 
 /**
  * Resume-target session file per engine (used for the pre-flight existence check).
@@ -340,7 +346,7 @@ export const sendChatMessageEff = (task: ScheduledTask): Effect.Effect<boolean, 
   Effect.gen(function* () {
     const engine = task.engine ?? 'claude';
 
-    if (!['claude', 'ollama', 'codex', 'kimi', 'deepseek', 'glm', 'ark', 'bailian', 'grok', 'agy'].includes(engine)) {
+    if (!SCHEDULABLE_ENGINES.includes(engine)) {
       return yield* Effect.fail(
         new AgentError({
           provider: 'claude',
@@ -443,6 +449,13 @@ export function canTransition(t: ScheduledTask, event: TaskEvent): boolean {
   return TRANSITIONS.some((r) => r.from === from && r.event === event);
 }
 
+/** Checked on the locked record, so the panel and the CLI get the same answer. */
+function assertNotFinished(t: ScheduledTask): void {
+  if (!canPauseOrResume(t)) {
+    throw new ValidationError({ field: 'state', reason: 'the task has finished; set a new schedule with edit (--in / --every / --cron) instead' });
+  }
+}
+
 // ============================================
 // Task patches — every change is a command applied to the current record
 // ============================================
@@ -509,7 +522,7 @@ const claimRun = (event: 'due' | 'trigger', now: number): TaskPatch => (t) => ({
  * and never trips the circuit breaker; a scheduled one completes a once task,
  * auto-pauses a recurring task that keeps failing, or advances it.
  */
-const settleRun = (event: 'due' | 'trigger', success: boolean, now: number): TaskPatch => (t) => {
+const settleRun = (event: 'due' | 'trigger', success: boolean, now: number, deadline?: number): TaskPatch => (t) => {
   const consecutiveFailures = success ? 0 : (t.consecutiveFailures ?? 0) + 1;
   const base: Partial<ScheduledTask> = {
     firingSince: undefined,
@@ -518,7 +531,8 @@ const settleRun = (event: 'due' | 'trigger', success: boolean, now: number): Tas
     consecutiveFailures,
     unread: true,
   };
-  if (event === 'trigger') return base;
+  // claimRun consumes a one-shot. An edit during dispatch owns the new deadline.
+  if (event === 'trigger' || t.nextFireTime !== deadline) return base;
   if (t.type === 'once') return { ...base, completed: true };
   if (!success && consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) return { ...base, paused: true };
   return { ...base, nextFireTime: nextOccurrence(t, now) };
@@ -605,7 +619,6 @@ class ScheduledTaskManager {
   private readonly store = new TaskStore(SCHEDULED_TASKS_FILE);
   /** Timers by task id. Holds no task state — every decision re-reads the store. */
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
-  private initialized = false;
   private initPromise: Promise<void> | null = null;
   /** Set when the task file exists but does not parse; see init(). */
   private loadFailed = false;
@@ -615,10 +628,7 @@ class ScheduledTaskManager {
    * Ensure the manager is initialized (lazy init; supports calls from different module instances in API routes).
    */
   async ensureInit(): Promise<void> {
-    if (this.initialized) return;
-    if (this.initPromise) return this.initPromise;
-    this.initPromise = this.init();
-    return this.initPromise;
+    return this.init();
   }
 
   /**
@@ -626,9 +636,11 @@ class ScheduledTaskManager {
    * belong to this data dir (COCKPIT_DIR), not a port — a single instance per data
    * dir is enforced at startup (server.mjs's health-probe lock).
    */
-  async init(): Promise<void> {
-    if (this.initialized) return;
-    this.initialized = true;
+  init(): Promise<void> {
+    return this.initPromise ??= this.boot();
+  }
+
+  private async boot(): Promise<void> {
 
     // The strict read throws on a malformed file (deliberately — see
     // readJsonFileForUpdate). This is the boot path: server.mjs awaits init() with
@@ -659,6 +671,11 @@ class ScheduledTaskManager {
     }
 
     for (const t of await this.store.read()) {
+      // A stored expression outside the cron grammar can never fire again. Say so
+      // once per boot instead of letting the task quietly stop.
+      if (t.type === 'cron' && t.cron && !validTaskCron(t.cron)) {
+        console.warn(`[ScheduledTask] task ${t.id} has an invalid cron "${t.cron}" and will not fire until it is edited`);
+      }
       await this.arm(t);
     }
   }
@@ -686,19 +703,13 @@ class ScheduledTaskManager {
   }
 
   /**
-   * Return the count of unread tasks.
-   */
-  async getUnreadCount(): Promise<number> {
-    await this.ensureInit();
-    return (await this.store.read()).filter((t) => t.unread).length;
-  }
-
-  /**
    * Add a task.
    */
-  async addTask(task: ScheduledTask): Promise<ScheduledTask> {
+  async addTask(task: ScheduledTask, options: { noHistory?: boolean } = {}): Promise<ScheduledTask> {
     await this.ensureInit();
     const fullTask = withoutServerOwned({ ...task });
+    // Before the task exists, so its first run already reads the toggle.
+    if (options.noHistory !== undefined) await setSessionNoHistory(fullTask.cwd, fullTask.sessionId, options.noHistory);
     await this.store.add(fullTask);
     await this.arm(fullTask);
     return fullTask;
@@ -707,26 +718,42 @@ class ScheduledTaskManager {
   /**
    * Update a task: patch the given fields onto its current record and re-arm its timer.
    */
-  async updateTask(id: string, fields: Partial<ScheduledTask>): Promise<ScheduledTask | null> {
+  async updateTask(
+    id: string,
+    fields: Partial<ScheduledTask>,
+    options: { noHistory?: boolean } = {},
+  ): Promise<ScheduledTask | null> {
     await this.ensureInit();
     const patch = withoutServerOwned(fields);
+    if ('engine' in patch && (!patch.engine || !SCHEDULABLE_ENGINES.includes(patch.engine))) {
+      throw new ValidationError({ field: 'engine', reason: 'Unknown task engine' });
+    }
     const task = await this.store.update(id, (current) => {
+      const next: Partial<ScheduledTask> = { ...patch };
+      // Moved onto another session: the last result and unread mark were about
+      // the old one, and the model is the new session's. Its toggle is its own.
+      if ('sessionId' in patch && patch.sessionId !== current.sessionId) {
+        Object.assign(next, { lastResult: undefined, unread: false, model: undefined });
+      }
       // Partial edits can change just the expression or just the zone. Resolve
       // both from the same locked record that will hold the new timestamp.
-      if ('cron' in patch || 'timeZone' in patch || patch.type === 'cron') {
-        const merged = { ...current, ...patch };
+      if ('cron' in next || 'timeZone' in next || next.type === 'cron') {
+        const merged = { ...current, ...next };
         if (merged.type === 'cron') {
           if (typeof merged.cron !== 'string' || !merged.cron.trim()) {
             throw new ValidationError({ field: 'cron', reason: 'missing expression' });
           }
-          return { ...patch, nextFireTime: getNextCronTime(merged.cron, new Date(), merged.timeZone) };
+          const nextFireTime = getNextCronTime(merged.cron, new Date(), merged.timeZone);
+          if (!nextFireTime) throw new ValidationError({ field: 'cron', reason: 'Invalid cron schedule' });
+          return { ...next, nextFireTime };
         }
         if (merged.timeZone) {
           throw new ValidationError({ field: 'timeZone', reason: 'only supported for cron tasks' });
         }
       }
-      return patch;
+      return next;
     });
+    if (task && options.noHistory !== undefined) await setSessionNoHistory(task.cwd, task.sessionId, options.noHistory);
     if (task) await this.arm(task);
     return task;
   }
@@ -745,7 +772,13 @@ class ScheduledTaskManager {
    * Pause a task.
    */
   async pauseTask(id: string): Promise<ScheduledTask | null> {
-    return this.updateTask(id, { paused: true });
+    await this.ensureInit();
+    const task = await this.store.update(id, (t) => {
+      assertNotFinished(t);
+      return { paused: true };
+    });
+    if (task) await this.arm(task);
+    return task;
   }
 
   /**
@@ -756,7 +789,7 @@ class ScheduledTaskManager {
   async resumeTask(id: string): Promise<ScheduledTask | null> {
     await this.ensureInit();
     const now = Date.now();
-    const task = await this.store.update(id, (t) => ({
+    const task = await this.store.update(id, (t) => (assertNotFinished(t), {
       paused: false,
       consecutiveFailures: 0,
       // An expired once task is rescheduled a minute out.
@@ -849,14 +882,18 @@ class ScheduledTaskManager {
    */
   private async arm(task: ScheduledTask): Promise<void> {
     this.clearTimer(task.id);
-    if (task.paused || task.completed || task.firingSince) return;
+    if (task.paused || task.completed || task.firingSince || !task.nextFireTime) return;
 
     const now = Date.now();
     let fireAt = task.nextFireTime;
     if (fireAt <= now) {
+      const stillDue = (current: ScheduledTask) =>
+        current.nextFireTime === task.nextFireTime && canTransition(current, 'due');
       if (task.type !== 'once') {
-        fireAt = nextOccurrence(task, now);
-        await this.store.update(task.id, () => ({ nextFireTime: fireAt }));
+        const advanced = await this.store.update(task.id, current =>
+          stillDue(current) ? { nextFireTime: nextOccurrence(current, now) } : null);
+        if (!advanced?.nextFireTime) return;
+        fireAt = advanced.nextFireTime;
       } else if (now - fireAt <= MISSED_ONCE_GRACE_MS) {
         console.log(
           `[ScheduledTask] once task ${task.id} came due ${Math.round((now - fireAt) / 1000)}s ago while down; firing now`,
@@ -865,7 +902,10 @@ class ScheduledTaskManager {
         // Missed by more than the grace window: retire it, but leave a trail. Flipping
         // `completed` alone made an un-run task render identically to a failed one, with
         // nothing in the log and no unread marker to say it never ran.
-        await this.store.update(task.id, () => ({ completed: true, unread: true }));
+        const missed = await this.store.update(task.id, current => !stillDue(current) ? null : ({
+          completed: true, unread: true, lastResult: 'missed',
+        }));
+        if (!missed) return;
         console.warn(
           `[ScheduledTask] once task ${task.id} missed its fire time by ${Math.round((now - fireAt) / 60000)}min (grace ${MISSED_ONCE_GRACE_MS / 60000}min); not running`,
         );
@@ -873,13 +913,20 @@ class ScheduledTaskManager {
       }
     }
 
-    // Clamped: the missed-`once` catch-up path above leaves the fire time in the past.
+    // Node converts delays over 2^31-1 ms to 1 ms. Wake early and re-arm a
+    // distant monthly/annual trigger instead of claiming it immediately.
+    const maxDelay = 2_147_483_647;
+    const delay = Math.max(0, fireAt - now);
     const timer = setTimeout(() => {
       this.timers.delete(task.id);
-      this.runTask(task.id, 'due').catch((err) => {
+      if (delay > maxDelay && Date.now() < fireAt) {
+        void this.arm({ ...task, nextFireTime: fireAt }).catch(err => console.error('[ScheduledTask] Re-arm failed', err));
+        return;
+      }
+      this.runTask(task.id, 'due', fireAt).catch((err) => {
         console.error(`[ScheduledTask] Scheduled run failed for ${task.id}:`, err);
       });
-    }, Math.max(0, fireAt - now));
+    }, Math.min(maxDelay, delay));
     this.timers.set(task.id, timer);
   }
 
@@ -897,10 +944,12 @@ class ScheduledTaskManager {
    * triggers racing for the same task cannot both start a run, and the claim reaches
    * disk before anything is sent.
    */
-  private async runTask(id: string, event: 'due' | 'trigger'): Promise<void> {
+  private async runTask(id: string, event: 'due' | 'trigger', deadline?: number): Promise<void> {
     // Assigned inside the locked patch below; `as` keeps TS from narrowing it to 'rejected'.
     let outcome = 'rejected' as 'claimed' | 'outside-range' | 'rejected';
     const claimed = await this.store.update(id, (t) => {
+      // A cleared timeout may already have queued its claim behind an edit.
+      if (event === 'due' && t.nextFireTime !== deadline) return null;
       if (!canTransition(t, event)) return null;
       if (event === 'due' && !isInActiveRange(t)) {
         outcome = 'outside-range';
@@ -928,7 +977,7 @@ class ScheduledTaskManager {
       // Settled by id on the CURRENT record: edits made during the run survive, and the
       // result lands even if the task object changed meanwhile.
       const settled = await this.store.update(id, (t) =>
-        canTransition(t, 'settle') ? settleRun(event, success, Date.now())(t) : null,
+        canTransition(t, 'settle') ? settleRun(event, success, Date.now(), deadline)(t) : null,
       );
       if (settled) {
         if (settled.paused && !claimed.paused && event === 'due') {

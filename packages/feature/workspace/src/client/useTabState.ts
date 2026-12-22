@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { usePageVisible, useWebSocket } from '@cockpit/shared-ui';
-import { API_KEY_ENGINE_UI, readEngineModels, writeEngineModels, type ApiKeyEngine, type EngineModelMaps, type EngineModels } from '@cockpit/feature-agent';
+import { API_KEY_ENGINE_UI, readEngineModels, type ApiKeyEngine, type EngineModels } from '@cockpit/feature-agent';
 import type { ChatEngine, EngineModelId, ClaudeModelId, ClaudeEffort, CodexModelId, CodexReasoningEffort } from '@cockpit/feature-agent';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
@@ -11,7 +11,9 @@ import { BrowserRuntime } from '@cockpit/effect-runtime';
 import {
   loadProjectState,
   saveProjectState,
+  type ProjectStateSave,
 } from './effect/stateClient';
+import { changedSettings, followDisk, settingsOfState, settingsOfTabs, tabSettingsFrom, withChanges, type SettingsMaps } from './sessionSettingsSync';
 import { loadActiveTabTarget, saveActiveTabTarget, type ActiveTabTarget } from './effect/activeTabStorage';
 import { loadOllamaDefaultModel, loadSessionTitles, markSessionRead, matchesReadSession, normalizeCodexSessionId } from '@cockpit/feature-agent';
 import { createLatestTaskRunner, type LatestTaskRunner } from './latestTaskRunner';
@@ -260,7 +262,14 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
   useEffect(() => { activeTabIdRef.current = activeTabId; }, [activeTabId]);
   // Only one project-state write runs at once. While it runs, newer snapshots
   // replace the pending one instead of forming a backlog of stale tab states.
-  const saveRunnerRef = useRef<LatestTaskRunner<Parameters<typeof saveProjectState>[0]> | null>(null);
+  const saveRunnerRef = useRef<LatestTaskRunner<{ base: ProjectStateSave; held: SettingsMaps }> | null>(null);
+  // What session.json last said about per-session settings: a save sends only the
+  // tab values that differ from it (sessionSettingsSync.ts), so a window never
+  // writes back a value it merely read.
+  const diskSettingsRef = useRef<SettingsMaps>({});
+  // Bumped on every reload of diskSettingsRef, so a save that finishes afterwards
+  // does not replace the fresher copy with its own older view.
+  const diskVersionRef = useRef(0);
   // switchTab reads all three to decide which pane a click lands in; via refs so
   // its identity stays stable for the memoised TabBar.
 
@@ -341,6 +350,8 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
         )
       );
       if (data) {
+        diskSettingsRef.current = settingsOfState(data);
+        diskVersionRef.current++;
         const rawEngines: Record<string, string> = data.engines || {};
         const savedEngines: Record<string, string> = {};
         for (const [sid, engine] of Object.entries(rawEngines)) {
@@ -527,73 +538,11 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
     const activeTab = tabs.find(t => t.id === activeTabId);
     const activeSessionId = activeTab?.sessionId ?? null;
 
-    // Build engine map for tabs that have a non-default engine
+    // Engines ride along whole: a session never changes engine, so there is no
+    // newer value elsewhere to overwrite. Settings go through `held` (see the runner).
     const engines: Record<string, string> = {};
-    const ollamaModels: Record<string, string> = {};
-    const engineModelMaps: EngineModelMaps = {};
-    const claudeModels: Record<string, string> = {};
-    const claudeEfforts: Record<string, string> = {};
-    const claudeFastModes: Record<string, boolean> = {};
-    const claudeThinkings: Record<string, boolean> = {};
-    const codexModels: Record<string, string> = {};
-    const grokModels: Record<string, string> = {};
-    const codexReasoningEfforts: Record<string, string> = {};
-    const grokReasoningEfforts: Record<string, string> = {};
-    const agyModels: Record<string, string> = {};
-    const agyReasoningEfforts: Record<string, string> = {};
-    const planModes: Record<string, boolean> = {};
-    const noHistories: Record<string, boolean> = {};
     for (const tab of tabs) {
-      if (tab.sessionId && tab.engine) {
-        engines[tab.sessionId] = tab.engine;
-      }
-      if (tab.sessionId && tab.ollamaModel) {
-        ollamaModels[tab.sessionId] = tab.ollamaModel;
-      }
-      if (tab.sessionId) writeEngineModels(engineModelMaps, tab.sessionId, tab.engineModels);
-      if (tab.sessionId && tab.claudeModel) {
-        claudeModels[tab.sessionId] = tab.claudeModel;
-      }
-      if (tab.sessionId && tab.claudeEffort) {
-        claudeEfforts[tab.sessionId] = tab.claudeEffort;
-      }
-      if (tab.sessionId && tab.codexModel) {
-        codexModels[tab.sessionId] = tab.codexModel;
-      }
-      if (tab.sessionId && tab.codexReasoningEffort) {
-        codexReasoningEfforts[tab.sessionId] = tab.codexReasoningEffort;
-      }
-      if (tab.sessionId && tab.grokModel) {
-        grokModels[tab.sessionId] = tab.grokModel;
-      }
-      if (tab.sessionId && tab.grokReasoningEffort !== undefined) {
-        grokReasoningEfforts[tab.sessionId] = tab.grokReasoningEffort;
-      }
-      if (tab.sessionId && tab.agyModel) {
-        agyModels[tab.sessionId] = tab.agyModel;
-      }
-      if (tab.sessionId && tab.agyReasoningEffort !== undefined) {
-        agyReasoningEfforts[tab.sessionId] = tab.agyReasoningEffort;
-      }
-      // Persist the DECIDED value for sessions THIS tab has open, so switching back to the
-      // default actually overrides a previously-saved non-default. The server merge is a
-      // union — an absent key keeps the old value, which made "off"/"sdk" un-persistable
-      // (toggle off → key omitted → stale value survives → re-applied on reload). Sessions
-      // open only in OTHER tabs aren't in this payload, so the union still preserves theirs.
-      //
-      // "Decided" is the load-bearing word: `undefined` means this tab has not established
-      // the value yet (a session reopened from a list starts that way and Chat's local
-      // fallback — 'sdk', off — is NOT the tab's answer). Writing the fallback anyway is how
-      // a Built-in Agent session got downgraded to 'sdk' on disk just by being reopened,
-      // which is unrecoverable: the transcript store still says builtin, but nothing reads
-      // it back. So only explicit values are written; Chat backfills the rest from the
-      // store, at which point they become explicit and round-trip normally.
-      if (tab.sessionId) {
-        if (tab.planMode !== undefined) planModes[tab.sessionId] = tab.planMode;
-        if (tab.noHistory !== undefined) noHistories[tab.sessionId] = tab.noHistory;
-        if (tab.claudeFastMode !== undefined) claudeFastModes[tab.sessionId] = tab.claudeFastMode;
-        if (tab.claudeThinking !== undefined) claudeThinkings[tab.sessionId] = tab.claudeThinking;
-      }
+      if (tab.sessionId && tab.engine) engines[tab.sessionId] = tab.engine;
     }
 
     // Sessions closed in this tab since the last save → the server subtracts them from the
@@ -618,34 +567,27 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       activeSessionId,
       paneSessionIds,
       engines,
-      ollamaModels,
-      ...engineModelMaps,
-      claudeModels,
-      claudeEfforts,
-      claudeFastModes,
-      claudeThinkings,
-      codexModels,
-      grokModels,
-      codexReasoningEfforts,
-      grokReasoningEfforts,
-      agyModels,
-      agyReasoningEfforts,
-      planModes,
-      noHistories,
       ...(closedSessionIds.length ? { closedSessionIds } : {}),
     };
 
     if (!saveRunnerRef.current) {
-      saveRunnerRef.current = createLatestTaskRunner(async (snapshot) => {
-        const exit = await BrowserRuntime.runPromiseExit(saveProjectState(snapshot));
+      saveRunnerRef.current = createLatestTaskRunner(async ({ base, held }) => {
+        // Diffed at send time, against session.json as this window last saw it:
+        // only the settings a tab here changed are written.
+        const version = diskVersionRef.current;
+        const changes = changedSettings(held, diskSettingsRef.current);
+        const exit = await BrowserRuntime.runPromiseExit(saveProjectState({ ...base, ...changes } as ProjectStateSave));
         if (exit._tag === 'Success') {
-          for (const id of snapshot.closedSessionIds ?? []) pendingClosedRef.current.delete(id);
+          for (const id of base.closedSessionIds ?? []) pendingClosedRef.current.delete(id);
+          if (diskVersionRef.current === version) {
+            diskSettingsRef.current = withChanges(diskSettingsRef.current, changes);
+          }
         } else {
           console.error('Failed to save sessions:', exit.cause);
         }
       });
     }
-    saveRunnerRef.current.enqueue(stateToSave);
+    saveRunnerRef.current.enqueue({ base: stateToSave, held: settingsOfTabs(tabs) });
   }, [tabs, activeTabId, paneTabIds, initialCwd, initDone]);
 
   // Notify parent Workspace when switching tab (parent handles URL update)
@@ -678,6 +620,12 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
       loadProjectState(initialCwd).pipe(Effect.catchAll(() => Effect.succeed(null)))
     ).then((data) => {
       if (!data) return;
+      // Settings changed elsewhere (another window, the Scheduled Tasks board, the
+      // CLI): every tab without an unsaved change of its own takes the new values.
+      const before = diskSettingsRef.current;
+      const after = settingsOfState(data);
+      diskSettingsRef.current = after;
+      diskVersionRef.current++;
       const rawEngines = (data.engines || {}) as Record<string, string>;
       const engines: Record<string, string> = {};
       for (const [sid, engine] of Object.entries(rawEngines)) {
@@ -688,30 +636,18 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
         const normalized = rawEngines[sid] === 'codex' ? normalizeCodexSessionId(sid) : sid;
         if (!saved.includes(normalized)) saved.push(normalized);
       }
-      const ollamaModels = (data.ollamaModels || {}) as Record<string, string>;
-      const claudeModels = (data.claudeModels || {}) as Record<string, string>;
-      const claudeEfforts = (data.claudeEfforts || {}) as Record<string, string>;
-      const claudeFastModes = (data.claudeFastModes || {}) as Record<string, boolean>;
-      const claudeThinkings = (data.claudeThinkings || {}) as Record<string, boolean>;
-      const codexModels = (data.codexModels || {}) as Record<string, string>;
-      const grokModels = (data.grokModels || {}) as Record<string, string>;
-      const codexReasoningEfforts = (data.codexReasoningEfforts || {}) as Record<string, string>;
-      const grokReasoningEfforts = (data.grokReasoningEfforts || {}) as Record<string, string>;
-      const agyModels = (data.agyModels || {}) as Record<string, string>;
-      const agyReasoningEfforts = (data.agyReasoningEfforts || {}) as Record<string, string>;
-      const planModes = (data.planModes || {}) as Record<string, boolean>;
-      const noHistories = (data.noHistories || {}) as Record<string, boolean>;
-
       const prev = tabsRef.current;
       const closedSet = new Set(closedIds);
       // remove only explicitly-closed sessions; keep placeholders + everything else
-      const kept = prev.filter((t) => !t.sessionId || !closedSet.has(t.sessionId));
+      const kept = prev
+        .filter((t) => !t.sessionId || !closedSet.has(t.sessionId))
+        .map((t) => followDisk(t, before, after));
       const keptIds = new Set(kept.map((t) => t.sessionId).filter(Boolean));
       // add union sessions we don't have
       const toAdd = saved.filter((sid) => !keptIds.has(sid));
 
       // No removal + no add → bail (referential stability avoids a save→broadcast loop).
-      if (kept.length === prev.length && toAdd.length === 0) return;
+      if (kept.length === prev.length && toAdd.length === 0 && kept.every((t, i) => t === prev[i])) return;
 
       const added: TabInfo[] = toAdd.map((sid, i) => ({
         id: `tab-${Date.now()}-sync-${i}`,
@@ -719,20 +655,7 @@ export function useTabState({ initialCwd, initialSessionId, initialBlank, active
         sessionId: sid,
         title: placeholderTitle(sid),
         engine: (engines[sid] as ChatEngine) || undefined,
-        ollamaModel: ollamaModels[sid] || undefined,
-        engineModels: readEngineModels(data, sid),
-        claudeModel: (claudeModels[sid] as ClaudeModelId) || undefined,
-        claudeEffort: (claudeEfforts[sid] as ClaudeEffort) || undefined,
-        claudeFastMode: claudeFastModes[sid] ?? undefined,
-        claudeThinking: claudeThinkings[sid] ?? undefined,
-        codexModel: (codexModels[sid] as CodexModelId) || undefined,
-        grokModel: (grokModels[sid] as string) || undefined,
-        codexReasoningEffort: (codexReasoningEfforts[sid] as CodexReasoningEffort) || undefined,
-        grokReasoningEffort: (grokReasoningEfforts[sid] as string) || undefined,
-        agyModel: (agyModels[sid] as string) || undefined,
-        agyReasoningEffort: (agyReasoningEfforts[sid] as string) || undefined,
-        planMode: planModes[sid] || undefined,
-        noHistory: noHistories[sid] || undefined,
+        ...tabSettingsFrom(after, sid),
       }));
       let next = [...kept, ...added];
       // never leave the tab bar empty (tabs[0].id is read every render)

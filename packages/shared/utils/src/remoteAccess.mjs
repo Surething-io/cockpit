@@ -1,6 +1,7 @@
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { REMOTE_ACCESS_FILE_NAME } from './remoteAccessFileName.mjs';
+import { setSecretValues } from './redactSecrets.mjs';
 
 export const remoteAccessTokenPath = (home) => join(home, REMOTE_ACCESS_FILE_NAME);
 
@@ -44,6 +45,7 @@ export async function initializeAccessToken(home) {
   const handoff = process.env.COCKPIT_HANDOFF_TOKEN;
   delete process.env.COCKPIT_HANDOFF_TOKEN;
   globalThis[activeTokenKey] = process.env.COCKPIT_TOKEN || (handoff ?? await readSavedAccessToken(home));
+  setSecretValues('access-token', [globalThis[activeTokenKey]]);
 }
 
 /** @returns {string} */

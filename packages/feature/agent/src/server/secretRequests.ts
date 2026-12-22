@@ -28,6 +28,7 @@
  */
 import { randomUUID } from 'crypto';
 import { Deferred, Effect, Schedule } from 'effect';
+import { setSecretValues } from '@cockpit/shared-utils/redactSecrets';
 import { ValidationError } from '@cockpit/effect-core';
 import { appendRun, isRunActive } from './sessionRunHub';
 
@@ -111,6 +112,9 @@ export const awaitSecret = (
 export const answerSecret = (secretId: string, value: string | null): Effect.Effect<boolean> => Effect.gen(function* () {
   const entry = pending.get(secretId);
   if (!entry) return false;
+  // The value is a secret for the rest of this server's life: a command that fails with
+  // it in its error (a password echoed back) must not carry it into a log or an error.
+  if (value) setSecretValues(`secret-request:${secretId}`, [value]);
   return yield* Deferred.succeed(entry.answer, value);
 });
 

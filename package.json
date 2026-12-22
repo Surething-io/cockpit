@@ -92,6 +92,8 @@
     "packages/shared/utils/src/remoteAccess.mjs",
     "packages/shared/utils/src/remoteAccessFileName.mjs",
     "packages/shared/utils/src/activityLedger.mjs",
+    "packages/shared/utils/src/redactSecrets.mjs",
+    "packages/shared/utils/src/redactConsole.mjs",
     "dist",
     ".next-prod",
     "!.next-prod/cache",

@@ -21,6 +21,7 @@ import {
   Cause,
   type LogLevel as TLogLevel,
 } from "effect"
+import { redactDeep, redactSecrets } from "@cockpit/shared-utils/redactSecrets"
 
 // ─────────────────────────────────────────────────────────
 // Level parsing — supports the COCKPIT_LOG_LEVEL env var
@@ -65,8 +66,9 @@ export const LoggerLivePretty = Layer.mergeAll(
 
 /**
  * Asynchronously append a JSON line to cockpit.log.
- * Note: @cockpit/shared-utils is intentionally not used (would risk a
- * circular import); fs/promises is used directly.
+ * Note: the @cockpit/shared-utils barrel is intentionally not used (would
+ * risk a circular import); fs/promises is used directly. The redactSecrets
+ * subpath is a leaf module with no imports, so it is safe.
  */
 const appendLogFile = async (line: string, filePath: string): Promise<void> => {
   const { appendFile, mkdir } = await import("fs/promises")
@@ -106,8 +108,11 @@ const fileLogger = (filePath: string) =>
       })),
       annotations: Object.fromEntries(annotations),
     }
-    // Not awaited — file IO must not block the effect main loop
-    void appendLogFile(JSON.stringify(payload), filePath)
+    // Scrubbed of keys and tokens (redactSecrets.mjs): strings first, so JSON
+    // escaping cannot hide a shape, then the line, for whatever a non-plain
+    // object stringified into. Not awaited — file IO must not block the effect
+    // main loop.
+    void appendLogFile(redactSecrets(JSON.stringify(redactDeep(payload))), filePath)
   })
 
 /**

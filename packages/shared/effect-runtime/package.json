@@ -13,6 +13,7 @@
   "dependencies": {
     "effect": "^3.21.2",
     "@cockpit/effect-core": "*",
-    "@cockpit/effect-services": "*"
+    "@cockpit/effect-services": "*",
+    "@cockpit/shared-utils": "*"
   }
 }

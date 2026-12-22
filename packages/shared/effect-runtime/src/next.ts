@@ -22,6 +22,7 @@ import {
   type NotFoundError,
   type PermissionError,
 } from "@cockpit/effect-core"
+import { redactSecrets } from "@cockpit/shared-utils/redactSecrets"
 
 // ─────────────────────────────────────────────────────────
 // Response constructors
@@ -139,7 +140,9 @@ const errorToResponse = (cause: Cause.Cause<unknown>): Response => {
     const e = failure.value as CockpitError
     const status = errorToStatus(e)
     return new Response(
-      JSON.stringify({ error: extractErrorMessage(e), tag: e._tag }),
+      // Scrubbed: the message is often a client library's own (a database URL with
+      // its password, a provider error echoing the request's key).
+      JSON.stringify({ error: redactSecrets(extractErrorMessage(e)), tag: e._tag }),
       {
         status,
         headers: { "content-type": "application/json" },

@@ -13,6 +13,12 @@ import { managedInstallRoot, registerLocalUpdatePeer, resolveCockpitHome } from 
 import { initializeAccessToken } from './packages/shared/utils/src/remoteAccess.mjs';
 import { installCliShim } from './bin/cli/shim.mjs';
 import { createActivityLedger } from './packages/shared/utils/src/activityLedger.mjs';
+import { installConsoleRedaction } from './packages/shared/utils/src/redactConsole.mjs';
+import { secretEnvValues, setSecretValues } from './packages/shared/utils/src/redactSecrets.mjs';
+
+// Before anything logs: server.log is this process's stdout/stderr, and a
+// provider error or a database URL must not carry a key into it.
+installConsoleRedaction();
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 process.env.COCKPIT_ROOT = __dirname;
@@ -28,6 +34,9 @@ process.env.COCKPIT_SERVER_ID = randomBytes(16).toString('hex');
 // /ws/browser-ext (read by src/lib/wsServer.ts). Published to the host via
 // ~/.cockpit/bridge/instances/<port>.json once we are listening.
 process.env.COCKPIT_BRIDGE_TOKEN = randomBytes(24).toString('hex');
+// Every secret-named variable (provider keys from the user's shell, the tokens above)
+// is scrubbed from errors and logs. Credential files register on load/write (paths.ts).
+setSecretValues('env', secretEnvValues(process.env));
 let unregisterBridgeInstance = null;
 
 // Data dir (COCKPIT_HOME-aware) — single source for the instance lock + server.json.
@@ -349,6 +358,9 @@ app.prepare().then(async () => {
   // Older versions left the data directory and credential files world-readable;
   // make them owner-only now rather than on their next write. Off the boot path.
   (httpApi.tightenPrivateData ?? httpApi.tightenSecretFiles)?.().catch(() => {});
+  // Credential values are scrubbed from errors and logs (redactSecrets.mjs). Before
+  // anything is served, so the first provider error is already covered.
+  await httpApi.loadSecretValues?.().catch(() => {});
   const { scheduledTaskManager } = await import(dev ? '@cockpit/feature-agent/server/scheduledTasks' : './dist/scheduledTasks.mjs');
 
   // Initialize the scheduled-task manager

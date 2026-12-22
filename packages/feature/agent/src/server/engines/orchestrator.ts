@@ -10,6 +10,7 @@ import { Effect } from 'effect';
 import { randomUUID } from 'crypto';
 import type { DispatchParams, DispatchOutcome, RunCtx, RunEvent, EngineSpec } from './types';
 import { formatProviderError } from './shared/providerError';
+import { redactDeep } from '@cockpit/shared-utils/redactSecrets';
 import { isRecoverySettlement } from '../../shared/recoveryCopy';
 import {
   attachFollowUps, enqueue, holdSequence, parseIncomingMessages, setQueueDispatcher, type IncomingMessage,
@@ -22,6 +23,8 @@ import {
  * worse than asking the user to retry.
  */
 const WRITER_RELEASE_TIMEOUT_MS = 10_000;
+/** Run events that are the transcript's own content, passed through unscrubbed (see ctx.emit). */
+const CONTENT_EVENT_TYPES = new Set(['assistant', 'user', 'stream_event']);
 
 /**
  * The single run-lifecycle skeleton for ALL engines.
@@ -204,8 +207,14 @@ async function startTurn(
     sessionId,
     params: { ...body, runId },
     signal: abort.signal,
-    emit(event: RunEvent) {
+    emit(rawEvent: RunEvent) {
       if (isClosed) return;
+      // Errors, results, retries and other status events carry text Cockpit or a provider
+      // wrote (formatProviderError surfaces the provider's own error body, which can echo
+      // the request's key). Scrub them here, the one point every engine emits through.
+      // Model and tool content (assistant/user/stream_event) is the transcript itself and
+      // is shown as the engine stored it.
+      const event = CONTENT_EVENT_TYPES.has(rawEvent.type) ? rawEvent : redactDeep(rawEvent);
       // Stop blocks model output while the writer still owns recovery settlement.
       if (abort.signal.aborted && !isRecoverySettlement(event)) return;
       if (event.type === 'error' && isRecoverySettlement(event)) hasRecoveryFailure = true;

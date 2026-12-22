@@ -14,7 +14,7 @@ import { parse } from "url"
 import { readFile } from "fs/promises"
 import { WebSocket } from "ws"
 import { broadcastToGlobalState } from "./globalStateBroadcast"
-import { getTerminalHistoryPath, tightenPrivateData, tightenSecretFiles } from "@cockpit/shared-utils"
+import { getTerminalHistoryPath, loadSecretValues, tightenPrivateData, tightenSecretFiles } from "@cockpit/shared-utils"
 import { buildConsoleLink } from "@cockpit/shared-utils/sessionLink"
 import { resolve as resolvePath } from "path"
 import {
@@ -69,7 +69,7 @@ import type { ReadResult } from "@cockpit/feature-console/server"
 // to disk from its process `exit` hook, adopt the PTYs a previous server left in
 // the pty-host at boot, sweep orphaned output files, and make credential files
 // owner-only — same import path in dev and prod.
-export { flushAllRunningSync, adoptPtyHostSessions, sweepOrphanTerminalOutputs, tightenPrivateData, tightenSecretFiles }
+export { flushAllRunningSync, adoptPtyHostSessions, sweepOrphanTerminalOutputs, tightenPrivateData, tightenSecretFiles, loadSecretValues }
 
 // Silence unused — kept for symmetry with their use inside the legacy wsServer
 void addOutputListener

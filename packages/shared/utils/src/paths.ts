@@ -6,6 +6,7 @@ import { existsSync, renameSync } from 'fs';
 import { encodePath } from './encodePath';
 import { expandHomePath } from './homePath';
 import { REMOTE_ACCESS_FILE_NAME } from './remoteAccessFileName.mjs';
+import { secretLeaves, setSecretValues } from './redactSecrets.mjs';
 
 // ============================================
 // Directory Constants
@@ -131,6 +132,23 @@ export async function tightenSecretFiles(): Promise<void> {
     await chmod(file, OWNER_ONLY).catch((err: NodeJS.ErrnoException) => {
       if (err.code !== 'ENOENT') console.warn(`[paths] could not restrict permissions of ${file}: ${err.message}`);
     });
+  }
+}
+
+/**
+ * Register the secret values of every credential file with redactSecrets, so errors
+ * and logs never carry them. Run at startup; writeJsonFile keeps it current after a
+ * credential is saved, cleared or rotated.
+ */
+export async function loadSecretValues(): Promise<void> {
+  for (const file of SECRET_FILES) {
+    const body = await readFile(file, 'utf-8').catch(() => null);
+    if (body === null) continue;
+    try {
+      setSecretValues(file, secretLeaves(JSON.parse(body)));
+    } catch {
+      // A malformed credential file has no value to register; its reader reports it.
+    }
   }
 }
 
@@ -460,6 +478,7 @@ export async function writeJsonFile<T>(filePath: string, data: T): Promise<void>
     await writeFile(filePath, body, secret ? { encoding: 'utf-8', mode: OWNER_ONLY } : 'utf-8');
     if (secret) await chmod(filePath, OWNER_ONLY);
   }
+  if (secret) setSecretValues(filePath, secretLeaves(data));
 }
 
 // ============================================

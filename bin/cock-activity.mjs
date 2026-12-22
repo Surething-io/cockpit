@@ -9,19 +9,7 @@
  */
 import { EXIT, callJson, failWith, projectDir } from './cli/client.mjs';
 import { emitList, offsetFlag } from './cli/list.mjs';
-
-const HELP = `Usage: cockpit activity list [--limit N=50] [--offset N] [--cwd DIR] [--caller NAME] [--json]
-  Changes made through the cockpit CLI, newest first: when, who (--as / COCKPIT_CALLER),
-  which command, in which project, and where to see it. stderr says how many there are
-  and the command for the next page.
-
-  --limit N       at most N entries (after the filters)
-  --offset N      skip the newest N (the next page)
-  --cwd DIR       only changes in this project
-  --caller NAME   only changes by this caller
-  --json          one JSON document with "version"
-
-Exit: 0 ok · 1 nothing recorded · 2 usage · 3 server unreachable`;
+import { domainHelp } from './cli/help.mjs';
 
 /** Page size for reading the whole ledger when filtering (the route's maximum). */
 const PAGE = 2000;
@@ -43,7 +31,7 @@ function usage(msg) {
 
 async function run() {
   if (args.includes('--help') || args.includes('-h') || !verb) {
-    console.log(HELP);
+    console.log(domainHelp('activity'));
     process.exit(verb || args.length ? EXIT.OK : EXIT.USAGE);
   }
   if (verb !== 'list') usage(`unknown verb "${verb}" — one of: list`);

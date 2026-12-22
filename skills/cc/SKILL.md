@@ -29,8 +29,9 @@ The Cockpit CLI is a thin local client over the running Cockpit server: each inv
 The full, current reference is generated from the CLI itself — read it rather than guessing flags:
 
 ```bash
-{{COCKPIT_CLI}} guide                 # every domain and verb, exit codes, --json
-{{COCKPIT_CLI}} <domain> --help       # one domain: flags, output, examples
+{{COCKPIT_CLI}} guide                     # every domain and verb with its arguments, exit codes
+{{COCKPIT_CLI}} <domain> --help           # one domain: its verbs, one line each
+{{COCKPIT_CLI}} <domain> <verb> --help    # one verb: flags, output, examples
 ```
 
 **Read Cockpit's data only through these commands** — never from files under the data directory (`~/.cockpit/…`): their layout is internal, and the commands resolve ids, projects and links for you.
@@ -50,7 +51,7 @@ Terminal / browser bubbles in the UI carry a 4-char short id (e.g. `bmfb` / `mpc
 
 When you receive such input:
 1. Treat `<id>` as the concrete bubble identifier and pass it to the subcommand
-2. Run `{{COCKPIT_CLI}} <domain> <id>` (or `<domain> --help`) first to see supported actions
+2. Run `{{COCKPIT_CLI}} <domain> <id>` (its status and verbs) first, and `<domain> <id> <verb> --help` for a verb's flags
 3. Pick the right action to fulfil the user's task
 
 ## When you don't know which id to use — list bubbles first

@@ -23,6 +23,7 @@ import { join, resolve } from 'node:path';
 import { EXIT, HttpError, callJson, failWith, printJsonDoc, projectDir } from './cli/client.mjs';
 import { cliName, emitList, oneLine } from './cli/list.mjs';
 import { shellWord } from './cli/shim.mjs';
+import { domainHelp } from './cli/help.mjs';
 
 const BOOLEAN_FLAGS = new Set(['full', 'json', 'help', 'h', 'all', 'long']);
 
@@ -42,38 +43,6 @@ function parse(argv) {
   }
   return { flags, positional };
 }
-
-const HELP = `Usage:
-  cockpit session delegate --engine E [--cwd DIR] [--model M] [--title T] (--brief FILE|- | --prompt TEXT)
-                                    Start a new session on an engine, in a project; prints its receipt
-  cockpit session search <keyword>… [--cwd DIR] [--since DATE] [--limit N=10] [--offset N] [--long]
-                                    Search every past session's prompts and replies: one line per
-                                    session, best first; stderr says how many matched and the
-                                    command for the next page (--long: every snippet and link)
-  cockpit session <id> read [--turns N=10] [--before TURN] [--all]
-                                    Its conversation, newest turns last: prompts, replies and one
-                                    line per tool call (--json: the messages as Cockpit holds them)
-  cockpit session <id> status [--full] [--input ID]
-                                    running | done | failed | incomplete, the last reply and a link
-  cockpit session <id> wait [--input ID] [--budget SEC=540] [--full]
-                                    Wait until it is not running, at most --budget seconds;
-                                    "running" at the end means run the same wait again
-  cockpit session <id> stop         Stop its running turn (the session stays; it can be continued)
-  cockpit session <id> send (--brief FILE|- | --prompt TEXT) [--title T]
-                                    One more message into an existing session; it keeps its own
-                                    engine, and a busy session takes it when it gets there
-
-  --brief -        read the brief from stdin (kept in a temp file the session reads later)
-  --input ID       follow the message a \`send\` returned, not whatever the session last did
-  --cwd DIR        delegate: the project to run in (default: this Cockpit session's own
-                   directory, else the current one); other verbs: only needed when the id
-                   lives in more than one project
-  --json           one JSON document with "version"
-
-Engines: claude codex deepseek kimi glm ark bailian ollama grok agy
-  Inside a Cockpit agent run --engine defaults to that run's engine; elsewhere it is required.
-
-Exit: 0 ok · 1 no search hits · 2 usage / rejected · 3 server unreachable`;
 
 function usage(msg) {
   process.stderr.write(`cockpit session: ${msg}\nRun \`cockpit session --help\` for usage.\n`);
@@ -294,16 +263,16 @@ async function run() {
   const { flags, positional } = parse(process.argv.slice(2));
   const [first, second, ...rest] = positional;
   if (!first) {
-    console.log(HELP);
+    console.log(domainHelp('session'));
     process.exit(flags.help ? EXIT.OK : EXIT.USAGE);
   }
   try {
     if (COLLECTION[first]) {
-      if (flags.help) { console.log(HELP); return; }
+      if (flags.help) { console.log(domainHelp('session')); return; }
       await COLLECTION[first](flags, [second, ...rest].filter((x) => x !== undefined));
       return;
     }
-    if (!second || flags.help) { console.log(HELP); return; }
+    if (!second || flags.help) { console.log(domainHelp('session')); return; }
     const verb = INSTANCE[second];
     if (!verb) usage(`unknown action "${second}" — one of ${Object.keys(INSTANCE).join(', ')}`);
     await verb(first, flags);

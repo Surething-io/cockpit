@@ -17,6 +17,7 @@
  */
 import { cockpitFetch, exitCodeForStatus, projectDir, serverBase } from './cli/client.mjs';
 import { countBy, emitList, oneLine } from './cli/list.mjs';
+import { domainHelp } from './cli/help.mjs';
 
 const argv = process.argv.slice(2);
 
@@ -25,38 +26,7 @@ const baseUrl = serverBase();
 const { stdout, stderr, exit } = process;
 
 function printHelp() {
-  stdout.write(`Usage: cockpit connection list [--cwd PATH] [--all] [--json]
-
-Purpose:  Enumerate all bubbles (terminal + browser) across the running
-          Cockpit server. Each entry carries the user-set title if any
-          (set via the ✎ button next to the bubble's short id), so an
-          LLM can map cryptic 4-char ids to human-meaningful purposes.
-
-Subcommands:
-  list                List bubbles (the only subcommand)
-
-Flags:
-  --cwd PATH          Only list bubbles whose project cwd matches PATH
-                      (canonicalised). Use \$PWD to scope to the
-                      current shell.
-  --all               Include dead entries (exited terminals,
-                      disconnected browsers). Off by default.
-  --json              Emit raw JSON instead of TAB-separated lines.
-
-stderr gets one "# N connections: …" summary line; stdout is only the rows.
-
-Output (plain, TAB-separated):
-  <type> <TAB> <shortId> <TAB> <title-or-(none)> <TAB> <projectCwd-or-?> <TAB> <command-or-empty>
-
-JSON: array of { type, shortId, title?, projectCwd?, tabId?, command?, alive }
-
-Exit: 0=hits, 1=no bubbles, 2=usage, 3=server unreachable
-
-Examples:
-  cockpit connection list                     # all alive bubbles
-  cockpit connection list --cwd \$PWD         # this project only
-  cockpit connection list --all --json | jq   # everything, programmatic
-`);
+  stdout.write(`${domainHelp('connection')}\n`);
 }
 
 if (argv.length === 0 || argv.includes('--help') || argv.includes('-h')) {

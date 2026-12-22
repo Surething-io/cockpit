@@ -28,6 +28,12 @@ taught curl instead. Bubble ids are 4 lowercase letters, so a bubble whose id ha
   ```
 
   `cockpit.mjs` dispatches from it; `--help`, `--help --json` and `cockpit guide` render it.
+- **Help is data, rendered once.** What a verb takes and prints lives in
+  `bin/cli/help/<domain>.mjs` — `{ notes, exit, verbs: { <verb>: { args, about, flags, output,
+  examples, exit } } }`, one entry per registry verb — and `bin/cli/help.mjs` renders it
+  (`verbHelp`, `domainHelp`). The dispatcher answers `--help` (and a bare `cockpit <domain>`)
+  itself, before any domain module loads; modules keep no help text, and where they still
+  print help (a bubble's status page, an unknown action) they call the same renderer.
 - **`bin/cli/client.mjs` is the one HTTP client.** Port from `serverPort()`, the
   `x-cockpit-caller` header (`--as` > `COCKPIT_CALLER` > `COCKPIT_RUN_ID` > parent process
   name), `x-cockpit-run-id` when present, `{error, tag}` → exit code, `--json` envelope with
@@ -112,6 +118,7 @@ taught curl instead. Bubble ids are 4 lowercase letters, so a bubble whose id ha
 - `constraints/cli-sends-the-logical-cwd.test.ts`
 - `constraints/cli-lists-say-how-many.test.ts`
 - `constraints/cli-help-never-acts.test.ts`
+- `constraints/cli-help-is-per-verb.test.ts`
 
 ## Related
 - [PDR-0004](../pdr/PDR-0004-cli-is-the-agent-surface.md)

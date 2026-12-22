@@ -1,14 +1,101 @@
 /**
- * Views of the command registry: `cockpit --help`, `cockpit --help --json` and
- * `cockpit guide`. Nothing here lists a command of its own — every name comes
- * from ./registry.mjs (constraints/cli-registry-single-source.test.ts).
+ * Views of the command registry: `cockpit --help`, `cockpit <domain> --help`,
+ * `cockpit <domain> [<id>] <verb> --help`, `--help --json` and `cockpit guide`.
+ * Nothing here lists a command of its own — every name comes from
+ * ./registry.mjs (constraints/cli-registry-single-source.test.ts); what a verb
+ * takes and prints comes from ./help/<domain>.mjs, one entry per verb, and is
+ * checked against the code (constraints/cli-help-is-per-verb.test.ts). Domain
+ * modules never write help of their own: they call verbHelp / domainHelp.
  */
-import { DOMAINS, EXIT_CODES, GLOBAL_OPTIONS, LOCAL_COMMANDS, OUTPUT_VERSION } from './registry.mjs';
+import { DOMAINS, EXIT_CODES, GLOBAL_OPTIONS, LOCAL_COMMANDS, OUTPUT_VERSION, findDomain } from './registry.mjs';
+import * as browser from './help/browser.mjs';
+import * as session from './help/session.mjs';
+import * as task from './help/task.mjs';
+import * as snapshot from './help/snapshot.mjs';
+import * as comment from './help/comment.mjs';
+import * as activity from './help/activity.mjs';
+import * as bot from './help/bot.mjs';
+import * as skill from './help/skill.mjs';
+import * as terminal from './help/terminal.mjs';
+import * as connection from './help/connection.mjs';
+import * as codegraph from './help/codegraph.mjs';
+import * as secret from './help/secret.mjs';
+
+const HELP = { browser, session, task, snapshot, comment, activity, bot, skill, terminal, connection, codegraph, secret };
+const DEFAULT_EXIT = 'Exit: 0 ok · 1 empty / declined · 2 usage / rejected · 3 server unreachable';
 
 const pad = (s, n) => (s.length >= n ? `${s}  ` : s.padEnd(n));
 
-function verbUsage(d, verb, scope) {
-  return scope === 'instance' ? `${d.name} <id> ${verb.verb}` : `${d.name} ${verb.verb}`;
+function cliName() {
+  return process.env.COCKPIT_ENV === 'dev' ? 'cockpit-dev' : 'cockpit';
+}
+
+/** The verb of `domain` named `name`, and whether it acts on one object. */
+function lookup(d, name) {
+  const coll = d.collection.find((x) => x.verb === name);
+  if (coll) return { verb: coll, scope: 'collection' };
+  const inst = d.instance.find((x) => x.verb === name);
+  return inst ? { verb: inst, scope: 'instance' } : null;
+}
+
+function idWord(d, id) {
+  return id ?? (d.idPattern?.source === '^[a-z]{4}$' ? '<id>' : `<${d.name}-id>`);
+}
+
+function usageOf(d, verb, scope, id, cli = cliName()) {
+  const args = HELP[d.name]?.verbs[verb.verb]?.args ?? '';
+  const head = scope === 'instance' ? `${d.name} ${idWord(d, id)} ${verb.verb}` : `${d.name} ${verb.verb}`;
+  return `${cli} ${head}${args ? ` ${args}` : ''}`;
+}
+
+function flagRows(flags) {
+  const width = Math.min(24, Math.max(0, ...flags.map(([f]) => f.length)) + 2);
+  return flags.map(([f, desc]) => `  ${pad(f, width)}${desc}`.trimEnd());
+}
+
+/** One verb: usage, what it does, its flags, what it prints, examples, exit codes. */
+export function verbHelp(domainName, verbName, { id } = {}) {
+  const d = findDomain(domainName);
+  const found = d && lookup(d, verbName);
+  if (!found) return domainHelp(domainName, { id });
+  const { verb, scope } = found;
+  const h = HELP[d.name].verbs[verb.verb];
+  const dh = HELP[d.name];
+  const cli = cliName();
+  const out = [`Usage: ${usageOf(d, verb, scope, id)}`, '', verb.summary + (verb.writes ? ' — a change, listed in `cockpit activity list`' : '')];
+  if (h.about?.length) out.push(...h.about);
+  if (h.flags?.length) out.push('', 'Flags:', ...flagRows(h.flags));
+  out.push('', `Output: ${h.output}`);
+  // Examples are argv after `cockpit` (the domain may be left out); `$ …` is a
+  // whole shell line, printed as written.
+  const examples = [verb.example.join(' '), ...(h.examples ?? [])].map((e) => {
+    if (e.startsWith('$ ')) return e.slice(2);
+    const line = e.startsWith(`${d.name} `) ? e : `${d.name} ${e}`;
+    return `${cli} ${id ? line.replace(/^(\S+) abcd /, `$1 ${id} `) : line}`;
+  });
+  out.push('', 'Examples:', ...[...new Set(examples)].map((e) => `  ${e}`));
+  out.push('', h.exit ?? dh.exit ?? DEFAULT_EXIT);
+  out.push(`More: ${cli} ${d.name} --help`);
+  return out.join('\n');
+}
+
+/** One domain: every verb with its summary, the domain's notes, exit codes. */
+export function domainHelp(domainName, { id } = {}) {
+  const d = findDomain(domainName);
+  const dh = HELP[d.name] ?? {};
+  const cli = cliName();
+  const out = [`Usage: ${cli} ${d.name} <verb> [args]` + (d.instance.length ? `  ·  ${cli} ${d.name} ${idWord(d, id)} <verb> [args]` : ''), '', d.summary, ''];
+  const rows = [
+    ...d.collection.map((verb) => [`${d.name} ${verb.verb}`, verb.summary]),
+    ...d.instance.map((verb) => [`${d.name} ${idWord(d, id)} ${verb.verb}`, verb.summary]),
+  ];
+  const width = Math.min(30, Math.max(...rows.map(([u]) => u.length)) + 2);
+  out.push(...rows.map(([u, s]) => `  ${pad(u, width)}${s}`));
+  if (dh.notes?.length) out.push('', ...dh.notes);
+  out.push('', `${cli} ${d.name} <verb> --help: one verb's flags, output and examples.`);
+  out.push('Every command: --json (one JSON document) · --as NAME (who you are, on the board) · --help');
+  out.push(dh.exit ?? DEFAULT_EXIT);
+  return out.join('\n');
 }
 
 /** `cockpit --help --json`: the registry, minus internals (handler modules, examples). */
@@ -24,8 +111,8 @@ export function helpJson(version) {
       name: d.name,
       summary: d.summary,
       idPattern: d.idPattern ? d.idPattern.source : null,
-      collection: d.collection.map(({ verb, summary, writes }) => ({ verb, summary, writes })),
-      instance: d.instance.map(({ verb, summary, writes }) => ({ verb, summary, writes })),
+      collection: d.collection.map((verb) => verbJson(d, verb)),
+      instance: d.instance.map((verb) => verbJson(d, verb)),
     })),
     commands: LOCAL_COMMANDS,
     options: GLOBAL_OPTIONS,
@@ -33,7 +120,28 @@ export function helpJson(version) {
   };
 }
 
-/** `cockpit --help`. */
+function verbJson(d, { verb, summary, writes }) {
+  const h = HELP[d.name]?.verbs[verb] ?? {};
+  return {
+    verb, summary, writes,
+    args: h.args ?? '',
+    flags: (h.flags ?? []).filter(([f]) => f).map(([flag, description]) => ({ flag, description })),
+    output: h.output ?? null,
+  };
+}
+
+/** Words as indented lines of at most `width` columns. */
+function wrap(words, indent, width) {
+  const lines = [];
+  let line = '';
+  for (const w of words) {
+    if (line && indent + line.length + 1 + w.length > width) { lines.push(' '.repeat(indent) + line); line = w; } else line = line ? `${line} ${w}` : w;
+  }
+  if (line) lines.push(' '.repeat(indent) + line);
+  return lines;
+}
+
+/** `cockpit --help`: the domains and their verb names; the details are a --help away. */
 export function helpText(version) {
   const lines = [
     `Cockpit v${version} - One seat. One AI. Everything under control.`,
@@ -47,17 +155,17 @@ export function helpText(version) {
     `  ${pad('cockpit .  |  cockpit <path>', 30)}Start, open that directory`,
   ];
   for (const c of LOCAL_COMMANDS) lines.push(`  ${pad(c.name, 30)}${c.summary}`);
-  lines.push('');
+  lines.push('', 'Domains (cockpit <domain> --help lists its verbs, <verb> --help explains one):', '');
   for (const d of DOMAINS) {
-    lines.push(`${d.name} — ${d.summary}`);
-    for (const verb of d.collection) lines.push(`  ${pad(verbUsage(d, verb, 'collection'), 30)}${verb.summary}`);
-    for (const verb of d.instance) lines.push(`  ${pad(verbUsage(d, verb, 'instance'), 30)}${verb.summary}`);
-    lines.push('');
+    lines.push(`  ${pad(d.name, 12)}${d.summary}`);
+    const verbs = [...d.collection.map((x) => x.verb), ...(d.instance.length ? [`${idWord(d)}:`] : []), ...d.instance.map((x) => x.verb)];
+    lines.push(...wrap(verbs, 14, 96));
   }
+  lines.push('');
   lines.push('Options:');
   for (const o of GLOBAL_OPTIONS) lines.push(`  ${pad(o.flag, 30)}${o.summary}`);
   lines.push(`  ${pad('-v, --version', 30)}Show version`);
-  lines.push(`  ${pad('-h, --help', 30)}Show this help (cockpit <domain> --help for one domain)`);
+  lines.push(`  ${pad('-h, --help', 30)}Show this help (cockpit <domain> [<verb>] --help for one domain or verb)`);
   lines.push('');
   lines.push(`Exit codes: ${EXIT_CODES.map(([c, s]) => `${c} ${s}`).join(' · ')}`);
   return lines.join('\n');
@@ -81,7 +189,7 @@ export function guideText(version) {
     'cockpit <domain> <id> <verb> [args]    act on one object (e.g. cockpit browser abcd snapshot)',
     '```',
     '',
-    '- `cockpit <domain> --help` (and `<verb> --help`) is the full reference: flags, output, examples.',
+    '- `cockpit <domain> <verb> --help` explains one verb: flags, output, examples (`cockpit <domain> --help` lists the verbs).',
     '- `--json` prints one JSON document; its `version` field is the output version' +
       ` (now ${OUTPUT_VERSION}).`,
     '- Name yourself with `--as <name>` or `COCKPIT_CALLER=<name>`, so the user sees who did what.',
@@ -96,8 +204,8 @@ export function guideText(version) {
   ];
   for (const d of DOMAINS) {
     out.push(`### ${d.name}`, '', d.summary + (d.idPattern ? ` — ids look like \`${d.idPattern.source}\`` : ''), '');
-    for (const verb of d.collection) out.push(`- \`cockpit ${verbUsage(d, verb, 'collection')}\` — ${verb.summary}`);
-    for (const verb of d.instance) out.push(`- \`cockpit ${verbUsage(d, verb, 'instance')}\` — ${verb.summary}`);
+    for (const verb of d.collection) out.push(`- \`${usageOf(d, verb, 'collection', undefined, 'cockpit')}\` — ${verb.summary}`);
+    for (const verb of d.instance) out.push(`- \`${usageOf(d, verb, 'instance', undefined, 'cockpit')}\` — ${verb.summary}`);
     out.push('');
   }
   out.push('## Exit codes', '');

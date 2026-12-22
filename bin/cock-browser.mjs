@@ -26,240 +26,25 @@ import {
   TIMEOUT_MSG,
   CONNECT_REFUSED_MSG,
   CLICK_NO_OP_WARN,
-  HELP_WHEN_NOT_TO_USE,
-  HELP_INTERACTION_BY_SELECTOR,
-  HELP_FETCH,
-  HELP_HEALTH,
-  HELP_WAIT,
-  HELP_ASSERT,
-  HELP_LIFECYCLE,
 } from './cock-browser.messages.mjs';
+import { domainHelp, verbHelp } from './cli/help.mjs';
 
 const args = process.argv.slice(2);
 
-// Help text
-// status: { connected, title, url } — when passed, display current browser status
-function printHelp(prefix = '<id>', status = null) {
-  console.log(`Control a Chrome tab — inspect elements, navigate, interact, and debug.
-
-Usage: cockpit browser ${prefix} <action>`);
-
+// `cockpit browser <id>`: what the target is, then the verb list (bin/cli/help.mjs).
+// status: { connected, title, url, note } — null when the server is unreachable.
+function printHelp(prefix, status = null) {
   if (status) {
-    if (status.note) console.log(`\nTarget: ${status.note}`);
-    if (status.connected) {
-      let line = `\nStatus: connected`;
-      if (status.title) line += `\n  title: ${status.title}`;
-      if (status.url) line += `\n  URL: ${status.url}`;
-      console.log(line);
-    } else {
-      console.log(`\nStatus: disconnected`);
-    }
+    const lines = [`Target ${prefix}: ${status.note ?? ''}`, `Status: ${status.connected ? 'connected' : 'disconnected'}`];
+    if (status.title) lines.push(`  title: ${status.title}`);
+    if (status.url) lines.push(`  URL: ${status.url}`);
+    console.log(`${lines.join('\n')}\n`);
   }
-
-  console.log(`
-── React / SPA gotchas ────────────────────────────────
-On modern SPAs (React, Vue, tiptap, ProseMirror, Lexical, Slate, …)
-\`type\` / \`click\` via CDP often silently no-op because the framework
-ignores raw key/mouse events and reacts only to its own synthetic
-event flow. When typing into a contenteditable / controlled input,
-or clicking a button rendered by a portal, **prefer \`evaluate\`**.
-
-Three templates that always work:
-
-  # 1) Fill a contenteditable (tiptap / ProseMirror / Lexical):
-  evaluate "(() => { const el = document.querySelector('[contenteditable=\\"true\\"]'); el.focus(); document.execCommand('insertText', false, 'hello'); return el.innerText; })()"
-
-  # 2) Set a React-controlled <input> via the native setter + input event:
-  evaluate "(() => { const el = document.querySelector('input[name=foo]'); const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set; set.call(el, 'hello'); el.dispatchEvent(new Event('input', { bubbles: true })); return el.value; })()"
-
-  # 3) Click a button by visible text or aria-label (refs go stale on re-render):
-  click --text "Sign in"                          # preferred shortcut
-  click --selector 'button[type="submit"]'        # exact selector
-  evaluate "(() => document.querySelector('button[aria-label=\\"Save\\"]').click())()"  # last resort
-
-Refs returned by \`snapshot\` are \`e<N>#v<epoch>\` — valid only until
-the next snapshot or re-render. The error message
-\`Element ref "..." is stale (current snapshot v=N)\` tells you to
-re-snapshot OR use \`click --text\` / \`click --selector\` /
-\`fill --selector\` for re-render-resilient interaction.
-
-──────────────────────────────────────────────────────
-
-Targets (create / destroy — no <id> needed for open):
-  cockpit browser open <url> [--show]
-                              Web pages (http/https, localhost included) open as
-                              a real tab in your Chrome — in a "Cockpit" tab
-                              group, in the background unless --show — with the
-                              user's logins. A tab Cockpit opened is allowed.
-  cockpit browser open <path> [--cwd PATH] [--wait-ms N]
-                              A local HTML app or file (md/json/csv/image/pdf…)
-                              opens as a console bubble in the project that owns
-                              --cwd (default: shell cwd). Exit 2 if no Cockpit UI
-                              picked it up. Bubble ids work even when the bubble
-                              is asleep — it is woken automatically, as long as
-                              its project is open in a Cockpit window.
-  cockpit browser tabs        Every open Chrome tab with its id (url + title).
-                              Any of them can be driven by id, but the FIRST
-                              command on a tab the user has not allowed brings
-                              it to the front and waits for them to answer in
-                              the OpenCockpit toolbar popup (per tab, not per
-                              site). If it times out, ask the user to approve,
-                              then re-run.
-  cockpit browser list        Bubbles and the tabs Cockpit may control.
-  cockpit browser <id> close [--cwd PATH]
-                              Close the bubble / a tab Cockpit opened (never
-                              the user's own tabs). A dialog the page raises
-                              on the way out ("Leave site?") is accepted.
-  cockpit browser <id> show   Bring a tab to the front (tabs only).
-  cockpit browser <id> viewport <device> [--landscape] [--reload]
-                              Emulate a device on a tab: iphone (alias mobile),
-                              android, ipad (alias tablet), or <W>x<H>
-                              [--mobile] [--dpr N]; --ua overrides the
-                              User-Agent. Clicks become taps on touch devices,
-                              screenshots show the emulated page. No device:
-                              print the current one. \`viewport reset\` undoes.
-  cockpit browser <id> emulate [--network offline|slow-3g|fast-3g|slow-4g]
-                              [--cpu N] [--block "*.png,*/ads/*"] [--media print]
-                              [--reduced-motion on]
-                              Test conditions on a tab; each flag takes "off"
-                              to undo one, \`emulate reset\` undoes all, no flags
-                              shows what is on. Like viewport, it stays (with
-                              Chrome's debugging bar) until reset.
-  cockpit browser <id> release
-                              Hand a tab back when you are done with it: its
-                              grant is dropped and the next command asks the
-                              user again. Do this for tabs the user allowed.
-
-  Tabs get real input (click / type / key / hover / scroll / drag go through
-  Chrome's input pipeline; pass --dom to use synthetic DOM events instead).
-  iframes, cross-origin ones included, are part of the snapshot: their refs
-  look like f7:e3#v1 and work with every command. In a background tab Chrome
-  cannot deliver real input into a cross-origin frame; DOM events are used
-  and the output says so (run \`show\` first for real input). While Cockpit acts on a tab,
-  Chrome shows "OpenCockpit Bridge started debugging this browser" — expected.
-
-Navigation:
-  navigate <url>              Navigate to URL
-  reload [--noCache]          Reload page
-  back / forward              Navigate history
-  On a tab these return once the new page is seen to load, with one of:
-    - success (the new page committed);
-    - an error, when a page with unsaved changes raises "Leave site?" —
-      answer with \`dialog accept\` (leave, discarding the changes; the
-      navigation goes ahead) or \`dialog dismiss\` (stay);
-    - \`committed: false\` (with a note), when nothing loaded within the
-      command's time budget (slow page, a download, a 204): the navigation
-      may not have happened — check \`url\` before relying on it or retrying.
-  navigate <url> --discard-changes
-                              Accept that prompt automatically. Only for
-                              changes that are yours to throw away — never
-                              on a tab where the user has been editing.
-  url                         Get current URL
-  title                       Get page title
-
-Inspection:
-  snapshot                    a11y tree (refs like e5#v3; banner explains format)
-                              --filter <regex>           server-side grep
-                              --include-hidden-text      surface collapsed <summary>/container text
-                              --max-depth N              limit walk depth (default 12)
-  screenshot                  PNG saved to /tmp; path printed for Read tool
-  screenshot --full           Whole page, not just the viewport (tabs)
-  screenshot <ref>            Just one element (tabs)
-
-${HELP_INTERACTION_BY_SELECTOR()}
-
-  type <ref> <text>           Type into ref. On tabs: real key presses per character (--insert: commit all at once)
-  hover <ref>                 Hover element
-  focus <ref>                 Focus element
-  scroll <up|down|left|right> [<ref>] [--amount PX]
-                              Real wheel turn (a swipe on an emulated phone)
-                              over the viewport centre or over <ref>. It moves the
-                              first box there that can still scroll that way (an
-                              app's inner panel, else the page); in a background
-                              tab the same box is scrolled directly. "moved" in
-                              the answer is how far it went — 0 means nothing could
-  key <key>                   Press key (e.g. Enter, Ctrl+A)
-  click <ref> --hold MS       Long press (mouse, or finger on an emulated phone)
-  click <ref> --at X,Y        Click a point inside the element, from its top-left
-                              (px, or 50%,50%) — canvas, maps, charts. hover too.
-  --selector / --text match only VISIBLE elements (hidden twins are skipped;
-  --nth counts visible ones).
-  drag <ref> <to-ref|css>     Drag and drop (also --dx N --dy N for a relative move,
-                              e.g. a slider). Native HTML5 drag-and-drop and
-                              pointer-driven lists both work.
-  upload <ref> <file> [file…] Put local files into a file input — the
-                              <input type=file> (snapshot marks it "file", it may
-                              be hidden: --selector works too) or the button
-                              that opens the file chooser. No OS dialog appears.
-
-Dialogs (alert / confirm / prompt / "Leave site?"):
-  A dialog pauses the page. The command that opened it says so; any other
-  command fails fast with the dialog's text until it is answered.
-  dialog                      Show the open dialog, if any (and the command
-                              it opened during)
-  dialog accept [--text T]    OK (T answers a prompt); "Leave site?": leave
-  dialog dismiss              Cancel; "Leave site?": stay on the page
-  A dialog that opened while Cockpit was not acting on the tab (the user's own
-  click, say) shows as "page not responding": Chrome does not let Cockpit
-  answer it — ask the user to, in the tab.
-
-${HELP_WAIT}
-
-${HELP_ASSERT}
-
-${HELP_LIFECYCLE}
-
-${HELP_FETCH}
-
-${HELP_HEALTH}
-
-DOM:
-  computed <ref>              Get computed styles
-  bounds <ref>                Get element bounding rect
-  attrs <ref>                 Get element attributes
-  events <ref>                Get event listeners
-  evaluate <js>               Run JavaScript and return result
-                              e.g. evaluate "document.title"
-                              e.g. evaluate "await fetch('/api/data').then(r=>r.json())"
-                              Tip: fetch() inherits the browser's auth session
-                              Use --all-frames to run in all iframes
-
-Network (on tabs, the first network / console / network_record call starts
-capture — it only sees activity from then on; reload to catch the page load):
-  network [--status S]        List requests (--method --type --clear)
-  network_record start        Record request bodies (--url --method --status)
-  network_record stop         Stop recording
-  network_detail <reqId>      Get request/response detail
-
-Console & Debug:
-  console [--level L]         Get console messages (--clear)
-  perf --metric M             Performance (timing|memory|resources|runtime)
-                              runtime: layout / style / script time, nodes, heap
-  coverage start|stop         How much of each stylesheet (and, where the browser
-                              allows it, script) was actually used
-  theme dark|light|reset      Emulate prefers-color-scheme (stays until reset)
-  cookies                     Get cookies
-  storage [--type T]          Get storage (local|session)
-
-${HELP_WHEN_NOT_TO_USE}
-
-── Next step ──────────────────────────────────────────
-Run \`cockpit browser ${prefix} snapshot\` to inspect the page.
-It returns an element tree with refs like [e5]. Use those
-refs to interact: click, type, fill, hover, etc.
-
-Example session:
-  cockpit browser ${prefix} snapshot              # 1. see the page
-  cockpit browser ${prefix} click e5              # 2. click a button
-  cockpit browser ${prefix} type e3 "hello"       # 3. type into input
-  cockpit browser ${prefix} evaluate "document.title"  # run JS
-  cockpit browser ${prefix} evaluate "await fetch('/api/data').then(r=>r.json())"
-        # fetch() inherits the browser's auth session — use it to
-        # call APIs, inspect responses, or pull data for analysis.`);
+  console.log(domainHelp('browser', { id: prefix }));
 }
 
 if (args.length === 0 || args[0] === '--help' || args[0] === '-h') {
-  printHelp();
+  console.log(domainHelp('browser'));
   process.exit(0);
 }
 
@@ -289,7 +74,7 @@ if (args[0] === 'list' || args[0] === 'tabs') {
 // `<action> --help` explains the action; it never performs it (`close --help`
 // used to close the tab).
 if (action !== '_status' && (args.includes('--help') || args.includes('-h'))) {
-  printHelp(id ?? '<id>');
+  console.log(verbHelp('browser', action, { id: id ?? undefined }));
   process.exit(0);
 }
 

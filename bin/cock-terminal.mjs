@@ -32,6 +32,7 @@
 import { serverPort } from './cockpitHome.mjs';
 import { EXIT, HttpError, cockpitFetch, exitCodeOf, isUnreachable, logicalCwd, projectDir, serverBase } from './cli/client.mjs';
 import { countBy, emitList } from './cli/list.mjs';
+import { domainHelp, verbHelp } from './cli/help.mjs';
 
 const args = process.argv.slice(2);
 
@@ -115,42 +116,7 @@ function parseFlags(argv, spec) {
 /* ───────────────────────────────────────────────────────────────────────── */
 
 function printTopHelp() {
-  console.log(`Long-running terminal bubbles inside Cockpit.
-
-Create and close terminals, read / filter / wait on their output, and answer
-simple prompts (y/N, a line of text, Ctrl-C). Not for driving full-screen TUIs.
-
-Usage: cockpit terminal open "<command>" [--pty] [--cwd PATH] [--json]
-       cockpit terminal <id> <action> [flags]
-       cockpit terminal list
-
-Subcommands:
-  open "<command>"            Start a long-running command (dev server, watcher,
-                              build…) as a bubble in the Console of the project
-                              that owns --cwd (default: shell cwd). It runs
-                              server-side, so it keeps going whether or not a
-                              Cockpit window is open; prints the new <id>.
-                              --pty for programs that need a real TTY.
-  <id> send [text]            Type text + Enter (answer a prompt); see send --help
-  <id> close                  Kill the command and remove its bubble
-  list                        List the terminals you may operate (--json)
-
-Access: a terminal the user started is off-limits until they connect it
-(click its id badge in the Console; green dot = connected). Terminals you
-start with \`open\` are connected from the start.
-  <id>                        Show terminal status + FULL action cheat sheet
-                              ← start here when you don't know what flags exist
-  <id> output [flags]         Read buffered output (filter / context / cursor)
-  <id> wait <mode> [flags]    Block until pattern / idle / exit / timeout
-
-For specific flag docs:
-  cockpit terminal <id>                    show all flags for this terminal
-  cockpit terminal <id> output --help      output flags
-  cockpit terminal <id> wait --help        wait flags
-
-Quick orientation if you don't have an id yet:
-  cockpit terminal list                    → pick a shortId from the list
-  cockpit terminal <shortId>               → see status + full cheat sheet`);
+  console.log(domainHelp('terminal'));
 }
 
 /* ───────────────────────────────────────────────────────────────────────── */
@@ -166,10 +132,10 @@ async function cmdList(rest) {
     line: (t) => `${t.running ? '●' : '○'} ${t.shortId}  ${t.running ? 'running' : 'stopped'}${t.usePty ? ' [pty]' : ''}  ${t.command}`,
   });
   if (flags.json) return;
-  // Hint the next step. The cheat sheet on the meta page is the real entry
+  // Hint the next step. The meta page (status + verb list) is the real entry
   // point — list alone doesn't tell you how to act on any of these ids.
   process.stderr.write(listed
-    ? `# next: ${cockBin} terminal <shortId>   (status + full action cheat sheet)\n`
+    ? `# next: ${cockBin} terminal <shortId>   (its status and verbs)\n`
     : `# start one with: ${cockBin} terminal open "<command>"  — or ask the user to connect an existing one (click its id badge in the Console)\n`);
   if (!listed) process.exitCode = EXIT.EMPTY;
 }
@@ -183,16 +149,7 @@ const cockBin = String(serverPort()) === '3456' ? 'cockpit-dev' : 'cockpit';
 
 async function cmdOpen(rest) {
   if (rest.includes('--help') || rest.includes('-h')) {
-    console.log(`Usage: cockpit terminal open "<command>" [--pty] [--cwd PATH] [--json]
-
-Start <command> as a terminal bubble in the Console of the project that owns
---cwd (default: the shell's cwd, which is also where the command runs).
-Quote the command as ONE argument. The process runs server-side and keeps
-running with no Cockpit window open; close it with \`<id> close\`.
-
-  --pty        Run in a pseudo-terminal (TUIs, programs that check isatty)
-  --cwd PATH   Directory to run in (default: current directory)
-  --json       JSON envelope on stdout`);
+    console.log(verbHelp('terminal', 'open'));
     return;
   }
   const { flags, positional } = parseFlags(rest, { pty: 'boolean', cwd: 'string', json: 'boolean' });
@@ -220,23 +177,7 @@ running with no Cockpit window open; close it with \`<id> close\`.
 }
 
 function printSendHelp() {
-  console.log(`Usage: cockpit terminal <id> send [text] [--no-enter | --ctrl-c | --ctrl-d]
-
-Type into a running command — for the prompts a script asks: y/N, a name,
-"press Enter to continue". Not for driving full-screen TUIs (vim, menus):
-you cannot see the screen, only its text.
-
-  send y              Type "y" and press Enter
-  send                Press Enter alone
-  send abc --no-enter Type without Enter
-  send --ctrl-c       Interrupt (SIGINT); the bubble stays, unlike close
-  send --ctrl-d       End of input (EOF)
-
-Enter is sent the way this terminal expects (\\r on a PTY, \\n on a pipe).
-Typical loop:
-  cockpit terminal <id> wait --pattern '\\[y/N\\]' --timeout 60
-  cockpit terminal <id> send y
-  cockpit terminal <id> output --tail 20`);
+  console.log(verbHelp('terminal', 'send'));
 }
 
 async function cmdSend(id, rest) {
@@ -297,75 +238,10 @@ function formatRelative(iso) {
  * full surface area. Includes a copy-pasteable workflow section keyed off
  * the actual id so the agent can use it without templating.
  */
-function actionsCheatSheet(id) {
-  return `Available actions:
-
-  cockpit terminal ${id} output [flags]      Read buffered output (filter + global lineno)
-  cockpit terminal ${id} wait <mode> [flags] Block until pattern / idle / exit / timeout
-  cockpit terminal ${id} send [text]         Type text + Enter / --ctrl-c / --no-enter
-  cockpit terminal ${id} close               Kill the command and remove its bubble
-
-Output — read mode (pick one, default = entire buffer):
-  --since <N>         Continue from global line number N (cursor from previous call).
-                      Line numbers are MONOTONIC and stable across ring buffer trims.
-  --tail <N>          Last N complete lines
-  --head <N>          First N complete lines still in the ring
-  --around <N>        Window around global line N (use with --context)
-  --context <K>       Context size for --around (default 5)
-
-Output — filtering / display:
-  --grep <regex>      Server-side regex over each line (post-strip)
-  --ignore-case, -i   Case-insensitive grep
-  --no-ansi/--keep-ansi              Strip ANSI control sequences (default: on)
-  --collapse-cr/--keep-cr            Fold \\r overwrites within line (default: on)
-  --with-lineno/--no-prefix          Lineno prefix (grep/around default: on)
-  --max-bytes <N>     Cap response body (default 65536; trims oldest first)
-  --json              JSON envelope on stdout
-
-Output raw format:
-  stdout = lines (each prefixed with "<lineno>: " in grep/around modes)
-  stderr last line = {"next":N,"firstAvailable":M,"totalLines":T,"truncated":bool,"running":bool,"matched":K}
-  Use the "next" value as --since for the next call to read only new output.
-
-Wait — pick exactly one mode:
-  --pattern <regex>   Wait until an output line matches (does NOT scan history,
-                      only new output after this call)
-  --idle <s>          Wait until s seconds elapse with no new output
-  --exit              Wait until command exits
-  --timeout <s>       Total deadline in seconds (default 30)
-  --print             Echo received output to stdout
-  --json              JSON envelope
-
-Wait exit codes: 0=condition met, 1=timed out or other failure, 2=bad usage, 3=server unreachable.
-(Before 1.1.21 a timeout exited 124.)
-
-Common workflows:
-  # Find error candidates with global line numbers
-  cockpit terminal ${id} output --grep error -i
-
-  # Inspect 15 lines around line 4920
-  cockpit terminal ${id} output --around 4920 --context 15
-
-  # Incremental read — pass 'next' from previous call's stderr
-  cockpit terminal ${id} output --since 5100
-
-  # Wait until build settles (3s idle)
-  cockpit terminal ${id} wait --idle 3 --timeout 60
-
-  # Answer a confirmation prompt
-  cockpit terminal ${id} wait --pattern 'Continue\\?' --timeout 60
-  cockpit terminal ${id} send y
-
-  # Wait until dev server announces ready
-  cockpit terminal ${id} wait --pattern 'Ready in' --timeout 90 --print
-
-  # Programmatic — both stdout/stderr fields available in one JSON
-  cockpit terminal ${id} output --tail 50 --json | jq .`;
-}
 
 async function cmdMeta(id, rest) {
   // `<id> --help` / `<id> -h` is the same as `<id>` itself — the meta page
-  // already IS the cheat sheet for that bubble (it lists every available
+  // already lists the verbs for that bubble (it lists every available
   // action). Strip the flag here so parseFlags doesn't reject it as
   // "Unknown flag: --help".
   rest = rest.filter((a) => a !== '--help' && a !== '-h');
@@ -389,7 +265,7 @@ async function cmdMeta(id, rest) {
         : '';
     console.log(`  output:       ${meta.totalLines} lines${truncTag}`);
     console.log('');
-    console.log(actionsCheatSheet(meta.shortId));
+    console.log(domainHelp('terminal', { id: meta.shortId }));
   } else {
     console.log(`Terminal ${meta.shortId} (stopped)`);
     console.log(`  command:      ${meta.command}`);
@@ -425,34 +301,7 @@ const OUTPUT_FLAG_SPEC = {
 };
 
 function printOutputHelp() {
-  console.log(`Usage: cockpit terminal <id> output [flags]
-
-Read modes (pick one, default = entire buffer):
-  --since <N>         Continue from global line number N (cursor)
-  --tail <N>          Last N complete lines
-  --head <N>          First N complete lines still in the ring
-  --around <N>        Lines around global line N (use with --context)
-  --context <K>       Context size for --around (default 5)
-
-Filtering:
-  --grep <regex>      Server-side regex over each line (post-strip)
-  --ignore-case, -i   Case-insensitive grep
-  --since <N>         May be combined with --grep to bound scan
-
-Display:
-  --no-ansi           Strip ANSI control sequences (default: on; --keep-ansi to disable)
-  --keep-ansi         Force-keep ANSI
-  --collapse-cr       Fold \\r-overwrites within each line (default: on; --keep-cr to disable)
-  --keep-cr           Force-keep \\r
-  --with-lineno       Prefix each line with "<lineno>: "
-  --no-prefix         Force no lineno prefix
-  --max-bytes <N>     Cap response body (default 65536; trims oldest first)
-  --json              Return JSON envelope on stdout
-
-Default prefix behaviour:
-  --grep / --around   prefix on
-  --since/--tail/--head  prefix off
-`);
+  console.log(verbHelp('terminal', 'output'));
 }
 
 async function cmdOutput(id, rest) {
@@ -548,27 +397,7 @@ const WAIT_FLAG_SPEC = {
 };
 
 function printWaitHelp() {
-  console.log(`Usage: cockpit terminal <id> wait [flags]
-
-Modes (exactly one):
-  --pattern <regex>   Wait until an output line matches regex. Lines are
-                      matched whole (ANSI stripped, \\r collapsed) however the
-                      output was chunked; a line with no newline yet (a
-                      prompt) is matched once output pauses for 200ms
-  --idle <s>          Wait until s seconds elapse without new output
-  --exit              Wait until the command exits
-
-Common:
-  --timeout <s>       Total deadline (default 30s)
-  --print             Echo received output to stdout (only meaningful for --pattern / --idle)
-  --json              JSON envelope instead of text
-
-Exit codes:
-  0    condition satisfied
-  1    timed out before it was (or another failure) — was 124 before 1.1.21
-  2    bad usage, or the server rejected the request
-  3    server unreachable
-`);
+  console.log(verbHelp('terminal', 'wait'));
 }
 
 async function cmdWait(id, rest) {

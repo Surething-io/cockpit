@@ -61,6 +61,13 @@ look. This is the CLI's vision only; it does not change how the Cockpit UI is po
   ledger, `<COCKPIT_HOME>/activity.jsonl`, written at the server's request entry from the
   command name the CLI sends; the sidebar's Activity view reads it and opens where a change
   landed.
+- **Help is per verb.** `cockpit <domain> [<id>] <verb> --help` explains that one verb —
+  usage, flags, output, examples, exit codes, at most 30 lines; `cockpit <domain> --help` is an
+  index of its verbs (about one line each); `cockpit --help` names the domains and their verbs.
+  An agent pays for every line it reads and trusts every flag it is shown, so each documented
+  flag is one the code reads, and each flag the code reads is documented. (Before: every
+  browser verb printed the same 290-line manual, codegraph's analyses a 75-line overview, and
+  bot / skill one line with no output or exit codes.)
 - **Self-describing.** `cockpit guide` (and `--help --json`) is generated from the command
   registry; `guide --install` adds a `cockpit` skill to each installed outside agent
   (`~/.claude/skills/`, `~/.codex/skills/`) whose body points at `cockpit guide` — a pointer,
@@ -125,6 +132,8 @@ look. This is the CLI's vision only; it does not change how the Cockpit UI is po
   stderr count ahead of them, carries `total` / `truncated` / `next` in `--json`, and the command a page names
   fetches the rest.
 - `constraints/cli-help-never-acts.test.ts`: `--help` on any command sends no request that acts.
+- `constraints/cli-help-is-per-verb.test.ts`: every verb has its own short help, the domain help
+  is an index, and the documented flags and the flags the code reads are the same set.
 - `constraints/cli-guide-install-is-a-pointer.test.ts`: the installed skill is a pointer,
   idempotent, never overwrites or removes a same-name skill it did not write, and uninstalls
   without a trace.

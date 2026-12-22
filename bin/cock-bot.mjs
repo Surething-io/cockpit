@@ -8,6 +8,7 @@
  */
 import { EXIT, callJson, failWith } from './cli/client.mjs';
 import { emitList } from './cli/list.mjs';
+import { domainHelp } from './cli/help.mjs';
 
 const args = process.argv.slice(2);
 const json = args.includes('--json');
@@ -15,7 +16,7 @@ const [verb] = args.filter((a) => !a.startsWith('-'));
 
 async function run() {
   if (args.includes('--help') || args.includes('-h') || !verb) {
-    process.stdout.write('Usage: cockpit bot list [--long] [--json]   Registered Bots, one line each: @name, what it is for (--long: and its directory)\n');
+    process.stdout.write(`${domainHelp('bot')}\n`);
     process.exit(verb || args.length ? EXIT.OK : EXIT.USAGE);
   }
   if (verb !== 'list') {

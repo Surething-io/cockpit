@@ -12,23 +12,7 @@
  * envelope and the board link (bin/cli/output.mjs, stderr).
  */
 import { EXIT, callJson, failWith, projectDir } from './cli/client.mjs';
-
-const HELP = `Usage:
-  cockpit snapshot mark [LABEL]                       Mark the tree as it is now; prints the hash
-  cockpit snapshot diff --base HASH [--head HASH]     What changed between two marks
-                        [--file PATH]                 (head: a fresh mark of the tree now)
-  cockpit snapshot restore --base HASH --file PATH…   Put those files back as they were at the mark
-  cockpit snapshot restore --base HASH --all          …or every file changed since (also reverts
-                                                      anyone else's edits to them)
-Options:
-  --cwd DIR    Project (default: $COCKPIT_CWD, else the current directory)
-  --json       One JSON document
-
-A mark holds uncommitted and untracked work, so a diff between two marks is
-exactly what happened in between — whoever's git state that is.
-
-Exit: 0 ok · 1 no changes · 2 usage / rejected · 3 server unreachable
-`;
+import { domainHelp } from './cli/help.mjs';
 
 const REPEATABLE = new Set(['file']);
 const BOOLEAN = new Set(['json', 'help', 'all']);
@@ -66,7 +50,7 @@ async function run() {
   const { pos, flags } = parse(process.argv.slice(2));
   const [verb, ...rest] = pos;
   if (flags.help || !verb) {
-    process.stdout.write(HELP);
+    process.stdout.write(`${domainHelp('snapshot')}\n`);
     process.exit(verb || flags.help ? EXIT.OK : EXIT.USAGE);
   }
   const cwd = projectDir(flags.cwd);

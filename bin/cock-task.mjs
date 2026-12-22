@@ -20,32 +20,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { EXIT, callJson, failWith, projectDir } from './cli/client.mjs';
 import { countBy, emitList, oneLine } from './cli/list.mjs';
+import { domainHelp } from './cli/help.mjs';
 
 const ENDPOINT = '/api/scheduled-tasks';
-
-const HELP = `Usage:
-  cockpit task list [--cwd DIR] [--long]             Scheduled tasks, one line each (all projects, or one)
-  cockpit task add WHEN WHAT [options]               Schedule one
-  cockpit task <id> pause | resume                   Stop / restart its schedule
-  cockpit task <id> run                              Fire it now
-  cockpit task <id> read                             Clear its unread mark
-  cockpit task <id> edit [WHEN] [WHAT] [options]     Change it (only what you pass)
-  cockpit task <id> rm                               Delete it
-
-WHEN   --in 10m          once, after a delay        (m, h, d; a bare number is minutes)
-       --every 30m       repeatedly                 [--active 09:00-18:00] [--start ISO-time]
-       --cron "0 9 * * *"
-WHAT   --prompt TEXT | --file PATH                  (the file is read when the task fires)
-
-Options:
-  --session ID     Continue this session (its project and engine come with it)
-  --engine E       Engine for a task with a session of its own (required then)
-  --model M        Model, for engines that take one
-  --cwd DIR        Project (default: $COCKPIT_CWD, else the current directory)
-  --json           One JSON document
-
-Exit: 0 ok · 1 no tasks · 2 usage / rejected · 3 server unreachable
-`;
 
 // ── args ─────────────────────────────────────────────────────────────────────
 
@@ -222,7 +199,7 @@ const PATCH_VERBS = { pause: 'pause', resume: 'resume', run: 'trigger', read: 'm
 async function run() {
   const { pos, flags } = parse(process.argv.slice(2));
   if (flags.help || pos.length === 0) {
-    process.stdout.write(HELP);
+    process.stdout.write(`${domainHelp('task')}\n`);
     process.exit(pos.length || flags.help ? EXIT.OK : EXIT.USAGE);
   }
   const [first, verb] = pos;

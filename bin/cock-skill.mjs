@@ -6,6 +6,7 @@
  */
 import { EXIT, callJson, failWith } from './cli/client.mjs';
 import { countBy, emitList, oneLine } from './cli/list.mjs';
+import { domainHelp } from './cli/help.mjs';
 
 const args = process.argv.slice(2);
 const json = args.includes('--json');
@@ -14,7 +15,7 @@ const fail = (err) => failWith('cockpit skill', err);
 
 async function run() {
   if (args.includes('--help') || args.includes('-h') || !verb) {
-    process.stdout.write('Usage: cockpit skill list [--long] [--json]   Builtin slash commands and registered skills, one line each (--long: full first line and path)\n');
+    process.stdout.write(`${domainHelp('skill')}\n`);
     process.exit(verb || args.length ? EXIT.OK : EXIT.USAGE);
   }
   if (verb !== 'list') {

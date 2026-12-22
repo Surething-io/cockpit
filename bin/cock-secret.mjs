@@ -21,30 +21,14 @@
 import { execFileSync } from 'child_process';
 import { serverPort } from './cockpitHome.mjs';
 import { callerName, cockpitFetch, exitCodeForStatus, serverBase } from './cli/client.mjs';
+import { domainHelp } from './cli/help.mjs';
 
 // `cockpit secret ask "<prompt>"` and `cockpit secret "<prompt>"` are the same.
 const args = process.argv.slice(2);
 if (args[0] === 'ask') args.shift();
 
-const HELP = `Usage: cockpit secret ask "<what to ask for>"
-       cockpit secret "<what to ask for>"
-
-Ask the user for a value (password, one-time code, token), then print it to stdout.
-Blocks until answered. Inside a Cockpit agent run the card shows in that session's
-chat; from anywhere else it shows on the Cockpit board, naming the caller (--as).
-
-
-Pipe the output straight into the consumer, never into a variable or a file:
-  cockpit secret "sudo password for build-host" | ssh build-host 'sudo -S -p "" systemctl restart nginx'
-  cockpit secret "sudo password" | sudo -S -p "" launchctl kickstart system/com.example
-
-The user sees the prompt and the full calling command line, and can decline.
-
-Exit: 0=submitted, 1=declined/expired/run ended, 2=usage, 3=server unreachable
-`;
-
 if (!args.length || args.includes('--help') || args.includes('-h')) {
-  process.stdout.write(HELP);
+  process.stdout.write(`${domainHelp('secret')}\n`);
   process.exit(args.length ? 0 : 2);
 }
 

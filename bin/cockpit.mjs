@@ -100,8 +100,23 @@ if (domain) {
   const args = process.argv.slice(2);
   const { shapeOutput } = await import('./cli/output.mjs');
   const verb = registry.findVerb(domain, args);
-  // `--help` asks how a command works; from here nothing it sends may act.
-  if (args.includes('--help') || args.includes('-h')) (await import('./cli/client.mjs')).setHelpOnly();
+  // `--help` asks how a command works: answered here, from the registry and
+  // bin/cli/help/<domain>.mjs, before any module can act. A verb gets its own
+  // help (also `cockpit browser click --help`, with no id); anything else, and
+  // a bare `cockpit <domain>`, gets the domain's verb list.
+  const wantsHelp = args.includes('--help') || args.includes('-h');
+  if (wantsHelp || args.length === 0) {
+    const help = await import('./cli/help.mjs');
+    const words = args.filter((a) => !a.startsWith('-'));
+    // Help ignores the id's shape: `session <id> wait --help` explains wait
+    // whatever stands in for the id.
+    const named = verb?.verb
+      ?? domain.instance.find((x) => x.verb === words[1])?.verb
+      ?? [...domain.collection, ...domain.instance].find((x) => x.verb === words[0])?.verb;
+    const id = !domain.collection.some((x) => x.verb === words[0]) && words.length >= 2 ? words[0] : undefined;
+    process.stdout.write(`${named ? help.verbHelp(domain.name, named, { id }) : help.domainHelp(domain.name, { id })}\n`);
+    await flushAndExit(0);
+  }
   shapeOutput({ json: args.includes('--json'), writes: !!verb?.writes });
   // A list that stops short names the command for the rest (bin/cli/list.mjs).
   (await import('./cli/list.mjs')).setListDomain(domain.name);

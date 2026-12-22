@@ -124,6 +124,10 @@ export const GENERIC_BODY = {
  * shape — as the real server answers them.
  */
 const SHAPED_BODIES: Record<string, unknown> = {
+  '/api/browser/health': {
+    ok: true,
+    data: { found: true, kind: 'tab', ws: 'open', extension: 'connected', pendingCommands: 0, lastSuccessMs: null },
+  },
   '/api/browser/open': {
     ok: true,
     data: { kind: 'tab', shortId: 'abcd', url: 'http://localhost:1/probe', registered: true, link: PROBE_LINK },

@@ -11,17 +11,7 @@
 import { isAbsolute, relative } from 'node:path';
 import { EXIT, callJson, failWith, logicalCwd, projectDir } from './cli/client.mjs';
 import { emitList, oneLine } from './cli/list.mjs';
-
-const HELP = `Usage: cockpit comment list [--cwd DIR] [--file PATH] [--long] [--json]
-  The comments the user left on code in this project (Explorer → select lines → comment):
-  one line each, file:lines and the comment, oldest first.
-
-  --cwd DIR     the project (default: this Cockpit session's directory, else the current one)
-  --file PATH   only this file (absolute, or relative to the project)
-  --long        also the selected text, and the comment as written
-  --json        one JSON document with "version"
-
-Exit: 0 ok · 1 no comments · 2 usage · 3 server unreachable`;
+import { domainHelp } from './cli/help.mjs';
 
 const args = process.argv.slice(2);
 const flag = (name) => {
@@ -40,7 +30,7 @@ function usage(msg) {
 
 async function run() {
   if (args.includes('--help') || args.includes('-h') || !verb) {
-    console.log(HELP);
+    console.log(domainHelp('comment'));
     process.exit(verb || args.length ? EXIT.OK : EXIT.USAGE);
   }
   if (verb !== 'list') usage(`unknown verb "${verb}" — one of: list`);

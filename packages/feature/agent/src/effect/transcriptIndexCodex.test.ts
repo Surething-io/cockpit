@@ -144,4 +144,39 @@ describe('codex catalog', () => {
     expect((await resolve(p))?.path).toBe(p);
     expect((await resolve(path.basename(p)))?.path).toBe(p);
   });
+
+  it('ignores persisted heads from the previous CODEX_HOME on direct lookup', async () => {
+    const cockpitHome = path.join(root, 'switched-cockpit');
+    const newHome = path.join(root, 'new-codex');
+    const sid = ID(9);
+    const rolloutName = `rollout-2026-10-01T00-00-00-${sid}.jsonl`;
+    const fileIn = (store: string) => path.join(store, 'sessions', '2026', '10', '01', rolloutName);
+    const previous = fileIn(`${newHome}-old`);
+    const current = fileIn(newHome);
+    for (const file of [previous, current]) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, meta(sid));
+    }
+
+    const shardDir = path.join(cockpitHome, 'transcript-index');
+    fs.mkdirSync(shardDir, { recursive: true });
+    fs.writeFileSync(path.join(shardDir, 'codex-heads.json'), JSON.stringify({
+      v: 2,
+      heads: { [previous]: { ino: fs.statSync(previous).ino, meta: { id: sid, cwd: '/w' } } },
+    }));
+
+    vi.stubEnv('COCKPIT_HOME', cockpitHome);
+    vi.stubEnv('CODEX_HOME', newHome);
+    vi.resetModules();
+    try {
+      const { TranscriptIndex } = await import('@cockpit/effect-services');
+      const { TranscriptIndexLive } = await import('./transcriptIndexLive');
+      const entry = await Effect.runPromise(
+        Effect.flatMap(TranscriptIndex, (index) => index.resolveCodex(sid)).pipe(Effect.provide(TranscriptIndexLive)),
+      );
+      expect(entry?.path).toBe(current);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

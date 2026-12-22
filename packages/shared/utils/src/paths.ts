@@ -69,7 +69,9 @@ export const BUILTIN_SKILLS_SRC_DIR = join(process.env.COCKPIT_ROOT || process.c
 // builtinBots.ts). Nothing is ever written back here.
 export const BUILTIN_BOTS_SRC_DIR = join(process.env.COCKPIT_ROOT || process.cwd(), 'bots');
 
-export const CLAUDE_DIR = join(HOME_DIR, '.claude');
+// Match the stores used by the agent subprocesses. Set absolute paths in the
+// server environment so the paths don't depend on an agent's project cwd.
+export const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || join(HOME_DIR, '.claude');
 export const CLAUDE_PROJECTS_DIR = join(CLAUDE_DIR, 'projects');
 // DeepSeek, Kimi and GLM each keep only a credential file here. Their transcripts live in
 // the Built-in Agent stores (~/.cockpit/<engine>-sessions) — these directories also used to
@@ -332,7 +334,7 @@ export function getClaudeSessionPath(cwd: string, sessionId: string): string {
   return join(getClaudeProjectDir(cwd), `${sessionId}.jsonl`);
 }
 
-export const CODEX_SESSIONS_DIR = join(HOME_DIR, '.codex', 'sessions');
+export const CODEX_SESSIONS_DIR = join(process.env.CODEX_HOME || join(HOME_DIR, '.codex'), 'sessions');
 
 const CODEX_THREAD_ID_RE = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\.jsonl)?$/i;
 

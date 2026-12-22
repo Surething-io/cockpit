@@ -11,7 +11,10 @@
  * records anything itself, a route added later is covered without a change,
  * and a request that was not a CLI write is never in it. Only answered
  * requests count (2xx); `link` is what the answer carried (`link` or
- * `data.link`), and `cwd` is read back out of it.
+ * `data.link`), and `cwd` is read back out of it — or, when the answer names
+ * no project (a browser bubble, a skill), it is the project of the agent run
+ * that made the call (`x-cockpit-run-id`, resolved by `cwdOfRun` while the run
+ * is live, which it is during its own tool call).
  *
  * Plain .mjs so server.mjs (no TS loader in production) and the Next route
  * that serves it (/api/activity) share one reader and one format.
@@ -52,9 +55,10 @@ export function linkOfBody(text) {
 /**
  * The ledger of one data dir. `observe(req, res)` is called for every request;
  * it records the CLI writes among them once their answer is sent. `onAppend`
- * runs after each line (the server nudges the board with it).
+ * runs after each line (the server nudges the board with it); `cwdOfRun(runId)`
+ * is the project of a live agent run, or undefined.
  */
-export function createActivityLedger(home, { onAppend } = {}) {
+export function createActivityLedger(home, { onAppend, cwdOfRun } = {}) {
   const file = join(home, ACTIVITY_FILE);
   let queue = Promise.resolve();
 
@@ -83,6 +87,10 @@ export function createActivityLedger(home, { onAppend } = {}) {
   const observe = (req, res) => {
     const command = one(req.headers['x-cockpit-command']);
     if (!command || req.method === 'GET' || req.method === 'HEAD') return;
+    const runId = one(req.headers['x-cockpit-run-id']);
+    // Asked now, while the calling run is certainly live.
+    let runCwd;
+    try { runCwd = runId ? cwdOfRun?.(String(runId)) || undefined : undefined; } catch { runCwd = undefined; }
     const chunks = [];
     let size = 0;
     const keep = (chunk, encoding) => {
@@ -102,14 +110,14 @@ export function createActivityLedger(home, { onAppend } = {}) {
       if (res.statusCode < 200 || res.statusCode >= 300) return;
       const found = size <= MAX_BODY ? linkOfBody(Buffer.concat(chunks).toString('utf8')) : undefined;
       const link = found && found.length <= MAX_LINK ? found : undefined;
-      const runId = one(req.headers['x-cockpit-run-id']);
+      const cwd = cwdOfLink(link) ?? runCwd;
       void append({
         at: Date.now(),
         caller: String(one(req.headers['x-cockpit-caller']) ?? 'unknown').slice(0, 100),
         command: String(command).slice(0, 100),
         ...(runId ? { runId: String(runId).slice(0, 100) } : {}),
         ...(link ? { link } : {}),
-        ...(cwdOfLink(link) ? { cwd: cwdOfLink(link) } : {}),
+        ...(cwd ? { cwd } : {}),
       });
     });
   };

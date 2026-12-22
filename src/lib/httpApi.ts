@@ -16,6 +16,7 @@ import { WebSocket } from "ws"
 import { broadcastToGlobalState } from "./globalStateBroadcast"
 import { getTerminalHistoryPath, loadSecretValues, tightenPrivateData, tightenSecretFiles } from "@cockpit/shared-utils"
 import { buildConsoleLink } from "@cockpit/shared-utils/sessionLink"
+import { getRunInfo } from "@cockpit/feature-agent/server/sessionRunHub"
 import { resolve as resolvePath } from "path"
 import {
   getTerminalByShortId,
@@ -69,6 +70,11 @@ import type { ReadResult } from "@cockpit/feature-console/server"
 // to disk from its process `exit` hook, adopt the PTYs a previous server left in
 // the pty-host at boot, sweep orphaned output files, and make credential files
 // owner-only — same import path in dev and prod.
+/** The project of a live agent run, by its COCKPIT_RUN_ID — for the activity ledger (server.mjs). */
+export function cwdOfRun(runId: string): string | undefined {
+  return getRunInfo(runId)?.cwd || undefined
+}
+
 export { flushAllRunningSync, adoptPtyHostSessions, sweepOrphanTerminalOutputs, tightenPrivateData, tightenSecretFiles, loadSecretValues }
 
 // Silence unused — kept for symmetry with their use inside the legacy wsServer

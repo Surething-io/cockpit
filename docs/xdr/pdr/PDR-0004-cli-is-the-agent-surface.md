@@ -59,8 +59,12 @@ look. This is the CLI's vision only; it does not change how the Cockpit UI is po
 - **The user can come back to it.** Every command that changes something is recorded on the
   board (caller, project, what, where) and prints a link to it. The record is the activity
   ledger, `<COCKPIT_HOME>/activity.jsonl`, written at the server's request entry from the
-  command name the CLI sends; the sidebar's Activity view reads it and opens where a change
-  landed.
+  command name the CLI sends; the Activity view (top bar, next to token stats) reads it and
+  opens where a change landed. Only changes to what Cockpit keeps are recorded: a page action (`browser click`,
+  `fill`, `evaluate`, `navigate`, …; registry `page`) changes the page, not the board, and one
+  web test once put 400 `browser evaluate` rows over the 24 changes that mattered. An entry's
+  project comes from the link the answer carried, else from the agent run that made the call
+  (its `COCKPIT_RUN_ID`, resolved while the run is live).
 - **Help is per verb.** `cockpit <domain> [<id>] <verb> --help` explains that one verb —
   usage, flags, output, examples where one helps, exit codes, at most 30 lines; `cockpit <domain> --help` is an
   index of its verbs (about one line each); `cockpit --help` names the domains and their verbs.

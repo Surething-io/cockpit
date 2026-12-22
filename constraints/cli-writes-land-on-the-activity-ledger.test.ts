@@ -4,17 +4,23 @@
  * The board shows what `cockpit` commands changed, from any caller, so the user
  * can come back to it. That only holds if the record is made at one place no
  * command can bypass:
- *   - the CLI names a write on the wire: every registry verb marked `writes`
- *     sends `x-cockpit-command: <domain> <verb>` on its changing (non-GET)
- *     request, and a read verb sends it on none — the name comes from the
- *     registry at the dispatcher, never from a handler;
+ *   - the CLI names a write on the wire: every registry verb `recorded` (a
+ *     write to something Cockpit keeps) sends `x-cockpit-command: <domain>
+ *     <verb>` on its changing (non-GET) request; a read, or a page action
+ *     (`page`: a click, a typed value, a script — the page changes, nothing on
+ *     the board does), sends it on none. The name comes from the registry at
+ *     the dispatcher, never from a handler;
+ *   - `page` marks only writes, and only browser verbs: pages live there;
  *   - the server records at its request entry (activityLedger.mjs, wired in
  *     server.mjs): a named, answered (2xx) change becomes one line with the
- *     caller, the command and the link the answer carried; a failed answer, a
+ *     caller, the command, the link the answer carried and the project — from
+ *     that link, else from the live agent run that called; a failed answer, a
  *     read, or a request the CLI did not name is never recorded.
  *
  * Why: before the ledger, an agent in another terminal could create tasks,
- * terminals and snapshots and nothing on the board said who did what.
+ * terminals and snapshots and nothing on the board said who did what. Then
+ * every page action went on it too: one web test filled it with 400
+ * `browser evaluate` rows and no project, burying the 24 changes that mattered.
  */
 import { createServer, request, type IncomingMessage, type ServerResponse } from 'node:http';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -28,7 +34,7 @@ const LEDGER = join(ROOT, 'packages/shared/utils/src/activityLedger.mjs');
 
 interface Entry { at: number; caller: string; command: string; runId?: string; link?: string; cwd?: string }
 interface Ledger {
-  createActivityLedger(home: string, opts?: { onAppend?: (e: Entry) => void }): {
+  createActivityLedger(home: string, opts?: { onAppend?: (e: Entry) => void; cwdOfRun?: (runId: string) => string | undefined }): {
     observe(req: IncomingMessage, res: ServerResponse): void;
     append(e: Entry): Promise<void>;
     file: string;
@@ -65,7 +71,7 @@ describe('CliWritesLandOnTheActivityLedger', () => {
       const named = hits.filter((h) => h.headers['x-cockpit-command'] !== undefined);
       const where = `cockpit ${ex.argv.join(' ')}`;
       if (r.fellThrough) { problems.push(`${where}: not a command`); continue; }
-      if (ex.verb.writes) {
+      if (reg.recorded(ex.verb)) {
         if (!hits.some((h) => h.method !== 'GET' && h.headers['x-cockpit-command'] === name)) {
           problems.push(`${where}: no non-GET request named "${name}"`);
         }
@@ -73,23 +79,34 @@ describe('CliWritesLandOnTheActivityLedger', () => {
           if (h.headers['x-cockpit-command'] !== name) problems.push(`${where}: named "${h.headers['x-cockpit-command']}"`);
         }
       } else if (named.length > 0) {
-        problems.push(`${where}: a read sent x-cockpit-command`);
+        problems.push(`${where}: ${ex.verb.page ? 'a page action' : 'a read'} sent x-cockpit-command`);
       }
     }
     expect(problems).toEqual([]);
   }, 600_000);
 
+  it('page marks only writes, and only browser verbs', () => {
+    const problems: string[] = [];
+    for (const p of probesOf(reg)) {
+      if (p.verb.page && !p.verb.writes) problems.push(`${p.domain} ${p.verb.verb}: page without writes`);
+      if (p.verb.page && p.domain !== 'browser') problems.push(`${p.domain} ${p.verb.verb}: page outside browser`);
+    }
+    expect(problems).toEqual([]);
+    expect(reg.recorded({ verb: 'x', summary: '', writes: true, page: true, probe: [] })).toBe(false);
+  });
+
   it('the server entry records named, answered changes — and nothing else', async () => {
     const home = tempHome();
     const appended: Entry[] = [];
-    const l = ledger.createActivityLedger(home, { onAppend: (e) => appended.push(e) });
+    const runs: Record<string, string> = { 'run-1': '/tmp/run-proj' };
+    const l = ledger.createActivityLedger(home, { onAppend: (e) => appended.push(e), cwdOfRun: (id) => runs[id] });
     const server = createServer((req, res) => {
       l.observe(req, res);
-      const status = Number(new URL(req.url ?? '/', 'http://x').searchParams.get('status') ?? 200);
-      res.writeHead(status, { 'content-type': 'application/json' });
+      const q = new URL(req.url ?? '/', 'http://x').searchParams;
+      res.writeHead(Number(q.get('status') ?? 200), { 'content-type': 'application/json' });
       // As Next writes: Uint8Array views, not Buffers.
-      res.write(new Uint8Array(Buffer.from('{"ok":true,')));
-      res.end('"link":"/project?cwd=%2Ftmp%2Fproj&sessionId=s1&view=agent"}');
+      res.write(new Uint8Array(Buffer.from('{"ok":true')));
+      res.end(q.get('link') === '0' ? '}' : ',"link":"/project?cwd=%2Ftmp%2Fproj&sessionId=s1&view=agent"}');
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const { port } = server.address() as { port: number };
@@ -108,15 +125,20 @@ describe('CliWritesLandOnTheActivityLedger', () => {
       await send('POST', 'status=400', named);                       // failed answer
       await send('GET', 'status=200', named);                        // a read
       await send('POST', 'status=200', { 'x-cockpit-caller': 'ui' }); // not a CLI write
+      await send('POST', 'status=200&link=0', named);                // no link: the run's project
+      await send('POST', 'status=200&link=0', { ...named, 'x-cockpit-run-id': 'gone' }); // run unknown
       await new Promise((r) => setTimeout(r, 100));
     } finally {
       server.close();
     }
     const entries = await ledger.readActivity(home);
+    // Newest first. A link's project wins over the run's: it names where the change landed.
     expect(entries.map(({ at: _at, ...rest }) => rest)).toEqual([
+      { caller: 'agent-a', command: 'task add', runId: 'gone' },
+      { caller: 'agent-a', command: 'task add', runId: 'run-1', cwd: '/tmp/run-proj' },
       { caller: 'agent-a', command: 'task add', runId: 'run-1', link: '/project?cwd=%2Ftmp%2Fproj&sessionId=s1&view=agent', cwd: '/tmp/proj' },
     ]);
-    expect(appended).toHaveLength(1);
+    expect(appended).toHaveLength(3);
   });
 
   it('pages newest first: total counts the ledger, offset + limit pick the page', async () => {

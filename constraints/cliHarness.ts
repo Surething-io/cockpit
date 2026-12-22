@@ -28,6 +28,8 @@ export interface Verb {
   summary: string;
   endpoint?: { method: string; path: string };
   writes: boolean;
+  /** A write to the web page it drives: not on the activity ledger (registry `recorded`). */
+  page?: boolean;
   probe: string[];
 }
 export interface Domain {
@@ -44,6 +46,8 @@ export interface Registry {
   OUTPUT_VERSION: number;
   DOMAINS: Domain[];
   LOCAL_COMMANDS: { name: string; summary: string }[];
+  /** Whether a verb's runs go on the activity ledger and print a board link. */
+  recorded(verb: Verb): boolean;
   GLOBAL_OPTIONS: { flag: string; summary: string }[];
 }
 

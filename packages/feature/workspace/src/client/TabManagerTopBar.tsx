@@ -12,6 +12,7 @@ import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { fetchBranches } from '@cockpit/feature-explorer';
 import { buildResumeCommand } from '@cockpit/feature-agent';
 import { createGitWorktree, openInVscode, openInCursor } from './effect/workspaceClient';
+import { Activity } from 'lucide-react';
 import { MobileQrButton } from './MobileQrButton';
 
 // ============================================
@@ -378,6 +379,14 @@ export function TabManagerTopBar({
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 12h-6m-4 0a8 8 0 1116 0 8 8 0 01-16 0zm4 0h.01" />
             </svg>
+          </button>
+          {/* Activity: changes `cockpit` commands made, from any caller */}
+          <button
+            onClick={() => publishTopic(Topics.OpenActivity, {})}
+            className="p-2 text-muted-foreground hover:text-foreground hover:bg-hover rounded-lg transition-colors"
+            title={t('workspace.activity')}
+          >
+            <Activity className="w-5 h-5" />
           </button>
           {/* Token stats */}
           <button

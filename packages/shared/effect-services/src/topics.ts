@@ -99,6 +99,7 @@ export const Topics = {
   OpenProject: defineTopic<OpenProjectPayload>("open-project"),
   SessionComplete: defineTopic<SessionCompletePayload>("session-complete"),
   OpenTokenStats: defineTopic<Record<string, never>>("open-token-stats"),
+  OpenActivity: defineTopic<Record<string, never>>("open-activity"),
   PinnedSessionsChanged: defineTopic<Record<string, never>>(
     "pinned-sessions-changed"
   ),

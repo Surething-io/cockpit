@@ -7,7 +7,7 @@
  * checked against the code (constraints/cli-help-is-per-verb.test.ts). Domain
  * modules never write help of their own: they call verbHelp / domainHelp.
  */
-import { DOMAINS, EXIT_CODES, GLOBAL_OPTIONS, LOCAL_COMMANDS, OUTPUT_VERSION, findDomain } from './registry.mjs';
+import { DOMAINS, EXIT_CODES, GLOBAL_OPTIONS, LOCAL_COMMANDS, OUTPUT_VERSION, findDomain, recorded } from './registry.mjs';
 import * as browser from './help/browser.mjs';
 import * as session from './help/session.mjs';
 import * as task from './help/task.mjs';
@@ -62,7 +62,7 @@ export function verbHelp(domainName, verbName, { id } = {}) {
   const h = HELP[d.name].verbs[verb.verb];
   const dh = HELP[d.name];
   const cli = cliName();
-  const out = [`Usage: ${usageOf(d, verb, scope, id)}`, '', verb.summary + (verb.writes ? ' — a change, listed in `cockpit activity list`' : '')];
+  const out = [`Usage: ${usageOf(d, verb, scope, id)}`, '', verb.summary + (recorded(verb) ? ' — a change, listed in `cockpit activity list`' : '')];
   if (h.about?.length) out.push(...h.about);
   if (h.flags?.length) out.push('', 'Flags:', ...flagRows(h.flags));
   out.push('', `Output: ${h.output}`);

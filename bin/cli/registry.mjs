@@ -43,15 +43,31 @@ const PROBE_SESSION = '00000000-0000-4000-8000-000000000000';
  * page and `--offset N` fetches the next; `document` = stdout is the JSON
  * document itself (forwarded analyses), not one line per item.
  */
-const v = (verb, summary, { endpoint, writes = false, forwards = false, list, probe } = {}) => ({
+/**
+ * `writes`: the verb changes something. `page`: what it changes is the web page
+ * it drives (a click, a typed value, a script, an emulation) — not anything
+ * Cockpit keeps, so there is nothing on the board to come back to: it is not
+ * put on the activity ledger and prints no board link (see `recorded`).
+ */
+const v = (verb, summary, { endpoint, writes = false, page = false, forwards = false, list, probe } = {}) => ({
   verb,
   summary,
   ...(endpoint ? { endpoint: { method: endpoint[0], path: endpoint[1] } } : {}),
   writes,
+  ...(page ? { page: true } : {}),
   ...(forwards ? { forwards: true } : {}),
   ...(list ? { list } : {}),
   probe,
 });
+
+/**
+ * Whether a run of `verb` goes on the activity ledger (and prints a board
+ * link): a write that changes something Cockpit keeps. The one rule the
+ * dispatcher, the help and the constraints all read.
+ */
+export function recorded(verb) {
+  return !!verb?.writes && !verb.page;
+}
 
 export const DOMAINS = [
   {
@@ -71,13 +87,13 @@ export const DOMAINS = [
       v('show', 'Bring the tab to the front (real input, rendering)',
         { endpoint: ['POST', '/api/browser/show'], probe: ['abcd', 'show'] }),
       v('navigate', 'Go to a URL',
-        { endpoint: ['POST', '/api/browser/navigate'], writes: true, probe: ['abcd', 'navigate', 'http://localhost:1/probe'] }),
+        { endpoint: ['POST', '/api/browser/navigate'], writes: true, page: true, probe: ['abcd', 'navigate', 'http://localhost:1/probe'] }),
       v('reload', 'Reload the page',
-        { endpoint: ['POST', '/api/browser/reload'], writes: true, probe: ['abcd', 'reload'] }),
+        { endpoint: ['POST', '/api/browser/reload'], writes: true, page: true, probe: ['abcd', 'reload'] }),
       v('back', 'Go back in history',
-        { endpoint: ['POST', '/api/browser/back'], writes: true, probe: ['abcd', 'back'] }),
+        { endpoint: ['POST', '/api/browser/back'], writes: true, page: true, probe: ['abcd', 'back'] }),
       v('forward', 'Go forward in history',
-        { endpoint: ['POST', '/api/browser/forward'], writes: true, probe: ['abcd', 'forward'] }),
+        { endpoint: ['POST', '/api/browser/forward'], writes: true, page: true, probe: ['abcd', 'forward'] }),
       v('url', 'Current URL',
         { endpoint: ['POST', '/api/browser/url'], probe: ['abcd', 'url'] }),
       v('title', 'Page title',
@@ -89,15 +105,15 @@ export const DOMAINS = [
       v('screenshot', 'PNG of the viewport, the full page or one element',
         { endpoint: ['POST', '/api/browser/screenshot'], probe: ['abcd', 'screenshot'] }),
       v('click', 'Click an element (ref, --text or --selector)',
-        { endpoint: ['POST', '/api/browser/click'], writes: true, probe: ['abcd', 'click', 'e1#v1', '--skip-verify'] }),
+        { endpoint: ['POST', '/api/browser/click'], writes: true, page: true, probe: ['abcd', 'click', 'e1#v1', '--skip-verify'] }),
       v('fill', "Set an input's value (React-controlled inputs too)",
-        { endpoint: ['POST', '/api/browser/fill'], writes: true, probe: ['abcd', 'fill', 'e1#v1', 'x'] }),
+        { endpoint: ['POST', '/api/browser/fill'], writes: true, page: true, probe: ['abcd', 'fill', 'e1#v1', 'x'] }),
       v('type', 'Type into an element, key by key',
-        { endpoint: ['POST', '/api/browser/type'], writes: true, probe: ['abcd', 'type', 'e1#v1', 'x'] }),
+        { endpoint: ['POST', '/api/browser/type'], writes: true, page: true, probe: ['abcd', 'type', 'e1#v1', 'x'] }),
       v('key', 'Press a key or chord (Enter, Ctrl+A)',
-        { endpoint: ['POST', '/api/browser/key'], writes: true, probe: ['abcd', 'key', 'Enter', '--skip-verify'] }),
+        { endpoint: ['POST', '/api/browser/key'], writes: true, page: true, probe: ['abcd', 'key', 'Enter', '--skip-verify'] }),
       v('submit', 'Submit a form (form.requestSubmit)',
-        { endpoint: ['POST', '/api/browser/submit'], writes: true, probe: ['abcd', 'submit', '--skip-verify'] }),
+        { endpoint: ['POST', '/api/browser/submit'], writes: true, page: true, probe: ['abcd', 'submit', '--skip-verify'] }),
       v('hover', 'Hover an element',
         { endpoint: ['POST', '/api/browser/hover'], probe: ['abcd', 'hover', 'e1#v1'] }),
       v('focus', 'Focus an element',
@@ -105,9 +121,9 @@ export const DOMAINS = [
       v('scroll', 'Scroll what a wheel there would scroll; says how far it moved',
         { endpoint: ['POST', '/api/browser/scroll'], probe: ['abcd', 'scroll', 'down'] }),
       v('drag', 'Drag an element onto another, or by --dx / --dy',
-        { endpoint: ['POST', '/api/browser/drag'], writes: true, probe: ['abcd', 'drag', 'e1#v1', 'e2#v1'] }),
+        { endpoint: ['POST', '/api/browser/drag'], writes: true, page: true, probe: ['abcd', 'drag', 'e1#v1', 'e2#v1'] }),
       v('upload', 'Put local files into a file input',
-        { endpoint: ['POST', '/api/browser/upload'], writes: true, probe: ['abcd', 'upload', 'e1#v1', 'server.json'] }),
+        { endpoint: ['POST', '/api/browser/upload'], writes: true, page: true, probe: ['abcd', 'upload', 'e1#v1', 'server.json'] }),
       v('dialog', 'Show or answer an alert / confirm / prompt / "Leave site?"',
         { endpoint: ['POST', '/api/browser/dialog'], probe: ['abcd', 'dialog'] }),
       v('wait', 'Wait for text, an element, a URL, network idle or a stable DOM',
@@ -115,7 +131,7 @@ export const DOMAINS = [
       v('assert', 'Check the page (element, text, URL, console, network, fetch); exit 1 if not',
         { endpoint: ['POST', '/api/browser/assert'], probe: ['abcd', 'assert', '--title', 'x'] }),
       v('evaluate', 'Run JavaScript in the page',
-        { endpoint: ['POST', '/api/browser/evaluate'], writes: true, probe: ['abcd', 'evaluate', '1+1'] }),
+        { endpoint: ['POST', '/api/browser/evaluate'], writes: true, page: true, probe: ['abcd', 'evaluate', '1+1'] }),
       v('fetch', 'HTTP request from the page, with its logins',
         { endpoint: ['POST', '/api/browser/fetch'], probe: ['abcd', 'fetch', '/api/probe'] }),
       v('computed', 'Computed styles of an element',
@@ -143,15 +159,15 @@ export const DOMAINS = [
       v('storage', 'localStorage / sessionStorage',
         { endpoint: ['POST', '/api/browser/storage'], probe: ['abcd', 'storage'] }),
       v('set', 'Set a cookie or a storage entry',
-        { endpoint: ['POST', '/api/browser/set'], writes: true, probe: ['abcd', 'set', '--type', 'local-storage', '--name', 'k', '--value', 'v'] }),
+        { endpoint: ['POST', '/api/browser/set'], writes: true, page: true, probe: ['abcd', 'set', '--type', 'local-storage', '--name', 'k', '--value', 'v'] }),
       v('reset', 'Clear cookies / storage / cache for test isolation',
-        { endpoint: ['POST', '/api/browser/reset'], writes: true, probe: ['abcd', 'reset', '--storage'] }),
+        { endpoint: ['POST', '/api/browser/reset'], writes: true, page: true, probe: ['abcd', 'reset', '--storage'] }),
       v('viewport', 'Emulate a device (phone, tablet, WxH) until reset',
-        { endpoint: ['POST', '/api/browser/viewport'], writes: true, probe: ['abcd', 'viewport', 'iphone'] }),
+        { endpoint: ['POST', '/api/browser/viewport'], writes: true, page: true, probe: ['abcd', 'viewport', 'iphone'] }),
       v('emulate', 'Emulate network, CPU, blocked URLs, print, reduced motion',
-        { endpoint: ['POST', '/api/browser/emulate'], writes: true, probe: ['abcd', 'emulate', '--network', 'slow-3g'] }),
+        { endpoint: ['POST', '/api/browser/emulate'], writes: true, page: true, probe: ['abcd', 'emulate', '--network', 'slow-3g'] }),
       v('theme', 'Emulate prefers-color-scheme: dark | light | reset',
-        { endpoint: ['POST', '/api/browser/theme'], writes: true, probe: ['abcd', 'theme', 'dark'] }),
+        { endpoint: ['POST', '/api/browser/theme'], writes: true, page: true, probe: ['abcd', 'theme', 'dark'] }),
       v('health', 'Bridge state, never blocks on the page (--deep probes it)',
         { endpoint: ['POST', '/api/browser/health'], probe: ['abcd', 'health'] }),
       v('close', 'Close a tab or bubble Cockpit opened',

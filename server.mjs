@@ -341,12 +341,20 @@ app.prepare().then(async () => {
   const { handleUpgrade, broadcastToGlobalState, startConnectedDeviceTracking } = await import(dev ? './src/lib/wsServer.ts' : './dist/wsServer.mjs');
   // Every change a `cockpit` command makes, recorded at this one entry
   // (packages/shared/utils/src/activityLedger.mjs); the board refetches on the nudge.
+  // Set once the server bundle is loaded, below; requests are only served after that.
+  let cwdOfRun = () => undefined;
   const activity = createActivityLedger(cockpitHome, {
-    onAppend: () => broadcastToGlobalState({ type: 'activity-appended' }),
+    cwdOfRun: (runId) => cwdOfRun(runId),
+    onAppend: ({ command }) => {
+      broadcastToGlobalState({ type: 'activity-appended' });
+      // CLI mutations have no browser frame to publish the local change event.
+      if (command.startsWith('task ')) broadcastToGlobalState({ type: 'tasks-changed' });
+    },
   });
   startConnectedDeviceTracking();
   const httpApi = await import(dev ? './src/lib/httpApi.ts' : './dist/httpApi.mjs');
   const { handleBrowserApi, handleTerminalApi, handleConnectionApi } = httpApi;
+  cwdOfRun = httpApi.cwdOfRun;
   flushRunningSync = httpApi.flushAllRunningSync || null;
   // Reconnect to the pty-host now rather than on the first page load, so
   // terminals that survived the restart are back in the registry (and their

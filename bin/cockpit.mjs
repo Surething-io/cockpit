@@ -117,11 +117,12 @@ if (domain) {
     process.stdout.write(`${named ? help.verbHelp(domain.name, named, { id }) : help.domainHelp(domain.name, { id })}\n`);
     await flushAndExit(0);
   }
-  shapeOutput({ json: args.includes('--json'), writes: !!verb?.writes });
+  shapeOutput({ json: args.includes('--json'), writes: registry.recorded(verb) });
   // A list that stops short names the command for the rest (bin/cli/list.mjs).
   (await import('./cli/list.mjs')).setListDomain(domain.name);
-  // A write goes on the activity ledger under its registry name.
-  if (verb?.writes) (await import('./cli/client.mjs')).setWriteCommand(`${domain.name} ${verb.verb}`);
+  // A recorded write goes on the activity ledger under its registry name; a
+  // page action (a click, a script) changes nothing Cockpit keeps.
+  if (registry.recorded(verb)) (await import('./cli/client.mjs')).setWriteCommand(`${domain.name} ${verb.verb}`);
   const mod = await import(domain.handler);
   if (mod.done) await mod.done;
   await flushAndExit(process.exitCode ?? 0);

@@ -62,9 +62,9 @@ describe('CliWorksFromAnyCaller', () => {
     expect([...guessed, ...fromEnv, ...fromFlag]).toEqual([]);
   }, 900_000);
 
-  it('every command that changes something prints the board link', async () => {
+  it('every command that changes something Cockpit keeps prints the board link', async () => {
     const problems = await runAll([], {}, (ex, r) =>
-      ex.verb.writes && !(r.stdout + r.stderr).includes(PROBE_LINK) ? 'no link in the output' : null);
+      reg.recorded(ex.verb) && !(r.stdout + r.stderr).includes(PROBE_LINK) ? 'no link in the output' : null);
     expect(problems).toEqual([]);
   }, 600_000);
 

@@ -386,6 +386,10 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
       if (event.data?.type === 'OPEN_TOKEN_STATS') {
         setIsTokenStatsOpen(true);
       }
+      // Open the activity ledger (top bar)
+      if (event.data?.type === 'OPEN_ACTIVITY') {
+        setIsActivityOpen(true);
+      }
       // Open project notes
       if (event.data?.type === 'OPEN_NOTE' && event.data?.cwd) {
         const cwd = event.data.cwd;
@@ -725,7 +729,6 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
         onOpenNote={(cwd) => { setNoteProjectCwd(cwd ?? null); setIsNoteOpen(true); }}
         onOpenSkills={() => setIsSkillsOpen(true)}
         onOpenBots={() => setIsBotsOpen(true)}
-        onOpenActivity={() => setIsActivityOpen(true)}
         onOpenApps={() => setIsHtmlAppsOpen(true)}
         htmlAppPreviews={htmlAppPreviews}
         activeHtmlAppPreviewPath={activeHtmlAppPreviewPath}

@@ -7,6 +7,7 @@
  * field validation, and the ok() exit.
  */
 import { existsSync } from "fs"
+import { isAbsolute } from "path"
 import { randomUUID } from "crypto"
 import { Effect } from "effect"
 import { taskLink, OWN_SESSION_TAB_ID } from "../taskLink"
@@ -57,7 +58,7 @@ const validateTaskSourceEff = (
       )
     }
     if (!file) return { message: msg }
-    if (!file.startsWith("/")) {
+    if (!isAbsolute(file)) {
       return yield* Effect.fail(
         new ValidationError({ field: "taskFile", reason: "must be absolute" })
       )

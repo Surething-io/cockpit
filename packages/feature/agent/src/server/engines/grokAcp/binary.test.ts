@@ -37,14 +37,14 @@ describe('bundled Grok binary', () => {
       const initialized = await Effect.runPromise(Effect.promise(() => client.request('initialize', {
         protocolVersion: 2, info: { name: 'cockpit-test', version: '1' }, capabilities: {},
         clientInfo: { name: 'cockpit-test', version: '1' }, clientCapabilities: {}, _meta: { clientType: 'extension' },
-      })).pipe(Effect.timeout('3 seconds')));
+      })).pipe(Effect.timeout('15 seconds')));
       expect([1, 2]).toContain(initialized.protocolVersion);
       expect(initialized.agentCapabilities ?? initialized.capabilities).toBeDefined();
     } finally {
       client.dispose(true);
       await client.exited;
     }
-  });
+  }, 20_000); // cold start of a native binary: 2.4s on an idle Windows runner
 
   it.each(['darwin', 'linux', 'win32'] as const)('resolves prepared and nested %s binaries from the installation root', (platform) => {
     const root = temp();

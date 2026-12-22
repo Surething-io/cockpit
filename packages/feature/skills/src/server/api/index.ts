@@ -1,6 +1,7 @@
 /**
  * /api/skills — P8+ migration (GET list + POST add)
  */
+import { isAbsolute } from "node:path"
 import { Effect } from "effect"
 import {
   SKILLS_FILE,
@@ -67,7 +68,7 @@ export const POST = handler((req) =>
       )
     }
     const trimmed = body.path.trim()
-    if (!trimmed.startsWith("/")) {
+    if (!isAbsolute(trimmed)) {
       return yield* Effect.fail(
         new ValidationError({
           field: "path",

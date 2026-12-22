@@ -12,11 +12,11 @@ interface TokenStatsModalProps {
   onClose: () => void;
 }
 
-// Claude API official pricing ($/MTok) — 2026.10.
+// Claude API official pricing ($/MTok) — 2026.12.
 // Pricing only: model colors are derived separately (see assignColors) so a new
 // model never has to be added here just to get a distinct color.
 // Cache read is 0.1x base input and cache write (5m) is 1.25x on every model
-// EXCEPT Fable/Mythos 5.1 (reads 0.025x) and Opus 5.5 (reads 0.05x) — the rows
+// EXCEPT Fable/Mythos 5.1 (reads 0.025x) and Opus/Sonnet 5.5 and 5.6 (reads 0.05x) — the rows
 // you cannot derive from the input price, and the reason neither family
 // fallback below can be trusted for a 5.1-and-later id.
 // Haiku 5.5 is the one tiered model: prompts over 100K tokens bill at 5x. The
@@ -28,13 +28,15 @@ const MODEL_PRICING: Record<string, { input: number; output: number; cacheRead: 
   'claude-mythos-5-1': { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.50 },
   'claude-fable-5':    { input: 10, output: 50, cacheRead: 1.00, cacheWrite: 12.50 },
   'claude-mythos-5':   { input: 10, output: 50, cacheRead: 1.00, cacheWrite: 12.50 },
+  'claude-opus-5-6':   { input: 4,  output: 20, cacheRead: 0.20, cacheWrite: 5.00 },
   'claude-opus-5-5':   { input: 4,  output: 20, cacheRead: 0.20, cacheWrite: 5.00 },
   'claude-opus-5':     { input: 5,  output: 25, cacheRead: 0.50, cacheWrite: 6.25 },
   'claude-opus-4-8':   { input: 5,  output: 25, cacheRead: 0.50, cacheWrite: 6.25 },
   'claude-opus-4-7':   { input: 5,  output: 25, cacheRead: 0.50, cacheWrite: 6.25 },
   'claude-opus-4-6':   { input: 5,  output: 25, cacheRead: 0.50, cacheWrite: 6.25 },
   'claude-opus-4-5':   { input: 5,  output: 25, cacheRead: 0.50, cacheWrite: 6.25 },
-  'claude-sonnet-5-5': { input: 2,  output: 10, cacheRead: 0.20, cacheWrite: 2.50 },
+  'claude-sonnet-5-6': { input: 2,  output: 10, cacheRead: 0.10, cacheWrite: 2.50 },
+  'claude-sonnet-5-5': { input: 2,  output: 10, cacheRead: 0.10, cacheWrite: 2.50 },
   'claude-sonnet-5':   { input: 2,  output: 10, cacheRead: 0.20, cacheWrite: 2.50 },
   'claude-sonnet-4-6': { input: 3,  output: 15, cacheRead: 0.30, cacheWrite: 3.75 },
   'claude-sonnet-4-5': { input: 3,  output: 15, cacheRead: 0.30, cacheWrite: 3.75 },

@@ -19,7 +19,7 @@ import type {
   CodexReasoningEffort,
 } from './types';
 
-export const DEFAULT_CLAUDE_MODEL: ClaudeModelId = 'claude-opus-5-5';
+export const DEFAULT_CLAUDE_MODEL: ClaudeModelId = 'claude-opus-5-6';
 export const DEFAULT_CLAUDE_EFFORT: ClaudeEffort = 'high';
 export const DEFAULT_CODEX_MODEL: CodexModelId = 'gpt-6.3-astra';
 export const DEFAULT_CODEX_REASONING_EFFORT: CodexReasoningEffort = 'medium';
@@ -43,6 +43,12 @@ export const CLAUDE_MODELS: ReadonlyArray<{
   fast?: boolean;
 }> = [
   {
+    id: 'claude-sonnet-5-6',
+    label: 'Claude Sonnet 5.6',
+    effort: ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode', 'ultrathink'],
+    defaultEffort: 'medium',
+  },
+  {
     id: 'claude-sonnet-5-5',
     label: 'Claude Sonnet 5.5',
     effort: ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode', 'ultrathink'],
@@ -56,10 +62,18 @@ export const CLAUDE_MODELS: ReadonlyArray<{
     defaultEffort: 'high',
   },
   {
+    id: 'claude-opus-5-6',
+    label: 'Claude Opus 5.6',
+    effort: ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode', 'ultrathink'],
+    // `medium`, like Opus 5.5. No `fast`: Claude Code runs Opus 5.6 at standard
+    // speed even with /fast on; fast mode stays an Opus 5.5 feature.
+    defaultEffort: 'medium',
+  },
+  {
     id: 'claude-opus-5-5',
     label: 'Claude Opus 5.5',
     effort: ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode', 'ultrathink'],
-    // `medium`, not `high`: Opus 5.5 is the one model in the lineup whose own
+    // `medium`, not `high`: Opus 5.5 / 5.6 are the Opus models whose own
     // default is a step lower, and Claude Code follows it. A top-level
     // `effortLevel` deliberately does not carry over to this model.
     defaultEffort: 'medium',

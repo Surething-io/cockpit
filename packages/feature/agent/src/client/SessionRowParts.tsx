@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { ProjectNumberChip } from '@cockpit/shared-ui';
+import { byProjectOrder } from '@cockpit/shared-utils/projectOrder';
 import type { RecentSessionInfo } from './effect/agentClient';
 
 /**
@@ -19,7 +20,7 @@ import type { RecentSessionInfo } from './effect/agentClient';
  * So the shared row anatomy lives here once: project name, relative time and
  * status label. What stays local to each board is what genuinely differs — the
  * pinned list owns drag-to-reorder, inline rename and unpin; the recent list
- * owns search and the status groups.
+ * owns search and the status sections.
  */
 
 /** The shape both lists' items converge on: the API's own session type with
@@ -59,10 +60,9 @@ export interface ProjectGroup<T> {
 }
 
 /**
- * Group rows by project, in order of each project's FIRST appearance. The input
- * order therefore decides everything: a status-sorted list puts the project
- * with the most urgent row first, a user-ordered list keeps the user's order.
- * Rows keep their relative order inside a group.
+ * Group rows by project, in order of each project's first appearance; rows keep
+ * their relative order inside a group. Boards then place the groups with
+ * sortGroupsByProjectOrder.
  */
 export function groupByProject<T extends { cwd: string }>(items: readonly T[]): ProjectGroup<T>[] {
   const groups = new Map<string, T[]>();
@@ -72,6 +72,12 @@ export function groupByProject<T extends { cwd: string }>(items: readonly T[]): 
     else groups.set(item.cwd, [item]);
   }
   return [...groups].map(([cwd, groupItems]) => ({ cwd, items: groupItems }));
+}
+
+/** Put project groups in sidebar order; projects not open there go last, by path. */
+export function sortGroupsByProjectOrder<T>(groups: readonly ProjectGroup<T>[], projectOrder: readonly string[]): ProjectGroup<T>[] {
+  const compare = byProjectOrder(projectOrder);
+  return [...groups].sort((a, b) => compare(a.cwd, b.cwd));
 }
 
 /**

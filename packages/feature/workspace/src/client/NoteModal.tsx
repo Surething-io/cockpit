@@ -20,9 +20,10 @@ import { NoteOrgKeymap } from './noteOrgKeymap';
 import { getMarkdown } from '@cockpit/feature-agent';
 import { SlashCommandMenu } from '@cockpit/feature-agent';
 import { NoteToolbar } from './NoteToolbar';
+import { byProjectOrder } from '@cockpit/shared-utils/projectOrder';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { Effect } from 'effect';
-import { isImeKey, toast, MODAL_SHELL_CLASS, ProjectNumberChip } from '@cockpit/shared-ui';
+import { isImeKey, toast, BoardSearch, MODAL_SHELL_CLASS, ProjectNumberChip } from '@cockpit/shared-ui';
 import { Globe } from 'lucide-react';
 import { loadNote, loadNoteList, saveNote as saveNoteEff, type NoteListEntry } from './effect/workspaceClient';
 import { normalizeNoteMarkdown } from './noteMarkdown';
@@ -61,7 +62,7 @@ const keyOf = (cwd: string | null) => cwd ?? '';
 
 /**
  * NoteModal — the notes board: every note on the left (the global note first,
- * then project notes, most recently edited first), the selected note open for
+ * then project notes in sidebar order), the selected note open for
  * editing on the right. Opened from the sidebar "Notes" row (lands on the
  * global note) and from a project row's note icon (lands on that project).
  *
@@ -412,25 +413,17 @@ export function NoteModal({ isOpen, onClose, projectCwd, currentCwd, projectOrde
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, handleClose, slashMenu]);
 
-  // Left column: the global note always first; then the active project and the
-  // note the board was opened on even when empty (so they can be started);
-  // then every other note with content, most recently edited first.
+  // Left column: the global note always first, then project notes in sidebar
+  // order — every note with content, plus the active project and the note the
+  // board was opened on even when empty (so they can be started).
   const rows = useMemo(() => {
     const byKey = new Map(notes.map((n) => [keyOf(n.cwd), n]));
-    const keys = new Set<string>(['']);
+    const cwds = new Set<string>();
+    for (const cwd of [projectCwd, currentCwd, ...notes.map((n) => n.cwd)]) if (cwd) cwds.add(cwd);
     const out: { cwd: string | null; entry?: NoteListEntry }[] = [{ cwd: null, entry: byKey.get('') }];
-    for (const cwd of [projectCwd ?? null, currentCwd ?? null]) {
-      if (!cwd || keys.has(keyOf(cwd)) || byKey.has(keyOf(cwd))) continue;
-      keys.add(keyOf(cwd));
-      out.push({ cwd });
-    }
-    for (const entry of [...notes].sort((a, b) => b.mtime - a.mtime)) {
-      if (keys.has(keyOf(entry.cwd))) continue;
-      keys.add(keyOf(entry.cwd));
-      out.push({ cwd: entry.cwd, entry });
-    }
+    for (const cwd of [...cwds].sort(byProjectOrder(projectOrder))) out.push({ cwd, entry: byKey.get(cwd) });
     return out;
-  }, [notes, projectCwd, currentCwd]);
+  }, [notes, projectCwd, currentCwd, projectOrder]);
 
   const nameOf = useCallback(
     (cwd: string | null) => (cwd ? projectNameOf(cwd) : t('editor.globalNote')),
@@ -482,15 +475,7 @@ export function NoteModal({ isOpen, onClose, projectCwd, currentCwd, projectOrde
           {/* Left: search + notes list. Below `md` it is hidden — the editor is
               the point of this board, so it keeps the narrow screen. */}
           <div className="hidden md:flex w-[300px] min-h-0 flex-shrink-0 border-r border-border flex-col">
-            <div className="p-3 flex-shrink-0 border-b border-border">
-              <input
-                type="text"
-                placeholder={t('editor.searchNotes')}
-                value={searchKeyword}
-                onChange={(e) => setSearchKeyword(e.target.value)}
-                className="w-full px-2 py-1 text-xs border border-border rounded bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent"
-              />
-            </div>
+            <BoardSearch value={searchKeyword} onChange={setSearchKeyword} placeholder={t('editor.searchNotes')} />
             <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-0.5">
               {visibleRows.map(({ cwd, entry }) => {
                 const number = cwd ? projectOrder.indexOf(cwd) + 1 : 0;

@@ -1,7 +1,7 @@
 'use client';
 
 import { SessionTitle, effectiveTitle, useSessionTitleOverrides } from './SessionTitle';
-import { insertPinnedSession, pinnedDropSide, type DropSide } from './pinnedSessionOrder';
+import { insertPinnedSession, pinnedDropSide, type DropSide, replaceProjectOrder } from './pinnedSessionOrder';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,6 +18,7 @@ import {
   statusLabelOf,
   groupByProject,
   ProjectGroupHeader,
+  sortGroupsByProjectOrder,
   type SessionRowInfo,
 } from './SessionRowParts';
 
@@ -44,12 +45,10 @@ interface PinnedSessionsPanelProps {
  * on the right. Same shell and split as ScheduledTasksPanel, so the two
  * neighbouring sidebar entries behave alike — look first, then open.
  *
- * The list is grouped by project, groups in order of each project's first
- * appearance in the user's own list, rows in the user's order inside a group.
- * Dragging reorders within a group only — a row cannot be dropped into another
- * project's group. A drop rewrites the stored list group-contiguous (groupwise
- * flatten), so the group order the user sees is exactly what gets saved and
- * cannot jump on the next render.
+ * The list is grouped by project, groups in sidebar order, rows in the user's
+ * order inside a group. Dragging reorders within a group only — a row cannot be
+ * dropped into another project's group — and a drop rewrites only that
+ * project's slots in the stored list (replaceProjectOrder).
  *
  * Rows are built from the same parts as the recent list (SessionRowParts):
  * engine mark, project name, relative time, status-tinted session chip, title,
@@ -89,7 +88,7 @@ export function PinnedSessionsPanel({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = selectedId ? pinnedSessions.find(s => s.sessionId === selectedId) ?? null : null;
 
-  const groups = useMemo(() => groupByProject(pinnedSessions), [pinnedSessions]);
+  const groups = useMemo(() => sortGroupsByProjectOrder(groupByProject(pinnedSessions), projectOrder), [pinnedSessions, projectOrder]);
 
   // The target is an insertion boundary, not a highlighted destination row.
   const [dragging, setDragging] = useState<PinnedSession | null>(null);
@@ -117,8 +116,8 @@ export function PinnedSessionsPanel({
   // it never steals a selection the user made.
   useEffect(() => {
     if (!isOpen || selected) return;
-    setSelectedId(pinnedSessions[0]?.sessionId ?? null);
-  }, [isOpen, selected, pinnedSessions]);
+    setSelectedId(groups[0]?.items[0]?.sessionId ?? null);
+  }, [isOpen, selected, groups]);
 
   const closeBoard = useCallback(() => {
     setIsOpen(false);
@@ -182,11 +181,12 @@ export function PinnedSessionsPanel({
     // Drop coordinates are authoritative; dragleave/continuous React updates may
     // clear or lag behind the last displayed insertion marker.
     const side = pinnedDropSide(e.clientY, e.currentTarget.getBoundingClientRect());
-    const reordered = groups.flatMap((group) => group.cwd !== target.cwd ? group.items
-      : insertPinnedSession(group.items, dragging.sessionId, target.sessionId, side));
+    const items = pinnedSessions.filter((item) => item.cwd === target.cwd);
+    const reordered = replaceProjectOrder(pinnedSessions, target.cwd,
+      insertPinnedSession(items, dragging.sessionId, target.sessionId, side));
     if (reordered.some((item, index) => item !== pinnedSessions[index])) onReorder(reordered);
     handleDragEnd();
-  }, [dragging, groups, pinnedSessions, onReorder, handleDragEnd]);
+  }, [dragging, pinnedSessions, onReorder, handleDragEnd]);
 
   /** Favorites display the same effective title as every other session surface. */
   const titleOf = (session: PinnedSession) =>

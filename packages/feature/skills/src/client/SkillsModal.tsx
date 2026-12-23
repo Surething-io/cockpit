@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { FolderOpen, Joystick } from 'lucide-react';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
-import { isImeKey, toast, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
+import { isImeKey, toast, BoardSearch, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
 import {
   loadSkillsList,
   loadBuiltinSkills,
@@ -191,34 +191,10 @@ export function SkillsModal({ isOpen, onClose }: SkillsModalProps) {
         <div className="absolute inset-0 bg-scrim" onClick={onClose} />
 
         <div className={MODAL_SHELL_CLASS}>
-          {/* Header — title + inline search/add/close (matches SessionBrowser) */}
+          {/* Header — title + add/close */}
           <div className="flex items-center justify-between px-4 py-3 border-b border-border flex-shrink-0">
             <h2 className="text-sm font-medium text-foreground">{t('skills.title')}</h2>
             <div className="flex items-center gap-3">
-              <div className="relative">
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t('skills.searchPlaceholder')}
-                  className="px-2 py-1 pr-6 text-xs border border-border rounded bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent"
-                />
-                {query && (
-                  <button
-                    onClick={() => {
-                      setQuery('');
-                      searchInputRef.current?.focus();
-                    }}
-                    className="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 text-foreground-subtle hover:text-foreground rounded-sm transition-colors"
-                    title={t('skills.clearSearch')}
-                  >
-                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                  </button>
-                )}
-              </div>
               <button
                 onClick={() => setShowAdd(true)}
                 className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border border-border text-muted-foreground hover:text-foreground hover:bg-hover transition-colors"
@@ -241,13 +217,15 @@ export function SkillsModal({ isOpen, onClose }: SkillsModalProps) {
           </div>
 
           {/* Body — grouped list on the left, the selected SKILL.md on the right */}
-          {loading && skills.length === 0 && builtins.length === 0 ? (
-            <div className="flex-1 text-center text-muted-foreground py-8 text-sm">{t('common.loading')}</div>
-          ) : (
-            <div className="flex-1 flex min-h-0">
-              {/* Left. Padding stays off the scroll node so the sticky group
-                  header does not leave a strip of rows visible above it. */}
-              <div className="w-full md:w-[340px] min-h-0 flex-shrink-0 md:border-r border-border overflow-y-auto">
+          <div className="flex-1 flex min-h-0">
+            {/* Left. Padding stays off the scroll node so the sticky group
+                header does not leave a strip of rows visible above it. */}
+            <div className="w-full md:w-[340px] min-h-0 flex-shrink-0 md:border-r border-border flex flex-col">
+              <BoardSearch inputRef={searchInputRef} value={query} onChange={setQuery} placeholder={t('skills.searchPlaceholder')} />
+              <div className="flex-1 min-h-0 overflow-y-auto">
+                {loading && skills.length === 0 && builtins.length === 0 ? (
+                  <div className="text-center text-muted-foreground py-8 text-sm">{t('common.loading')}</div>
+                ) : (<>
                 {skills.length === 0 && (
                   // No skill of the user's own yet: the old empty state, above
                   // the builtins so it is still the first thing read.
@@ -300,70 +278,71 @@ export function SkillsModal({ isOpen, onClose }: SkillsModalProps) {
                     ))
                   )}
                 </div>
-              </div>
-
-              {/* Right: the selected skill */}
-              <div className="hidden md:flex flex-1 min-w-0">
-                {selected ? (
-                  <SkillPreviewPane
-                    // Remount per skill: content and the preview/source mode reset.
-                    key={selected.id}
-                    skillId={selected.id}
-                    name={selected.name}
-                    onClose={onClose}
-                    actions={<>
-                      {/* Same as the Bots board: open the skill folder as a
-                          project (explorer, git, markdown preview) on SKILL.md. */}
-                      <button
-                        onClick={() => {
-                          const dir = selected.path.split('/').slice(0, -1).join('/');
-                          publishTopic(Topics.OpenProject, { cwd: dir, file: 'SKILL.md' });
-                          onClose();
-                        }}
-                        className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-hover rounded transition-colors flex-shrink-0"
-                        data-tooltip={t('common.openAsProject')}
-                        aria-label={t('common.openAsProject')}
-                      >
-                        <FolderOpen className="w-4 h-4" />
-                      </button>
-                      {selected.id.startsWith('builtin:') ? (
-                        <span className="text-[11px] text-foreground-subtle flex-shrink-0">{t('skills.builtinReadOnly')}</span>
-                      ) : confirmDeleteId === selected.id ? (
-                        <div className="flex items-center gap-1 flex-shrink-0">
-                          <button
-                            onClick={() => { setConfirmDeleteId(null); handleDelete(selected.id); }}
-                            className="px-2 py-1 text-xs rounded bg-red-9 text-white hover:bg-red-10"
-                          >
-                            {t('common.confirm')}
-                          </button>
-                          <button
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="px-2 py-1 text-xs rounded border border-border text-muted-foreground hover:text-foreground"
-                          >
-                            {t('common.cancel')}
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          onClick={() => setConfirmDeleteId(selected.id)}
-                          className="p-1.5 text-muted-foreground hover:text-red-11 hover:bg-red-9/10 rounded transition-colors flex-shrink-0"
-                          title={t('common.delete')}
-                        >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M1 7h22M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3" />
-                          </svg>
-                        </button>
-                      )}
-                    </>}
-                  />
-                ) : (
-                  <div className="flex-1 flex items-center justify-center text-xs text-muted-foreground">
-                    {t('skills.selectHint')}
-                  </div>
-                )}
+                </>)}
               </div>
             </div>
-          )}
+
+            {/* Right: the selected skill */}
+            <div className="hidden md:flex flex-1 min-w-0">
+              {selected ? (
+                <SkillPreviewPane
+                  // Remount per skill: content and the preview/source mode reset.
+                  key={selected.id}
+                  skillId={selected.id}
+                  name={selected.name}
+                  onClose={onClose}
+                  actions={<>
+                    {/* Same as the Bots board: open the skill folder as a
+                        project (explorer, git, markdown preview) on SKILL.md. */}
+                    <button
+                      onClick={() => {
+                        const dir = selected.path.split('/').slice(0, -1).join('/');
+                        publishTopic(Topics.OpenProject, { cwd: dir, file: 'SKILL.md' });
+                        onClose();
+                      }}
+                      className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-hover rounded transition-colors flex-shrink-0"
+                      data-tooltip={t('common.openAsProject')}
+                      aria-label={t('common.openAsProject')}
+                    >
+                      <FolderOpen className="w-4 h-4" />
+                    </button>
+                    {selected.id.startsWith('builtin:') ? (
+                      <span className="text-[11px] text-foreground-subtle flex-shrink-0">{t('skills.builtinReadOnly')}</span>
+                    ) : confirmDeleteId === selected.id ? (
+                      <div className="flex items-center gap-1 flex-shrink-0">
+                        <button
+                          onClick={() => { setConfirmDeleteId(null); handleDelete(selected.id); }}
+                          className="px-2 py-1 text-xs rounded bg-red-9 text-white hover:bg-red-10"
+                        >
+                          {t('common.confirm')}
+                        </button>
+                        <button
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2 py-1 text-xs rounded border border-border text-muted-foreground hover:text-foreground"
+                        >
+                          {t('common.cancel')}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        onClick={() => setConfirmDeleteId(selected.id)}
+                        className="p-1.5 text-muted-foreground hover:text-red-11 hover:bg-red-9/10 rounded transition-colors flex-shrink-0"
+                        title={t('common.delete')}
+                      >
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M1 7h22M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3" />
+                        </svg>
+                      </button>
+                    )}
+                  </>}
+                />
+              ) : (
+                <div className="flex-1 flex items-center justify-center text-xs text-muted-foreground">
+                  {t('skills.selectHint')}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 

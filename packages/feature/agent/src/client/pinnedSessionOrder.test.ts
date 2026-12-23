@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { insertPinnedSession, pinnedDropSide, type DropSide } from './pinnedSessionOrder';
+import { insertPinnedSession, pinnedDropSide, replaceProjectOrder, type DropSide } from './pinnedSessionOrder';
 
 describe('favorite insertion positions', () => {
   const items = ['a', 'b', 'c', 'd'].map((sessionId) => ({ sessionId }));
@@ -25,5 +25,12 @@ describe('favorite insertion positions', () => {
     expect(insertPinnedSession(items, 'missing', 'b', 'after')).toEqual(items);
     expect(insertPinnedSession(items, 'a', 'missing', 'before')).toEqual(items);
     expect(insertPinnedSession(items, 'a', 'a', 'after')).toEqual(items);
+  });
+});
+
+describe('replaceProjectOrder', () => {
+  it('reorders one project in its own slots and leaves the others in place', () => {
+    const [a1, b1, a2, b2] = ['a1', 'b1', 'a2', 'b2'].map((id) => ({ sessionId: id, cwd: `/${id[0]}` }));
+    expect(replaceProjectOrder([a1, b1, a2, b2], '/a', [a2, a1])).toEqual([a2, b1, a1, b2]);
   });
 });

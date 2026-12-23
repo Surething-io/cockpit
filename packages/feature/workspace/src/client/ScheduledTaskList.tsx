@@ -57,6 +57,11 @@ function whenLabel(task: ScheduledTask, t: (key: string, opts?: Record<string, u
   return formatNextFire(task.nextFireTime, t, task.timeZone);
 }
 
+/** Same precedence as whenLabel: a run in flight or a result outranks paused. */
+function showsPaused(task: ScheduledTask): boolean {
+  return !!task.paused && !task.firingSince && !isTaskFinished(task);
+}
+
 interface ScheduledTaskListProps {
   /** Already ordered (orderScheduledTasks) and filtered. */
   tasks: ScheduledTask[];
@@ -125,7 +130,7 @@ export const ScheduledTaskList = memo(function ScheduledTaskList({ tasks, filter
             <div className="flex items-center gap-1.5">
               <EngineBadge engine={getTaskEngine(task)} tooltip={getTaskEngineTooltip(task)} />
               <span className="flex-1 min-w-0 truncate text-sm text-foreground" data-tooltip={summary}>{summary}</span>
-              <span className="text-[10px] text-muted-foreground flex-shrink-0">{whenLabel(task, t)}</span>
+              <span className={`text-[10px] flex-shrink-0 ${showsPaused(task) ? 'text-amber-11' : 'text-muted-foreground'}`}>{whenLabel(task, t)}</span>
               <SessionNumberBadge
                 coordinate={coordinate}
                 sessionNumber={coordinate ? undefined : '·'}

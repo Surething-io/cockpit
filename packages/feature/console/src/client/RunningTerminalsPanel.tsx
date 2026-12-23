@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { SquareTerminal, ScrollText, X } from 'lucide-react';
 import { Effect } from 'effect';
 import { isImeKey, toast, ProjectNumberChip, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
+import { byProjectOrder } from '@cockpit/shared-utils/projectOrder';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { useRunningTerminals } from './useRunningTerminals';
 import {
@@ -21,7 +22,7 @@ const STOP_TIMEOUT_MS = 3000;
 
 interface RunningTerminalsPanelProps {
   collapsed?: boolean;
-  /** Project the user is looking at — its group is listed first. */
+  /** Project the user is looking at — its group is marked, and the board opens on it. */
   currentCwd?: string;
   /** Sidebar project order; gives each group its number and position. */
   projectOrder: string[];
@@ -75,8 +76,7 @@ export function RunningTerminalsPanel({ collapsed, currentCwd, projectOrder, onF
   const [stoppingIds, setStoppingIds] = useState<Set<string>>(() => new Set());
   const stopTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
 
-  // Grouped by project: current project first, then sidebar order, then
-  // projects that are not open in the sidebar. Oldest terminal first in a group
+  // Grouped by project, in sidebar order. Oldest terminal first in a group
   // — the longest-running one is the likeliest to be forgotten.
   const groups = useMemo(() => {
     const byProject = new Map<string, RunningTerminal[]>();
@@ -85,19 +85,15 @@ export function RunningTerminalsPanel({ collapsed, currentCwd, projectOrder, onF
       if (list) list.push(term);
       else byProject.set(term.projectCwd, [term]);
     }
-    const rank = (cwd: string) => {
-      if (cwd === currentCwd) return -1;
-      const i = projectOrder.indexOf(cwd);
-      return i >= 0 ? i : Number.MAX_SAFE_INTEGER;
-    };
+    const compare = byProjectOrder(projectOrder);
     return [...byProject.entries()]
-      .sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
+      .sort(([a], [b]) => compare(a, b))
       .map(([cwd, items]) => ({
         cwd,
         number: projectOrder.indexOf(cwd) + 1,
         items: [...items].sort((x, y) => x.timestamp.localeCompare(y.timestamp)),
       }));
-  }, [terminals, currentCwd, projectOrder]);
+  }, [terminals, projectOrder]);
 
   const flat = useMemo(() => groups.flatMap((g) => g.items), [groups]);
 
@@ -107,14 +103,22 @@ export function RunningTerminalsPanel({ collapsed, currentCwd, projectOrder, onF
     setSelectedId(null);
   }, []);
 
-  // Auto-select the first row so the board opens on a live preview. Only fills
+  // Auto-select the current project's first terminal, or the first row when it
+  // has none, so the board opens on a live preview. Only fills
   // a hole (nothing selected, or the selected terminal exited and left the
   // list); never steals a selection the user made.
   const selected = selectedId ? flat.find((term) => term.commandId === selectedId) ?? null : null;
   useEffect(() => {
     if (!isOpen || selected) return;
-    setSelectedId(flat[0]?.commandId ?? null);
-  }, [isOpen, selected, flat]);
+    setSelectedId((flat.find((term) => term.projectCwd === currentCwd) ?? flat[0])?.commandId ?? null);
+  }, [isOpen, selected, flat, currentCwd]);
+
+  // The auto-selected row can be anywhere in the list, so bring it into view.
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!isOpen || !selectedId) return;
+    listRef.current?.querySelector('[data-selected]')?.scrollIntoView({ block: 'nearest' });
+  }, [isOpen, selectedId]);
 
   const openBoard = useCallback(() => {
     refresh();
@@ -233,9 +237,10 @@ export function RunningTerminalsPanel({ collapsed, currentCwd, projectOrder, onF
       <div
         key={term.commandId}
         data-running-terminal={term.commandId}
+        data-selected={selectedId === term.commandId || undefined}
         onClick={() => setSelectedId(term.commandId)}
         onDoubleClick={() => { if (!stopping) focusTerminal(term); }}
-        className={`group rounded-md px-3 py-2 transition-colors cursor-pointer ${
+        className={`group rounded-md px-3 py-2 scroll-mt-9 transition-colors cursor-pointer ${
           stopping ? 'opacity-50' : ''
         } ${
           // No per-row border: the selected (click or ↑/↓) row carries the brand
@@ -385,7 +390,7 @@ export function RunningTerminalsPanel({ collapsed, currentCwd, projectOrder, onF
                     below `md` the preview is dropped and the list is full width.
                     Padding stays off the scroll node so the sticky group header
                     does not leave a strip of rows visible above it. */}
-                <div className="w-full md:w-[360px] min-h-0 flex-shrink-0 md:border-r border-border overflow-y-auto">
+                <div ref={listRef} className="w-full md:w-[360px] min-h-0 flex-shrink-0 md:border-r border-border overflow-y-auto">
                   <div className="p-3 space-y-3">
                     {groups.map((group) => (
                       /* One card per project. No overflow-hidden here: it would make

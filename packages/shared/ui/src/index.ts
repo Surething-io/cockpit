@@ -56,6 +56,7 @@ export { ResizableSidebar } from './ResizableSidebar';
 // Session/project number badge colours (tab bar, sidebar, every session list)
 export { sessionNumberClass, sessionNumberRing, sessionNumberWash, type SessionNumberStatus } from './sessionNumberStyles';
 export { SessionNumberChip } from './SessionNumberChip';
+export { BoardSearch } from './BoardSearch';
 export { ProjectNumberChip } from './ProjectNumberChip';
 
 // File icon (extension-based mapping)

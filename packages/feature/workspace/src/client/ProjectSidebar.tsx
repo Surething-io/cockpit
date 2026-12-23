@@ -534,7 +534,6 @@ export function ProjectSidebar({
       <div className="p-2 border-t border-border space-y-1">
         {/* Recent sessions */}
         <GlobalSessionMonitor
-          projectOrder={projectOrder}
           currentCwd={currentCwd}
           onSwitchProject={onSwitchProject}
           onResolveSessionNumbers={onResolveSessionNumbers}

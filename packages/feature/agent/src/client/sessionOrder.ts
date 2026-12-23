@@ -30,6 +30,20 @@ interface OrderableSession {
 const statusRank = (status?: string): number =>
   status === 'loading' ? 0 : status === 'unread' ? 1 : 2;
 
+export type SessionSectionId = 'running' | 'unread' | 'recent';
+
+const SECTION_IDS: readonly SessionSectionId[] = ['running', 'unread', 'recent'];
+
+/** The display order cut at its status boundaries; empty sections are left out. */
+export function sectionSessionsByStatus<T extends OrderableSession>(
+  sessions: readonly T[],
+): { id: SessionSectionId; items: T[] }[] {
+  const sorted = sortSessionsForDisplay(sessions);
+  return SECTION_IDS
+    .map((id, rank) => ({ id, items: sorted.filter((session) => statusRank(session.status) === rank) }))
+    .filter((section) => section.items.length > 0);
+}
+
 /** Returns a new array; the input (a WS payload / fetch result) is never mutated. */
 export function sortSessionsForDisplay<T extends OrderableSession>(sessions: readonly T[]): T[] {
   return [...sessions].sort(

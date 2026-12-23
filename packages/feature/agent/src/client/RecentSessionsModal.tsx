@@ -4,26 +4,30 @@ import { SessionTitle, effectiveTitle, useSessionTitleOverrides } from './Sessio
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isImeKey, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
+import { isImeKey, BoardSearch, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { loadRecentSessions, type RecentSessionInfo } from './effect/agentClient';
 import { EngineBadge } from './EngineBadge';
 import { SessionNumberBadge, badgeStatus } from './SessionNumberBadge';
 import { SessionTranscriptPreview } from './SessionTranscriptPreview';
-import { sortSessionsForDisplay } from './sessionOrder';
-import { formatRelativeTime, statusLabelOf, groupByProject, ProjectGroupHeader } from './SessionRowParts';
+import { sectionSessionsByStatus, sortSessionsForDisplay, type SessionSectionId } from './sessionOrder';
+import { formatRelativeTime, statusLabelOf, projectNameOf } from './SessionRowParts';
 import { RecentPullRequestsPane } from './RecentPullRequestsPane';
 
 const keyOf = (cwd: string, sessionId: string) => `${cwd}\n${sessionId}`;
+
+const SECTION_LABELS: Record<SessionSectionId, string> = {
+  running: 'sessions.running',
+  unread: 'sessions.sectionUnread',
+  recent: 'sessions.sectionRecent',
+};
 
 interface RecentSessionsModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSwitchProject: (cwd: string, sessionId: string) => void;
   sessionNumbers?: Record<string, string>;
-  /** Sidebar project order — numbers each group's chip like the project list. */
-  projectOrder: readonly string[];
-  /** Project of the active tab — its group chip is drawn active. */
+  /** Project of the active tab — its name is highlighted in the rows. */
   currentCwd?: string;
   /** The live /ws/global-state feed (top 20). Overlaid on the fetched list so
    *  status, title and last message keep moving while the board is open. */
@@ -32,14 +36,14 @@ interface RecentSessionsModalProps {
 
 /**
  * RecentSessionsModal — the board the sidebar "recent sessions" entry opens:
- * every persisted recent session (week-bounded, 20–100) on the left, grouped
- * by project, and the selected session's transcript on the right.
+ * every persisted recent session (week-bounded, 20–100) on the left, and the
+ * selected session's transcript on the right.
  *
- * Grouping runs over the status-sorted list (sessionOrder: running → unread →
- * most recent) in order of first appearance, so a project holding a running
- * session floats to the top, then one with an unread session, then by recency;
- * rows inside a group follow the same order. The urgent-first property of the
- * old status groups survives without a second level of nesting. Same shell and split as PinnedSessionsPanel and
+ * The list is flat, in three sections — running, unread, recent — newest first
+ * in each (sessionOrder). It is deliberately NOT grouped by project like the
+ * boards beside it: this one answers "what was I just doing", and a group drags
+ * a project's old sessions up along with its newest one. Each row names its
+ * project instead. Same shell and split as PinnedSessionsPanel and
  * ScheduledTasksPanel — look first, then open.
  *
  * Two sources, one list:
@@ -47,7 +51,7 @@ interface RecentSessionsModalProps {
  *   (cwd + title + summary + every user message, untruncated) for search.
  * - the live socket feed (`liveSessions`, top 20): wins field-by-field on the
  *   sessions it carries, so a run finishing while the board is open moves its
- *   row into "done · unread" without a refetch. Sessions it carries that the
+ *   row into "unread" without a refetch. Sessions it carries that the
  *   fetch predates are included too.
  *
  * Previewing does NOT mark a session read; only opening it does (the switch
@@ -62,7 +66,7 @@ interface RecentSessionsModalProps {
  * Uses a full-viewport `fixed inset-0` overlay so it escapes the three-panel
  * SwipeableViewContainer boundaries (see CLAUDE.md UI layout notes).
  */
-export function RecentSessionsModal({ isOpen, onClose, onSwitchProject, sessionNumbers = {}, projectOrder, currentCwd, liveSessions }: RecentSessionsModalProps) {
+export function RecentSessionsModal({ isOpen, onClose, onSwitchProject, sessionNumbers = {}, currentCwd, liveSessions }: RecentSessionsModalProps) {
   const { t } = useTranslation();
   const titleOverrides = useSessionTitleOverrides();
   const [fetched, setFetched] = useState<RecentSessionInfo[]>([]);
@@ -143,7 +147,7 @@ export function RecentSessionsModal({ isOpen, onClose, onSwitchProject, sessionN
     });
   }, [sessions, searchKeyword, titleOverrides]);
 
-  const groups = useMemo(() => groupByProject(filteredSessions), [filteredSessions]);
+  const sections = useMemo(() => sectionSessionsByStatus(filteredSessions), [filteredSessions]);
   const runningCount = sessions.filter((s) => s.status === 'loading').length;
   const unreadCount = sessions.filter((s) => s.status === 'unread').length;
 
@@ -184,7 +188,6 @@ export function RecentSessionsModal({ isOpen, onClose, onSwitchProject, sessionN
           isSelected ? 'bg-brand/10' : 'hover:bg-hover'
         }`}
       >
-        {/* The project is the group header now, so the row leads with the title. */}
         <div className="flex items-center gap-1.5">
           <EngineBadge engine={session.engine} />
           <span className="text-xs font-medium text-foreground flex items-center gap-1 flex-1 min-w-0" data-tooltip={titleOf(session)}>
@@ -202,11 +205,10 @@ export function RecentSessionsModal({ isOpen, onClose, onSwitchProject, sessionN
             bot={session.bot}
           />
         </div>
-        {session.lastUserMessage && (
-          <div className="text-xs text-muted-foreground truncate mt-0.5 pl-[22px]" data-tooltip={session.lastUserMessage}>
-            {session.lastUserMessage}
-          </div>
-        )}
+        <div className="text-xs text-muted-foreground truncate mt-0.5 pl-[22px]" data-tooltip={session.lastUserMessage || session.cwd}>
+          <span className={session.cwd === currentCwd ? 'text-brand/80' : 'text-muted-foreground/70'}>{projectNameOf(session.cwd)}</span>
+          {session.lastUserMessage && ` · ${session.lastUserMessage}`}
+        </div>
       </div>
     );
   };
@@ -229,22 +231,15 @@ export function RecentSessionsModal({ isOpen, onClose, onSwitchProject, sessionN
         </div>
       );
     }
-    return groups.map((group) => {
-      const running = group.items.filter((s) => s.status === 'loading').length;
-      const unread = group.items.filter((s) => s.status === 'unread').length;
-      return (
-        /* One card per project. No overflow-hidden here: it would make the
-           card the sticky header's scroll container. */
-        <div key={group.cwd} className="rounded-lg border border-border">
-          <ProjectGroupHeader cwd={group.cwd} projectOrder={projectOrder} currentCwd={currentCwd}>
-            {unread > 0 && <span className="text-orange-11">· {t('sessions.unreadCount', { count: unread })}</span>}
-            {running > 0 && <span className="text-orange-11">· {t('sessions.runningCount', { count: running })}</span>}
-            <span className="ml-auto tabular-nums text-foreground-subtle">{group.items.length}</span>
-          </ProjectGroupHeader>
-          <div className="p-1 space-y-0.5">{group.items.map(renderCard)}</div>
+    return sections.map((section) => (
+      <section key={section.id}>
+        <div className="sticky top-0 z-10 px-3 py-1.5 bg-card text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
+          <span className={section.id === 'recent' ? undefined : 'text-orange-11'}>{t(SECTION_LABELS[section.id])}</span>
+          <span className="ml-auto tabular-nums text-foreground-subtle">{section.items.length}</span>
         </div>
-      );
-    });
+        <div className="space-y-0.5">{section.items.map(renderCard)}</div>
+      </section>
+    ));
   };
 
   return (
@@ -290,7 +285,7 @@ export function RecentSessionsModal({ isOpen, onClose, onSwitchProject, sessionN
           </button>
         </div>
 
-        {/* Content — search + grouped list on the left, transcript on the right */}
+        {/* Content — search + sectioned list on the left, transcript on the right */}
         <div className="flex-1 flex min-h-0">
           {tab === 'pullRequests' ? (
             <RecentPullRequestsPane
@@ -303,35 +298,7 @@ export function RecentSessionsModal({ isOpen, onClose, onSwitchProject, sessionN
             />
           ) : (<>
           <div className="w-full md:w-[360px] min-h-0 flex-shrink-0 md:border-r border-border flex flex-col">
-            {/* Own bottom padding + divider: the list scrolls below this line,
-                so its sticky group label never butts up against the input or
-                clips its focus ring. */}
-            <div className="p-3 flex-shrink-0 border-b border-border">
-              <div className="relative">
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  placeholder={t('sessions.searchSessions')}
-                  value={searchKeyword}
-                  onChange={(e) => setSearchKeyword(e.target.value)}
-                  className="w-full px-2 py-1 pr-6 text-xs border border-border rounded bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent"
-                />
-                {searchKeyword && (
-                  <button
-                    onClick={() => {
-                      setSearchKeyword('');
-                      searchInputRef.current?.focus();
-                    }}
-                    className="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 text-foreground-subtle hover:text-foreground rounded-sm transition-colors"
-                    title={t('fileBrowser.clear')}
-                  >
-                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                  </button>
-                )}
-              </div>
-            </div>
+            <BoardSearch inputRef={searchInputRef} value={searchKeyword} onChange={setSearchKeyword} placeholder={t('sessions.searchSessions')} />
             {/* Keep padding off the scroll node: a sticky group label uses the
                 scrollport's padding edge as its inset, which would leave a strip
                 of old cards visible above it while scrolling. */}

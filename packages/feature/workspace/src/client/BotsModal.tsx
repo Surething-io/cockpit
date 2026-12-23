@@ -10,7 +10,7 @@ import {
   addBot, failureMessage, loadBots, loadSessionBots, notifyBotsChanged, removeBot, removeSessionBot,
   type BotInfo, type SessionBotInfo,
 } from '@cockpit/shared-api'
-import { isImeKey, MODAL_SHELL_CLASS, toast } from '@cockpit/shared-ui'
+import { isImeKey, BoardSearch, MODAL_SHELL_CLASS, toast } from '@cockpit/shared-ui'
 import { DirectoryPane } from '@cockpit/feature-explorer'
 import {
   EngineBadge,
@@ -210,12 +210,6 @@ export function BotsModal({ isOpen, onClose, onOpenSession }: BotsModalProps) {
         <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border">
           <h2 className="text-sm font-medium text-foreground">{t('bots.title')}</h2>
           <div className="flex items-center gap-2">
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder={t('bots.search')}
-              className="px-2 py-1 text-xs border border-border rounded bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-            />
             <button
               onClick={openAdd}
               className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border border-border hover:bg-hover"
@@ -231,72 +225,75 @@ export function BotsModal({ isOpen, onClose, onOpenSession }: BotsModalProps) {
         <div className="flex-1 flex min-h-0">
           {/* Left: Bots, grouped. Padding stays off the scroll node so the
               sticky group header does not leave a strip of rows above it. */}
-          <div className="w-full md:w-[300px] min-h-0 flex-shrink-0 md:border-r border-border overflow-y-auto">
-            {loading && bots.length === 0 ? (
-              <p className="text-center text-sm text-muted-foreground py-8">{t('common.loading')}</p>
-            ) : (
-              <div className="p-3 space-y-3">
-                {groups.map((group) => (
-                  <div key={group.key} className="rounded-lg border border-border">
-                    <div className="sticky top-0 z-10 px-3 py-1.5 bg-card rounded-t-lg border-b border-border/60 text-[11px] font-medium text-muted-foreground flex items-center">
-                      <span>{t(group.labelKey)}</span>
-                      <span className="ml-auto tabular-nums text-foreground-subtle">{group.items.length}</span>
+          <div className="w-full md:w-[300px] min-h-0 flex-shrink-0 md:border-r border-border flex flex-col">
+            <BoardSearch value={query} onChange={setQuery} placeholder={t('bots.search')} />
+            <div className="flex-1 min-h-0 overflow-y-auto">
+              {loading && bots.length === 0 ? (
+                <p className="text-center text-sm text-muted-foreground py-8">{t('common.loading')}</p>
+              ) : (
+                <div className="p-3 space-y-3">
+                  {groups.map((group) => (
+                    <div key={group.key} className="rounded-lg border border-border">
+                      <div className="sticky top-0 z-10 px-3 py-1.5 bg-card rounded-t-lg border-b border-border/60 text-[11px] font-medium text-muted-foreground flex items-center">
+                        <span>{t(group.labelKey)}</span>
+                        <span className="ml-auto tabular-nums text-foreground-subtle">{group.items.length}</span>
+                      </div>
+                      <div className="p-1 space-y-0.5">
+                        {group.items.map((bot) => (
+                          <BotRow
+                            key={bot.id}
+                            bot={bot}
+                            selected={bot.id === selectedId}
+                            onSelect={setSelectedId}
+                          />
+                        ))}
+                      </div>
                     </div>
-                    <div className="p-1 space-y-0.5">
-                      {group.items.map((bot) => (
-                        <BotRow
-                          key={bot.id}
-                          bot={bot}
-                          selected={bot.id === selectedId}
-                          onSelect={setSelectedId}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                ))}
+                  ))}
 
-                {filteredSessionBots.length > 0 && (
-                  <div className="rounded-lg border border-border">
-                    <div className="sticky top-0 z-10 px-3 py-1.5 bg-card rounded-t-lg border-b border-border/60 text-[11px] font-medium text-muted-foreground flex items-center">
-                      <span data-tooltip={t('bots.sessionGroupHint')}>{t('bots.sessionGroup')}</span>
-                      <span className="ml-auto tabular-nums text-foreground-subtle">{filteredSessionBots.length}</span>
+                  {filteredSessionBots.length > 0 && (
+                    <div className="rounded-lg border border-border">
+                      <div className="sticky top-0 z-10 px-3 py-1.5 bg-card rounded-t-lg border-b border-border/60 text-[11px] font-medium text-muted-foreground flex items-center">
+                        <span data-tooltip={t('bots.sessionGroupHint')}>{t('bots.sessionGroup')}</span>
+                        <span className="ml-auto tabular-nums text-foreground-subtle">{filteredSessionBots.length}</span>
+                      </div>
+                      <div className="p-1 space-y-0.5">
+                        {filteredSessionBots.map((bot) => (
+                          <SessionBotRow
+                            key={sessionBotId(bot)}
+                            bot={bot}
+                            selected={sessionBotId(bot) === selectedId}
+                            onSelect={setSelectedId}
+                          />
+                        ))}
+                      </div>
                     </div>
-                    <div className="p-1 space-y-0.5">
-                      {filteredSessionBots.map((bot) => (
-                        <SessionBotRow
-                          key={sessionBotId(bot)}
-                          bot={bot}
-                          selected={sessionBotId(bot) === selectedId}
-                          onSelect={setSelectedId}
-                        />
-                      ))}
+                  )}
+
+                  {flat.length === 0 && searching && (
+                    <p className="text-center text-xs text-muted-foreground py-6">{t('bots.emptyNoMatch')}</p>
+                  )}
+
+                  {/* Guidance is keyed to *user* Bots, so it survives the built-in
+                      rows always being present. */}
+                  {showGuidance && (
+                    <div className="text-center text-muted-foreground py-4 text-xs space-y-2">
+                      <p>{t('bots.emptyNoBots')}</p>
+                      <p>
+                        {t('bots.emptyCreatePrefix')}{' '}
+                        <code className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-xs">/bot</code>
+                        {' '}{t('bots.emptyCreateSuffix')}
+                      </p>
+                      <p>
+                        <button type="button" onClick={openAdd} className="text-brand hover:underline">
+                          {t('bots.emptyAddExisting')}
+                        </button>
+                      </p>
                     </div>
-                  </div>
-                )}
-
-                {flat.length === 0 && searching && (
-                  <p className="text-center text-xs text-muted-foreground py-6">{t('bots.emptyNoMatch')}</p>
-                )}
-
-                {/* Guidance is keyed to *user* Bots, so it survives the built-in
-                    rows always being present. */}
-                {showGuidance && (
-                  <div className="text-center text-muted-foreground py-4 text-xs space-y-2">
-                    <p>{t('bots.emptyNoBots')}</p>
-                    <p>
-                      {t('bots.emptyCreatePrefix')}{' '}
-                      <code className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-xs">/bot</code>
-                      {' '}{t('bots.emptyCreateSuffix')}
-                    </p>
-                    <p>
-                      <button type="button" onClick={openAdd} className="text-brand hover:underline">
-                        {t('bots.emptyAddExisting')}
-                      </button>
-                    </p>
-                  </div>
-                )}
-              </div>
-            )}
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Right: the selected Bot */}

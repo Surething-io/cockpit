@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlarmClock, FolderOpen, FolderPlus, Pause, Play, Trash2, X } from 'lucide-react';
-import { isImeKey, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
+import { isImeKey, BoardSearch, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
 import { DirectoryPane } from '@cockpit/feature-explorer';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
@@ -19,7 +19,7 @@ import { formatMinutes } from './scheduleDuration';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { loadRecentSessions, type RecentSessionInfo } from './effect/agentClient';
 import { matchRank } from './menuMatch';
-import { groupByProject, projectNameOf, ProjectGroupHeader } from './SessionRowParts';
+import { groupByProject, projectNameOf, ProjectGroupHeader, sortGroupsByProjectOrder } from './SessionRowParts';
 
 interface ScheduledTasksPanelProps {
   collapsed?: boolean;
@@ -123,11 +123,10 @@ function occurredAt(task: ScheduledTask): number {
 }
 
 /**
- * Order the board by status — three tiers, each sorted by the time that tier is
- * actually read by — and return them concatenated. The left column then groups
- * this list by project in order of first appearance, so a project with a result
- * waiting to be reviewed floats to the top, and the tiers keep their order
- * inside each project:
+ * Order tasks by status — three tiers, each sorted by the time that tier is
+ * actually read by — and return them concatenated. The session column lists
+ * tasks this way, and the board uses it to pick the row it opens on; the
+ * board's own list keeps fixed positions instead (groupTasksForBoard).
  *
  * - `pendingReview` — anything that has finished and is worth looking at: an
  *   unread result, or a one-off that has run to completion. Unread first, then
@@ -139,9 +138,8 @@ function occurredAt(task: ScheduledTask): number {
  * - `paused` — most recently fired first; there is no next fire to sort by.
  *
  * NOTE: this ordering deliberately overrides the server's `sortIndex`
- * (getTasks sorts by `sortIndex ?? createdAt`, and a `reorder` action exists).
- * Manual ordering has no entry point in this UI and cannot coexist with
- * grouping — the board is status-ordered, then project-grouped.
+ * (getTasks sorts by `sortIndex ?? createdAt`, and a `reorder` action exists):
+ * manual ordering has no entry point in this UI.
  */
 export function orderTasks(tasks: ScheduledTask[]): ScheduledTask[] {
   const pendingReview: ScheduledTask[] = [];
@@ -160,6 +158,16 @@ export function orderTasks(tasks: ScheduledTask[]): ScheduledTask[] {
   upcoming.sort((a, b) => nextFire(a) - nextFire(b));
   paused.sort((a, b) => occurredAt(b) - occurredAt(a));
   return [...pendingReview, ...upcoming, ...paused];
+}
+
+/**
+ * The board's list: projects in sidebar order, tasks by creation inside each.
+ * Nothing here depends on a task's state, so pausing, resuming or finishing a
+ * run never moves a row — state shows in the row's styling only.
+ */
+export function groupTasksForBoard(tasks: readonly ScheduledTask[], projectOrder: readonly string[]) {
+  const byCreation = [...tasks].sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  return sortGroupsByProjectOrder(groupByProject(byCreation), projectOrder);
 }
 
 /** The first tier of orderTasks — what a group header counts as "to review". */
@@ -201,7 +209,7 @@ function matchesTask(task: ScheduledTask, needle: string): boolean {
 
 /**
  * ScheduledTasksPanel — the sidebar entry plus the board it opens, laid out
- * like the Skills and Bots boards: a header with search, tasks grouped by
+ * like the Skills and Bots boards: search over the tasks grouped by
  * project on the left with each row's run and pause controls, and the selected
  * task on the right — a detail header over its tabs: files (a task with a
  * folder), session and settings.
@@ -231,25 +239,35 @@ export function ScheduledTasksPanel({
   // Command lines in a task message show as chips, as they will in the session it runs in.
   const { matchLine: matchCommandLine } = useCommandRegistry();
   // Which task the right-hand side follows. Reset on close so every open lands
-  // on the top of "pending review" again.
+  // on the newest task pending review again.
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // The header's "Add from a folder" dialog.
   const [addingFromFolder, setAddingFromFolder] = useState(false);
 
-  const groups = useMemo(() => {
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const visibleTasks = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return groupByProject(orderTasks(needle ? tasks.filter(task => matchesTask(task, needle)) : tasks));
+    return needle ? tasks.filter(task => matchesTask(task, needle)) : tasks;
   }, [tasks, query]);
+  const groups = useMemo(() => groupTasksForBoard(visibleTasks, projectOrder), [visibleTasks, projectOrder]);
   const selectedTask = selectedId ? tasks.find(task => task.id === selectedId) ?? null : null;
 
-  // Auto-select the first row in board order — with pending-review tasks
-  // ordered first, opening the board shows the newest finished run without a click.
-  // Only fills a hole (nothing selected, or the selection was deleted); it never
-  // steals a selection the user made.
+  // Auto-select the first task in status order, wherever its row sits — opening
+  // the board shows the newest finished run without a click. Only fills a hole
+  // (nothing selected, or the selection was deleted); it never steals a
+  // selection the user made.
   useEffect(() => {
     if (!isOpen || selectedTask) return;
-    setSelectedId(groups[0]?.items[0]?.id ?? null);
-  }, [isOpen, selectedTask, groups]);
+    setSelectedId(orderTasks(visibleTasks)[0]?.id ?? null);
+  }, [isOpen, selectedTask, visibleTasks]);
+
+  // The auto-selected row can be anywhere in the list, so bring it into view.
+  // A no-op for a row the user clicked, which is already visible.
+  useEffect(() => {
+    if (!isOpen || !selectedId) return;
+    listRef.current?.querySelector('[data-selected]')?.scrollIntoView({ block: 'nearest' });
+  }, [isOpen, selectedId]);
 
   // Auto-refresh display (countdown)
   const [, setTick] = useState(0);
@@ -282,8 +300,8 @@ export function ScheduledTasksPanel({
 
   /**
    * Opening the session is what clears `unread` — selecting a row deliberately
-   * does NOT: the row would jump out of "pending review" into another group
-   * under the cursor, moving the very row the user just clicked.
+   * does NOT: a look at the board is not a read, and the result must stay
+   * flagged until its session is opened.
    */
   const openSession = useCallback((task: ScheduledTask) => {
     onSwitchProject(task.cwd, task.sessionId);
@@ -297,15 +315,18 @@ export function ScheduledTasksPanel({
    */
   const renderRow = (task: ScheduledTask) => {
     const selected = task.id === selectedId;
+    // Same precedence as whenText: a run in flight or a result outranks paused.
+    const showsPaused = !!task.paused && !task.firingSince && !isFinished(task);
     const act = (event: React.MouseEvent, run: () => void) => { event.stopPropagation(); run(); };
     return (
       <div
         key={task.id}
         role="button"
         tabIndex={0}
+        data-selected={selected || undefined}
         onClick={() => setSelectedId(task.id)}
         onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setSelectedId(task.id); } }}
-        className={`group w-full text-left rounded-md px-3 py-2 cursor-pointer transition-colors ${
+        className={`group w-full text-left rounded-md px-3 py-2 scroll-mt-9 cursor-pointer transition-colors ${
           selected ? 'bg-brand/10' : task.unread ? 'bg-brand/5 hover:bg-hover' : 'hover:bg-hover'
         } ${isFinished(task) ? 'opacity-70' : ''}`}
       >
@@ -348,8 +369,14 @@ export function ScheduledTasksPanel({
         </div>
         <div className="flex items-center gap-1.5 mt-0.5 pl-[22px] text-[11px] text-muted-foreground">
           <span className="truncate">{formatType(task, t)}</span>
-          <span>·</span>
-          <span className="flex-shrink-0">{whenText(task, t)}</span>
+          {showsPaused ? (
+            <span className="ml-auto flex-shrink-0 text-amber-11">{whenText(task, t)}</span>
+          ) : (
+            <>
+              <span>·</span>
+              <span className="flex-shrink-0">{whenText(task, t)}</span>
+            </>
+          )}
         </div>
       </div>
     );
@@ -408,12 +435,6 @@ export function ScheduledTasksPanel({
             <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border">
               <h2 className="text-sm font-medium text-foreground">{t('scheduledTasks.title')}</h2>
               <div className="flex items-center gap-2">
-                <input
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder={t('tabBar.searchTasks')}
-                  className="px-2 py-1 text-xs border border-border rounded bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                />
                 {/* Like the Bots board's: schedule a folder that already has a
                     TASK.md. Writing a new one is the /task skill's job. */}
                 <button
@@ -430,43 +451,46 @@ export function ScheduledTasksPanel({
             </div>
 
             <div className="flex-1 flex min-h-0">
-              {/* Left: one card per project, tasks in status order inside it.
+              {/* Left: one card per project, in fixed positions (groupTasksForBoard).
                   Padding stays off the scroll node so the sticky group header
                   does not leave a strip of rows above it. Below `md` the detail
                   is dropped and the list takes the full width. */}
-              <div className="w-full md:w-[300px] min-h-0 flex-shrink-0 md:border-r border-border overflow-y-auto">
-                <div className="p-3 space-y-3">
-                  {groups.map((group) => {
-                    const pending = group.items.filter(isPendingReview).length;
-                    return (
-                      /* No overflow-hidden here: it would make the card the
-                         sticky header's scroll container. */
-                      <div key={group.cwd} className="rounded-lg border border-border">
-                        <ProjectGroupHeader cwd={group.cwd} projectOrder={projectOrder} currentCwd={currentCwd}>
-                          {pending > 0 && (
-                            <span className="text-orange-11">· {t('scheduledTasks.pendingCount', { count: pending })}</span>
-                          )}
-                          <span className="ml-auto tabular-nums text-foreground-subtle">{group.items.length}</span>
-                        </ProjectGroupHeader>
-                        <div className="p-1 space-y-0.5">{group.items.map(renderRow)}</div>
+              <div className="w-full md:w-[300px] min-h-0 flex-shrink-0 md:border-r border-border flex flex-col">
+                <BoardSearch value={query} onChange={setQuery} placeholder={t('tabBar.searchTasks')} />
+                <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto">
+                  <div className="p-3 space-y-3">
+                    {groups.map((group) => {
+                      const pending = group.items.filter(isPendingReview).length;
+                      return (
+                        /* No overflow-hidden here: it would make the card the
+                           sticky header's scroll container. */
+                        <div key={group.cwd} className="rounded-lg border border-border">
+                          <ProjectGroupHeader cwd={group.cwd} projectOrder={projectOrder} currentCwd={currentCwd}>
+                            {pending > 0 && (
+                              <span className="text-orange-11">· {t('scheduledTasks.pendingCount', { count: pending })}</span>
+                            )}
+                            <span className="ml-auto tabular-nums text-foreground-subtle">{group.items.length}</span>
+                          </ProjectGroupHeader>
+                          <div className="p-1 space-y-0.5">{group.items.map(renderRow)}</div>
+                        </div>
+                      );
+                    })}
+
+                    {tasks.length > 0 && groups.length === 0 && (
+                      <p className="text-center text-xs text-muted-foreground py-6">{t('tabBar.noMatchingTasks')}</p>
+                    )}
+
+                    {tasks.length === 0 && (
+                      <div className="text-center text-muted-foreground py-4 text-xs space-y-2">
+                        <p>{t('scheduledTasks.noScheduledTasks')}</p>
+                        <p>
+                          {t('scheduledTasks.createPrefix')}{' '}
+                          <code className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-xs">/task</code>
+                          {' '}{t('scheduledTasks.createSuffix')}
+                        </p>
                       </div>
-                    );
-                  })}
-
-                  {tasks.length > 0 && groups.length === 0 && (
-                    <p className="text-center text-xs text-muted-foreground py-6">{t('tabBar.noMatchingTasks')}</p>
-                  )}
-
-                  {tasks.length === 0 && (
-                    <div className="text-center text-muted-foreground py-4 text-xs space-y-2">
-                      <p>{t('scheduledTasks.noScheduledTasks')}</p>
-                      <p>
-                        {t('scheduledTasks.createPrefix')}{' '}
-                        <code className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-xs">/task</code>
-                        {' '}{t('scheduledTasks.createSuffix')}
-                      </p>
-                    </div>
-                  )}
+                    )}
+                  </div>
                 </div>
               </div>
 

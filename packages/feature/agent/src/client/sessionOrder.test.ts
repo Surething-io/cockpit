@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sortSessionsForDisplay } from './sessionOrder';
+import { sectionSessionsByStatus, sortSessionsForDisplay } from './sessionOrder';
 
 describe('sortSessionsForDisplay', () => {
   it('puts running sessions before completed unread ones, then the rest', () => {
@@ -25,5 +25,24 @@ describe('sortSessionsForDisplay', () => {
       'running-older',
       'done-newer',
     ]);
+  });
+});
+
+describe('sectionSessionsByStatus', () => {
+  it('splits into running, unread and recent, newest first in each', () => {
+    const sections = sectionSessionsByStatus([
+      { id: 'r1', status: 'normal', lastActive: 1 },
+      { id: 'u', status: 'unread', lastActive: 2 },
+      { id: 'r2', lastActive: 9 },
+      { id: 'g', status: 'loading', lastActive: 0 },
+    ]);
+    expect(sections.map((s) => [s.id, s.items.map((item) => item.id)])).toEqual([
+      ['running', ['g']], ['unread', ['u']], ['recent', ['r2', 'r1']],
+    ]);
+  });
+
+  it('leaves out empty sections', () => {
+    expect(sectionSessionsByStatus([{ status: 'normal', lastActive: 1 }]).map((s) => s.id)).toEqual(['recent']);
+    expect(sectionSessionsByStatus([])).toEqual([]);
   });
 });

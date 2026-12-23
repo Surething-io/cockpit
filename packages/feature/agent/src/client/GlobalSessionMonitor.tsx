@@ -12,8 +12,7 @@ import type { GlobalSessionInfo } from '../shared/sessionDto';
 export type GlobalSession = GlobalSessionInfo;
 
 interface GlobalSessionMonitorProps {
-  /** Sidebar project order and the active project — the board's group chips. */
-  projectOrder: readonly string[];
+  /** The active project — highlighted in the board's rows. */
   currentCwd?: string;
   onSwitchProject: (cwd: string, sessionId: string) => void;
   onResolveSessionNumbers: () => Promise<Record<string, string>>;
@@ -29,7 +28,7 @@ interface GlobalSessionMonitorProps {
  * its live running/unread badges, and the RecentSessionsModal board it opens
  * (list + transcript preview + search, fed by `sessions` live).
  */
-export function GlobalSessionMonitor({ projectOrder, currentCwd, onSwitchProject, onResolveSessionNumbers, collapsed, sessions, onBadgeClick }: GlobalSessionMonitorProps) {
+export function GlobalSessionMonitor({ currentCwd, onSwitchProject, onResolveSessionNumbers, collapsed, sessions, onBadgeClick }: GlobalSessionMonitorProps) {
   const { t } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const [sessionNumbers, setSessionNumbers] = useState<Record<string, string>>({});
@@ -105,7 +104,6 @@ export function GlobalSessionMonitor({ projectOrder, currentCwd, onSwitchProject
         onClose={handleClose}
         onSwitchProject={onSwitchProject}
         sessionNumbers={sessionNumbers}
-        projectOrder={projectOrder}
         currentCwd={currentCwd}
         liveSessions={sessions}
       />

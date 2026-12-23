@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { isImeKey, toast, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
-import { AppWindow, ExternalLink, FolderOpen, Maximize2, Minimize2, RotateCw, SquareTerminal, Trash2, Plus, X, Search, Copy } from 'lucide-react';
+import { isImeKey, toast, BoardSearch, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
+import { AppWindow, ExternalLink, FolderOpen, Maximize2, Minimize2, RotateCw, SquareTerminal, Trash2, Plus, X, Copy } from 'lucide-react';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
@@ -225,26 +225,6 @@ export function HtmlAppsModal({
             <div className="flex items-center justify-between px-4 py-3 border-b border-border flex-shrink-0">
               <h2 className="text-sm font-medium text-foreground">{t('htmlApps.title')}</h2>
               <div className="flex items-center gap-3">
-                <div className="relative">
-                  <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-foreground-subtle pointer-events-none" />
-                  <input
-                    ref={searchInputRef}
-                    type="text"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder={t('htmlApps.searchPlaceholder')}
-                    className="pl-7 pr-6 py-1 text-xs border border-border rounded bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-ring focus:border-transparent"
-                  />
-                  {query && (
-                    <button
-                      onClick={() => { setQuery(''); searchInputRef.current?.focus(); }}
-                      className="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 text-foreground-subtle hover:text-foreground rounded-sm transition-colors"
-                      title={t('fileBrowser.clear')}
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
                 <button
                   onClick={() => setShowAdd(true)}
                   className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md border border-border text-muted-foreground hover:text-foreground hover:bg-hover transition-colors"
@@ -261,57 +241,60 @@ export function HtmlAppsModal({
             <div className="flex-1 flex min-h-0">
               {/* Left: apps, grouped. Padding stays off the scroll node so the
                   sticky group header does not leave a strip of rows above it. */}
-              <div className="w-full md:w-[300px] min-h-0 flex-shrink-0 md:border-r border-border overflow-y-auto">
-                {loading && apps.length === 0 ? (
-                  <div className="text-center text-muted-foreground py-8 text-sm">{t('common.loading')}</div>
-                ) : (
-                  <div className="p-3 space-y-3">
-                    {groups.map((group) => (
-                      <div key={group.key} className="rounded-lg border border-border">
-                        <div className="sticky top-0 z-10 px-3 py-1.5 bg-card rounded-t-lg border-b border-border/60 text-[11px] font-medium text-muted-foreground flex items-center">
-                          <span>{t(group.labelKey)}</span>
-                          <span className="ml-auto tabular-nums text-foreground-subtle">{group.items.length}</span>
+              <div className="w-full md:w-[300px] min-h-0 flex-shrink-0 md:border-r border-border flex flex-col">
+                <BoardSearch inputRef={searchInputRef} value={query} onChange={setQuery} placeholder={t('htmlApps.searchPlaceholder')} />
+                <div className="flex-1 min-h-0 overflow-y-auto">
+                  {loading && apps.length === 0 ? (
+                    <div className="text-center text-muted-foreground py-8 text-sm">{t('common.loading')}</div>
+                  ) : (
+                    <div className="p-3 space-y-3">
+                      {groups.map((group) => (
+                        <div key={group.key} className="rounded-lg border border-border">
+                          <div className="sticky top-0 z-10 px-3 py-1.5 bg-card rounded-t-lg border-b border-border/60 text-[11px] font-medium text-muted-foreground flex items-center">
+                            <span>{t(group.labelKey)}</span>
+                            <span className="ml-auto tabular-nums text-foreground-subtle">{group.items.length}</span>
+                          </div>
+                          <div className="p-1 space-y-0.5">
+                            {group.items.map((app) => (
+                              <HtmlAppRow
+                                key={app.id}
+                                app={app}
+                                selected={app.id === selectedId}
+                                onSelect={() => { setSelectedId(app.id); setConfirmDeleteId(null); setBoardReloadKey(0); setRightTab('files'); }}
+                              />
+                            ))}
+                          </div>
                         </div>
-                        <div className="p-1 space-y-0.5">
-                          {group.items.map((app) => (
-                            <HtmlAppRow
-                              key={app.id}
-                              app={app}
-                              selected={app.id === selectedId}
-                              onSelect={() => { setSelectedId(app.id); setConfirmDeleteId(null); setBoardReloadKey(0); setRightTab('files'); }}
-                            />
-                          ))}
+                      ))}
+
+                      {filtered.length === 0 && searching && (
+                        <div className="text-center text-muted-foreground py-6 text-xs">{t('htmlApps.emptyNoMatch')}</div>
+                      )}
+
+                      {/* Guidance is keyed to *user* apps, so it survives the
+                          built-in rows always being present. */}
+                      {showGuidance && (
+                        <div className="text-center text-muted-foreground py-4 text-xs space-y-2">
+                          <p>{t('htmlApps.emptyNoApps')}</p>
+                          <p>
+                            {t('htmlApps.emptyCreatePrefix')}{' '}
+                            <code className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-xs">/html</code>
+                            {' '}{t('htmlApps.emptyCreateSuffix')}
+                          </p>
+                          <p>
+                            <button type="button" onClick={() => setShowAdd(true)} className="text-brand hover:underline">
+                              {t('htmlApps.addExisting')}
+                            </button>
+                            {' · '}
+                            <a href={docsUrl} target="_blank" rel="noreferrer" className="text-brand hover:underline">
+                              {t('htmlApps.viewDocs')}
+                            </a>
+                          </p>
                         </div>
-                      </div>
-                    ))}
-
-                    {filtered.length === 0 && searching && (
-                      <div className="text-center text-muted-foreground py-6 text-xs">{t('htmlApps.emptyNoMatch')}</div>
-                    )}
-
-                    {/* Guidance is keyed to *user* apps, so it survives the
-                        built-in rows always being present. */}
-                    {showGuidance && (
-                      <div className="text-center text-muted-foreground py-4 text-xs space-y-2">
-                        <p>{t('htmlApps.emptyNoApps')}</p>
-                        <p>
-                          {t('htmlApps.emptyCreatePrefix')}{' '}
-                          <code className="px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-xs">/html</code>
-                          {' '}{t('htmlApps.emptyCreateSuffix')}
-                        </p>
-                        <p>
-                          <button type="button" onClick={() => setShowAdd(true)} className="text-brand hover:underline">
-                            {t('htmlApps.addExisting')}
-                          </button>
-                          {' · '}
-                          <a href={docsUrl} target="_blank" rel="noreferrer" className="text-brand hover:underline">
-                            {t('htmlApps.viewDocs')}
-                          </a>
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                )}
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Right: the selected app, running */}

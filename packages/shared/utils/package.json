@@ -22,6 +22,7 @@
     "./redactConsole": "./src/redactConsole.mjs",
     "./shellWord": "./src/shellWord.mjs",
     "./resourceChange": "./src/resourceChange.ts",
+    "./projectOrder": "./src/projectOrder.ts",
     "./listOrder": "./src/listOrder.ts",
     "./registryRef": "./src/registryRef.ts",
     "./sessionLink": "./src/sessionLink.ts",

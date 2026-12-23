@@ -4,7 +4,7 @@ import React, { useRef, useEffect, useLayoutEffect, memo, useState, lazy, Suspen
 import { Copy, Clipboard, X, RotateCw, ChevronUp, ChevronDown, Search } from 'lucide-react';
 import { isImeKey, toast } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
-import { AnsiUp } from 'ansi_up';
+import { TerminalHtml } from './terminalHtml';
 import type { XtermSearchHandle } from './XtermRenderer';
 import { toShortId } from '@cockpit/shared-utils';
 import { ShortIdBadge } from './ShortIdBadge';
@@ -100,10 +100,9 @@ function PipeSearchView({
   currentIdx: number;
   matchListRef: React.MutableRefObject<(HTMLElement | null)[]>;
 }) {
-  const ansiUp = useRef<AnsiUp | null>(null);
+  const ansiUp = useRef<TerminalHtml | null>(null);
   if (!ansiUp.current) {
-    ansiUp.current = new AnsiUp();
-    ansiUp.current.use_classes = true;
+    ansiUp.current = new TerminalHtml();
   }
 
   const lines = output.split('\n');
@@ -289,13 +288,12 @@ export const CommandBubble = memo(function CommandBubble({
   const pipeMatchRefs = useRef<(HTMLElement | null)[]>([]);
 
   // ANSI parser & incremental tracking
-  const ansiUpRef = useRef<AnsiUp | null>(null);
+  const ansiUpRef = useRef<TerminalHtml | null>(null);
   const parsedLenRef = useRef(0);
 
   useEffect(() => {
     if (!ansiUpRef.current) {
-      ansiUpRef.current = new AnsiUp();
-      ansiUpRef.current.use_classes = true;
+      ansiUpRef.current = new TerminalHtml();
     }
   }, []);
 
@@ -304,8 +302,7 @@ export const CommandBubble = memo(function CommandBubble({
     if (!pre || !ansiUpRef.current) return;
 
     if (output.length < parsedLenRef.current) {
-      ansiUpRef.current = new AnsiUp();
-      ansiUpRef.current.use_classes = true;
+      ansiUpRef.current = new TerminalHtml();
       parsedLenRef.current = 0;
       pre.innerHTML = '';
     }

@@ -14,7 +14,6 @@ import { SkillsModal } from '@cockpit/feature-skills';
 import { BotsModal } from './BotsModal';
 import { ActivityModal } from './ActivityModal';
 import { AssistantDock } from './AssistantDock';
-import { PROJECT_FRAME } from './usePressOutside';
 import { SessionCompleteToastContainer, showSessionCompleteToast } from '@cockpit/feature-agent';
 import { publishTopic, useEffectQuery } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
@@ -716,7 +715,6 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank, initialA
             {projects.map((project, index) => (
               loadedCwds.has(project.cwd) && (
                 <iframe
-                  {...PROJECT_FRAME}
                   key={project.cwd}
                   ref={(el) => {
                     if (el) {

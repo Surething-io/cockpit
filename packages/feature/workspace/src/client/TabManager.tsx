@@ -36,6 +36,7 @@ import {
   loadGitWorktrees,
 } from './effect/workspaceClient';
 import { loadDiffFullscreenDefault, saveDiffFullscreenDefault } from './effect/diffFullscreenPref';
+import { useReportPresses } from './usePressOutside';
 
 interface TabManagerProps {
   initialCwd?: string;
@@ -493,6 +494,8 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
+
+  useReportPresses();
 
   // Push this frame's tab order up on every change (open / close / drag reorder).
   // The parent's sidebar numbers its session badges from this; polling on demand

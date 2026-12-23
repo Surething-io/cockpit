@@ -455,11 +455,12 @@ function createMarkdownComponents(
       }
       return (
         <a
-          href={href}
-          target="_blank"
-          rel="noopener noreferrer"
           className="text-brand hover:underline"
           {...rest}
+          href={href}
+          // After `rest`: raw HTML may ask for target="_top", which would replace the workspace.
+          target="_blank"
+          rel="noopener noreferrer"
           onClick={(e) => {
             // A dropped (unsafe) URL leaves an empty href, which would reload the page.
             if (!href) { e.preventDefault(); return; }
@@ -479,6 +480,11 @@ function createMarkdownComponents(
         >{children}</a>
       );
     },
+    // Raw HTML that would move or redirect the window it is shown in (markdownNavigation.test.tsx).
+    area: ({ node: _node, ...rest }: ComponentPropsWithoutRef<'area'> & ExtraProps) => <area {...rest} target="_blank" rel="noopener noreferrer" />,
+    form: ({ children }: ComponentPropsWithoutRef<'form'> & ExtraProps) => <div>{children}</div>,
+    meta: () => null,
+    base: () => null,
     table: ({ children, node: _node, ...rest }: ComponentPropsWithoutRef<'table'> & ExtraProps) => (
       <div className="md-figure overflow-x-auto" {...rest}><table className="min-w-full border border-border">{children}</table></div>
     ),

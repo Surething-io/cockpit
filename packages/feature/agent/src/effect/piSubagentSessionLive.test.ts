@@ -12,19 +12,16 @@ import { cleanupSessions } from './sessionCleanupLive';
 let home: string;
 let projectDir: string;
 let apiPath: string;
-const previousHome = process.env.COCKPIT_HOME;
 vi.mock('../server/api/session/sessionStore', () => ({
   resolveSessionPath: async (_cwd: string, id: string) => apiPath && id === SessionManager.open(apiPath).getSessionId() ? { sessionPath: apiPath, engine: 'ollama' } : null,
 }));
 beforeAll(async () => {
   home = await mkdtemp(join(tmpdir(), 'pi-child-history-'));
-  process.env.COCKPIT_HOME = home;
   const utils = await import('@cockpit/shared-utils');
   projectDir = utils.getPiSessionsDir(home);
 });
 afterAll(async () => {
   await rm(home, { recursive: true, force: true });
-  if (previousHome === undefined) delete process.env.COCKPIT_HOME; else process.env.COCKPIT_HOME = previousHome;
 });
 const run = Effect.runPromise;
 function assistant(call: string): AssistantMessage {

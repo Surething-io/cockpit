@@ -16,6 +16,12 @@ export default defineConfig({
     // correct regardless of who launches it.
     env: { NODE_ENV: 'test' },
 
+    // Every test file gets a throwaway HOME and COCKPIT_HOME before its first
+    // import, so no test can read or delete the developer's own sessions.
+    // Pinned by constraints/tests-never-touch-the-real-home.test.ts.
+    globalSetup: ['./constraints/isolatedHome.global.ts'],
+    setupFiles: ['./constraints/isolatedHome.setup.ts'],
+
     // `website/` is a separate app with its own runner: its tests are node:test
     // files run by `npm run test:seo` (`node --test`). Vitest's default include
     // matches them by filename, then reports "no test suite" and fails the whole

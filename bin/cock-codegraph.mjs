@@ -19,12 +19,13 @@
  *   2  argument / usage / 4xx server error
  *   3  Cockpit server not reachable on COCKPIT_PORT (default 3457)
  */
-import { argv, exit, stderr, stdin, stdout } from 'node:process';
+import { exit, stderr, stdin, stdout } from 'node:process';
 import { readFileSync } from 'node:fs';
-import { cockpitFetch, exitCodeForStatus, logicalCwd, projectDir, serverBase } from './cli/client.mjs';
+import { cockpitFetch, exitCodeForStatus, logicalCwd, serverBase } from './cli/client.mjs';
 import { findDomain } from './cli/registry.mjs';
 import { domainHelp, verbHelp } from './cli/help.mjs';
 import { nextCommand } from './cli/list.mjs';
+import { given } from './cli/flags.mjs';
 
 // Requests go through the CLI's one client (bin/cli/client.mjs): loopback to
 // the co-located server, caller header, auto-start.
@@ -32,9 +33,9 @@ const BASE = serverBase();
 
 const VERBS = findDomain('codegraph').collection;
 
-const sub = argv[2];
+const { words: [sub, ...pos], flags, all } = given('codegraph');
 
-if (!sub || sub === '-h' || sub === '--help') {
+if (!sub) {
   printTopHelp();
   await writeOutput();
   exit(0);
@@ -46,17 +47,14 @@ if (!VERBS.some((v) => v.verb === sub)) {
   exit(2);
 }
 
-// Per-subcommand args are everything after the subcommand name.
-const subArgs = argv.slice(3);
-
-// Common flag: --json / --help.
-const wantJson = subArgs.includes('--json');
+const wantJson = !!flags.json;
+/** Which files are tests: one policy on the server (testScope.ts). Above the dispatch, which runs before the rest of the module. */
+const TEST_FLAGS = ['include-tests', 'exclude-tests', 'explain-tests', 'test', 'not-test'];
 /** Set when the server says its index does not cover every source file: then an
  *  absence (a name not found, no callers) is "not seen", never "does not exist". */
 let indexIncomplete = false;
-const wantHelp = subArgs.includes('--help') || subArgs.includes('-h');
 
-if (wantHelp) {
+if (flags.help) {
   printSubHelp(sub);
   await writeOutput();
   exit(0);
@@ -147,70 +145,24 @@ async function post(path, body) {
   return resp;
 }
 
-// ============================================================================
-// Tiny arg parser — pulls --flag values without depending on yargs etc.
-// ============================================================================
-
-function getFlag(args, name) {
-  const i = args.indexOf(name);
-  if (i < 0) return undefined;
-  const v = args[i + 1];
-  if (v === undefined || v.startsWith('-')) return undefined;
-  return v;
-}
-
-function getInt(args, name) {
-  const v = getFlag(args, name);
-  if (v === undefined) return undefined;
-  const n = parseInt(v, 10);
+/** A flag's whole number; undefined when it was not given. */
+function getInt(name) {
+  if (flags[name] === undefined) return undefined;
+  const n = parseInt(flags[name], 10);
   if (!Number.isFinite(n)) {
-    stderr.write(`${name} requires a number, got "${v}"\n`);
+    stderr.write(`--${name} requires a number, got "${flags[name]}"\n`);
     exit(2);
   }
   return n;
 }
 
-function positional(args) {
-  return args.filter((a, i) => {
-    if (a.startsWith('-')) return false;
-    const prev = args[i - 1];
-    // Skip values that follow a known flag-with-value.
-    const flagsWithValue = new Set([
-      '--file', '--depth', '--top', '--limit', '--commits',
-      '--filter', '--include', '--path',
-      '--test', '--not-test',
-    ]);
-    if (prev && flagsWithValue.has(prev)) return false;
-    return true;
-  });
-}
-
-// Test files: one policy on the server (testScope.ts). Tests are left out by
-// default; --include-tests keeps them, --test / --not-test reclassify paths,
-// --explain-tests lists what was left out. --exclude-tests is the default and
-// stays accepted for older scripts.
-// A function, not a const: dispatch runs above this point in module order (TDZ).
-function testValueFlag(flag) {
-  return flag === '--test' ? 'test' : flag === '--not-test' ? 'notTest' : undefined;
-}
-
-/** Read test flags from args into params; returns true when `flag` was one (value consumed via `next`). */
-function readTestFlag(params, flag, next) {
-  if (flag === '--include-tests') { params.excludeTests = 'false'; return true; }
-  if (flag === '--exclude-tests') return true;
-  if (flag === '--explain-tests') { params.explainTests = 'true'; return true; }
-  const key = testValueFlag(flag);
-  if (!key) return false;
-  const value = next();
-  if (!value || value.startsWith('--')) throw new Error(`${flag} requires a glob`);
-  (params[key] ??= []).push(value);
-  return true;
-}
-
-function testParamsFrom(args) {
-  const params = {};
-  for (let i = 0; i < args.length; i++) readTestFlag(params, args[i], () => args[++i]);
-  return params;
+function testParams() {
+  return {
+    ...(flags['include-tests'] ? { excludeTests: 'false' } : {}),
+    ...(flags['explain-tests'] ? { explainTests: 'true' } : {}),
+    ...(all.test ? { test: all.test } : {}),
+    ...(all['not-test'] ? { notTest: all['not-test'] } : {}),
+  };
 }
 
 /** Progressive disclosure on stderr: a count, then the paths when asked for.
@@ -277,30 +229,16 @@ function camel(flag) {
 }
 
 async function cmdForward(name) {
-  const params = {};
-  const add = (key, value) => {
-    if (params[key] === undefined) params[key] = value;
-    else params[key] = [].concat(params[key], value);
-  };
-  for (let i = 0; i < subArgs.length; i++) {
-    const a = subArgs[i];
-    if (a === '--json') continue;
-    if (readTestFlag(params, a, () => subArgs[++i])) continue;
-    if (!a.startsWith('--')) {
-      if (params.path === undefined) { params.path = a; continue; }
-      throw new Error(`unexpected argument "${a}" (one directory, or --path)`);
-    }
-    const key = camel(a.slice(2));
-    const next = subArgs[i + 1];
-    // A flag without a value is a boolean switch: --reach → reach=true.
-    if (next === undefined || next.startsWith('--')) { add(key, 'true'); continue; }
-    i++;
-    if (key === 'cwd') { params.cwd = projectDir(next); continue; }
-    if (next.startsWith('@')) {
-      try { add(key, readFileSync(next.slice(1), 'utf8')); } catch { throw new Error(`${a}: cannot read ${next.slice(1)}`); }
-    } else {
-      add(key, next);
-    }
+  if (pos.length > 1) throw new Error(`unexpected argument "${pos[1]}" (one directory, or --path)`);
+  const params = { ...(pos.length ? { path: pos[0] } : {}), ...testParams() };
+  for (const [flag, values] of Object.entries(all)) {
+    if (flag === 'json' || TEST_FLAGS.includes(flag)) continue;
+    // `@FILE` stands for what the file holds.
+    params[camel(flag)] = values.map((value) => {
+      if (value === true) return 'true';
+      if (!value.startsWith('@')) return value;
+      try { return readFileSync(value.slice(1), 'utf8'); } catch { throw new Error(`--${flag}: cannot read ${value.slice(1)}`); }
+    });
   }
   const resp = await get(`/api/projectGraph/${name}`, params);
   const text = await resp.text();
@@ -334,24 +272,22 @@ function pagedDoc(name) {
 // ============================================================================
 
 async function cmdSearch() {
-  const pos = positional(subArgs);
   const q = pos[0];
-  const limit = getInt(subArgs, '--limit') ?? 50;
+  const limit = getInt('limit') ?? 50;
   // v1.0.216+: opt-in flag to also surface identifier-shaped string literals
   // (tool names / event names / config keys / route paths) that only exist
   // in source as strings, never as identifiers.
-  const includeLiterals = subArgs.includes('--include-literals');
+  const includeLiterals = !!flags['include-literals'];
   if (!q) {
     stderr.write('codegraph search: missing <query>\n');
     exit(2);
   }
   const params = { q, limit };
-  const path = getFlag(subArgs, '--path');
-  if (subArgs.includes('--path') && !path) throw new Error('--path requires a value');
+  const path = flags.path;
   if (path) params.path = path;
-  Object.assign(params, testParamsFrom(subArgs));
+  Object.assign(params, testParams());
   if (includeLiterals) params.includeLiterals = 'true';
-  const offset = getInt(subArgs, '--offset') ?? 0;
+  const offset = getInt('offset') ?? 0;
   if (offset) params.offset = offset;
   const resp = await get('/api/projectGraph/search', params);
   const data = await resp.json();
@@ -397,22 +333,12 @@ async function cmdSearch() {
 // ============================================================================
 
 async function cmdSymbols() {
-  const params = { kind: [], exclude: [] };
-  for (let i = 0; i < subArgs.length; i++) {
-    const flag = subArgs[i];
-    if (flag === '--json') continue;
-    if (readTestFlag(params, flag, () => subArgs[++i])) continue;
-    if (flag === '--include-synthetic') { params.includeSynthetic = 'true'; continue; }
-    if (flag === '--summary') { params.format = 'summary'; continue; }
-    if (!['--path', '--kind', '--exclude'].includes(flag)) {
-      throw new Error(`unknown symbols option "${flag}"`);
-    }
-    const value = subArgs[++i];
-    if (!value || value.startsWith('--')) throw new Error(`${flag} requires a value`);
-    if (flag === '--path') params.path = value;
-    else if (flag === '--kind') params.kind.push(value);
-    else params.exclude.push(value);
-  }
+  if (pos.length) throw new Error(`unexpected argument "${pos[0]}" (name a directory with --path)`);
+  const params = {
+    kind: all.kind, exclude: all.exclude, path: flags.path, ...testParams(),
+    ...(flags['include-synthetic'] ? { includeSynthetic: 'true' } : {}),
+    ...(flags.summary ? { format: 'summary' } : {}),
+  };
   const resp = await get('/api/projectGraph/symbols', params);
   const data = await resp.json();
   await reportFilteredTests(data);
@@ -449,11 +375,11 @@ async function cmdCallees() { await runCallSide('callees'); }
  *  so "no callers" is never what an unknown name looks like. On an incomplete
  *  index an unknown name is "not seen", not "no such symbol". */
 async function requireOneTarget(data) {
-  const qname = positional(subArgs)[0];
+  const qname = pos[0];
   if (data.ambiguousIn?.length) {
     stderr.write(`# ambiguousIn: ${data.ambiguousIn.join(', ')} — pass --file to disambiguate; no relations computed\n`);
   } else if (data.target === null) {
-    const where = getFlag(subArgs, '--file') ? ' in that file' : '';
+    const where = flags.file ? ' in that file' : '';
     const what = indexIncomplete ? `not in the index${where}, which is incomplete — it may still exist` : `no symbol of that name${where}`;
     stderr.write(`# not found: ${qname} — ${what}; find it with: codegraph search ${qname.split('>').pop()}\n`);
   } else {
@@ -464,9 +390,8 @@ async function requireOneTarget(data) {
 }
 
 async function runCallSide(kind) {
-  const pos = positional(subArgs);
   const qname = pos[0];
-  const filePath = getFlag(subArgs, '--file');
+  const filePath = flags.file;
   if (!qname) {
     stderr.write(`codegraph ${kind}: missing <qname>\n`);
     exit(2);
@@ -492,10 +417,9 @@ async function runCallSide(kind) {
 // ============================================================================
 
 async function cmdImpact() {
-  const pos = positional(subArgs);
   const qname = pos[0];
-  const filePath = getFlag(subArgs, '--file');
-  const depth = getInt(subArgs, '--depth') ?? 2;
+  const filePath = flags.file;
+  const depth = getInt('depth') ?? 2;
   if (!qname) {
     stderr.write('codegraph impact: missing <qname>\n');
     exit(2);
@@ -523,7 +447,6 @@ async function cmdImpact() {
 // ============================================================================
 
 async function cmdFile() {
-  const pos = positional(subArgs);
   const path = pos[0];
   if (!path) {
     stderr.write('codegraph file: missing <path>\n');
@@ -547,9 +470,8 @@ async function cmdFile() {
 // ============================================================================
 
 async function cmdCoedit() {
-  const pos = positional(subArgs);
   const filePath = pos[0];
-  const commits = getInt(subArgs, '--commits') ?? 100;
+  const commits = getInt('commits') ?? 100;
   if (!filePath) {
     stderr.write('codegraph coedit: missing <path>\n');
     exit(2);
@@ -583,11 +505,10 @@ async function cmdCoedit() {
 // ============================================================================
 
 async function cmdRelated() {
-  const pos = positional(subArgs);
   const qname = pos[0];
-  const filePath = getFlag(subArgs, '--file');
-  const top = getInt(subArgs, '--top') ?? 10;
-  const include = getFlag(subArgs, '--include') ?? 'all';
+  const filePath = flags.file;
+  const top = getInt('top') ?? 10;
+  const include = flags.include ?? 'all';
   if (!qname) {
     stderr.write('codegraph related: missing <qname>\n');
     exit(2);
@@ -627,37 +548,14 @@ async function cmdAffected() {
   //   - hardcoding `jest` here would mis-format outputs in any non-Jest
   //     project, while still claiming the files are runnable.
   // The user passes whatever shell prefix matches their setup.
-  let useStdin = false;
-  let asCmd; // string runner prefix (e.g. "jest", "vitest run", "pytest -v")
-  let includeAll = false;
-  const files = [];
-  let depth = 10;
-  let filter;
-  const testGlobs = {};
-  for (let i = 0; i < subArgs.length; i++) {
-    const a = subArgs[i];
-    if (a === '--stdin') useStdin = true;
-    else if (a === '--as-cmd') {
-      asCmd = subArgs[++i];
-      if (!asCmd) {
-        stderr.write('codegraph affected: --as-cmd requires a runner string (e.g. "jest", "vitest run", "pytest -v")\n');
-        exit(2);
-      }
-    }
-    else if (a === '--include-all') includeAll = true;
-    else if (a === '--json') { /* already handled */ }
-    else if (a === '--depth') { depth = parseInt(subArgs[++i], 10) || depth; }
-    else if (a === '--filter') { filter = subArgs[++i]; }
-    else if (testValueFlag(a)) readTestFlag(testGlobs, a, () => subArgs[++i]);
-    else if (a.startsWith('-')) {
-      stderr.write(`codegraph affected: unknown flag "${a}"\n`);
-      exit(2);
-    } else {
-      files.push(a);
-    }
+  const asCmd = flags['as-cmd']; // string runner prefix (e.g. "jest", "vitest run", "pytest -v")
+  if (asCmd === '') {
+    stderr.write('codegraph affected: --as-cmd requires a runner string (e.g. "jest", "vitest run", "pytest -v")\n');
+    exit(2);
   }
+  const files = [...pos];
 
-  if (useStdin) {
+  if (flags.stdin) {
     const lines = await readStdinLines();
     files.push(...lines);
   }
@@ -669,13 +567,14 @@ async function cmdAffected() {
   const payload = {
     cwd: logicalCwd(),
     files,
-    depth,
-    filter,
-    includeAll,
+    depth: getInt('depth') ?? 10,
+    filter: flags.filter,
+    includeAll: !!flags['include-all'],
     // Always the JSON answer: plain output is rendered from the same document,
     // so the two formats cannot disagree about what was found.
     format: 'json',
-    ...testGlobs,
+    test: all.test,
+    notTest: all['not-test'],
   };
   const resp = await post('/api/projectGraph/affected', payload);
 

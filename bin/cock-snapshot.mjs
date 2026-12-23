@@ -13,25 +13,7 @@
  */
 import { EXIT, callJson, failWith, projectDir } from './cli/client.mjs';
 import { domainHelp } from './cli/help.mjs';
-
-const REPEATABLE = new Set(['file']);
-const BOOLEAN = new Set(['json', 'help', 'all']);
-
-function parse(argv) {
-  const pos = [];
-  const flags = { file: [] };
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === '-h') { flags.help = true; continue; }
-    if (!a.startsWith('--')) { pos.push(a); continue; }
-    const eq = a.indexOf('=');
-    const key = a.slice(2, eq > 0 ? eq : undefined);
-    const value = eq > 0 ? a.slice(eq + 1) : BOOLEAN.has(key) ? true : argv[++i];
-    if (REPEATABLE.has(key)) flags[key].push(value);
-    else flags[key] = value;
-  }
-  return { pos, flags };
-}
+import { given } from './cli/flags.mjs';
 
 function usage(msg) {
   process.stderr.write(`cockpit snapshot: ${msg}\n  see: cockpit snapshot --help\n`);
@@ -47,8 +29,8 @@ async function mark(cwd, label) {
 }
 
 async function run() {
-  const { pos, flags } = parse(process.argv.slice(2));
-  const [verb, ...rest] = pos;
+  const { words: [verb, ...rest], flags: once, all: every } = given('snapshot');
+  const flags = { ...once, file: every.file ?? [] };
   if (flags.help || !verb) {
     process.stdout.write(`${domainHelp('snapshot')}\n`);
     process.exit(verb || flags.help ? EXIT.OK : EXIT.USAGE);

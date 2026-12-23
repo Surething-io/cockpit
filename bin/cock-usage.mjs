@@ -4,11 +4,9 @@
  *   cockpit usage [--days N] [--json]          (the same as `cockpit usage get`)
  */
 import { EXIT, callJson, failWith, printJsonDoc } from './cli/client.mjs';
+import { given } from './cli/flags.mjs';
 
-const args = process.argv.slice(2);
-const at = args.indexOf('--days');
-const given = at !== -1 ? args[at + 1] : args.find((a) => a.startsWith('--days='))?.slice('--days='.length);
-const words = args.filter((a, i) => !a.startsWith('-') && args[i - 1] !== '--days');
+const { words, flags } = given('usage');
 const DAYS = 7;
 
 function usage(msg) {
@@ -24,7 +22,7 @@ const table = (rows) => {
 
 async function run() {
   if (words.length > 1 || (words.length === 1 && words[0] !== 'get')) usage(`takes no words (got "${words.join(' ')}")`);
-  const limit = at === -1 && given === undefined ? DAYS : Number(given);
+  const limit = flags.days === undefined ? DAYS : Number(flags.days);
   if (!Number.isInteger(limit) || limit < 1) usage('--days needs a whole number, 1 or more');
   const data = await callJson('/api/claude-stats').catch((err) => failWith('cockpit usage', err));
 
@@ -43,7 +41,7 @@ async function run() {
     .map(([model, u]) => ({ model, input: u.inputTokens, output: u.outputTokens, cacheRead: u.cacheReadInputTokens, cacheWrite: u.cacheCreationInputTokens }))
     .sort((a, b) => b.output - a.output);
 
-  if (args.includes('--json')) {
+  if (flags.json) {
     printJsonDoc({ scope: 'claude', since: data?.firstSessionDate ?? null, sessions: data?.totalSessions ?? 0, messages: data?.totalMessages ?? 0, models, days, totalDays: dates.length });
   } else if (dates.length || models.length) {
     console.log(`Claude sessions on this machine since ${data.firstSessionDate ?? '?'}: ${n(data.totalSessions)} sessions, ${n(data.totalMessages)} messages`);

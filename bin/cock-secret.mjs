@@ -23,18 +23,19 @@ import { serverPort } from './cockpitHome.mjs';
 import { callerName, cockpitFetch, exitCodeForStatus, serverBase } from './cli/client.mjs';
 import { domainHelp } from './cli/help.mjs';
 import { findDomain } from './cli/registry.mjs';
+import { given } from './cli/flags.mjs';
 
 // `cockpit secret ask "<prompt>"` and `cockpit secret "<prompt>"` are the same
 // (the registry's `bareVerb`).
-const args = process.argv.slice(2);
-if (args[0] === findDomain('secret').bareVerb) args.shift();
+const { words, flags } = given('secret');
+if (words[0] === findDomain('secret').bareVerb) words.shift();
 
-if (!args.length || args.includes('--help') || args.includes('-h')) {
+if (!words.length || flags.help) {
   process.stdout.write(`${domainHelp('secret')}\n`);
-  process.exit(args.length ? 0 : 2);
+  process.exit(flags.help ? 0 : 2);
 }
 
-const prompt = args.join(' ').trim();
+const prompt = words.join(' ').trim();
 // Outside a run, say where the question went: nothing else on this terminal
 // shows that the command is waiting for someone.
 if (!process.env.COCKPIT_RUN_ID) {

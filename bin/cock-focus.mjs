@@ -5,9 +5,9 @@
  */
 import { EXIT, callJson, failWith, printJsonDoc } from './cli/client.mjs';
 import { oneLine } from './cli/list.mjs';
+import { given } from './cli/flags.mjs';
 
-const args = process.argv.slice(2);
-const words = args.filter((a) => !a.startsWith('-'));
+const { words, flags } = given('focus');
 
 async function run() {
   if (words.length > 1 || (words.length === 1 && words[0] !== 'get')) {
@@ -16,7 +16,7 @@ async function run() {
   }
   const data = await callJson('/api/windows/focus').catch((err) => failWith('cockpit focus', err));
   const f = data?.focus ?? null;
-  if (args.includes('--json')) printJsonDoc({ focus: f });
+  if (flags.json) printJsonDoc({ focus: f });
   else if (!f) process.stderr.write('# no Cockpit window is open on a desktop\n');
   else {
     console.log(`project  ${f.cwd}`);

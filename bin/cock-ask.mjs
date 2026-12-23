@@ -10,31 +10,20 @@
 import { EXIT, failWith, printJsonDoc } from './cli/client.mjs';
 import { askUser } from './cli/ask.mjs';
 import { findDomain } from './cli/registry.mjs';
+import { given } from './cli/flags.mjs';
 
-const args = process.argv.slice(2);
-if (args[0] === findDomain('ask').bareVerb) args.shift();
+const { words, flags, all } = given('ask');
+if (words[0] === findDomain('ask').bareVerb) words.shift();
+const json = !!flags.json;
 
 function usage(message) {
   process.stderr.write(`cockpit ask: ${message}\n  see: cockpit ask --help\n`);
   process.exit(EXIT.USAGE);
 }
 
-const words = [];
-const options = [];
-let detail;
-let json = false;
-for (let i = 0; i < args.length; i++) {
-  const a = args[i];
-  if (a === '--json') { json = true; continue; }
-  if (a === '--option' || a === '--detail') {
-    const value = args[++i];
-    if (!value?.trim()) usage(`${a} needs a value`);
-    if (a === '--option') options.push(value); else detail = value;
-    continue;
-  }
-  if (a.startsWith('--')) usage(`unknown flag ${a}`);
-  words.push(a);
-}
+const { detail } = flags;
+const options = all.option ?? [];
+for (const name of ['option', 'detail']) if (all[name]?.some((value) => !value.trim())) usage(`--${name} needs a value`);
 const prompt = words.join(' ').trim();
 if (!prompt) usage('what is the question?');
 

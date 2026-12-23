@@ -231,7 +231,7 @@ describe('symbols CLI over the real API', () => {
     expect((empty as { code?: number }).code).toBe(1);
     expect(JSON.parse((empty as { stdout: string }).stdout)).toMatchObject({ total: 0, symbols: [] });
     await expect(run(['symbols', '--path', 'missing'])).rejects.toMatchObject({ code: 1, stdout: '' });
-    await expect(run(['symbols', '--path'])).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining('requires a value') });
+    await expect(run(['symbols', '--path'])).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining('needs a value') });
     await expect(run(['symbols', '--unknown'])).rejects.toMatchObject({ code: 2 });
     await expect(run(['symbols', '--kind', 'invalid'])).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining('400') });
   });

@@ -10,19 +10,13 @@
 import { EXIT, callJson, failWith, projectDir } from './cli/client.mjs';
 import { emitList, offsetFlag } from './cli/list.mjs';
 import { domainHelp } from './cli/help.mjs';
+import { given } from './cli/flags.mjs';
 
 /** Page size for reading the whole ledger when filtering (the route's maximum). */
 const PAGE = 2000;
 
-const args = process.argv.slice(2);
-const VALUED = ['--limit', '--cwd', '--caller', '--offset'];
-const flag = (name) => {
-  const i = args.indexOf(`--${name}`);
-  if (i !== -1) return args[i + 1];
-  return args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
-};
-const json = args.includes('--json');
-const [verb] = args.filter((a, i) => !a.startsWith('-') && !VALUED.includes(args[i - 1]));
+const { words: [verb], flags } = given('activity');
+const json = !!flags.json;
 
 function usage(msg) {
   process.stderr.write(`cockpit activity: ${msg}\nRun \`cockpit activity --help\` for usage.\n`);
@@ -30,16 +24,16 @@ function usage(msg) {
 }
 
 async function run() {
-  if (args.includes('--help') || args.includes('-h') || !verb) {
+  if (flags.help || !verb) {
     console.log(domainHelp('activity'));
-    process.exit(verb || args.length ? EXIT.OK : EXIT.USAGE);
+    process.exit(verb || flags.help ? EXIT.OK : EXIT.USAGE);
   }
   if (verb !== 'list') usage(`unknown verb "${verb}" — one of: list`);
-  const limit = flag('limit') === undefined ? 50 : Number(flag('limit'));
+  const limit = flags.limit === undefined ? 50 : Number(flags.limit);
   if (!Number.isInteger(limit) || limit < 1) usage('--limit needs a whole number, 1 or more');
-  const cwd = flag('cwd') === undefined ? undefined : projectDir(flag('cwd'));
-  const caller = flag('caller');
-  const offset = offsetFlag({ offset: flag('offset') });
+  const cwd = flags.cwd === undefined ? undefined : projectDir(flags.cwd);
+  const caller = flags.caller;
+  const offset = offsetFlag(flags);
   const get = (query) => callJson('/api/activity', { query }).catch((err) => failWith('cockpit activity', err));
   let entries;
   let total;

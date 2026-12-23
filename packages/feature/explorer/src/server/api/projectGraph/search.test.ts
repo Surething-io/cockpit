@@ -165,7 +165,7 @@ describe('search across the complete index', () => {
     const literal = await run(['runConductor', '--include-literals', '--path', 'src', '--exclude-tests']);
     expect(literal.stdout).toContain('literal\tsrc/runConductor.ts:1\trunConductor\n');
     expect((await run(['literalEvent', '--include-literals'])).stdout).toBe('literal\tsrc/runConductor.ts:3\tliteral.event\n');
-    await expect(run(['runConductor', '--path'])).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining('requires a value') });
+    await expect(run(['runConductor', '--path'])).rejects.toMatchObject({ code: 2, stderr: expect.stringContaining('needs a value') });
   });
 
   it('CLI: reports left-out tests on stderr and takes the test flags', async () => {

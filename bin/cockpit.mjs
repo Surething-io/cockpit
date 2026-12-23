@@ -103,11 +103,11 @@ const domain = registry.findDomain(process.argv[2]);
 if (domain) {
   process.argv.splice(2, 1);
   // --json envelope and board link, for every module at once (bin/cli/output.mjs).
-  let args = process.argv.slice(2);
+  const args = process.argv.slice(2);
   const { shapeOutput } = await import('./cli/output.mjs');
-  const flags = await import('./cli/flags.mjs');
-  // Also with flags in front: `comment --cwd DIR send …`.
-  const verb = registry.findVerb(domain, args) ?? registry.findVerb(domain, flags.wordsOf(domain.name, args));
+  const { readCommand, refusal, wordsOf } = await import('./cli/flags.mjs');
+  const command = readCommand(domain, args);
+  const { verb } = command;
   // `--help` asks how a command works: answered here, from the registry and
   // bin/cli/help/<domain>.mjs, before any module can act. A verb gets its own
   // help (also `cockpit browser click --help`, with no id); anything else, and
@@ -115,7 +115,7 @@ if (domain) {
   const wantsHelp = args.includes('--help') || args.includes('-h');
   if (wantsHelp || (args.length === 0 && !domain.runsBare)) {
     const help = await import('./cli/help.mjs');
-    const words = args.filter((a) => !a.startsWith('-'));
+    const words = wordsOf(domain.name, args);
     // Help ignores the id's shape: `session <id> wait --help` explains wait
     // whatever stands in for the id.
     const named = (words.length ? verb?.verb : undefined)
@@ -126,14 +126,11 @@ if (domain) {
     await flushAndExit(0);
   }
   // Before anything runs or the user is asked: every flag is one this verb reads, with its value.
-  const checked = flags.checkFlags(domain.name, verb?.verb, args);
-  if (checked.problem) {
-    process.stderr.write(`cockpit ${domain.name}${verb ? ` ${verb.verb}` : ''}: ${checked.problem}; nothing was run\n  see: cockpit ${domain.name}${verb ? ` ${verb.verb}` : ''} --help\n`);
+  if (command.problem) {
+    process.stderr.write(refusal(domain, command));
     await flushAndExit(2);
   }
-  args = checked.args;
-  process.argv.splice(2, Infinity, ...args);
-  shapeOutput({ json: args.includes('--json'), writes: registry.recorded(verb) });
+  shapeOutput({ json: ('json' in command.flags), writes: registry.recorded(verb) });
   // A list that stops short names the command for the rest (bin/cli/list.mjs).
   (await import('./cli/list.mjs')).setListDomain(domain.name);
   if (confirmIdx !== -1) {
@@ -145,11 +142,11 @@ if (domain) {
     const { confirmCommand } = await import('./cli/ask.mjs');
     const { failWith, logicalCwd } = await import('./cli/client.mjs');
     const answer = await confirmCommand({
-      argv: [domain.name, ...args], summary: verb.summary, tier: registry.tierOf(verb), cwd: logicalCwd(),
+      argv: [domain.name, ...command.args], summary: verb.summary, tier: registry.tierOf(verb), cwd: logicalCwd(),
     }).catch((err) => failWith('cockpit --confirm', err));
     if (!answer.ok) {
       process.stderr.write(`cockpit --confirm: not approved (${answer.outcome}); nothing was run.\n`);
-      if (args.includes('--json')) process.stdout.write(JSON.stringify({ approved: false, outcome: answer.outcome }));
+      if (('json' in command.flags)) process.stdout.write(JSON.stringify({ approved: false, outcome: answer.outcome }));
       await flushAndExit(1);
     }
   }

@@ -10,9 +10,10 @@
  */
 import { EXIT, callJson, exitCodeOf, failWith } from './cli/client.mjs';
 import { cliName, countBy, emitList, oneLine } from './cli/list.mjs';
+import { given } from './cli/flags.mjs';
 
-const args = process.argv.slice(2);
-const json = args.includes('--json');
+const { words, flags } = given('overview');
+const json = !!flags.json;
 
 const when = (ms) => (ms ? new Date(ms).toISOString().replace('T', ' ').slice(0, 16) : '-'.padEnd(16));
 
@@ -53,7 +54,7 @@ const POLL_MS = 3000;
 const SETTLE_MS = 1000;
 const sleep = (ms) => new Promise((done) => { setTimeout(done, ms); });
 
-async function wait(flags) {
+async function wait() {
   const budgetMs = Number(flags.budget ?? 540) * 1000;
   if (!Number.isFinite(budgetMs) || budgetMs < 0) usage('--budget takes seconds');
   const kind = flags.kind?.split(',').map((k) => k.trim()).filter(Boolean);
@@ -104,21 +105,9 @@ async function wait(flags) {
 }
 
 function run() {
-  const flags = {};
-  const words = [];
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (a === '--json') continue;
-    if (!a.startsWith('-')) { words.push(a); continue; }
-    if (!['--since', '--kind', '--budget'].includes(a)) usage(`unknown flag ${a}`);
-    const value = args[++i];
-    if (!value || value.startsWith('--')) usage(`${a} needs a value`);
-    flags[a.slice(2)] = value;
-  }
   const verb = words[0] ?? 'list';
   if (words.length > 1 || !['list', 'wait'].includes(verb)) usage(`no such verb: "${words.join(' ')}"`);
-  if (verb === 'wait') return wait(flags);
-  if (Object.keys(flags).length) usage(`--${Object.keys(flags)[0]} is for \`cockpit overview wait\``);
+  if (verb === 'wait') return wait();
   return list();
 }
 

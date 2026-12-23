@@ -23,6 +23,7 @@ import { dirname, resolve } from 'node:path';
 import { COCKPIT_HOME_DIR } from '../cockpitHome.mjs';
 import { printJsonDoc } from './client.mjs';
 import { shellWord } from './shim.mjs';
+import { given } from './flags.mjs';
 
 let domainName = null;
 
@@ -45,11 +46,11 @@ export function cliName() {
 /** The command that repeats this one from `offset`: same words, `--json` and any `--offset` dropped. */
 export function nextCommand(offset, { json = false } = {}) {
   const args = [];
-  const argv = process.argv.slice(2);
+  const argv = given(domainName).args;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--offset') { i++; continue; }
-    if (a.startsWith('--offset=') || a === '--json') continue;
+    if (a === '--json') continue;
     args.push(a);
   }
   const words = [cliName(), ...(domainName ? [domainName] : []), ...args, '--offset', String(offset)];

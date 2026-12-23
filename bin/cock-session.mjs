@@ -33,25 +33,7 @@ import { shellWord } from './cli/shim.mjs';
 import { queuedNote, waitCommand } from './cli/receipt.mjs';
 import { show as showInWindow } from './cli/show.mjs';
 import { domainHelp } from './cli/help.mjs';
-
-const BOOLEAN_FLAGS = new Set(['full', 'json', 'help', 'h', 'all', 'long', 'starred', 'only', 'default', 'queue']);
-
-function parse(argv) {
-  const flags = {};
-  const positional = [];
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === '-h') { flags.help = true; continue; }
-    if (!a.startsWith('--')) { positional.push(a); continue; }
-    const key = a.slice(2);
-    if (BOOLEAN_FLAGS.has(key)) { flags[key] = true; continue; }
-    const value = argv[i + 1];
-    if (value === undefined) usage(`--${key} needs a value`);
-    flags[key] = value;
-    i++;
-  }
-  return { flags, positional };
-}
+import { given } from './cli/flags.mjs';
 
 function usage(msg) {
   process.stderr.write(`cockpit session: ${msg}\nRun \`cockpit session --help\` for usage.\n`);
@@ -361,8 +343,7 @@ const COLLECTION = { delegate, list, search };
 const INSTANCE = { read, status, wait, stop, send, star: setStar(true), unstar: setStar(false), show, rename, fork, context, prs };
 
 async function run() {
-  const { flags, positional } = parse(process.argv.slice(2));
-  const [first, second, ...rest] = positional;
+  const { flags, words: [first, second, ...rest] } = given('session');
   if (!first) {
     console.log(domainHelp('session'));
     process.exit(flags.help ? EXIT.OK : EXIT.USAGE);

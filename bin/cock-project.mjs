@@ -13,10 +13,10 @@ import { EXIT, callJson, failWith, printJsonDoc, projectDir } from './cli/client
 import { countBy, emitList } from './cli/list.mjs';
 import { domainHelp } from './cli/help.mjs';
 import { show } from './cli/show.mjs';
+import { given } from './cli/flags.mjs';
 
-const args = process.argv.slice(2);
-const json = args.includes('--json');
-const [verb, dir, ...rest] = args.filter((a) => !a.startsWith('-'));
+const { words: [verb, dir, ...rest], flags } = given('project');
+const json = !!flags.json;
 
 function usage(msg) {
   process.stderr.write(`cockpit project: ${msg}\n  see: cockpit project --help\n`);
@@ -61,9 +61,9 @@ async function change(what) {
 }
 
 async function run() {
-  if (args.includes('--help') || args.includes('-h') || !verb) {
+  if (flags.help || !verb) {
     process.stdout.write(`${domainHelp('project')}\n`);
-    process.exit(verb || args.length ? EXIT.OK : EXIT.USAGE);
+    process.exit(verb || flags.help ? EXIT.OK : EXIT.USAGE);
   }
   if (verb === 'list') return list();
   if (Object.hasOwn(CHANGES, verb)) return change(verb);

@@ -33,8 +33,9 @@ import { serverPort } from './cockpitHome.mjs';
 import { EXIT, HttpError, cockpitFetch, exitCodeOf, isUnreachable, logicalCwd, projectDir, serverBase } from './cli/client.mjs';
 import { countBy, emitList } from './cli/list.mjs';
 import { domainHelp, verbHelp } from './cli/help.mjs';
+import { given } from './cli/flags.mjs';
 
-const args = process.argv.slice(2);
+const { words, flags } = given('terminal');
 
 /* ───────────────────────────────────────────────────────────────────────── */
 /* Bootstrap                                                                 */
@@ -66,49 +67,15 @@ async function post(path, body, timeoutMs = 10000) {
   }
 }
 
-/* ───────────────────────────────────────────────────────────────────────── */
-/* Flag parsing — minimal, no dependency                                     */
-/* ───────────────────────────────────────────────────────────────────────── */
-
-/**
- * Parse `argv` looking for flags described by `spec`. Returns
- * `{flags, positional}`. Flags accept:
- *   - boolean (no value)
- *   - 'string' / 'number' (takes the next argv as value)
- *
- * Unknown flags fail loudly so typos surface.
- */
-function parseFlags(argv, spec) {
-  const flags = {};
-  const positional = [];
-  for (let i = 0; i < argv.length; i++) {
-    const tok = argv[i];
-    if (!tok.startsWith('--')) {
-      positional.push(tok);
-      continue;
-    }
-    const name = tok.slice(2);
-    if (!(name in spec)) {
-      console.error(`Unknown flag: --${name}`);
-      process.exit(2);
-    }
-    const type = spec[name];
-    if (type === 'boolean') {
-      flags[name] = true;
-    } else {
-      const val = argv[++i];
-      if (val === undefined) {
-        console.error(`Missing value for --${name}`);
-        process.exit(2);
-      }
-      flags[name] = type === 'number' ? Number(val) : val;
-      if (type === 'number' && Number.isNaN(flags[name])) {
-        console.error(`--${name} requires a number, got "${val}"`);
-        process.exit(2);
-      }
-    }
+/** A flag's number; undefined when it was not given. */
+function number(name) {
+  if (flags[name] === undefined) return undefined;
+  const n = Number(flags[name]);
+  if (Number.isNaN(n)) {
+    console.error(`--${name} requires a number, got "${flags[name]}"`);
+    process.exit(2);
   }
-  return { flags, positional };
+  return n;
 }
 
 /* ───────────────────────────────────────────────────────────────────────── */
@@ -123,8 +90,7 @@ function printTopHelp() {
 /* list                                                                      */
 /* ───────────────────────────────────────────────────────────────────────── */
 
-async function cmdList(rest) {
-  const { flags } = parseFlags(rest, { json: 'boolean' });
+async function cmdList() {
   const list = await post('/api/terminal/list', {});
   const listed = emitList({
     key: 'terminals', items: list, noun: 'terminal', json: flags.json,
@@ -148,13 +114,12 @@ async function cmdList(rest) {
 // Dev server (3456) is only reachable via `cockpit-dev`, which has no alias.
 const cockBin = String(serverPort()) === '3456' ? 'cockpit-dev' : 'cockpit';
 
-async function cmdOpen(rest) {
-  if (rest.includes('--help') || rest.includes('-h')) {
+async function cmdOpen() {
+  if (flags.help) {
     console.log(verbHelp('terminal', 'open'));
     return;
   }
-  const { flags, positional } = parseFlags(rest, { pty: 'boolean', cwd: 'string', json: 'boolean' });
-  const command = positional.join(' ').trim();
+  const command = words.slice(1).join(' ').trim();
   if (!command) {
     console.error('open requires a command, e.g.: cockpit terminal open "npm run dev"');
     process.exit(2);
@@ -181,16 +146,13 @@ function printSendHelp() {
   console.log(verbHelp('terminal', 'send'));
 }
 
-async function cmdSend(id, rest) {
-  if (rest.includes('--help') || rest.includes('-h')) {
+async function cmdSend(id) {
+  if (flags.help) {
     printSendHelp();
     return;
   }
-  const { flags, positional } = parseFlags(rest, {
-    ['no-enter']: 'boolean', ['ctrl-c']: 'boolean', ['ctrl-d']: 'boolean', json: 'boolean',
-  });
   const report = (sent, human) => console.log(flags.json ? JSON.stringify({ id, sent }) : human);
-  const text = positional.join(' ');
+  const text = words.slice(2).join(' ');
   const control = flags['ctrl-c'] ? '\x03' : flags['ctrl-d'] ? '\x04' : null;
   if (control !== null) {
     if (text || flags['no-enter'] || (flags['ctrl-c'] && flags['ctrl-d'])) {
@@ -212,8 +174,7 @@ async function cmdSend(id, rest) {
   if (!flags.json) console.log(`  check: ${cockBin} terminal ${id} output --tail 20`);
 }
 
-async function cmdClose(id, rest) {
-  const { flags } = parseFlags(rest, { json: 'boolean' });
+async function cmdClose(id) {
   const data = await post('/api/terminal/close', { id });
   if (flags.json) {
     process.stdout.write(JSON.stringify(data) + '\n');
@@ -242,13 +203,7 @@ function formatRelative(iso) {
  * the actual id so the agent can use it without templating.
  */
 
-async function cmdMeta(id, rest) {
-  // `<id> --help` / `<id> -h` is the same as `<id>` itself — the meta page
-  // already lists the verbs for that bubble (it lists every available
-  // action). Strip the flag here so parseFlags doesn't reject it as
-  // "Unknown flag: --help".
-  rest = rest.filter((a) => a !== '--help' && a !== '-h');
-  const { flags } = parseFlags(rest, { json: 'boolean' });
+async function cmdMeta(id) {
   const meta = await post('/api/terminal/meta', { id });
   if (flags.json) {
     process.stdout.write(JSON.stringify(meta) + '\n');
@@ -281,38 +236,15 @@ async function cmdMeta(id, rest) {
 /* <id> output                                                               */
 /* ───────────────────────────────────────────────────────────────────────── */
 
-const OUTPUT_FLAG_SPEC = {
-  // read mode (mutually exclusive)
-  since: 'number',
-  tail: 'number',
-  head: 'number',
-  around: 'number',
-  context: 'number',
-  // filtering
-  grep: 'string',
-  ['ignore-case']: 'boolean',
-  i: 'boolean', // alias for ignore-case
-  // display
-  ['no-ansi']: 'boolean',
-  ['keep-ansi']: 'boolean',
-  ['collapse-cr']: 'boolean',
-  ['keep-cr']: 'boolean',
-  ['with-lineno']: 'boolean',
-  ['no-prefix']: 'boolean',
-  ['max-bytes']: 'number',
-  json: 'boolean',
-};
-
 function printOutputHelp() {
   console.log(verbHelp('terminal', 'output'));
 }
 
-async function cmdOutput(id, rest) {
-  if (rest.includes('--help') || rest.includes('-h')) {
+async function cmdOutput(id) {
+  if (flags.help) {
     printOutputHelp();
     return;
   }
-  const { flags } = parseFlags(rest, OUTPUT_FLAG_SPEC);
 
   // Reconcile keep- / no- conflicts (later flag wins).
   const ansiFlag =
@@ -322,18 +254,16 @@ async function cmdOutput(id, rest) {
 
   const body = {
     id,
-    ...(typeof flags.since === 'number' ? { since: flags.since } : {}),
-    ...(typeof flags.tail === 'number' ? { tail: flags.tail } : {}),
-    ...(typeof flags.head === 'number' ? { head: flags.head } : {}),
-    ...(typeof flags.around === 'number' ? { around: flags.around } : {}),
-    ...(typeof flags.context === 'number' ? { context: flags.context } : {}),
+    since: number('since'),
+    tail: number('tail'),
+    head: number('head'),
+    around: number('around'),
+    context: number('context'),
     ...(flags.grep ? { grep: flags.grep } : {}),
-    ...(flags['ignore-case'] || flags.i ? { ignoreCase: true } : {}),
+    ...(flags['ignore-case'] || words.includes('-i') ? { ignoreCase: true } : {}),
     ...(ansiFlag !== undefined ? { noAnsi: ansiFlag } : {}),
     ...(crFlag !== undefined ? { collapseCr: crFlag } : {}),
-    ...(typeof flags['max-bytes'] === 'number'
-      ? { maxBytes: flags['max-bytes'] }
-      : {}),
+    maxBytes: number('max-bytes'),
   };
 
   const data = await post('/api/terminal/output', body, 30000);
@@ -348,7 +278,7 @@ async function cmdOutput(id, rest) {
 
   // Default prefix: on for grep/around, off otherwise. Explicit
   // --with-lineno / --no-prefix override.
-  const grepOrAround = !!flags.grep || typeof flags.around === 'number';
+  const grepOrAround = !!flags.grep || flags.around !== undefined;
   let withLineno = grepOrAround;
   if (flags['with-lineno']) withLineno = true;
   if (flags['no-prefix']) withLineno = false;
@@ -393,40 +323,30 @@ async function cmdOutput(id, rest) {
 /* <id> wait                                                                 */
 /* ───────────────────────────────────────────────────────────────────────── */
 
-const WAIT_FLAG_SPEC = {
-  pattern: 'string',
-  idle: 'number',
-  exit: 'boolean',
-  timeout: 'number',
-  print: 'boolean',
-  json: 'boolean',
-};
-
 function printWaitHelp() {
   console.log(verbHelp('terminal', 'wait'));
 }
 
-async function cmdWait(id, rest) {
-  if (rest.includes('--help') || rest.includes('-h')) {
+async function cmdWait(id) {
+  if (flags.help) {
     printWaitHelp();
     return;
   }
-  const { flags } = parseFlags(rest, WAIT_FLAG_SPEC);
   const modeCount =
     (flags.pattern ? 1 : 0) +
-    (typeof flags.idle === 'number' ? 1 : 0) +
+    (flags.idle !== undefined ? 1 : 0) +
     (flags.exit ? 1 : 0);
   if (modeCount !== 1) {
     console.error('wait requires exactly one of --pattern / --idle / --exit');
     process.exit(2);
   }
 
-  const timeoutSec = typeof flags.timeout === 'number' ? flags.timeout : 30;
+  const timeoutSec = number('timeout') ?? 30;
   const body = {
     id,
     timeout: timeoutSec,
     ...(flags.pattern ? { pattern: flags.pattern } : {}),
-    ...(typeof flags.idle === 'number' ? { idle: flags.idle } : {}),
+    idle: number('idle'),
     ...(flags.exit ? { waitExit: true } : {}),
     ...(flags.print ? { printOutput: true } : {}),
   };
@@ -450,13 +370,10 @@ async function cmdWait(id, rest) {
 /* ───────────────────────────────────────────────────────────────────────── */
 
 async function run() {
-  if (args.length === 0 || args[0] === '--help' || args[0] === '-h') {
-    printTopHelp();
-    return;
-  }
+  const [id, action] = words;
   // `list --help` / `<id> close --help` explain, never act. (open, output, wait
   // and send print their own, more detailed help.)
-  if ((args[0] === 'list' || args[1] === 'close') && (args.includes('--help') || args.includes('-h'))) {
+  if (!id || (flags.help && (id === 'list' || action === 'close'))) {
     printTopHelp();
     return;
   }
@@ -464,43 +381,37 @@ async function run() {
   // list / open are the id-less subcommands. (A shortId is four lowercase
   // letters, so a terminal literally named `open` is shadowed — the same
   // trade-off `list` and `cockpit browser open` already make.)
-  if (args[0] === 'list') {
-    await cmdList(args.slice(1));
+  if (id === 'list') {
+    await cmdList();
     return;
   }
-  if (args[0] === 'open') {
-    await cmdOpen(args.slice(1));
+  if (id === 'open') {
+    await cmdOpen();
     return;
   }
 
-  const id = args[0];
-  const action = args[1];
-  const rest = args.slice(2);
-
-  if (!action || action === '--help' || action === '-h' || action === '--json') {
-    // `cockpit terminal <id>` or `cockpit terminal <id> --json` → meta
-    const extras = action ? [action, ...rest] : rest;
-    await cmdMeta(id, extras);
+  if (!action) {
+    await cmdMeta(id);
     return;
   }
 
   if (action === 'output') {
-    await cmdOutput(id, rest);
+    await cmdOutput(id);
     return;
   }
 
   if (action === 'wait') {
-    await cmdWait(id, rest);
+    await cmdWait(id);
     return;
   }
 
   if (action === 'send') {
-    await cmdSend(id, rest);
+    await cmdSend(id);
     return;
   }
 
   if (action === 'close') {
-    await cmdClose(id, rest);
+    await cmdClose(id);
     return;
   }
 

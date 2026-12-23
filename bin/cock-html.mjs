@@ -11,10 +11,10 @@ import { EXIT, callJson, failWith } from './cli/client.mjs';
 import { addRegistered, removeRegistered } from './cli/registered.mjs';
 import { emitList } from './cli/list.mjs';
 import { domainHelp } from './cli/help.mjs';
+import { given } from './cli/flags.mjs';
 
-const args = process.argv.slice(2);
-const json = args.includes('--json');
-const [verb, ...rest] = args.filter((a) => !a.startsWith('-'));
+const { words: [verb, ...rest], flags } = given('html');
+const json = !!flags.json;
 const fail = (err) => failWith('cockpit html', err);
 
 async function list() {
@@ -25,7 +25,7 @@ async function list() {
   const tag = (a) => `${a.builtin ? '  (builtin)' : ''}${a.valid === false ? '  (invalid)' : ''}`;
   const says = (a) => [a.title, a.description].filter(Boolean).join(' — ');
   const listed = emitList({
-    key: 'apps', items: rows, noun: 'app', json, long: args.includes('--long'),
+    key: 'apps', items: rows, noun: 'app', json, long: !!flags.long,
     line: (a) => `${a.name}${tag(a)}  ${says(a)}`,
     detail: (a) => `${a.name}${tag(a)}\n  ${says(a)}\n  ${a.path}`,
   });
@@ -33,9 +33,9 @@ async function list() {
 }
 
 async function run() {
-  if (args.includes('--help') || args.includes('-h') || !verb) {
+  if (flags.help || !verb) {
     process.stdout.write(`${domainHelp('html')}\n`);
-    process.exit(verb || args.length ? EXIT.OK : EXIT.USAGE);
+    process.exit(verb || flags.help ? EXIT.OK : EXIT.USAGE);
   }
   const target = { domain: 'html', endpoint: '/api/html-apps', words: rest, json, label: (a) => a.name };
   if (verb === 'list') return list();

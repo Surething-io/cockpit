@@ -3,15 +3,20 @@
  *
  * Whatever flags a command is given, it either reads them or runs nothing: for every verb,
  * an unknown flag and a documented flag without its value exit 2 before any request, and
- * `--flag=value` means `--flag value`.
+ * `--flag=value` means `--flag value`. What is not a flag is text and arrives as written.
  *
  * Why: each module parsed its own flags and skipped what it did not know. 96 of 123 verbs
  * ran with a misspelt flag, and `comment send <id> --clear --file` sent and then deleted
  * every comment of the project. A caller that guesses a flag must be told it guessed wrong.
  *
- * One check for all (bin/cli/flags.mjs), against the verb's help; that the help names every
+ * Then the entry checked the flags and each module still parsed its own: text starting with
+ * dashes passed the check and was dropped or taken for a flag after it (`browser fill` said
+ * done and filled in nothing).
+ *
+ * One reader for all (bin/cli/flags.mjs), against the verb's help; that the help names every
  * flag the code reads is constraints/cli-help-is-per-verb.test.ts.
  */
+import { readFileSync } from 'fs';
 import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -19,7 +24,7 @@ import { ROOT, cleanupAll, loadRegistry, probesOf, runCli, startStub, type Regis
 
 interface Flags {
   flagsOf(domain: string, verb?: string): Map<string, boolean>;
-  checkFlags(domain: string, verb: string | undefined, args: string[]): { args?: string[]; problem?: string };
+  readFlags(domain: string, verb: string | undefined, args: string[]): { words: string[]; flags: Record<string, string | true>; args: string[]; problem?: string };
 }
 let reg: Registry;
 let flags: Flags;
@@ -57,9 +62,9 @@ describe('CliFlagsAreNeverIgnored', () => {
       const valued = [...flags.flagsOf(p.domain, p.verb.verb)].filter(([name, takes]) => takes && name !== 'as' && name !== 'json').map(([name]) => name);
       if (valued.length) argvs.push([...p.argv, `--${valued[0]}`]);
       for (const name of valued) {
-        expect(flags.checkFlags(p.domain, p.verb.verb, [`--${name}`]).problem, `${p.domain} ${p.verb.verb}`).toBe(`--${name} needs a value`);
-        expect(flags.checkFlags(p.domain, p.verb.verb, [`--${name}`, '--json']).problem).toBe(`--${name} needs a value`);
-        expect(flags.checkFlags(p.domain, p.verb.verb, [`--${name}=a b`]).args).toEqual([`--${name}`, 'a b']);
+        expect(flags.readFlags(p.domain, p.verb.verb, [`--${name}`]).problem, `${p.domain} ${p.verb.verb}`).toBe(`--${name} needs a value`);
+        expect(flags.readFlags(p.domain, p.verb.verb, [`--${name}`, '--json']).problem).toBe(`--${name} needs a value`);
+        expect(flags.readFlags(p.domain, p.verb.verb, [`--${name}=a b`]).args).toEqual([`--${name}`, 'a b']);
       }
     }
     expect(argvs.length).toBeGreaterThan(40);
@@ -68,10 +73,10 @@ describe('CliFlagsAreNeverIgnored', () => {
 
   it('text that only contains a flag is text, and a value may start with dashes', () => {
     const say = ['comment-1-a', '--force is wrong here'];
-    expect(flags.checkFlags('comment', 'edit', say).args).toEqual(say);
-    expect(flags.checkFlags('session', 'send', ['--brief', '-']).args).toEqual(['--brief', '-']);
-    expect(flags.checkFlags('session', 'send', ['--prompt', '--no-verify']).args).toEqual(['--prompt', '--no-verify']);
-    expect(flags.checkFlags('browser', 'drag', ['--dx', '-50']).args).toEqual(['--dx', '-50']);
+    expect(flags.readFlags('comment', 'edit', say).words).toEqual(say);
+    expect(flags.readFlags('session', 'send', ['--brief', '-']).flags).toEqual({ brief: '-' });
+    expect(flags.readFlags('session', 'send', ['--prompt', '--no-verify']).flags).toEqual({ prompt: '--no-verify' });
+    expect(flags.readFlags('browser', 'drag', ['--dx', '-50']).flags).toEqual({ dx: '-50' });
   });
 
   it('knows switches from flags with a value', () => {
@@ -87,5 +92,36 @@ describe('CliFlagsAreNeverIgnored', () => {
     expect(takes('terminal', 'output', 'ignore-case')).toBe(false);
     expect(takes('terminal', 'output', 'context')).toBe(true);
     expect(takes('snapshot', 'restore', 'all')).toBe(false);
+    // Only quoted in the description, as another command's.
+    expect(takes('codegraph', 'affected', 'name-only')).toBeUndefined();
+  });
+
+  it('text that starts with dashes arrives as written, wherever a command takes text', async () => {
+    const T = '--force is wrong here';
+    const S = '00000000-0000-4000-8000-000000000000';
+    const R = 'e1#v1';
+    const lost: string[] = [];
+    for (const argv of [
+      ['comment', 'add', 'a.ts:1', T], ['comment', 'comment-1-a', 'edit', T], ['comment', 'send', S, '--prompt', T],
+      ['session', S, 'rename', T], ['session', 'search', T], ['session', S, 'send', '--prompt', T],
+      ['snapshot', 'mark', T], ['task', 'add', '--in', '1h', '--engine', 'claude', '--prompt', T],
+      ['ask', T], ['ask', 'question', T], ['ask', 'q', '--detail', T], ['ask', 'q', '--option', T], ['secret', T], ['secret', 'ask', T],
+      ['terminal', 'abcd', 'send', T], ['terminal', 'open', T], ['codegraph', 'search', T], ['bot', 'rm', T],
+      ['browser', 'abcd', 'type', R, T], ['browser', 'abcd', 'fill', R, T], ['browser', 'abcd', 'fill', '--selector', 'x', '--value', T],
+      ['browser', 'abcd', 'evaluate', T], ['browser', 'abcd', 'evaluate', '--all-frames', T], ['browser', 'abcd', 'click', T],
+      ['browser', 'abcd', 'dialog', 'accept', '--text', T], ['browser', 'abcd', 'wait', T],
+    ]) {
+      const { port, hits } = await startStub();
+      const r = await runCli(argv, { port });
+      const sent = hits.map((h) => `${decodeURIComponent(h.url.replace(/\+/g, ' '))} ${h.body}`).join('\n');
+      if (!sent.includes(T)) lost.push(`cockpit ${argv.join(' ')}: exit ${r.code}, sent ${sent || 'nothing'}`);
+    }
+    expect(lost).toEqual([]);
+  }, 60_000);
+
+  it('no module reads argv itself', () => {
+    const offenders = reg.DOMAINS.filter((d) => /process\.argv|\bargv\b(?!\w)|startsWith\((['"])--?\1\)/.test(
+      readFileSync(join(ROOT, 'bin', d.handler!), 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, ''))).map((d) => d.handler);
+    expect(offenders).toEqual([]);
   });
 });

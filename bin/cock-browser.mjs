@@ -28,8 +28,9 @@ import {
   CLICK_NO_OP_WARN,
 } from './cock-browser.messages.mjs';
 import { domainHelp, verbHelp } from './cli/help.mjs';
+import { given } from './cli/flags.mjs';
 
-const args = process.argv.slice(2);
+const { words, flags, all } = given('browser');
 
 // `cockpit browser <id>`: what the target is, then the verb list (bin/cli/help.mjs).
 // status: { connected, title, url, note } — null when the server is unreachable.
@@ -43,7 +44,7 @@ function printHelp(prefix, status = null) {
   console.log(domainHelp('browser', { id: prefix }));
 }
 
-if (args.length === 0 || args[0] === '--help' || args[0] === '-h') {
+if (!words.length) {
   console.log(domainHelp('browser'));
   process.exit(0);
 }
@@ -51,10 +52,10 @@ if (args.length === 0 || args[0] === '--help' || args[0] === '-h') {
 // Parse arguments
 let id, action;
 
-if (args[0] === 'list' || args[0] === 'tabs') {
+if (words[0] === 'list' || words[0] === 'tabs') {
   id = null;
-  action = args[0];
-} else if (args[0] === 'open') {
+  action = words[0];
+} else if (words[0] === 'open') {
   // `open` creates a bubble rather than addressing one, so the first token is
   // the action, not an id. (A shortId is also four lowercase letters, so `open`
   // and `list` are in principle collidable — the same trade-off `list` already
@@ -62,10 +63,10 @@ if (args[0] === 'list' || args[0] === 'tabs') {
   id = null;
   action = 'open';
 } else {
-  id = args[0];
-  action = args[1];
+  id = words[0];
+  action = words[1];
 
-  if (!action || action === '--help' || action === '-h') {
+  if (!action) {
     // Only id provided without action (or --help) → show status + help
     action = '_status';
   }
@@ -73,57 +74,31 @@ if (args[0] === 'list' || args[0] === 'tabs') {
 
 // `<action> --help` explains the action; it never performs it (`close --help`
 // used to close the tab).
-if (action !== '_status' && (args.includes('--help') || args.includes('-h'))) {
+if (action !== '_status' && flags.help) {
   console.log(verbHelp('browser', action, { id: id ?? undefined }));
   process.exit(0);
 }
 
-// Parse flags: --key value pairs
-function parseFlags(flagArgs) {
-  const params = {};
-  let i = 0;
-  while (i < flagArgs.length) {
-    const arg = flagArgs[i];
-    if (arg.startsWith('--')) {
-      const key = arg.slice(2);
-      const next = flagArgs[i + 1];
-
-      // Boolean flag (no next argument, or next is also a --flag)
-      if (!next || next.startsWith('--')) {
-        params[key] = true;
-        i++;
-      } else {
-        // Try parsing as number/boolean/JSON
-        let value = next;
-        if (value === 'true') value = true;
-        else if (value === 'false') value = false;
-        else if (/^\d+$/.test(value)) value = parseInt(value);
-        else if (/^\d+\.\d+$/.test(value)) value = parseFloat(value);
-        else {
-          // Try JSON parsing (arrays, objects)
-          try { value = JSON.parse(value); } catch { /* keep as string */ }
-        }
-        params[key] = value;
-        i += 2;
-      }
-    } else {
-      // Positional argument: first one is shorthand for ref or url
-      if (!params._positional) params._positional = [];
-      params._positional.push(arg);
-      i++;
-    }
-  }
-  return params;
+/** A flag's value as the page's side takes it: a number, a boolean, JSON, else the text. */
+function valueOf(value) {
+  if (value === true || value === 'true') return true;
+  if (value === 'false') return false;
+  if (/^\d+$/.test(value)) return parseInt(value);
+  if (/^\d+\.\d+$/.test(value)) return parseFloat(value);
+  try { return JSON.parse(value); } catch { return value; }
 }
 
 // A snapshot ref; refs from inside an iframe carry the frame: f7:e3#v1.
 const REF_RE = /^(f\d+:)?e\d+#v\d+$/;
 
-const params = parseFlags(args.slice(action === 'list' || action === 'tabs' || action === 'open' ? 1 : 2));
+const params = {};
+for (const [name, value] of Object.entries(flags)) params[name.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = valueOf(value);
+if (all.files) params.files = all.files;
+if (params.noVerify) { params.skipVerify = true; delete params.noVerify; }
 
 // Positional argument handling: some commands treat the first positional as a special value
-if (params._positional?.length) {
-  const pos = params._positional;
+const pos = words.slice(id === null ? 1 : 2);
+if (pos.length) {
   if (action === 'navigate' && !params.url) params.url = pos[0];
   if (action === 'open' && !params.url) params.url = pos[0];
   // click: positional is the ref (or text fallback for convenience if it does
@@ -177,8 +152,6 @@ if (params._positional?.length) {
     params.files = [...(params.files ? [].concat(params.files) : []), ...rest];
   }
   if (action === 'evaluate' && !params.js) params.js = pos[0];
-  // --all-frames → allFrames（kebab-case → camelCase）
-  if (action === 'evaluate' && params['all-frames']) { params.allFrames = true; delete params['all-frames']; }
   if (action === 'wait' && !params.text && !params.ref && !params.url && !params.time) params.text = pos[0];
   if (action === 'computed' && !params.ref) params.ref = pos[0];
   if (action === 'bounds' && !params.ref) params.ref = pos[0];
@@ -187,31 +160,8 @@ if (params._positional?.length) {
   if (action === 'network_detail' && !params.id) params.id = parseInt(pos[0]);
   if (action === 'network_record' && !params.action) params.action = pos[0] || 'status';
   if (action === 'fetch' && !params.url) params.url = pos[0];
-  if (action === 'health' && pos[0] === '--deep') params.deep = true;
-  delete params._positional;
 }
 
-// navigate --discard-changes is a switch: `navigate --discard-changes <url>`
-// must not read the url as its value.
-if (action === 'navigate' && params['discard-changes'] !== undefined) {
-  const v = params['discard-changes'];
-  if (typeof v === 'string' && !params.url) params.url = v;
-  params.discardChanges = true;
-  delete params['discard-changes'];
-}
-
-// viewport's switches take no value: `viewport --reload iphone` must not read
-// "iphone" as the value of --reload.
-if (action === 'viewport') {
-  for (const k of ['reload', 'landscape', 'mobile']) {
-    if (params[k] !== undefined && typeof params[k] !== 'boolean') {
-      if (!params.device) params.device = String(params[k]);
-      params[k] = true;
-    }
-  }
-}
-
-if (params['reduced-motion'] !== undefined) { params.reducedMotion = params['reduced-motion']; delete params['reduced-motion']; }
 if (action === 'upload') {
   // Chrome reads the files itself: hand it absolute paths, and fail here on a typo.
   const { resolve: resolvePath } = await import('path');
@@ -225,29 +175,6 @@ if (action === 'upload') {
     if (!existsSync(f) || !statSync(f).isFile()) { console.error(`No such file: ${f}`); process.exit(1); }
   }
 }
-
-// kebab → camel for new Phase 2 flags.
-if (params['network-idle']) { params.networkIdle = true; delete params['network-idle']; }
-if (params['dom-stable']) { params.domStable = true; delete params['dom-stable']; }
-if (params['extension-ready']) { params.extensionReady = true; delete params['extension-ready']; }
-if (params['quiet-ms'] != null) { params.quietMs = params['quiet-ms']; delete params['quiet-ms']; }
-if (params['max-request-age-ms'] != null) { params.maxRequestAgeMs = params['max-request-age-ms']; delete params['max-request-age-ms']; }
-if (params['fetch-status'] != null) { params.fetchStatus = params['fetch-status']; delete params['fetch-status']; }
-if (params['fetch-method']) { params.fetchMethod = params['fetch-method']; delete params['fetch-method']; }
-if (params['not-contains'] !== undefined) { params.notContains = params['not-contains']; delete params['not-contains']; }
-if (params['no-cache']) { params.noCache = true; delete params['no-cache']; }
-if (params['console-no-errors']) { params.consoleNoErrors = true; delete params['console-no-errors']; }
-if (params['same-site']) { params.sameSite = params['same-site']; delete params['same-site']; }
-if (params['http-only']) { params.httpOnly = true; delete params['http-only']; }
-if (params['verify-ms'] != null) { params.verifyMs = Number(params['verify-ms']); delete params['verify-ms']; }
-if (params['wait-ms'] != null) { params.waitMs = Number(params['wait-ms']); delete params['wait-ms']; }
-
-// kebab → camel for flags that the extension expects camel.
-if (params['include-hidden-text']) { params.includeHiddenText = true; delete params['include-hidden-text']; }
-if (params['max-depth'] != null) { params.maxDepth = params['max-depth']; delete params['max-depth']; }
-if (params['form-selector']) { params.formSelector = params['form-selector']; delete params['form-selector']; }
-if (params['skip-verify']) { params.skipVerify = true; delete params['skip-verify']; }
-if (params['no-verify']) { params.skipVerify = true; delete params['no-verify']; }
 
 const port = serverPort();
 delete params.port;

@@ -18,8 +18,9 @@
 import { cockpitFetch, exitCodeForStatus, projectDir, serverBase } from './cli/client.mjs';
 import { countBy, emitList, oneLine } from './cli/list.mjs';
 import { domainHelp } from './cli/help.mjs';
+import { given } from './cli/flags.mjs';
 
-const argv = process.argv.slice(2);
+const { words: [sub], flags } = given('connection');
 
 const baseUrl = serverBase();
 
@@ -29,38 +30,15 @@ function printHelp() {
   stdout.write(`${domainHelp('connection')}\n`);
 }
 
-if (argv.length === 0 || argv.includes('--help') || argv.includes('-h')) {
+if (!sub || flags.help) {
   printHelp();
   exit(0);
 }
 
-const sub = argv[0];
 if (sub !== 'list') {
   stderr.write(`Unknown subcommand: ${sub}\n`);
   stderr.write(`Run \`cockpit connection --help\` to see usage.\n`);
   exit(2);
-}
-
-// Parse list-subcommand flags.
-const rest = argv.slice(1);
-const flags = { cwd: undefined, all: false, json: false };
-for (let i = 0; i < rest.length; i++) {
-  const tok = rest[i];
-  if (tok === '--all') flags.all = true;
-  else if (tok === '--json') flags.json = true;
-  else if (tok === '--cwd') {
-    flags.cwd = rest[++i];
-    if (!flags.cwd) {
-      stderr.write('Missing value for --cwd\n');
-      exit(2);
-    }
-  } else if (tok === '--help' || tok === '-h') {
-    printHelp();
-    exit(0);
-  } else {
-    stderr.write(`Unknown flag: ${tok}\n`);
-    exit(2);
-  }
 }
 
 // Hit the server.

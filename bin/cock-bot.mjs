@@ -12,15 +12,15 @@ import { EXIT, callJson, failWith } from './cli/client.mjs';
 import { addRegistered, removeRegistered } from './cli/registered.mjs';
 import { emitList } from './cli/list.mjs';
 import { domainHelp } from './cli/help.mjs';
+import { given } from './cli/flags.mjs';
 
-const args = process.argv.slice(2);
-const json = args.includes('--json');
-const [verb, ...rest] = args.filter((a) => !a.startsWith('-'));
+const { words: [verb, ...rest], flags } = given('bot');
+const json = !!flags.json;
 
 async function run() {
-  if (args.includes('--help') || args.includes('-h') || !verb) {
+  if (flags.help || !verb) {
     process.stdout.write(`${domainHelp('bot')}\n`);
-    process.exit(verb || args.length ? EXIT.OK : EXIT.USAGE);
+    process.exit(verb || flags.help ? EXIT.OK : EXIT.USAGE);
   }
   const target = { domain: 'bot', endpoint: '/api/bots', words: rest, json, label: (b) => `@${b.name}` };
   const fail = (err) => failWith('cockpit bot', err);
@@ -36,7 +36,7 @@ async function run() {
     ...(b.valid ? { description: b.description } : { error: b.error }),
   }));
   emitList({
-    key: 'bots', items: rows, noun: 'Bot', json, long: args.includes('--long'),
+    key: 'bots', items: rows, noun: 'Bot', json, long: !!flags.long,
     breakdown: rows.some((b) => !b.valid) ? `${rows.filter((b) => !b.valid).length} invalid` : undefined,
     line: (b) => `@${b.name}${b.valid ? '' : '  (invalid)'}  ${b.valid ? b.description : b.error}`,
     detail: (b) => `@${b.name}${b.valid ? '' : '  (invalid)'}\n  ${b.valid ? b.description : b.error}\n  ${b.path}`,

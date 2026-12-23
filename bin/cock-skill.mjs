@@ -10,16 +10,16 @@ import { EXIT, callJson, failWith } from './cli/client.mjs';
 import { addRegistered, removeRegistered } from './cli/registered.mjs';
 import { countBy, emitList, oneLine } from './cli/list.mjs';
 import { domainHelp } from './cli/help.mjs';
+import { given } from './cli/flags.mjs';
 
-const args = process.argv.slice(2);
-const json = args.includes('--json');
-const [verb, ...rest] = args.filter((a) => !a.startsWith('-'));
+const { words: [verb, ...rest], flags } = given('skill');
+const json = !!flags.json;
 const fail = (err) => failWith('cockpit skill', err);
 
 async function run() {
-  if (args.includes('--help') || args.includes('-h') || !verb) {
+  if (flags.help || !verb) {
     process.stdout.write(`${domainHelp('skill')}\n`);
-    process.exit(verb || args.length ? EXIT.OK : EXIT.USAGE);
+    process.exit(verb || flags.help ? EXIT.OK : EXIT.USAGE);
   }
   const target = { domain: 'skill', endpoint: '/api/skills', words: rest, json, label: (s) => `/${String(s.name).replace(/^\//, '')}` };
   if (verb === 'add') return addRegistered({ ...target, what: 'its directory or its SKILL.md' }).catch(fail);
@@ -40,7 +40,7 @@ async function run() {
   ];
   const tag = (s) => `(${s.source}${s.valid === false ? ', invalid' : ''})`;
   emitList({
-    key: 'skills', items: rows, noun: 'skill', json, long: args.includes('--long'),
+    key: 'skills', items: rows, noun: 'skill', json, long: !!flags.long,
     breakdown: countBy(rows, (s) => s.source),
     line: (s) => `/${String(s.name).replace(/^\//, '')}  ${tag(s)}  ${oneLine(s.description.split('\n')[0]).slice(0, 120)}`,
     detail: (s) => [

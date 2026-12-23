@@ -32,28 +32,11 @@ import { resolve } from 'node:path';
 import { EXIT, callJson, failWith, projectDir } from './cli/client.mjs';
 import { countBy, emitList, oneLine } from './cli/list.mjs';
 import { domainHelp } from './cli/help.mjs';
+import { given } from './cli/flags.mjs';
 
 const ENDPOINT = '/api/scheduled-tasks';
 
 // ── args ─────────────────────────────────────────────────────────────────────
-
-const BOOLEAN = new Set(['json', 'help', 'long', 'no-history', 'with-history']);
-
-function parse(argv) {
-  const pos = [];
-  const flags = {};
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === '-h') { flags.help = true; continue; }
-    if (!a.startsWith('--')) { pos.push(a); continue; }
-    const eq = a.indexOf('=');
-    const key = a.slice(2, eq > 0 ? eq : undefined);
-    if (eq > 0) flags[key] = a.slice(eq + 1);
-    else if (BOOLEAN.has(key)) flags[key] = true;
-    else flags[key] = argv[++i];
-  }
-  return { pos, flags };
-}
 
 function usage(msg) {
   process.stderr.write(`cockpit task: ${msg}\n  see: cockpit task --help\n`);
@@ -80,7 +63,7 @@ function fieldsFrom(flags, { required }) {
   if (flags.cron !== undefined) Object.assign(out, { type: 'cron', cron: String(flags.cron) });
 
   if ('timezone' in flags) {
-    if (!flags.timezone?.trim() || flags.timezone.startsWith('--')) usage('--timezone needs an IANA name or local');
+    if (!flags.timezone.trim()) usage('--timezone needs an IANA name or local');
     if (out.type && out.type !== 'cron') usage('--timezone only applies to --cron');
     out.timeZone = flags.timezone === 'local' ? null : flags.timezone.trim();
   }
@@ -242,7 +225,7 @@ function report(what, task, flags, link, id = task?.id) {
 const PATCH_VERBS = { pause: 'pause', resume: 'resume', run: 'trigger', read: 'markRead' };
 
 async function run() {
-  const { pos, flags } = parse(process.argv.slice(2));
+  const { words: pos, flags } = given('task');
   if (flags.help || pos.length === 0) {
     process.stdout.write(`${domainHelp('task')}\n`);
     process.exit(pos.length || flags.help ? EXIT.OK : EXIT.USAGE);

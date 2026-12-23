@@ -138,7 +138,7 @@ describe('CliHelpIsPerVerb', () => {
       const src = sourcesOf(d.name, d.handler);
       for (const f of documentedFlags(help[d.name])) {
         if (GLOBAL_FLAGS.has(f)) continue;
-        const found = src.includes(`--${f}`) || new RegExp(`['"\`.]${camel(f)}\\b|\\b${camel(f)}\\s*[:=(]`).test(src);
+        const found = src.includes(`--${f}`) || new RegExp(`['"\`.]${camel(f)}\\b|\\b${camel(f)}\\s*[:=(]|[{,]\\s*${camel(f)}\\s*[,}]`).test(src);
         if (!found) problems.push(`${d.name}: --${f} is documented but nothing reads it`);
       }
     }
@@ -152,7 +152,7 @@ describe('CliHelpIsPerVerb', () => {
       const src = read(join('bin', d.handler));
       const read_ = new Set<string>([
         ...[...src.matchAll(/['"`]--([a-z][a-z0-9-]*)['"`]/g)].map((m) => m[1]),
-        ...[...src.matchAll(/\bflags\.([a-zA-Z]+)/g)].map((m) => kebab(m[1])),
+        ...[...src.matchAll(/\b(?:flags|all|every)\.([a-zA-Z]+)\b(?!['(])/g)].map((m) => kebab(m[1])),
         ...[...src.matchAll(/\bflags\['([a-z-]+)'\]/g)].map((m) => m[1]),
       ]);
       const documented = documentedFlags(help[d.name]);

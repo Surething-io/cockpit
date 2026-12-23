@@ -16,17 +16,10 @@ import { EXIT, callJson, failWith, logicalCwd, printJsonDoc, projectDir } from '
 import { emitList, oneLine } from './cli/list.mjs';
 import { queuedNote, waitCommand } from './cli/receipt.mjs';
 import { domainHelp } from './cli/help.mjs';
+import { given } from './cli/flags.mjs';
 
-const args = process.argv.slice(2);
-const VALUED = ['--cwd', '--file', '--prompt'];
-const flag = (name) => {
-  const i = args.indexOf(`--${name}`);
-  if (i !== -1) return args[i + 1];
-  const eq = args.find((a) => a.startsWith(`--${name}=`));
-  return eq?.slice(name.length + 3);
-};
-const json = args.includes('--json');
-const words = args.filter((a, i) => !a.startsWith('--') && a !== '-h' && !VALUED.includes(args[i - 1]));
+const { words, flags } = given('comment');
+const json = !!flags.json;
 
 function usage(msg) {
   process.stderr.write(`cockpit comment: ${msg}\nRun \`cockpit comment --help\` for usage.\n`);
@@ -49,8 +42,8 @@ function textFrom(rest) {
 }
 
 async function list() {
-  const cwd = projectDir(flag('cwd'));
-  const file = flag('file');
+  const cwd = projectDir(flags.cwd);
+  const file = flags.file;
   const wanted = file === undefined ? undefined : inProject(cwd, file);
   const data = await call('/api/comments', { query: { cwd } });
   const comments = (data?.comments ?? [])
@@ -58,7 +51,7 @@ async function list() {
     .sort((a, b) => a.createdAt - b.createdAt);
   const by = (c) => (c.author ? `  (by ${c.author})` : '');
   const listed = emitList({
-    key: 'comments', items: comments, noun: 'comment', json, doc: { cwd }, long: args.includes('--long'),
+    key: 'comments', items: comments, noun: 'comment', json, doc: { cwd }, long: !!flags.long,
     line: (c) => `${c.id}  ${placeOf(c)}  ${oneLine(c.content)}${by(c)}`,
     detail: (c) => {
       const out = [`${placeOf(c)}  (${new Date(c.updatedAt ?? c.createdAt).toISOString().slice(0, 16).replace('T', ' ')})${by(c)}`, `  id  ${c.id}`];
@@ -77,7 +70,7 @@ async function list() {
 async function add([place, ...rest]) {
   const m = /^(.+):(\d+)(?:-(\d+))?$/.exec(place ?? '');
   if (!m) usage(`where? give <file>:<line> or <file>:<from>-<to>${place ? ` (got "${place}")` : ''}`);
-  const cwd = projectDir(flag('cwd'));
+  const cwd = projectDir(flags.cwd);
   const res = await call('/api/comments', {
     method: 'POST',
     body: {
@@ -91,37 +84,37 @@ async function add([place, ...rest]) {
 
 async function send([sessionId, ...ids]) {
   if (!sessionId) usage('to which session? comment send <session-id>');
-  const file = flag('file');
+  const file = flags.file;
   if (file !== undefined && ids.length) usage('name the comments by id or by --file, not both');
-  const cwd = projectDir(flag('cwd'));
+  const cwd = projectDir(flags.cwd);
   const res = await call('/api/comments/send', {
     method: 'POST',
     body: {
       sessionId, cwd,
       ...(ids.length ? { ids } : {}),
       ...(file !== undefined ? { filePath: inProject(cwd, file) } : {}),
-      ...(flag('prompt') !== undefined ? { prompt: flag('prompt') } : {}),
-      ...(args.includes('--queue') ? { queue: true } : {}),
-      ...(args.includes('--clear') ? { clear: true } : {}),
+      ...(flags.prompt !== undefined ? { prompt: flags.prompt } : {}),
+      ...(flags.queue ? { queue: true } : {}),
+      ...(flags.clear ? { clear: true } : {}),
     },
   });
   if (json) { printJsonDoc(res); return; }
   const n = res.comments?.length ?? 0;
   console.log(`sent  ${n} comment${n === 1 ? '' : 's'} to ${sessionId}${res.cleared === n ? ', and deleted them' : ''}`);
-  if (args.includes('--clear') && res.cleared !== n) console.log(`  deleted ${res.cleared ?? 0}; the others were changed meanwhile and stay`);
+  if (flags.clear && res.cleared !== n) console.log(`  deleted ${res.cleared ?? 0}; the others were changed meanwhile and stay`);
   if (res.queued) console.log(`  ${queuedNote(res.queued)}`);
   console.log(`Wait for the answer: ${waitCommand(res)}`);
 }
 
 async function edit(id, rest) {
-  const res = await call('/api/comments', { method: 'PUT', body: { cwd: projectDir(flag('cwd')), id, content: textFrom(rest) } });
+  const res = await call('/api/comments', { method: 'PUT', body: { cwd: projectDir(flags.cwd), id, content: textFrom(rest) } });
   if (json) { printJsonDoc(res); return; }
   console.log(`edited  ${id}`);
   if (typeof res.previous === 'string') console.log(`  was  ${oneLine(res.previous)}`);
 }
 
 async function rm(id) {
-  const res = await call('/api/comments', { method: 'DELETE', query: { cwd: projectDir(flag('cwd')), id } });
+  const res = await call('/api/comments', { method: 'DELETE', query: { cwd: projectDir(flags.cwd), id } });
   if (json) { printJsonDoc(res); return; }
   console.log(`removed  ${id}`);
   if (res.comment) console.log(`  was  ${placeOf(res.comment)}  ${oneLine(res.comment.content)}`);
@@ -129,9 +122,9 @@ async function rm(id) {
 
 async function run() {
   const [first, second, ...rest] = words;
-  if (args.includes('--help') || args.includes('-h') || !first) {
+  if (flags.help || !first) {
     console.log(domainHelp('comment'));
-    process.exit(first || args.length ? EXIT.OK : EXIT.USAGE);
+    process.exit(first || flags.help ? EXIT.OK : EXIT.USAGE);
   }
   if (first === 'list') return list();
   if (first === 'add') return add(second === undefined ? [] : [second, ...rest]);

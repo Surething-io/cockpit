@@ -6,23 +6,21 @@
 import { EXIT, callJson, failWith } from './cli/client.mjs';
 import { countBy, emitList, oneLine } from './cli/list.mjs';
 import { domainHelp } from './cli/help.mjs';
+import { given } from './cli/flags.mjs';
 
-const args = process.argv.slice(2);
-const json = args.includes('--json');
-const at = args.indexOf('--engine');
-const engine = at !== -1 ? args[at + 1] : args.find((a) => a.startsWith('--engine='))?.slice('--engine='.length);
-const [verb] = args.filter((a, i) => !a.startsWith('-') && args[i - 1] !== '--engine');
+const { words: [verb], flags } = given('model');
+const json = !!flags.json;
 
 async function run() {
-  if (args.includes('--help') || args.includes('-h') || !verb) {
+  if (flags.help || !verb) {
     process.stdout.write(`${domainHelp('model')}\n`);
-    process.exit(verb || args.length ? EXIT.OK : EXIT.USAGE);
+    process.exit(verb || flags.help ? EXIT.OK : EXIT.USAGE);
   }
-  if (verb !== 'list' || (at !== -1 && !engine)) {
-    process.stderr.write(`cockpit model: ${verb !== 'list' ? `unknown verb "${verb}"` : '--engine needs a value'}\n  see: cockpit model --help\n`);
+  if (verb !== 'list') {
+    process.stderr.write(`cockpit model: unknown verb "${verb}"\n  see: cockpit model --help\n`);
     process.exit(EXIT.USAGE);
   }
-  const data = await callJson('/api/models', { query: { engine } }).catch((err) => failWith('cockpit model', err));
+  const data = await callJson('/api/models', { query: { engine: flags.engine } }).catch((err) => failWith('cockpit model', err));
   const engines = data?.engines ?? [];
   const rows = engines.flatMap((e) => e.models.map((m) => ({ engine: e.engine, ...m })));
   const unavailable = engines.filter((e) => e.error).map((e) => ({ engine: e.engine, reason: e.error }));

@@ -108,7 +108,7 @@ export const verbs = {
     about: ['Test files that reach the inputs through imports — recall first (may over-include);',
       'for selective CI runs.'],
     flags: [
-      ['--stdin', 'read the file list from stdin (pairs with git diff --name-only)'],
+      ['--stdin', 'read the file list from stdin (pairs with `git diff --name-only`)'],
       ['--depth N', 'import hops (1-20, default 10)'],
       ['--filter GLOB', 'only tests matching GLOB (one runner\'s language)'],
       ['--as-cmd RUNNER', 'one shell command: RUNNER "a" "b" … (jest, "vitest run", "pytest -v")'],

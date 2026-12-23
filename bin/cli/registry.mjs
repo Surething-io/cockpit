@@ -559,12 +559,11 @@ export function findDomain(name) {
 }
 
 /**
- * The verb `args` (argv after the domain name) runs: a collection verb first,
+ * The verb a command's `words` (no flags, ./flags.mjs) name: a collection verb first,
  * else `<id> <instance-verb>`. Null for help, a bare id, or a verb the
  * registry does not list (the domain module still handles those).
  */
-export function findVerb(domain, args) {
-  const words = args.filter((a) => !a.startsWith('-'));
+export function findVerb(domain, words) {
   const coll = domain.collection.find((x) => x.verb === (words[0] ?? (domain.runsBare ? domain.bareVerb : undefined)));
   if (coll) return coll;
   if (words.length >= 2 && (!domain.idPattern || domain.idPattern.test(words[0]))) {

@@ -5,7 +5,7 @@ import { handler, ok } from "@cockpit/effect-runtime/server"
 import { PermissionError, ValidationError } from "@cockpit/effect-core"
 import { COCKPIT_DIR } from "@cockpit/shared-utils"
 import { spawnHandoff } from "../processHandoff"
-import { canRestartInPlace, managedInstallRoot, updateJob } from "../../../../../../bin/update-control.mjs"
+import { canRestartInPlace, updateJob } from "../../../../../../bin/update-control.mjs"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -20,12 +20,7 @@ export const POST = handler((req) =>
     }
 
     const installRoot = process.env.COCKPIT_ROOT
-    // Older CLIs fall back to bare stop/start on non-2xx. A structured
-    // refusal keeps the managed process under its own supervisor.
-    if (installRoot && managedInstallRoot(installRoot)) {
-      return ok({ ok: false, error: "Restart this installation through its service manager." })
-    }
-    if (!installRoot || !canRestartInPlace()) {
+    if (!installRoot || !(yield* Effect.promise(() => canRestartInPlace()))) {
       return yield* new ValidationError({
         field: "mode",
         reason: "restart is not available for this installation",

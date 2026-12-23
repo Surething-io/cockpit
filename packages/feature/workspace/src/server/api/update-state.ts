@@ -30,7 +30,6 @@ export const GET = handler((req) =>
     const id = new URL(req.url).searchParams.get("job")
     if (id !== null && !validUpdateId(id)) return ok({ state: null, logPath }, 400)
     const statePath = updateStateFile(COCKPIT_DIR, id)
-    // Also tolerate older updaters that did not write this record atomically.
     const state = yield* Effect.tryPromise(async () => {
       const raw = await readFile(statePath, "utf-8")
       return JSON.parse(raw) as Record<string, unknown>

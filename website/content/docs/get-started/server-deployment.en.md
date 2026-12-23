@@ -4,21 +4,20 @@ If Cockpit runs on your own computer, see [Remote Access from Your Computer](/en
 
 ## Install
 
-Use Ubuntu with [Node.js 22.19.0 or later](https://nodejs.org/en/download), npm, Git, and OpenSSL. Install Node and npm system-wide so the systemd service user can run them.
+Use Ubuntu with [Node.js 22.19.0 or later](https://nodejs.org/en/download), npm, Git, and OpenSSL. Install Node and npm system-wide so the service account can run them.
+
+Create a dedicated account and install Cockpit in its home directory. The account then owns the installation, which is what lets Cockpit update itself. `enable-linger` keeps its services running while nobody is signed in.
 
 ```bash
-sudo node -v
-sudo npm install -g @surething/cockpit
-command -v cockpit
-cockpit -v
-```
-
-Create a dedicated service user and a projects directory. This example uses `/home/opencockpit/projects`.
-
-```bash
-id -u opencockpit >/dev/null 2>&1 || sudo useradd --create-home --shell /bin/bash opencockpit
-sudo -u opencockpit -H mkdir -p /home/opencockpit/projects
-sudo -u opencockpit -H node -v
+sudo useradd --create-home --shell /bin/bash opencockpit
+sudo loginctl enable-linger opencockpit
+sudo -u opencockpit -H sh -ec '
+  cd
+  mkdir -p projects
+  npm config set prefix "$HOME/.local"
+  npm install -g @surething/cockpit
+  .local/bin/cockpit -v
+'
 ```
 
 Sign in to or configure your agents as this user and put projects in a directory it can access. Sessions, settings, and credentials live in `/home/opencockpit/.cockpit` by default. Anyone with the shared token can use the service account's terminal and access the same projects and sessions. [AI engines](/en/docs/agent/engines/)
@@ -42,15 +41,15 @@ Use your tailnet access policy to grant the devices that need Cockpit access to 
 
 ## Configure systemd
 
-Create a root-readable environment file. The following command generates a token only if the file is absent.
+Create an environment file that only the service account can read. The following command generates a token only if the file is absent.
 
 ```bash
-sudo install -d -m 0750 /etc/opencockpit
-sudo sh -ec '
+sudo -u opencockpit -H sh -ec '
   umask 077
-  if [ ! -e /etc/opencockpit/access.env ]; then
+  mkdir -p "$HOME/.config/opencockpit" "$HOME/.config/systemd/user"
+  if [ ! -e "$HOME/.config/opencockpit/access.env" ]; then
     token=$(openssl rand -hex 32)
-    printf "COCKPIT_TOKEN=%s\n" "$token" > /etc/opencockpit/access.env
+    printf "COCKPIT_TOKEN=%s\n" "$token" > "$HOME/.config/opencockpit/access.env"
   fi
 '
 ```
@@ -68,36 +67,33 @@ sudo -u opencockpit -H sh -ec '
 '
 ```
 
-Create the unit with `sudoedit /etc/systemd/system/opencockpit.service`. In `ExecStart`, use the system-wide absolute path returned by `command -v cockpit`.
+Create the unit with `sudo -u opencockpit -H nano /home/opencockpit/.config/systemd/user/opencockpit.service`. If Node is not in `/usr/local/bin` or `/usr/bin`, add a line such as `Environment=PATH=/path/to/node/bin:/usr/local/bin:/usr/bin:/bin`.
 
 ```ini
 [Unit]
 Description=OpenCockpit
-After=network-online.target tailscaled.service
-Wants=network-online.target tailscaled.service
 
 [Service]
-User=opencockpit
-WorkingDirectory=/home/opencockpit/projects
+WorkingDirectory=%h/projects
 Environment=COCKPIT_HOST=127.0.0.1
-EnvironmentFile=/etc/opencockpit/access.env
-ExecStart=/usr/local/bin/cockpit --port 3457 --no-open
+EnvironmentFile=%h/.config/opencockpit/access.env
+ExecStart=%h/.local/bin/cockpit --port 3457 --no-open
 Restart=on-failure
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=default.target
 ```
 
 Start Cockpit and check its local health endpoint. Cockpit reads the saved setting on the first start and after each restart, and starts Tailscale DNS once it loads the access token.
 
 ```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now opencockpit
-sudo systemctl status opencockpit
+sudo systemctl --user -M opencockpit@ daemon-reload
+sudo systemctl --user -M opencockpit@ enable --now opencockpit
+sudo systemctl --user -M opencockpit@ status opencockpit
 curl -fsS http://127.0.0.1:3457/api/health
 ```
 
-Look up the active HTTPS address on the server. If the command prints `starting`, wait a moment and try again. Use `sudo journalctl -u opencockpit -n 100 --no-pager` to read the service logs.
+Look up the active HTTPS address on the server. If the command prints `starting`, wait a moment and try again. Use `sudo journalctl _SYSTEMD_USER_UNIT=opencockpit.service -n 100 --no-pager` to read the service logs.
 
 ```bash
 node --input-type=module -e '
@@ -108,7 +104,7 @@ node --input-type=module -e '
 '
 ```
 
-This deployment reads `COCKPIT_TOKEN` from `/etc/opencockpit/access.env`. It takes precedence over any token saved in Cockpit Settings. To rotate it, edit the file with `sudoedit` and run `sudo systemctl restart opencockpit`. Remote devices must sign in with the new token. If you use the managed updater below, load the same new token in both services.
+This deployment reads `COCKPIT_TOKEN` from `/home/opencockpit/.config/opencockpit/access.env`. It takes precedence over any token saved in Cockpit Settings. To rotate it, edit that file and run `sudo systemctl --user -M opencockpit@ restart opencockpit`. Remote devices must sign in with the new token.
 
 ### Optional: manage Settings through an SSH tunnel
 
@@ -128,74 +124,32 @@ From another device on the tailnet, check `/api/health` using the address you lo
 curl -sS -o /dev/null -w '%{http_code}\n' https://cockpit.example-tailnet.ts.net/api/health
 ```
 
-To sign in for the first time, open `https://YOUR_DOMAIN/?token=YOUR_ACCESS_TOKEN` in the browser, including the port when shown. Use the token from the service's `/etc/opencockpit/access.env`. Then open a session to check live output. After signing in at the same Tailscale address on a computer, use **Open on phone** in the project top bar to share the current session. [Phone apps and QR codes](/en/docs/get-started/remote-access/#scan-the-phone-qr-code-and-check-connected-devices)
+To sign in for the first time, open `https://YOUR_DOMAIN/?token=YOUR_ACCESS_TOKEN` in the browser, including the port when shown. Use the token from `/home/opencockpit/.config/opencockpit/access.env`. Then open a session to check live output. After signing in at the same Tailscale address on a computer, use **Open on phone** in the project top bar to share the current session. [Phone apps and QR codes](/en/docs/get-started/remote-access/#scan-the-phone-qr-code-and-check-connected-devices)
 
 When migrating an existing installation, verify the Tailscale address first, then retire the old entry point. Check the old address from a device outside your tailnet.
 
 ## Upgrade and roll back
 
-Record the current version with `cockpit -v` and back up the service user's `~/.cockpit` directory. Use the same global npm installation path as before, and let systemd manage the process.
+When a new version is out, the version number in the sidebar shows it. Select it and start the update. This works from any browser that is signed in, a remote one included. Cockpit stops while npm installs the release, which takes a few minutes and longer on a slow connection to the npm registry, and then systemd starts the new version. If the new version does not start, Cockpit reinstalls the previous one. Anything running in Cockpit, such as terminals and agent runs, ends with the restart.
+
+Over SSH, this does the same:
 
 ```bash
-sudo systemctl stop opencockpit
-sudo npm install -g @surething/cockpit@latest && sudo systemctl start opencockpit
+sudo -u opencockpit -H /home/opencockpit/.local/bin/cockpit update
 ```
 
-Check the systemd status, the local health endpoint, and sign-in at the Tailscale address after upgrading. To roll back, replace `PREVIOUS_VERSION` with the version you recorded and keep the service's `/etc/opencockpit/access.env`. Verify the Tailscale endpoint both signed out and signed in.
+The log is at `/home/opencockpit/.cockpit/logs/updater.log`.
+
+To install a specific version by hand, for example to go back to an earlier one, replace `VERSION`:
 
 ```bash
-sudo systemctl stop opencockpit
-sudo npm install -g @surething/cockpit@PREVIOUS_VERSION && sudo systemctl start opencockpit
+sudo systemctl --user -M opencockpit@ stop opencockpit
+sudo -u opencockpit -H sh -ec 'cd; npm install -g @surething/cockpit@VERSION'
+sudo systemctl --user -M opencockpit@ start opencockpit
 ```
 
-### Web updates for a managed installation
+### System services and `sudo npm` installations
 
-An installation that runs Cockpit and its updater as separate user-level systemd
-services can use the bundled `bin/managed-npm-updater.mjs` with the same Node
-installation as Cockpit and Ubuntu's GNU tar. The updater stages the official
-npm release in a new directory, then restarts the Cockpit service and checks
-the new build. It restores the previous release if that health check fails.
-
-This setup expects the service account to own an installation directory
-(`COCKPIT_INSTALL_BASE`, defaulting to `~/.local/share/opencockpit-server`)
-with a `releases/` directory and a `current` symlink to the active release.
-For a new managed installation, run this as the service account. An existing
-managed installation can keep its current layout.
-
-```bash
-managed_root="$HOME/.local/share/opencockpit-server"
-install -d -m 0700 "$managed_root/releases"
-release=$(mktemp -d "$managed_root/releases/initial.XXXXXX")
-npm install -g --prefix "$release" --include=optional @surething/cockpit@latest &&
-  ln -s "$release" "$managed_root/current"
-```
-
-Set the user-level `opencockpit.service` to use the absolute path to
-`current/bin/cockpit` with `--port 3457 --no-open`. Copy
-`managed-npm-updater.mjs`, `update-control.mjs`, and `instanceLock.mjs` from the
-same release's `lib/node_modules/@surething/cockpit/bin/` into a stable
-directory outside `releases/`. Set the updater unit's `ExecStart` to
-`/absolute/path/to/node /absolute/path/to/managed-npm-updater.mjs`. The web
-update switches the application release. To upgrade the separate updater, wait
-for any update in progress to finish, replace all three files from the target
-npm release, and restart the updater unit.
-Give both services the same `COCKPIT_TOKEN` and absolute `COCKPIT_HOME`.
-Set `COCKPIT_UPDATE_ORIGIN` to the Tailscale HTTPS origin you looked up after deployment. Include the port if shown and use only the origin.
-The updater uses the Node binary in `ExecStart` and the npm beside it.
-`COCKPIT_NODE` can override that Node path.
-
-Sign in at the Tailscale HTTPS address to request an update from the web interface.
-Cockpit submits updates through a private Unix socket in the installation directory.
-Over SSH within the tailnet, `current/bin/cockpit update` uses the same updater, even when Cockpit is stopped.
-The web interface shows download progress. An archive download can continue as
-long as data arrives. The updater stops the download after 90 seconds without data.
-
-Managed updates use distinct npm user and global configuration paths. They
-check the registry for dependency versions on every update and reuse cached
-package files. See `~/.cockpit/logs/updater.log`
-under the service account, or the equivalent path under `COCKPIT_HOME`.
-
-For manual recovery, check the log and user-level unit status. Stop Cockpit,
-point `current` back at the previous release, and start the same unit.
+The web update and `cockpit update` refuse and change nothing, because Cockpit can neither replace those files nor restart that service. Upgrade over SSH with `sudo systemctl stop opencockpit`, `sudo npm install -g @surething/cockpit@latest`, and `sudo systemctl start opencockpit`, or move to the setup above. Sessions and settings stay in `~/.cockpit`.
 
 For startup and access errors, see [FAQ & Troubleshooting](/en/docs/reference/faq/).

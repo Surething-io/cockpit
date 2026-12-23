@@ -50,6 +50,25 @@ it('keeps the Tailscale listener private and token-protected for HTTP and WebSoc
   expect(check(request(proxy), false, false, true).action).toBe('forbidden');
 });
 
+it('lets every signed-in remote request update, over HTTP too, and no other', () => {
+  const check = createRequestGate();
+  const request = (remoteAddress: string, headers: IncomingMessage['headers']) => ({
+    url: '/api/update', method: 'POST', headers, socket: { remoteAddress, localAddress: '192.0.2.1' },
+  } as IncomingMessage);
+  const cookie = `cockpit_token=${token}`;
+  const host = '192.0.2.1:3457';
+  const update = { action: 'pass', local: false, authenticatedUpdate: true };
+  expect(check(request('192.0.2.10', { host, cookie, origin: `http://${host}` }), true, false)).toMatchObject(update);
+  expect(check(request('127.0.0.1', {
+    host: 'cockpit.example.com', cookie, origin: 'https://cockpit.example.com', 'x-forwarded-proto': 'https',
+  }), false, false)).toMatchObject(update);
+  expect(check(request('192.0.2.10', { host }), false, false).action).toBe('deny');
+  expect(check(request('192.0.2.10', { host, cookie, origin: 'http://unrelated.test' }), false, false).action).toBe('forbidden');
+  // Without a token nobody has signed in, so an open listener does not qualify.
+  vi.stubEnv('COCKPIT_TOKEN', '');
+  expect(check(request('192.0.2.10', { host }), false, false)).toMatchObject({ action: 'pass', authenticatedUpdate: false });
+});
+
 describe('createAccessGate', () => {
   it('requires a token on a dedicated network listener even for a local TCP peer', () => {
     const check = createAccessGate();

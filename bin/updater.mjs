@@ -17,12 +17,13 @@
 // COCKPIT_TOKEN, PORT, COCKPIT_HOST and COCKPIT_HOME across the restart —
 // losing the token would silently turn a tunnel-exposed instance into an open
 // one, so it must never be re-derived from defaults.
-import { spawn, spawnSync } from 'child_process';
+import { execFile, spawn, spawnSync } from 'child_process';
 import { appendFileSync, mkdirSync, openSync, readFileSync, rmSync } from 'fs';
 import { createServer } from 'http';
 import { basename, dirname, join } from 'path';
 import { fileURLToPath } from 'node:url';
-import { acquireLocalUpdate, authenticatedUpdateHealth, canonicalPath, checkUpdateBinaries, createUpdateRecord, supportsAccessHandoff, updateJob, updatePaths, waitForUpdateHealth } from './update-control.mjs';
+import { promisify } from 'node:util';
+import { acquireLocalUpdate, authenticatedUpdateHealth, canonicalPath, checkUpdateBinaries, createUpdateRecord, installPrefix, supportsAccessHandoff, updateJob, updatePaths, waitForUpdateHealth } from './update-control.mjs';
 
 // Consume before starting npm or any other process. Only a compatible
 // replacement receives the private Settings credential.
@@ -32,6 +33,7 @@ const expectedToken = process.env.COCKPIT_TOKEN || settingsToken;
 
 
 const PKG = '@surething/cockpit';
+const isWindows = process.platform === 'win32';
 const EXIT_WAIT_MS = 30_000;
 const POLL_MS = 250;
 // Hold the status port briefly after the terminal state is written so a client
@@ -53,6 +55,11 @@ const target = arg('to', 'latest');
 // the browser in the same response. Absent => no live channel, and the UI falls
 // back to a local timer; nothing here treats that as an error.
 const statusPort = Number(arg('status-port', '0')) || 0;
+
+// The user-level systemd service that runs the server, when one does. The service
+// manager then stops and starts it, so its restart policy keeps applying.
+const unit = arg('unit');
+const systemctl = (action) => promisify(execFile)('systemctl', ['--user', action, '--', unit], { timeout: 100_000 });
 
 // A restart reuses the same detached handoff without an npm install.
 const restartOnly = process.argv.includes('--restart-only');
@@ -163,7 +170,9 @@ const readInstalledVersion = () => readInstalledMetadata()?.version;
  * Output is drained as it arrives rather than after exit — an undrained pipe
  * fills its buffer and deadlocks npm.
  */
-function runNpm(args) {
+function runNpm(command) {
+  const prefix = installPrefix(installRoot);
+  const args = prefix ? [...command, '--prefix', isWindows ? `"${prefix}"` : prefix] : command;
   log(`npm ${args.join(' ')}`);
   return new Promise((resolve) => {
     let settled = false;
@@ -222,7 +231,41 @@ function heapArgs(env = process.env) {
 }
 
 let replacementPid;
+let updateLock;
+// A server started by systemd does not get COCKPIT_UPDATE_PARENT from us, and it
+// refuses to boot while an update holds the lock. So the lock is let go for the
+// start and taken back once that server is stopped again.
+let lockLent = false;
+
+async function startUnit(version) {
+  if (readInstalledVersion() !== version) {
+    log('The installed version is not the requested one');
+    return false;
+  }
+  updateLock.release();
+  lockLent = true;
+  try {
+    await systemctl('reset-failed').catch(() => {});
+    await systemctl('start');
+    log(`started ${unit}`);
+    return true;
+  } catch (error) {
+    log(`failed to start ${unit}: ${error.message}`);
+    await stopReplacement();
+    return false;
+  }
+}
+
 async function stopReplacement() {
+  if (unit) {
+    await systemctl('stop');
+    if (!lockLent) return;
+    const lock = acquireLocalUpdate(installRoot, 0);
+    if (!lock.ok) throw new Error(lock.reason);
+    updateLock = lock;
+    lockLent = false;
+    return;
+  }
   if (!replacementPid || !pidAlive(replacementPid)) return;
   try { process.kill(replacementPid, 'SIGTERM'); } catch { /* already stopped */ }
   const deadline = Date.now() + 5_000;
@@ -334,7 +377,8 @@ async function main() {
     await finish(1);
     return;
   }
-  process.once('exit', lock.release);
+  updateLock = lock;
+  process.once('exit', () => updateLock.release());
   log(
     restartOnly
       ? `--- restart start (server pid ${serverPid}) ---`
@@ -362,6 +406,8 @@ async function main() {
     } catch { /* already gone */ }
     await sleep(1000);
   }
+  // Even though the server is gone: `Restart=always` would bring it back mid-install.
+  if (unit) await systemctl('stop');
   // Windows needs a beat after exit for the loader to drop its handles on the
   // native .node files; installing too early fails with EPERM/EBUSY.
   if (process.platform === 'win32') await sleep(2000);
@@ -400,7 +446,7 @@ async function main() {
 }
 
 async function launchAndVerify(version) {
-  if (!version || !startServer(version)) {
+  if (!version || !(unit ? await startUnit(version) : startServer(version))) {
     return 'The replacement could not start with a compatible version and access configuration';
   }
 

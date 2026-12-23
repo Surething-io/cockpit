@@ -9,7 +9,7 @@ import { rotateIfLarge } from './bin/rotateLog.mjs';
 import { acquireInstanceLock } from './bin/instanceLock.mjs';
 import { installNativeHost, registerInstance } from './bin/bridgeInstall.mjs';
 import { randomBytes } from 'crypto';
-import { managedInstallRoot, registerLocalUpdatePeer, resolveCockpitHome } from './bin/update-control.mjs';
+import { registerLocalUpdatePeer, resolveCockpitHome } from './bin/update-control.mjs';
 import { initializeAccessToken } from './packages/shared/utils/src/remoteAccess.mjs';
 import { installCliShim } from './bin/cli/shim.mjs';
 import { disableReactAsyncDebugTracking } from './bin/devAsyncHooks.mjs';
@@ -298,7 +298,7 @@ if (!process.env.COCKPIT_FORCE) {
   releaseInstanceLock = lock.release;
 }
 
-if (!dev && !managedInstallRoot(__dirname)) {
+if (!dev) {
   process.once('exit', registerLocalUpdatePeer(__dirname));
 }
 

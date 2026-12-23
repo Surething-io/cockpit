@@ -10,8 +10,8 @@
  * sidebar collapsing, and a page reload — so this renders from Providers,
  * outside the three-panel container, and never auto-dismisses.
  *
- * Only the managed archive transfer can report a percentage. Installation and
- * restart still show elapsed time and the previous installation's duration.
+ * npm reports no usable progress, so the card shows elapsed time and the
+ * previous installation's duration rather than a percentage.
  *
  * This is also the single place in the app that offers a reload. It absorbs
  * useServerBuildGuard — an update this tab never started (`cockpit update` from
@@ -34,19 +34,11 @@ import { useServerBuildGuard } from './useServerBuildGuard';
 
 const IN_FLIGHT: ReadonlySet<UpdateProgressState['stage']> = new Set([
   'preparing',
-  'downloading',
-  'verifying',
   'installing',
   'repairing',
   'rolling-back',
   'restarting',
 ]);
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1_000) return `${bytes} B`;
-  if (bytes < 1_000_000) return `${(bytes / 1_000).toFixed(1)} KB`;
-  return `${(bytes / 1_000_000).toFixed(1)} MB`;
-}
 
 function Spinner() {
   return (
@@ -128,11 +120,6 @@ export function UpdateProgressCard() {
   const succeeded = stalePrompt || progress.stage === 'done';
   const terminal = stalePrompt || !IN_FLIGHT.has(progress.stage);
   const showReload = stalePrompt || (progress.stage === 'done' && !progress.upToDate);
-  const download = progress.stage === 'downloading' ? progress.download : null;
-  const totalBytes = download?.totalBytes;
-  const percent = download && totalBytes && download.receivedBytes <= totalBytes
-    ? Math.floor(download.receivedBytes * 100 / totalBytes)
-    : null;
 
   const title = (() => {
     if (stalePrompt) {
@@ -141,12 +128,8 @@ export function UpdateProgressCard() {
     switch (progress.stage) {
       case 'preparing':
         return t('workspace.updateCardPreparing');
-      case 'downloading':
-        return t('workspace.updateCardDownloading');
-      case 'verifying':
-        return t('workspace.updateCardVerifying');
       case 'installing':
-        return t(progress.managed ? 'workspace.updateCardInstallingRelease' : 'workspace.updateCardInstalling');
+        return t('workspace.updateCardInstalling');
       case 'repairing':
         return t('workspace.updateCardRepairing');
       case 'rolling-back':
@@ -202,27 +185,6 @@ export function UpdateProgressCard() {
         <div className="min-w-0 flex-1">
           <div className="text-sm text-foreground">{title}</div>
 
-          {download && (
-            <div className="mt-1.5 text-[11px] text-muted-foreground" aria-live="off">
-              {percent !== null && totalBytes != null && (
-                <progress
-                  className="block h-1.5 w-full accent-brand"
-                  aria-label={t('workspace.updateCardDownloading')}
-                  value={download.receivedBytes}
-                  max={totalBytes}
-                />
-              )}
-              <div className="mt-1 tabular-nums">
-                {percent !== null && totalBytes != null
-                  ? `${formatBytes(download.receivedBytes)} / ${formatBytes(totalBytes)} (${percent}%)`
-                  : t('workspace.updateCardDownloadedSize', { size: formatBytes(download.receivedBytes) })}
-                {progress.live && download.bytesPerSecond !== null && (
-                  <> · {t('workspace.updateCardDownloadSpeed', { speed: formatBytes(download.bytesPerSecond) })}</>
-                )}
-              </div>
-            </div>
-          )}
-
           {inFlight && (
             <div className="mt-1 text-[11px] leading-snug text-muted-foreground">
               {t('workspace.updateCardElapsed', { seconds: elapsedSec })}
@@ -234,7 +196,7 @@ export function UpdateProgressCard() {
 
           {inFlight && !progress.live && (
             <div className="mt-1 text-[11px] leading-snug text-muted-foreground/80">
-              {t(progress.managed ? 'workspace.updateCardWaitingForConnection' : 'workspace.updateCardNoLiveStatus')}
+              {t(progress.remote ? 'workspace.updateCardWaitingForConnection' : 'workspace.updateCardNoLiveStatus')}
             </div>
           )}
 
@@ -253,8 +215,7 @@ export function UpdateProgressCard() {
           {!stalePrompt && progress.stage === 'failed' && (
             <>
               <div className="mt-1 break-words text-[11px] leading-snug text-muted-foreground">
-                {progress.errorCode === 'download-stalled'
-                  ? t('workspace.updateCardDownloadStalled') : progress.error}
+                {progress.error}
               </div>
               {progress.rolledBack && (
                 <div className="mt-1 text-[11px] leading-snug text-muted-foreground">

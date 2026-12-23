@@ -17,7 +17,7 @@ import { spawn } from "child_process"
 import { createServer } from "net"
 import { COCKPIT_DIR, sanitizedSpawnEnv } from "@cockpit/shared-utils"
 import { accessSettings } from "@cockpit/shared-utils/remoteAccess"
-import { stageLocalUpdater } from "../../../../../bin/update-control.mjs"
+import { installBlocker, stageLocalUpdater, supervisingUnit } from "../../../../../bin/update-control.mjs"
 
 export interface HandoffOptions {
   /** Install directory (COCKPIT_ROOT) — where bin/updater.mjs lives. */
@@ -67,6 +67,15 @@ export async function spawnHandoff(opts: HandoffOptions): Promise<number | undef
   const processState = globalThis as { __cockpitHandedOffPid?: number }
   if (processState.__cockpitHandedOffPid) throw new Error("A Cockpit handoff is already running")
 
+  // Refuse while we are still up: past this point the server goes away, and
+  // these two would leave it down.
+  const blocked = restartOnly ? undefined : installBlocker(installRoot)
+  if (blocked) throw new Error(blocked)
+  const unit = await supervisingUnit()
+  if (unit && !unit.user) {
+    throw new Error(`Cockpit runs as the system service ${unit.name}, which it cannot restart itself. Use systemctl over SSH.`)
+  }
+
   // Copy out of the install directory before running: `npm i -g` replaces that
   // directory wholesale and would delete the script mid-run. Harmless for a
   // restart, but keeping one path avoids two subtly different behaviours.
@@ -82,8 +91,14 @@ export async function spawnHandoff(opts: HandoffOptions): Promise<number | undef
   if (restartOnly) args.push("--restart-only")
   if (statusPort) args.push("--status-port", String(statusPort))
   if (updateId) args.push("--update-id", updateId)
+  if (unit) args.push("--unit", unit.name)
 
-  const child = spawn(process.execPath, args, {
+  // Our unit takes every process in it down with us, so the updater gets a scope
+  // of its own. systemd-run execs the command in place: same pid, same IPC channel.
+  const [command, commandArgs] = unit
+    ? ["systemd-run", ["--user", "--scope", "--collect", "--quiet", "--", process.execPath, ...args]] as const
+    : [process.execPath, args] as const
+  const child = spawn(command, commandArgs, {
     // Never the install dir: on Windows a process's cwd blocks that directory
     // from being replaced.
     cwd: COCKPIT_DIR,

@@ -8,20 +8,21 @@ import { canRestartInPlace } from '../../../../../../bin/update-control.mjs';
 
 type AccessSettings = Awaited<ReturnType<typeof accessSettings>>;
 
-function privateResponse(value: AccessSettings | null): Response {
-  const response = ok(value && { ...value, canRestart: canRestartInPlace() });
-  response.headers.set('Cache-Control', 'no-store');
-  return response;
-}
+const privateResponse = (value: AccessSettings | null) =>
+  Effect.gen(function* () {
+    const response = ok(value && { ...value, canRestart: yield* Effect.promise(() => canRestartInPlace()) });
+    response.headers.set('Cache-Control', 'no-store');
+    return response;
+  });
 
 export const GET = handler((req) =>
   Effect.gen(function* () {
-    if (req.headers.get('x-cockpit-local') !== '1') return privateResponse(null);
+    if (req.headers.get('x-cockpit-local') !== '1') return yield* privateResponse(null);
     const settings = yield* Effect.tryPromise({
       try: () => accessSettings(COCKPIT_DIR),
       catch: (cause) => new FSError({ op: 'read', path: REMOTE_ACCESS_CREDENTIALS_FILE, cause }),
     });
-    return privateResponse(settings);
+    return yield* privateResponse(settings);
   }),
 );
 
@@ -42,6 +43,6 @@ export const POST = handler((req) =>
       }),
       catch: (cause) => new FSError({ op: 'write', path: REMOTE_ACCESS_CREDENTIALS_FILE, cause }),
     });
-    return privateResponse(settings);
+    return yield* privateResponse(settings);
   }),
 );

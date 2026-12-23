@@ -451,7 +451,8 @@ export function createRequestGate(trustedProxyConfig = '', audit?: (event: AuthA
     return {
       action: 'pass' as const,
       local: identity.local,
-      authenticatedUpdate: !identity.local && Boolean(token && isHttps && input.origin),
+      // Reaching this point with a token set means the request presented it.
+      authenticatedUpdate: !identity.local && Boolean(token),
       remotePeer: isWs && !identity.local ? {
         address: clientAddress(input, identity, isTrusted) ?? null,
         transport: identity.direct ? 'direct' as const : trustedProxy && identity.forwarded ? 'proxy' as const : 'network' as const,

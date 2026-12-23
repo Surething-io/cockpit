@@ -1,17 +1,15 @@
-// Shared by the application, CLI, and both out-of-process update modes.
+// Shared by the application, the CLI and the out-of-process updater.
 // Keep this module portable and safe to copy out with the local updater.
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { accessSync, constants, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { acquireInstanceLock } from './instanceLock.mjs';
 
-export const UPDATE_PROTOCOL = 2;
-export const MANAGED_PACKAGE_PATH = join('lib', 'node_modules', '@surething', 'cockpit');
+const PACKAGE_SUFFIX = join('node_modules', '@surething', 'cockpit');
 export const UPDATE_WAIT_MS = 15 * 60_000;
 const RESTART_WAIT_MS = 70_000;
 
@@ -23,22 +21,60 @@ export function canonicalPath(path) {
   try { return realpathSync(path); } catch { return resolve(path); }
 }
 
-export function managedInstallRoot(installRoot) {
-  const path = canonicalPath(installRoot);
-  const release = resolve(path, '../../../..');
-  const releases = dirname(release);
-  // The managed layout is reserved, even if its updater is stopped or current
-  // is missing. Falling back to global npm in that case is unsafe.
-  return basename(releases) === 'releases' && path === join(release, MANAGED_PACKAGE_PATH)
-    ? dirname(releases) : undefined;
+/**
+ * Where npm must install to replace this very installation, or undefined for a
+ * layout that is not a global npm install (`npm link`). npm's own default can
+ * point elsewhere, and the update would then leave the running copy untouched.
+ */
+export function installPrefix(root, platform = process.platform) {
+  const path = canonicalPath(root);
+  const suffix = platform === 'win32' ? PACKAGE_SUFFIX : join('lib', PACKAGE_SUFFIX);
+  return path.endsWith(sep + suffix) ? path.slice(0, -suffix.length - 1) || sep : undefined;
 }
 
-export function canRestartInPlace(env = process.env) {
-  return env.COCKPIT_ENV !== 'dev' && Boolean(env.COCKPIT_ROOT) && !managedInstallRoot(env.COCKPIT_ROOT);
+/**
+ * The systemd service whose main process is this server, or undefined. Stopping
+ * that process stops the unit, and systemd then kills everything left in it, an
+ * updater included. A server merely started from a shell inside some service
+ * (`cockpit start`) is not the main process and is not affected.
+ */
+export async function supervisingUnit({
+  run = promisify(execFile), pid = process.pid, ppid = process.ppid,
+  readCgroup = () => readFileSync('/proc/self/cgroup', 'utf8'),
+} = {}) {
+  let cgroup;
+  try { cgroup = readCgroup(); } catch { return undefined; }
+  const path = /^(?:0::|\d+:name=systemd:)(\/.*\.service)$/m.exec(cgroup)?.[1];
+  if (!path) return undefined;
+  const name = basename(path);
+  const user = /\/user@\d+\.service\/./.test(path);
+  try {
+    const { stdout } = await run('systemctl', [
+      ...(user ? ['--user'] : []), 'show', '--property=MainPID', '--value', '--', name,
+    ], { timeout: 5_000 });
+    // `cockpit` in the foreground is the main process and runs the server as its child.
+    if (![pid, ppid].includes(Number(stdout.trim()))) return undefined;
+  } catch { /* Unknown: assume the unit is ours rather than risk a server that never returns. */ }
+  return { name, user };
 }
 
-export function managedControlSocket(root) {
-  return join(root, '.update-control', 'socket');
+/** Why npm could not replace this installation, checked while the server still runs. */
+export function installBlocker(root) {
+  try {
+    // npm renames the package within its scope directory.
+    accessSync(dirname(canonicalPath(root)), constants.W_OK);
+    accessSync(canonicalPath(root), constants.W_OK);
+    return undefined;
+  } catch {
+    return `This account cannot write to ${root}, so Cockpit cannot update itself. Update it with the account that installed it.`;
+  }
+}
+
+/** Whether /api/restart can bring this server back: not from source, nor as a system service. */
+export async function canRestartInPlace(env = process.env) {
+  if (env.COCKPIT_ENV === 'dev' || !env.COCKPIT_ROOT) return false;
+  const unit = await supervisingUnit();
+  return !unit || unit.user;
 }
 
 function localControlDirectory(root) {
@@ -97,26 +133,6 @@ export function acquireLocalUpdate(root, serverPid) {
     lock.release();
     throw error;
   }
-}
-
-export function requestManagedUpdate(root, home, origin) {
-  return new Promise((resolve, reject) => {
-    const body = JSON.stringify({ home, origin });
-    const req = request({
-      socketPath: managedControlSocket(root), path: '/api/update', method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
-      signal: AbortSignal.timeout(5_000),
-    }, async (response) => {
-      try {
-        let data = '';
-        for await (const chunk of response.setEncoding('utf8')) data += chunk;
-        resolve({ status: response.statusCode ?? 502, body: JSON.parse(data) });
-      } catch (error) {
-        reject(error);
-      }
-    });
-    req.on('error', reject).end(body);
-  });
 }
 
 export const updatePaths = (home) => ({

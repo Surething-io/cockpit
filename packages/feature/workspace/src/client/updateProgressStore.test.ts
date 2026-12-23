@@ -6,14 +6,13 @@ afterEach(() => {
   vi.resetModules();
 });
 
-it('waits for this update to finish and ignores a different job and the replacement PID', async () => {
+it('waits for this update to finish and ignores a different job', async () => {
   vi.useFakeTimers();
   const startedAt = Date.now();
   let record = { updateId: 'earlier', phase: 'done', installed: '1.1.9' };
   const fetch = vi.fn(async (url: string) => {
     if (url.startsWith('/api/update-state')) return Response.json({ state: record });
-    if (url === '/api/health') return Response.json({ pid: 2, version: '1.2.0' });
-    return Response.json({ updateId: 'current', deadlineAt: startedAt + 900_000 }, { status: 202 });
+    return Response.json({ updateId: 'current', statusPort: null, startedAt, deadlineAt: startedAt + 900_000 });
   });
   vi.stubGlobal('fetch', fetch);
   const progress = await import('./updateProgressStore');
@@ -27,86 +26,45 @@ it('waits for this update to finish and ignores a different job and the replacem
   await vi.advanceTimersByTimeAsync(1000);
   await run;
   expect(progress.getUpdateProgress()).toMatchObject({ stage: 'done', installedVersion: '1.2.1' });
-  expect(fetch.mock.calls.filter(([url]) => url === '/api/health')).toHaveLength(1);
 });
 
-it('follows a managed download past its original deadline and resumes the same job after disconnecting', async () => {
+it('keeps following an update started from another machine while the server is away', async () => {
   vi.useFakeTimers();
   const startedAt = Date.now();
   let reachable = true;
-  let phase = 'downloading';
-  let deadlineAt = startedAt + 8000;
+  let phase = 'installing';
   const fetch = vi.fn(async (url: string) => {
     if (url === '/api/update') {
-      return Response.json({ updateId: 'managed-job', mode: 'managed', startedAt, deadlineAt: startedAt + 2000 }, { status: 202 });
+      return Response.json({ updateId: 'job', statusPort: null, startedAt, deadlineAt: startedAt + 5000 });
     }
-    if (url === '/api/health') return Response.json({ pid: 2, version: '1.1.9' });
     if (url === '/api/update-state') return Response.json({ state: null });
-    expect(url).toBe('/api/update-state?job=managed-job');
+    // Never the loopback status port: that would be the reader's own machine.
+    expect(url).toBe('/api/update-state?job=job');
     if (!reachable) throw new TypeError('Lost connection');
-    return Response.json({
-      serverTime: Date.now(),
-      state: {
-        updateId: 'managed-job', mode: 'managed', phase, deadlineAt, installed: '1.2.0',
-        download: { receivedBytes: 2400, totalBytes: null, bytesPerSecond: 300 },
-      },
-    });
+    return Response.json({ state: { updateId: 'job', phase, installed: '1.2.0' } });
   });
   vi.stubGlobal('fetch', fetch);
   const progress = await import('./updateProgressStore');
   const run = progress.startSelfUpdate();
-  await vi.advanceTimersByTimeAsync(3000);
-  expect(progress.getUpdateProgress()).toMatchObject({
-    stage: 'downloading', live: true, download: { receivedBytes: 2400, totalBytes: null, bytesPerSecond: 300 },
-  });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(progress.getUpdateProgress()).toMatchObject({ stage: 'installing', live: true, remote: true });
 
   reachable = false;
   await vi.advanceTimersByTimeAsync(10_000);
-  expect(progress.getUpdateProgress()).toMatchObject({ stage: 'downloading', live: false, error: null });
+  expect(progress.getUpdateProgress()).toMatchObject({ stage: 'installing', live: false, error: null });
 
   reachable = true;
-  phase = 'verifying';
-  deadlineAt = Date.now() + 10_000;
-  await vi.advanceTimersByTimeAsync(5000);
-  expect(progress.getUpdateProgress()).toMatchObject({ stage: 'verifying', live: true, download: null });
-
   phase = 'done';
-  await vi.advanceTimersByTimeAsync(1000);
+  await vi.advanceTimersByTimeAsync(5000);
   await run;
   expect(progress.getUpdateProgress()).toMatchObject({ stage: 'done', installedVersion: '1.2.0' });
   expect(fetch.mock.calls.filter(([url]) => url === '/api/update')).toHaveLength(1);
 });
 
-it('reattaches to a managed download after reload and surfaces the recorded stall', async () => {
-  vi.useFakeTimers();
-  const startedAt = Date.now() - 20 * 60_000;
-  const download = { receivedBytes: 200, totalBytes: 1000, bytesPerSecond: 40 };
-  let phase = 'downloading';
-  const fetch = vi.fn(async () => Response.json({
-    serverTime: Date.now(),
-    state: {
-      updateId: 'managed-job', mode: 'managed', phase, startedAt, deadlineAt: Date.now() + 900_000,
-      download: phase === 'downloading' ? download : null,
-      errorCode: phase === 'failed' ? 'download-stalled' : undefined,
-    },
-  }));
-  vi.stubGlobal('fetch', fetch);
-  const progress = await import('./updateProgressStore');
-  const restored = progress.restoreUpdateProgress();
-  await vi.advanceTimersByTimeAsync(1);
-  expect(progress.getUpdateProgress()).toMatchObject({ stage: 'downloading', download });
-
-  phase = 'failed';
-  await vi.advanceTimersByTimeAsync(1000);
-  await restored;
-  expect(progress.getUpdateProgress()).toMatchObject({ stage: 'failed', errorCode: 'download-stalled', download: null });
-  expect(fetch).toHaveBeenLastCalledWith('/api/update-state?job=managed-job', expect.anything());
-});
-
-it('distinguishes an expired managed record from a reported failure', async () => {
+it('reattaches after a reload and tells an expired record from a reported failure', async () => {
   vi.useFakeTimers();
   const startedAt = Date.now();
-  const record = { updateId: 'managed-job', mode: 'managed', phase: 'installing', startedAt, deadlineAt: startedAt + 2000 };
+  const record = { updateId: 'job', phase: 'installing', startedAt, deadlineAt: startedAt + 2000 };
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ state: record, serverTime: Date.now() })));
   const progress = await import('./updateProgressStore');
   const restored = progress.restoreUpdateProgress();
@@ -115,44 +73,28 @@ it('distinguishes an expired managed record from a reported failure', async () =
   expect(progress.getUpdateProgress()).toMatchObject({ stage: 'unconfirmed', error: null });
 });
 
-it('restores the tab’s own managed job when it reloads without a connection', async () => {
+it('keeps waiting after a reload when the server is away past the deadline', async () => {
   vi.useFakeTimers();
-  const stored = new Map<string, string>();
-  vi.stubGlobal('window', {
-    sessionStorage: {
-      getItem: (key: string) => stored.get(key) ?? null,
-      setItem: (key: string, value: string) => stored.set(key, value),
-      removeItem: (key: string) => stored.delete(key),
-    },
-  });
   const startedAt = Date.now();
-  let reachable = false;
-  const fetch = vi.fn(async (url: string) => {
-    if (url === '/api/update') {
-      return Response.json({ updateId: 'our-job', mode: 'managed', startedAt, deadlineAt: startedAt + 2000 }, { status: 202 });
-    }
-    if (url === '/api/health') return Response.json({ pid: 2 });
-    if (url === '/api/update-state') return Response.json({ state: { updateId: 'another-job', phase: 'done' } });
+  let reachable = true;
+  let phase = 'installing';
+  vi.stubGlobal('fetch', vi.fn(async () => {
     if (!reachable) throw new TypeError('Lost connection');
-    return Response.json({ state: { updateId: 'our-job', mode: 'managed', phase: 'done', installed: '1.2.0' } });
-  });
-  vi.stubGlobal('fetch', fetch);
-  const beforeReload = await import('./updateProgressStore');
-  void beforeReload.startSelfUpdate();
-  await vi.advanceTimersByTimeAsync(1);
-  expect(stored.size).toBe(1);
+    const state = { updateId: 'job', phase, installed: '1.2.0', startedAt, deadlineAt: startedAt + 5000 };
+    return Response.json({ state, serverTime: Date.now() });
+  }));
+  const progress = await import('./updateProgressStore');
+  const restored = progress.restoreUpdateProgress();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(progress.getUpdateProgress()).toMatchObject({ stage: 'installing', live: true });
 
-  vi.clearAllTimers();
-  vi.resetModules();
-  const afterReload = await import('./updateProgressStore');
-  const restored = afterReload.restoreUpdateProgress();
-  await vi.advanceTimersByTimeAsync(3000);
-  expect(afterReload.getUpdateProgress()).toMatchObject({ stage: 'preparing', visible: true, live: false });
-  expect(fetch).toHaveBeenLastCalledWith('/api/update-state?job=our-job', expect.anything());
+  reachable = false;
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(progress.getUpdateProgress()).toMatchObject({ stage: 'installing', live: false, error: null });
 
   reachable = true;
+  phase = 'done';
   await vi.advanceTimersByTimeAsync(5000);
   await restored;
-  expect(afterReload.getUpdateProgress()).toMatchObject({ stage: 'done', installedVersion: '1.2.0' });
-  expect(stored.size).toBe(0);
+  expect(progress.getUpdateProgress()).toMatchObject({ stage: 'done', installedVersion: '1.2.0' });
 });

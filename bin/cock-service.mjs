@@ -17,7 +17,7 @@ import { fileURLToPath } from 'url';
 import { SERVER_JSON_PATH, LOG_DIR, SERVER_LOG_PATH, COCKPIT_HOME_DIR } from './cockpitHome.mjs';
 import { rotateIfLarge } from './rotateLog.mjs';
 import { heapArgs } from './heapLimit.mjs';
-import { canonicalPath, managedInstallRoot, readUpdateState, requestManagedUpdate, stageLocalUpdater, updateJob, updatePaths, UPDATE_PROTOCOL, UPDATE_WAIT_MS } from './update-control.mjs';
+import { canonicalPath, readUpdateState, stageLocalUpdater, updateJob, updatePaths } from './update-control.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(__dirname, '..');
@@ -324,8 +324,6 @@ async function hasTokenGate(port) {
 // update
 // ─────────────────────────────────────────────────────────
 
-const UPDATE_TIMEOUT_MS = 5 * 60_000;
-
 async function updateOffline() {
   try {
     const { version } = JSON.parse(readFileSync(join(PROJECT_ROOT, 'package.json'), 'utf8'));
@@ -360,20 +358,6 @@ async function updateOffline() {
  * was needed.
  */
 export async function update() {
-  const managed = managedInstallRoot(PROJECT_ROOT);
-  if (managed) {
-    try {
-      const { status, body } = await requestManagedUpdate(managed);
-      if (status >= 400) {
-        console.error(`Update refused: ${body.error ?? `HTTP ${status}`}`);
-        return 1;
-      }
-      return waitForUpdateResult(body, dirname(body.statePath));
-    } catch {
-      console.error('The managed update service is unavailable. Check its systemd unit over SSH.');
-      return 1;
-    }
-  }
   const running = await findRunning();
   if (!running) {
     const port = readRecord()?.port || defaultPort();
@@ -389,7 +373,6 @@ export async function update() {
   try {
     res = await fetch(`http://127.0.0.1:${running.port}/api/update`, {
       method: 'POST',
-      headers: { 'X-Cockpit-Update-Protocol': String(UPDATE_PROTOCOL) },
       signal: AbortSignal.timeout(5000),
     });
   } catch {
@@ -407,30 +390,15 @@ export async function update() {
     return 1;
   }
 
-  const job = await res.json().catch(() => ({}));
-  if (job.updateId) return waitForUpdateResult(job, COCKPIT_HOME_DIR);
-  // Compatibility with installed servers that predate tagged update results.
-  console.log('Installing and restarting...');
-  const replacement = await waitForReplacement(running.port, running.pid, UPDATE_TIMEOUT_MS);
-  if (!replacement) {
-    console.error('\n✗ The update was accepted but the server has not come back.');
-    console.error(`  Log:   ${join(LOG_DIR, 'updater.log')}`);
-    console.error(`  State: ${join(COCKPIT_HOME_DIR, 'update-state.json')}`);
-    return 1;
-  }
-  console.log(`\nUpdated to v${replacement.version ?? 'unknown'} (pid ${replacement.pid})`);
-  return 0;
+  return waitForUpdateResult(await res.json(), COCKPIT_HOME_DIR);
 }
 
 async function waitForUpdateResult(job, data, mode = 'update') {
   const restarting = mode === 'restart';
   console.log(restarting ? 'Restart accepted. Waiting for Cockpit...' : 'Update accepted. Preparing the release...');
-  let deadline = job.deadlineAt ?? Date.now() + UPDATE_WAIT_MS;
+  const deadline = job.deadlineAt;
   while (true) {
     const state = readUpdateState(data, job.updateId);
-    if (state?.updateId === job.updateId && state.mode === 'managed' && Number.isFinite(state.deadlineAt)) {
-      deadline = state.deadlineAt;
-    }
     if (state?.updateId === job.updateId && state.phase === 'done') {
       if (restarting) console.log('Cockpit restarted.');
       else console.log(state.unchanged ? `Cockpit ${state.installed} is already up to date.`
@@ -453,17 +421,6 @@ async function waitForUpdateResult(job, data, mode = 'update') {
   return 1;
 }
 
-/** Wait for a pid other than `oldPid` to be serving, i.e. the replacement is up. */
-async function waitForReplacement(port, oldPid, timeoutMs = 60_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    await sleep(POLL_INTERVAL_MS);
-    const health = await probe(port, 1000);
-    if (health && health.pid !== oldPid) return health;
-  }
-  return null;
-}
-
 export async function restart({ force = false } = {}) {
   const running = await findRunning();
 
@@ -479,21 +436,7 @@ export async function restart({ force = false } = {}) {
         signal: AbortSignal.timeout(5000),
       });
       if (res.ok) {
-        const job = await res.json().catch(() => ({}));
-        if (job.ok === false) {
-          console.error(job.error ?? 'Restart refused.');
-          return 1;
-        }
-        if (job.updateId) return waitForUpdateResult(job, COCKPIT_HOME_DIR, 'restart');
-        const replacement = await waitForReplacement(running.port, running.pid);
-        if (replacement) {
-          console.log(`Cockpit restarted → http://localhost:${replacement.port || running.port}`);
-          console.log(`  pid ${replacement.pid}   logs: ${SERVER_LOG_PATH}`);
-          return 0;
-        }
-        console.error('Restart was accepted but the server did not come back.');
-        console.error(`Check the log: ${join(LOG_DIR, 'updater.log')}`);
-        return 1;
+        return waitForUpdateResult(await res.json(), COCKPIT_HOME_DIR, 'restart');
       }
       if (res.status !== 404 && res.status !== 405) {
         const body = await res.json().catch(() => ({}));

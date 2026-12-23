@@ -321,4 +321,6 @@ if (projectDir) {
 
 console.log('Starting Cockpit...');
 const args = [...heapArgs(), ...(isDev ? ['--import', 'tsx', 'server.mjs'] : ['server.mjs'])];
-spawnSync('node', args, { cwd: PROJECT_ROOT, stdio: 'inherit' });
+// Pass a crash on, or a service manager takes it for a clean stop and never restarts.
+const { status } = spawnSync('node', args, { cwd: PROJECT_ROOT, stdio: 'inherit' });
+process.exitCode = status ?? 1;

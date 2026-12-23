@@ -19,7 +19,7 @@ import { handler, ok } from "@cockpit/effect-runtime/server"
 import { PermissionError, ValidationError } from "@cockpit/effect-core"
 import { COCKPIT_DIR } from "@cockpit/shared-utils"
 import { pickFreePort, spawnHandoff } from "../processHandoff"
-import { managedInstallRoot, requestManagedUpdate, updateJob, updatePaths } from "../../../../../../bin/update-control.mjs"
+import { updateJob, updatePaths } from "../../../../../../bin/update-control.mjs"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
@@ -53,23 +53,12 @@ export const POST = handler((req) =>
     }
 
     const fromVersion = process.env.COCKPIT_VERSION ?? "unknown"
-    const managed = managedInstallRoot(installRoot)
-    if (managed) {
-      const result = yield* Effect.tryPromise({
-        try: () => requestManagedUpdate(managed, COCKPIT_DIR, isLocal ? undefined : req.headers.get("origin")),
-        catch: () => new ValidationError({
-          field: "updater",
-          reason: "The managed update service is unavailable. Check its systemd unit over SSH.",
-        }),
-      })
-      return ok(result.body, result.status)
-    }
-    if (!isLocal) return yield* new PermissionError({ action: "update", resource: "server" })
-
+    // Loopback only, so a remote browser would ask its own machine. It follows
+    // the record through /api/update-state once the server is back.
     // Deliberately not in the failure channel: pickFreePort resolves undefined
     // instead of rejecting, because an update with no progress bar is fine and
     // an update refused because a port probe failed is not.
-    const statusPort = yield* Effect.promise(() => pickFreePort())
+    const statusPort = isLocal ? yield* Effect.promise(() => pickFreePort()) : undefined
 
     const job = updateJob(fromVersion)
     const processState = globalThis as { __cockpitUpdateId?: string }
@@ -82,7 +71,7 @@ export const POST = handler((req) =>
       catch: (e) =>
         new ValidationError({
           field: "handoff",
-          reason: `could not stage the updater: ${String(e)}`,
+          reason: e instanceof Error ? e.message : String(e),
         }),
     }).pipe(Effect.tapError(() => Effect.sync(() => { delete processState.__cockpitUpdateId })))
 

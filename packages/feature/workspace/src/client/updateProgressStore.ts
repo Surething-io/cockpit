@@ -12,7 +12,6 @@
  *
  * The update record is authoritative for a tagged job. The local updater
  * can mirror the record on its loopback status port while Cockpit is down.
- * A health probe is only needed for older servers without tagged jobs.
  *
  * Plain fetch rather than the Effect runtime, matching useLatestVersion: these
  * client-side probes sit outside EFFECT.md's enforced globs (src/app/api/**,
@@ -22,8 +21,6 @@
 
 export type UpdateStage =
   | 'preparing'
-  | 'downloading'
-  | 'verifying'
   | 'installing'
   | 'repairing'
   | 'rolling-back'
@@ -31,12 +28,6 @@ export type UpdateStage =
   | 'done'
   | 'unconfirmed'
   | 'failed';
-
-interface DownloadProgress {
-  readonly receivedBytes: number;
-  readonly totalBytes: number | null;
-  readonly bytesPerSecond: number | null;
-}
 
 export interface UpdateProgressState {
   readonly visible: boolean;
@@ -49,15 +40,14 @@ export interface UpdateProgressState {
   /** npm had nothing newer — say "already up to date", not "updated to". */
   readonly upToDate: boolean;
   readonly error: string | null;
-  readonly errorCode: string | null;
   readonly rolledBack: boolean;
   /** Shell command that fixes this particular failure. */
   readonly fixCommand: string;
   readonly logPath: string | null;
   /** Whether the most recent poll reached this job's status record. */
   readonly live: boolean;
-  readonly managed: boolean;
-  readonly download: DownloadProgress | null;
+  /** Started from another machine, which sees nothing until the server is back. */
+  readonly remote: boolean;
 }
 
 /** What to fall back to when the updater did not name a more specific fix. */
@@ -71,27 +61,20 @@ const IDLE: UpdateProgressState = {
   installedVersion: null,
   upToDate: false,
   error: null,
-  errorCode: null,
   rolledBack: false,
   fixCommand: DEFAULT_FIX,
   logPath: null,
   live: false,
-  managed: false,
-  download: null,
+  remote: false,
 };
 
 const POLL_MS = 1000;
 const RECONNECT_POLL_MS = 5000;
-/** The updater installs, may roll back (a second full install), and respawns. */
-const LEGACY_WAIT_MS = 5 * 60_000;
 /** Give up on the status port after this many consecutive misses, not the first:
  *  the updater binds it a beat after we get the response. */
 const MAX_STATUS_MISSES = 3;
-/** A state file older than this describes an update nobody is waiting on. */
-const STALE_MS = 10 * 60_000;
 /** Marks the last failure the user has acknowledged, so it stops reappearing. */
 const SEEN_KEY = 'cockpit:update-seen-at';
-const MANAGED_WATCH_KEY = 'cockpit:managed-update-watch';
 
 let state: UpdateProgressState = IDLE;
 const listeners = new Set<() => void>();
@@ -121,36 +104,12 @@ export function dismissUpdateProgress(): void {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-interface Health {
-  readonly pid: number | null;
-  readonly version: string | null;
-}
-
-async function readHealth(): Promise<Health | null> {
-  try {
-    const res = await fetch('/api/health', {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(2000),
-    });
-    if (!res.ok) return null;
-    const body = (await res.json()) as { pid?: number; version?: string };
-    return {
-      pid: typeof body.pid === 'number' ? body.pid : null,
-      version: body.version ?? null,
-    };
-  } catch {
-    return null;
-  }
-}
-
 interface UpdaterState {
   readonly updateId?: string;
   readonly deadlineAt?: number;
   readonly mode?: string;
   readonly phase?: string;
   readonly error?: string;
-  readonly errorCode?: string;
-  readonly download?: DownloadProgress | null;
   readonly installed?: string;
   readonly installMs?: number;
   readonly prevInstallMs?: number;
@@ -197,10 +156,6 @@ async function readLiveState(port: number): Promise<UpdaterState | null> {
 
 function stageFromPhase(phase: string | undefined): UpdateStage {
   switch (phase) {
-    case 'downloading':
-      return 'downloading';
-    case 'verifying':
-      return 'verifying';
     case 'installing':
       return 'installing';
     case 'repairing':
@@ -220,8 +175,6 @@ function progressFromRecord(live: UpdaterState): Partial<UpdateProgressState> {
     stage: stageFromPhase(live.phase),
     installedVersion: live.installed ?? state.installedVersion,
     baselineMs: state.baselineMs ?? live.prevInstallMs ?? null,
-    managed: live.mode === 'managed' || state.managed,
-    download: live.phase === 'downloading' ? live.download ?? null : null,
   };
 }
 
@@ -230,44 +183,14 @@ function fail(error: string, extra: Partial<UpdateProgressState> = {}): void {
 }
 
 interface UpdateWatch {
-  readonly updateId?: string;
-  readonly deadlineAt: number;
-  readonly startedAt: number;
-  readonly statusPort: number | null;
-  readonly legacyBefore?: Health | null;
-}
-
-interface ManagedWatch {
   readonly updateId: string;
-  readonly startedAt: number;
   readonly deadlineAt: number;
-}
-
-function readManagedWatch(): ManagedWatch | null {
-  try {
-    const raw = window.sessionStorage.getItem(MANAGED_WATCH_KEY);
-    if (!raw) return null;
-    const job = JSON.parse(raw) as Partial<ManagedWatch> | null;
-    return job && typeof job.updateId === 'string' && /^[\w-]{1,64}$/.test(job.updateId)
-      && typeof job.startedAt === 'number' && Number.isFinite(job.startedAt)
-      && typeof job.deadlineAt === 'number' && Number.isFinite(job.deadlineAt)
-      ? { updateId: job.updateId, startedAt: job.startedAt, deadlineAt: job.deadlineAt } : null;
-  } catch {
-    return null;
-  }
-}
-
-function rememberManagedWatch(job: ManagedWatch | null): void {
-  try {
-    if (job) window.sessionStorage.setItem(MANAGED_WATCH_KEY, JSON.stringify(job));
-    else window.sessionStorage.removeItem(MANAGED_WATCH_KEY);
-  } catch { /* Session storage may be unavailable. */ }
+  readonly statusPort: number | null;
 }
 
 function settle(record: UpdaterState): boolean {
   if (record.phase === 'failed') {
     fail(record.error ?? 'install failed', {
-      errorCode: record.errorCode ?? null,
       rolledBack: record.rolledBack === true,
       fixCommand: record.fixCommand ?? DEFAULT_FIX,
     });
@@ -283,17 +206,8 @@ function settle(record: UpdaterState): boolean {
 async function watchUpdate(job: UpdateWatch) {
   let misses = 0;
   let reconnecting = false;
-  let deadlineAt = job.deadlineAt;
-  let remembered = false;
-  const belongs = (record: UpdaterState | null): record is UpdaterState => Boolean(record && (
-    job.updateId ? record.updateId === job.updateId
-      : (record.startedAt ?? 0) >= job.startedAt && record.mode !== 'restart'
-  ));
+  const belongs = (record: UpdaterState | null): record is UpdaterState => record?.updateId === job.updateId;
   while (true) {
-    if (!remembered && state.managed && job.updateId) {
-      rememberManagedWatch({ updateId: job.updateId, startedAt: state.startedAt, deadlineAt });
-      remembered = true;
-    }
     await sleep(reconnecting ? RECONNECT_POLL_MS : POLL_MS);
     const live = job.statusPort !== null && misses < MAX_STATUS_MISSES
       ? await readLiveState(job.statusPort) : null;
@@ -302,43 +216,20 @@ async function watchUpdate(job: UpdateWatch) {
     const record = belongs(persisted.state) ? persisted.state : belongs(live) ? live : null;
     set({ live: Boolean(record), logPath: persisted.logPath ?? state.logPath,
       ...(record && progressFromRecord(record)) });
-    reconnecting = state.managed && !persisted.reachable;
-    if (record) {
-      if (state.managed && record.deadlineAt && persisted.serverTime !== undefined) {
-        // Translate a fresh server deadline to the browser clock on every poll.
-        deadlineAt = Date.now() + record.deadlineAt - persisted.serverTime;
-      }
-      // Tagged jobs report completion only after validating the replacement.
-      if (job.updateId || job.legacyBefore === undefined || record.phase === 'failed') {
-        if (settle(record)) {
-          if (remembered) rememberManagedWatch(null);
-          return;
-        }
-      }
-    }
-    if (!job.updateId && job.legacyBefore !== undefined) {
-      const health = await readHealth();
-      if (health?.pid != null && health.pid !== job.legacyBefore?.pid
-          && (!record || record.phase === 'done')) {
-        settle({
-          phase: 'done', installed: health.version ?? undefined,
-          unchanged: health.version != null && health.version === job.legacyBefore?.version,
-        });
+    reconnecting = state.remote && !persisted.reachable;
+    // The updater reports completion only after validating the replacement.
+    if (record && settle(record)) return;
+    if (Date.now() >= job.deadlineAt) {
+      if (persisted.reachable) {
+        set({ stage: 'unconfirmed' });
         return;
       }
-    }
-    if (Date.now() >= deadlineAt) {
-      if (!state.managed) {
+      // From another machine this may be the connection rather than the update,
+      // so keep asking about the same job until it returns.
+      if (!state.remote) {
         fail('timeout');
         return;
       }
-      if (persisted.reachable) {
-        set({ stage: 'unconfirmed', download: null });
-        if (remembered) rememberManagedWatch(null);
-        return;
-      }
-      // An unreachable status endpoint says nothing about the updater's result.
-      // Keep polling the same managed job until the connection returns.
     }
   }
 }
@@ -354,30 +245,25 @@ export async function startSelfUpdate(): Promise<void> {
       baselineMs: recorded.state?.installMs ?? recorded.state?.prevInstallMs ?? null,
       logPath: recorded.logPath,
     });
-    const before = await readHealth();
-    const res = await fetch('/api/update', {
-      method: 'POST', headers: { 'X-Cockpit-Update-Protocol': '2' },
-    });
-    const body = (await res.json().catch(() => ({}))) as {
-      error?: string;
-      mode?: string;
-      updateId?: string;
-      startedAt?: number;
-      deadlineAt?: number;
-      statusPort?: number | null;
-      logPath?: string;
-    };
+    const res = await fetch('/api/update', { method: 'POST' });
     if (!res.ok) {
-      fail(body.error ?? `HTTP ${res.status}`);
+      const { error } = (await res.json().catch(() => ({}))) as { error?: string };
+      fail(error ?? `HTTP ${res.status}`);
       return;
     }
-    set({ logPath: body.logPath ?? state.logPath, managed: body.mode === 'managed' });
+    const job = (await res.json()) as {
+      updateId: string;
+      startedAt: number;
+      deadlineAt: number;
+      statusPort: number | null;
+      logPath: string;
+    };
+    set({ logPath: job.logPath, remote: job.statusPort === null });
     await watchUpdate({
-      updateId: body.updateId, startedAt: (recorded.state?.startedAt ?? 0) + 1,
-      statusPort: body.statusPort ?? null,
-      deadlineAt: Date.now() + (body.deadlineAt && body.startedAt
-        ? body.deadlineAt - body.startedAt : LEGACY_WAIT_MS),
-      legacyBefore: before,
+      updateId: job.updateId,
+      statusPort: job.statusPort,
+      // The server's clock may differ from this one.
+      deadlineAt: Date.now() + job.deadlineAt - job.startedAt,
     });
   } catch (e) {
     fail(e instanceof Error ? e.message : String(e));
@@ -389,18 +275,6 @@ export async function startSelfUpdate(): Promise<void> {
 /** Reattach on reload using the deadline and identity of the persisted job. */
 export async function restoreUpdateProgress(): Promise<void> {
   if (running || state.visible) return;
-  const remembered = readManagedWatch();
-  if (remembered) {
-    running = true;
-    set({ ...IDLE, visible: true, managed: true, startedAt: remembered.startedAt });
-    try {
-      await watchUpdate({ ...remembered, statusPort: null });
-    } finally {
-      running = false;
-    }
-    return;
-  }
-
   const { state: recorded, logPath, serverTime } = await readRecordedState();
   if (running || state.visible || !recorded?.phase || recorded.mode === 'restart' || recorded.phase === 'done') return;
   const startedAt = recorded.startedAt ?? 0;
@@ -417,12 +291,24 @@ export async function restoreUpdateProgress(): Promise<void> {
 
   const now = Date.now();
   const elapsed = (serverTime ?? now) - startedAt;
-  const deadlineAt = now + (recorded.deadlineAt ?? startedAt + LEGACY_WAIT_MS) - (serverTime ?? now);
-  if (!startedAt || (now > deadlineAt && elapsed > STALE_MS)) return;
+  const deadlineAt = now + (recorded.deadlineAt ?? 0) - (serverTime ?? now);
+  // Past its deadline: an update nobody is waiting on.
+  if (!recorded.updateId || now > deadlineAt) return;
   running = true;
-  set({ ...IDLE, ...progressFromRecord(recorded), visible: true, live: true, startedAt: now - elapsed, baselineMs, logPath });
+  set({
+    ...IDLE,
+    ...progressFromRecord(recorded),
+    visible: true,
+    live: true,
+    // The record does not carry the updater's status port, so a reloaded page
+    // sees no more than one on another machine: silence is not a failure.
+    remote: true,
+    startedAt: now - elapsed,
+    baselineMs,
+    logPath,
+  });
   try {
-    await watchUpdate({ updateId: recorded.updateId, startedAt, deadlineAt, statusPort: null });
+    await watchUpdate({ updateId: recorded.updateId, deadlineAt, statusPort: null });
   } finally {
     running = false;
   }

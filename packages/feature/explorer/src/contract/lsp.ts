@@ -17,3 +17,11 @@ export interface HoverInfo {
   documentation?: string;  // JSDoc / docstring
   kind?: string;           // function / variable / class ...
 }
+
+/** Answer of /api/lsp/hover */
+export interface HoverResponse {
+  hover: HoverInfo | null;
+  /** Set only while no language server is ready for the project: the bare
+   *  identifier under the pointer, so the card can still offer its actions. */
+  symbol?: string | null;
+}

@@ -1,13 +1,13 @@
 /**
  * Client-side LSP IO — Effect wrappers
  *
- * Wraps the 4 POST calls in useLSP (definition / hover / references / warmup).
- * All four endpoints share the same shape: `{cwd, filePath, line, column}` body,
+ * Wraps the 3 POST calls in useLSP (definition / hover / references).
+ * All three endpoints share the same shape: `{cwd, filePath, line, column}` body,
  * returning `{definitions} | {hover} | {references}`.
  */
 import { Effect } from "effect"
 import { AppError } from "@cockpit/effect-core"
-import type { Location, HoverInfo } from "../../contract/lsp"
+import type { Location, HoverResponse } from "../../contract/lsp"
 
 interface LspBody {
   cwd: string
@@ -43,7 +43,7 @@ export const lspDefinition = (
 /** POST /api/lsp/hover */
 export const lspHover = (
   body: LspBody
-): Effect.Effect<{ hover?: HoverInfo }, AppError> =>
+): Effect.Effect<HoverResponse, AppError> =>
   lspPost("/api/lsp/hover", body)
 
 /** POST /api/lsp/references */
@@ -51,9 +51,3 @@ export const lspReferences = (
   body: LspBody
 ): Effect.Effect<{ references?: ReadonlyArray<Location> }, AppError> =>
   lspPost("/api/lsp/references", body)
-
-/** POST /api/lsp/warmup — fire-and-forget */
-export const lspWarmup = (
-  body: Pick<LspBody, "cwd" | "filePath">
-): Effect.Effect<void, AppError> =>
-  lspPost<unknown>("/api/lsp/warmup", body).pipe(Effect.asVoid)

@@ -66,7 +66,7 @@ import { useGitStatus } from './hooks/useGitStatus';
 import { useGitHistory } from './hooks/useGitHistory';
 import { useCompareMdPreview } from './hooks/useCompareMdPreview';
 import { useTreeFileDiff } from './hooks/useTreeFileDiff';
-import { useLSPDefinition, useLSPHover, useLSPReferences, useLSPWarmup } from '@cockpit/feature-explorer';
+import { useLSPDefinition, useLSPHover, useLSPReferences } from '@cockpit/feature-explorer';
 import { useNavigationHistory } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
 import { useJsonSearch, JsonSearchBar } from '@cockpit/shared-ui';
@@ -199,7 +199,6 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
 
   const pageVisible = usePageVisible();
   const fileTree = useFileTree({ cwd });
-  useLSPWarmup(cwd, fileTree.selectedPath);
 
   // Memoized JSON in-place preview text. formatAsHumanReadable is O(document
   // size); FileBrowserModal re-renders on unrelated events (e.g. a chat-tab
@@ -448,13 +447,27 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
   /** Whether the visible hover card was opened from a diff surface. */
   const [lspHoverInDiff, setLspHoverInDiff] = useState(false);
 
+  // Latest selection, for callbacks that outlive the render they came from.
+  const selectedPathRef = useRef(fileTree.selectedPath);
+  selectedPathRef.current = fileTree.selectedPath;
+
   const handleLSPCmdClick = useCallback(async (line: number, column: number) => {
     if (!fileTree.selectedPath || !isLSPSupported) return;
 
-    const definitions = await lspDefinition.goToDefinition(fileTree.selectedPath, line, column);
-    if (definitions.length === 0) return;
-
-    const def = definitions[0];
+    const result = await lspDefinition.goToDefinition(fileTree.selectedPath, line, column);
+    if (result.kind === 'superseded') return;
+    if (result.kind === 'failed') {
+      toast(t('lsp.definitionFailed'), 'error');
+      return;
+    }
+    // The first lookup can take tens of seconds; if the user has opened
+    // another file meanwhile, don't pull them away from it.
+    if (selectedPathRef.current !== fileTree.selectedPath) return;
+    const def = result.definitions[0];
+    if (!def) {
+      if (result.waited) toast(t('lsp.definitionNotFound'), 'info');
+      return;
+    }
     // tsserver returns absolute paths; convert to relative (relative to cwd)
     const relativePath = relativeToRoot(cwd, def.file) || def.file;
 
@@ -470,7 +483,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
     } else {
       handleSelectFileWithSave(relativePath, def.line);
     }
-  }, [fileTree, cwd, isLSPSupported, lspDefinition, navHistory]);
+  }, [fileTree, cwd, isLSPSupported, lspDefinition, navHistory, t]);
 
   // Shared entry point for every hover surface. `inDiff` only affects the
   // card's action row: "find references" switches to the search tab, which
@@ -870,8 +883,6 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
   // Use ref to store the latest values, avoiding SSE callbacks depending on frequently changing state
   const selectedBranchRef = useRef(gitHistory.selectedBranch);
   selectedBranchRef.current = gitHistory.selectedBranch;
-  const selectedPathRef = useRef(fileTree.selectedPath);
-  selectedPathRef.current = fileTree.selectedPath;
   const fileContentTypeRef = useRef(fileTree.fileContent?.type);
   fileContentTypeRef.current = fileTree.fileContent?.type;
 
@@ -2694,6 +2705,8 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                 <ReferencesPanel
                   references={lspReferences.references}
                   loading={lspReferences.loading}
+                  slow={lspReferences.slow}
+                  failed={lspReferences.failed}
                   onSelect={handleLSPReferenceSelect}
                   onClose={lspReferences.closeReferences}
                 />
@@ -2752,6 +2765,13 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
           </div>
         </div>
       </Portal>}
+      {/* Go-to-definition is waiting for the language server to load the project */}
+      {lspDefinition.slow && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[200] flex items-center gap-2 px-3 py-1.5 rounded-lg border border-border bg-card shadow-lv2 text-xs text-foreground pointer-events-none">
+          <span className="w-3 h-3 border-2 border-brand border-t-transparent rounded-full animate-spin" />
+          {t('lsp.loadingProject')}
+        </div>
+      )}
       {/* LSP HoverTooltip - portaled inside menuContainer, using absolute positioning */}
       {lspHover.hoverInfo && menuContainer && createPortal(
         <HoverTooltip

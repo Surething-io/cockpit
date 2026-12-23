@@ -14,6 +14,9 @@ import type { LanguageServerAdapter } from './types';
 import type { Location, HoverInfo } from '../../contract/lsp';
 
 const REQUEST_TIMEOUT = 10_000;
+/** Definition and references are what start the server, so the first one also
+ *  waits for the project to be analyzed. */
+const NAVIGATION_TIMEOUT = 60_000;
 
 interface PendingRequest {
   resolve: (value: unknown) => void;
@@ -30,6 +33,7 @@ export class PyrightAdapter implements LanguageServerAdapter {
   private buffer = '';
   private openedFiles = new Set<string>();
   private initialized = false;
+  private warm = false; // a definition / references request has been answered
 
   /** Check whether pyright-langserver is available */
   static isAvailable(): boolean {
@@ -158,7 +162,8 @@ export class PyrightAdapter implements LanguageServerAdapter {
     const response: any = await this.sendLSPRequest('textDocument/definition', {
       textDocument: { uri },
       position: { line: line - 1, character: column - 1 }, // LSP is 0-based
-    });
+    }, NAVIGATION_TIMEOUT);
+    this.warm = true;
 
     if (!response) return [];
 
@@ -221,7 +226,8 @@ export class PyrightAdapter implements LanguageServerAdapter {
       textDocument: { uri },
       position: { line: line - 1, character: column - 1 },
       context: { includeDeclaration: true },
-    });
+    }, NAVIGATION_TIMEOUT);
+    this.warm = true;
 
     if (!Array.isArray(response)) return [];
 
@@ -236,6 +242,10 @@ export class PyrightAdapter implements LanguageServerAdapter {
         lineText,
       };
     }));
+  }
+
+  isWarm(): boolean {
+    return this.warm;
   }
 
   /** Graceful shutdown */
@@ -253,10 +263,11 @@ export class PyrightAdapter implements LanguageServerAdapter {
       // ignore
     }
 
+    // Hold the process itself: `this.process` is cleared right below, so
+    // reading it inside the timer would never kill anything.
+    const proc = this.process;
     setTimeout(() => {
-      if (this.process && !this.process.killed) {
-        this.process.kill('SIGTERM');
-      }
+      if (!proc.killed) proc.kill('SIGTERM');
     }, 1000);
 
     this.process = null;
@@ -277,7 +288,7 @@ export class PyrightAdapter implements LanguageServerAdapter {
   }
 
   /** Send a JSON-RPC request (waits for a response) */
-  private sendLSPRequest(method: string, params: unknown): Promise<unknown> {
+  private sendLSPRequest(method: string, params: unknown, timeout = REQUEST_TIMEOUT): Promise<unknown> {
     return new Promise((resolve, reject) => {
       if (!this.process?.stdin?.writable) {
         reject(new Error('pyright not running'));
@@ -290,7 +301,7 @@ export class PyrightAdapter implements LanguageServerAdapter {
       const timer = setTimeout(() => {
         this.pendingRequests.delete(id);
         reject(new Error(`pyright request timeout: ${method}`));
-      }, REQUEST_TIMEOUT);
+      }, timeout);
 
       this.pendingRequests.set(id, { resolve: resolve as (v: unknown) => void, reject, timer });
 

@@ -31,6 +31,11 @@ export interface LanguageServerAdapter {
   /** Find references */
   references(filePath: string, line: number, column: number): Promise<Location[]>;
 
+  /** True once the project has loaded, i.e. a definition or references
+   *  request has been answered. Before that a hover would queue behind the
+   *  load for tens of seconds. */
+  isWarm(): boolean;
+
   /** Graceful shutdown */
   shutdown(): void;
 

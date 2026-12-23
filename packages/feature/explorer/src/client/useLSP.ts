@@ -2,36 +2,67 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react';
 import type { Location, HoverInfo } from '../contract/lsp';
-import { getLanguageForFile } from '../common/lspLanguage';
-import { Effect } from 'effect';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
-import { lspDefinition, lspHover, lspReferences, lspWarmup } from './effect/lspClient';
+import { lspDefinition, lspHover, lspReferences } from './effect/lspClient';
 
 // ============================================
 // LSP Definition Hook
 // ============================================
 
+/** How long a lookup may run before the UI says it is waiting on the project. */
+const SLOW_LOOKUP_MS = 600;
+
+/** True once `active` has held for SLOW_LOOKUP_MS; false as soon as it ends. */
+function useSlow(active: boolean): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!active) return;
+    const timer = setTimeout(() => setSlow(true), SLOW_LOOKUP_MS);
+    return () => {
+      clearTimeout(timer);
+      setSlow(false);
+    };
+  }, [active]);
+  return active && slow;
+}
+
+export type DefinitionResult =
+  /** `waited`: the user saw the loading hint, so an empty result needs a word. */
+  | { kind: 'done'; definitions: Location[]; waited: boolean }
+  | { kind: 'failed' }
+  /** A newer lookup replaced this one; drop the answer. */
+  | { kind: 'superseded' };
+
 export function useLSPDefinition(cwd: string) {
   const [loading, setLoading] = useState(false);
+  const slow = useSlow(loading);
+  const requestRef = useRef(0);
 
   const goToDefinition = useCallback(async (
     filePath: string,
     line: number,
     column: number,
-  ): Promise<Location[]> => {
+  ): Promise<DefinitionResult> => {
+    const requestId = ++requestRef.current;
+    const startedAt = Date.now();
     setLoading(true);
     const exit = await BrowserRuntime.runPromiseExit(
       lspDefinition({ cwd, filePath, line, column })
     );
+    if (requestId !== requestRef.current) return { kind: 'superseded' };
     setLoading(false);
     if (exit._tag === 'Success') {
-      return (exit.value.definitions ?? []) as Location[];
+      return {
+        kind: 'done',
+        definitions: (exit.value.definitions ?? []) as Location[],
+        waited: Date.now() - startedAt >= SLOW_LOOKUP_MS,
+      };
     }
     console.error('[useLSP] definition error:', exit.cause);
-    return [];
+    return { kind: 'failed' };
   }, [cwd]);
 
-  return { goToDefinition, loading };
+  return { goToDefinition, slow };
 }
 
 // ============================================
@@ -122,7 +153,9 @@ export function useLSPHover(cwd: string) {
       );
       if (requestId !== activeRequestRef.current) return;
       if (exit._tag !== 'Success') return; // ignore errors (v1 .catch silently)
-      const hover = exit.value.hover;
+      // No server ready: the bare name still carries the card's actions.
+      const { symbol } = exit.value;
+      const hover = exit.value.hover ?? (symbol ? { displayString: symbol } : null);
       if (hover && hover.displayString) {
         setHoverInfo({
           ...hover,
@@ -197,52 +230,40 @@ export function useLSPReferences(cwd: string) {
   const [references, setReferences] = useState<Location[]>([]);
   const [loading, setLoading] = useState(false);
   const [visible, setVisible] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const slow = useSlow(loading);
+  const requestRef = useRef(0);
 
   const findReferences = useCallback(async (
     filePath: string,
     line: number,
     column: number,
   ) => {
+    const requestId = ++requestRef.current;
     setLoading(true);
+    setFailed(false);
     setVisible(true);
     const exit = await BrowserRuntime.runPromiseExit(
       lspReferences({ cwd, filePath, line, column })
     );
+    // Closed, or replaced by a newer search, while the project was loading.
+    if (requestId !== requestRef.current) return;
     if (exit._tag === 'Success') {
       setReferences((exit.value.references ?? []) as Location[]);
     } else {
       console.error('[useLSP] references error:', exit.cause);
       setReferences([]);
+      setFailed(true);
     }
     setLoading(false);
   }, [cwd]);
 
   const closeReferences = useCallback(() => {
+    requestRef.current++;
+    setLoading(false);
     setVisible(false);
     setReferences([]);
   }, []);
 
-  return { references, loading, visible, findReferences, closeReferences };
-}
-
-// ============================================
-// LSP Warmup Hook - Pre-start the Language Server when a file is selected
-// ============================================
-
-export function useLSPWarmup(cwd: string, selectedPath: string | null) {
-  const warmedRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!selectedPath || selectedPath === warmedRef.current) return;
-    if (!getLanguageForFile(selectedPath)) return;
-
-    warmedRef.current = selectedPath;
-
-    // fire-and-forget, does not block the UI
-    BrowserRuntime.runFork(
-      lspWarmup({ cwd, filePath: selectedPath }).pipe(
-        Effect.orElse(() => Effect.void)
-      )
-    );
-  }, [cwd, selectedPath]);
+  return { references, loading, slow, failed, visible, findReferences, closeReferences };
 }

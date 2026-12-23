@@ -9,6 +9,9 @@ import { type BundledLanguage, getHighlighter, getLanguageFromPath, tokensToHtml
 interface ReferencesPanelProps {
   references: Location[];
   loading: boolean;
+  /** The search has been running long enough to explain the wait. */
+  slow?: boolean;
+  failed?: boolean;
   onSelect: (ref: Location) => void;
   onClose: () => void;
 }
@@ -66,7 +69,7 @@ function useHighlightedLines(references: Location[]) {
   return htmlMap;
 }
 
-export function ReferencesPanel({ references, loading, onSelect, onClose }: ReferencesPanelProps) {
+export function ReferencesPanel({ references, loading, slow, failed, onSelect, onClose }: ReferencesPanelProps) {
   const { t } = useTranslation();
   const htmlMap = useHighlightedLines(references);
 
@@ -89,7 +92,7 @@ export function ReferencesPanel({ references, loading, onSelect, onClose }: Refe
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-1.5 bg-card/50 border-b border-border flex-shrink-0">
         <span className="text-xs font-medium text-foreground">
-          {t('references.title')} {!loading && `(${references.length})`}
+          {t('references.title')} {!loading && !failed && `(${references.length})`}
         </span>
         <button
           onClick={onClose}
@@ -102,7 +105,9 @@ export function ReferencesPanel({ references, loading, onSelect, onClose }: Refe
       {/* Content */}
       <div className="flex-1 overflow-auto">
         {loading ? (
-          <div className="px-3 py-2 text-xs text-muted-foreground">{t('references.searching')}</div>
+          <div className="px-3 py-2 text-xs text-muted-foreground">{t(slow ? 'lsp.loadingProject' : 'references.searching')}</div>
+        ) : failed ? (
+          <div className="px-3 py-2 text-xs text-red-11">{t('references.failed')}</div>
         ) : references.length === 0 ? (
           <div className="px-3 py-2 text-xs text-muted-foreground">{t('references.notFound')}</div>
         ) : (

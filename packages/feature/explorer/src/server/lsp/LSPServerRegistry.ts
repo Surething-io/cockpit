@@ -1,7 +1,7 @@
 // ============================================
 // LSP Server Registry
 // One Language Server instance per (language, project cwd).
-// LRU eviction (max 5) + idle timeout auto-cleanup (5 minutes).
+// LRU eviction (max 2) + idle timeout auto-cleanup (5 minutes).
 // Uses globalThis to share one instance across Turbopack module isolation.
 // ============================================
 
@@ -16,15 +16,18 @@ import { PyrightAdapter } from './pyrightAdapter';
 // a hot reload swaps this file's code while keeping instances built by the
 // previous version. Any change to the `LSPServerInstance` shape must bump
 // this key, or the new code will operate on old-shaped objects and throw
-// (v1 → v2 turned `openedFiles` from a Set into a Map). Orphaned v1 servers
+// (v1 → v2 turned `openedFiles` from a Set into a Map; v2 → v3 added
+// `adapter.isWarm`). Orphaned v1 servers
 // stay owned by their own registry's idle timer + exit hook, so they are
 // still reaped; they just stop receiving new requests.
-const GLOBAL_KEY = Symbol.for('lsp_server_registry_v2');
-const IDLE_TIMER_KEY = Symbol.for('lsp_idle_timer_v2');
+const GLOBAL_KEY = Symbol.for('lsp_server_registry_v3');
+const IDLE_TIMER_KEY = Symbol.for('lsp_idle_timer_v3');
 
 const HEALTH_KEY = Symbol.for('lsp_server_health_v1');
 
-const MAX_SERVERS = 5;
+// A server holds its whole project in memory — around 6 GB for a large
+// monorepo — so the cap is about RAM, not process count.
+const MAX_SERVERS = 2;
 const IDLE_TIMEOUT = 5 * 60 * 1000;  // 5 minutes
 const IDLE_CHECK_INTERVAL = 60 * 1000; // check every 60 seconds
 
@@ -302,14 +305,14 @@ export async function getOrCreateServer(language: SupportedLanguage, cwd: string
 }
 
 /**
- * Get an already-running Language Server (does not start a new one).
+ * Get a Language Server that is running and has its project loaded. Never
+ * starts one; undefined means "not available right now".
  */
-export function getServer(language: SupportedLanguage, cwd: string): LSPServerInstance | undefined {
+export function getWarmServer(language: SupportedLanguage, cwd: string): LSPServerInstance | undefined {
   const key = makeKey(language, cwd);
   const instance = getRegistry().get(key);
-  if (instance) {
-    instance.lastUsedAt = Date.now();
-  }
+  if (!instance?.ready || !instance.adapter.isWarm()) return undefined;
+  instance.lastUsedAt = Date.now();
   return instance;
 }
 

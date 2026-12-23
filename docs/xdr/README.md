@@ -22,3 +22,4 @@ lands in the same commit as the code that carries it; dates are UTC. Copy `pdr/_
 | [ADR-0004](adr/ADR-0004-fs-watch-runs-in-a-worker.md) | Every fs.watch runs in one worker thread, shared per path and closed lazily | accepted 2026-12-19 |
 | [ADR-0005](adr/ADR-0005-cli-registry-and-one-client.md) | The CLI is one command registry and one HTTP client; dispatch, help and guide are derived from the registry | proposed 2026-12-20 |
 | [ADR-0006](adr/ADR-0006-secrets-scrubbed-at-four-exits.md) | Secrets are scrubbed from errors and logs at four exits, against a registry their owners fill | accepted 2026-12-21 |
+| [ADR-0008](adr/ADR-0008-language-servers-start-on-an-explicit-lookup.md) | A language server starts on an explicit lookup, never on opening or hovering | accepted 2026-12-23 |

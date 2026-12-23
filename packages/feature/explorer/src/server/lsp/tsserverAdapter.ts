@@ -15,9 +15,12 @@ import { resolve, join } from 'path';
 import type { LanguageServerAdapter } from './types';
 import type { Location, HoverInfo } from '../../contract/lsp';
 
-const REQUEST_TIMEOUT = 10_000; // 10s (definition, references)
+// Definition and references are what start the server, so the first one waits
+// for the whole project to load: 17s measured on a large monorepo, longer when
+// two load at once. A later one can load a further tsconfig project too, so
+// the ceiling does not drop once the server is warm.
+const NAVIGATION_TIMEOUT = 60_000;
 const HOVER_TIMEOUT = 3_000;   // 3s (hover doesn't need long; skip display on timeout)
-const COLD_START_TIMEOUT = 30_000; // 30s (wait for project to load on cold start)
 
 /**
  * tsserver heap ceiling in MB: half the machine's memory, clamped to
@@ -156,7 +159,7 @@ export class TSServerAdapter implements LanguageServerAdapter {
         file: absPath,
         line,
         offset: column,
-      }, this.coldStart ? COLD_START_TIMEOUT : HOVER_TIMEOUT);
+      }, HOVER_TIMEOUT);
     } catch {
       return null;
     }
@@ -191,6 +194,10 @@ export class TSServerAdapter implements LanguageServerAdapter {
       column: ref.start.offset,
       lineText: ref.lineText || '',
     }));
+  }
+
+  isWarm(): boolean {
+    return !this.coldStart;
   }
 
   exitedOutOfMemory(): boolean {
@@ -293,7 +300,7 @@ export class TSServerAdapter implements LanguageServerAdapter {
 
   /** Send a request and wait for the response */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private sendRequestWithResponse(command: string, args: Record<string, unknown>, timeout = REQUEST_TIMEOUT): Promise<{ body: any; success: boolean }> {
+  private sendRequestWithResponse(command: string, args: Record<string, unknown>, timeout = NAVIGATION_TIMEOUT): Promise<{ body: any; success: boolean }> {
     return new Promise((resolve, reject) => {
       if (!this.process?.stdin?.writable) {
         reject(new Error('tsserver not running'));
@@ -391,7 +398,7 @@ export class TSServerAdapter implements LanguageServerAdapter {
         } else {
           if (this.coldStart) {
             this.coldStart = false;
-            console.log('[tsserver] project loaded, switching to fast timeout');
+            console.log('[tsserver] project loaded');
           }
           pending.resolve(message);
         }

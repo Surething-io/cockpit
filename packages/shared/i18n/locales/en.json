@@ -1592,7 +1592,13 @@
   "references": {
     "title": "References",
     "searching": "Searching...",
-    "notFound": "No references found"
+    "notFound": "No references found",
+    "failed": "Could not find references"
+  },
+  "lsp": {
+    "loadingProject": "Loading the project… the first lookup can take a while",
+    "definitionFailed": "Go to definition failed",
+    "definitionNotFound": "No definition found"
   },
   "gitFileTree": {
     "noFiles": "No files"

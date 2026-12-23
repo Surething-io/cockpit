@@ -1588,7 +1588,13 @@
   "references": {
     "title": "引用",
     "searching": "搜索中...",
-    "notFound": "未找到引用"
+    "notFound": "未找到引用",
+    "failed": "查找引用失败"
+  },
+  "lsp": {
+    "loadingProject": "正在加载项目…首次查找可能需要几十秒",
+    "definitionFailed": "跳转定义失败",
+    "definitionNotFound": "未找到定义"
   },
   "gitFileTree": {
     "noFiles": "无文件"

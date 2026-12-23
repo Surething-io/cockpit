@@ -125,7 +125,7 @@ export const verbs = {
     args: '<ref> <value> | --selector CSS --value V',
     about: ['Sets the value through the native setter and fires input/change — works on',
       'React-controlled inputs where typing key by key is ignored.'],
-    flags: [['--selector CSS', 'the input to fill'], ['--value V', 'the value']],
+    flags: [['--selector CSS', 'the input to fill'], ['--value V', 'the value; "" empties the field']],
     output: REF_RESULT,
     examples: [`<id> fill --selector 'input[name="email"]' --value "user@example.com"`],
   },

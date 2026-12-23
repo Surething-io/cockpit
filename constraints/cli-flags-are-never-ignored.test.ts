@@ -119,6 +119,31 @@ describe('CliFlagsAreNeverIgnored', () => {
     expect(lost).toEqual([]);
   }, 60_000);
 
+  it('text for the page arrives as written: empty, or looking like a number, a boolean or JSON', async () => {
+    const R = 'e1#v1';
+    const wrong: string[] = [];
+    for (const T of ['', '007', '1.10', 'true', '{"a": 1}']) {
+      for (const [key, argv] of [
+        ['value', ['fill', R, T]], ['value', ['fill', R, '--value', T]], ['value', ['fill', '--ref', R, T]],
+        ['value', ['fill', '--selector', 'x', T]], ['value', ['fill', '--selector', 'x', '--value', T]], ['value', ['fill', 'input.x', T]],
+        ['value', ['set', '--type', 'cookie', '--name', 'k', '--value', T]],
+        ['text', ['type', R, T]], ['text', ['type', R, '--text', T]], ['text', ['dialog', 'accept', '--text', T]],
+      ] as [string, string[]][]) {
+        const { port, hits } = await startStub();
+        const r = await runCli(['browser', 'abcd', ...argv], { port });
+        const sent = hits.map((h) => { try { return JSON.parse(h.body).params?.[key]; } catch { return undefined; } });
+        if (!sent.includes(T)) wrong.push(`${JSON.stringify(argv)}: exit ${r.code}, sent ${JSON.stringify(sent)}`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  }, 60_000);
+
+  it('browser fill and type without a text are refused, not done with "undefined"', async () => {
+    expect(await accepted([
+      ['browser', 'abcd', 'fill', 'e1#v1'], ['browser', 'abcd', 'fill', '--selector', 'x'], ['browser', 'abcd', 'type', 'e1#v1'],
+    ])).toEqual([]);
+  }, 30_000);
+
   it('no module reads argv itself', () => {
     const offenders = reg.DOMAINS.filter((d) => /process\.argv|\bargv\b(?!\w)|startsWith\((['"])--?\1\)/.test(
       readFileSync(join(ROOT, 'bin', d.handler!), 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, ''))).map((d) => d.handler);

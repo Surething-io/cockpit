@@ -88,11 +88,14 @@ function valueOf(value) {
   try { return JSON.parse(value); } catch { return value; }
 }
 
+/** Flags whose value is text for the page: never read as a number, a boolean or JSON. */
+const TEXT_FLAGS = new Set(['value', 'text']);
+
 // A snapshot ref; refs from inside an iframe carry the frame: f7:e3#v1.
 const REF_RE = /^(f\d+:)?e\d+#v\d+$/;
 
 const params = {};
-for (const [name, value] of Object.entries(flags)) params[name.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = valueOf(value);
+for (const [name, value] of Object.entries(flags)) params[name.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = TEXT_FLAGS.has(name) ? value : valueOf(value);
 if (all.files) params.files = all.files;
 if (params.noVerify) { params.skipVerify = true; delete params.noVerify; }
 
@@ -110,22 +113,19 @@ if (pos.length) {
       else params.text = pos[0];
     }
   }
-  if (action === 'type' && !params.ref) { params.ref = pos[0]; if (pos[1] && !params.text) params.text = pos[1]; }
-  // fill: positional[0] is ref (when matches ref pattern) else --selector form.
-  // positional[1] is the value when ref-positional is used.
+  // What is left after the target is the text, and '' is a text too.
+  if (action === 'type') {
+    const rest = [...pos];
+    if (!params.ref) params.ref = rest.shift();
+    params.text ??= rest[0];
+  }
   if (action === 'fill') {
+    const rest = [...pos];
     if (!params.ref && !params.selector) {
-      if (REF_RE.test(pos[0])) {
-        params.ref = pos[0];
-        if (pos[1] && !params.value) params.value = pos[1];
-      } else {
-        // First positional taken as selector if it contains CSS-y chars.
-        params.selector = pos[0];
-        if (pos[1] && !params.value) params.value = pos[1];
-      }
-    } else if (params.selector && !params.value && pos[0]) {
-      params.value = pos[0];
+      const target = rest.shift();
+      params[REF_RE.test(target) ? 'ref' : 'selector'] = target;
     }
+    params.value ??= rest[0];
   }
   if (action === 'hover' && !params.ref) params.ref = pos[0];
   if (action === 'focus' && !params.ref) params.ref = pos[0];
@@ -160,6 +160,13 @@ if (pos.length) {
   if (action === 'network_detail' && !params.id) params.id = parseInt(pos[0]);
   if (action === 'network_record' && !params.action) params.action = pos[0] || 'status';
   if (action === 'fetch' && !params.url) params.url = pos[0];
+}
+
+if ((action === 'fill' && params.value === undefined) || (action === 'type' && params.text === undefined)) {
+  console.error(action === 'fill'
+    ? 'fill needs a value: cockpit browser <id> fill <ref> <value>  ("" empties the field)'
+    : 'type needs a text: cockpit browser <id> type <ref> <text>');
+  process.exit(EXIT.USAGE);
 }
 
 if (action === 'upload') {

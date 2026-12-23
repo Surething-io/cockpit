@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { OverviewItem } from './api/overview';
+import type { OverviewItem } from './overview';
 import { newsSince } from './overviewNews';
 
 const item = (sessionId: string, o: Partial<OverviewItem> = {}): OverviewItem => ({ kind: 'finished', sessionId, title: '', at: 1, unread: true, ...o });

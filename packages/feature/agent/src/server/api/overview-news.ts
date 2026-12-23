@@ -10,7 +10,7 @@ import { Effect } from 'effect';
 import { ValidationError } from '@cockpit/effect-core';
 import { handler, ok } from '@cockpit/effect-runtime/server';
 import { NEWS_KINDS, newsSince, type NewsKind } from '../overviewNews';
-import { overviewItems } from './overview';
+import { overviewItems } from '../overview';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';

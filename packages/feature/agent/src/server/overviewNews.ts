@@ -10,7 +10,7 @@
  * counts as "told nothing": the caller may hear something twice, never miss it.
  */
 import { createHash } from 'crypto';
-import type { OverviewItem } from './api/overview';
+import type { OverviewItem } from './overview';
 
 /** What a user would want to hear about. Running sessions and coming tasks are not news. */
 export const NEWS_KINDS = ['waiting', 'failed', 'task-failed', 'finished', 'stopped', 'unknown'] as const;

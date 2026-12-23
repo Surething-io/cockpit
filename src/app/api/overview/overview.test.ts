@@ -14,7 +14,7 @@ const root = vi.hoisted(() => {
 });
 
 import { CLAUDE_PROJECTS_DIR, GLOBAL_STATE_FILE, encodePath } from '@cockpit/shared-utils';
-import { taskItem } from '@cockpit/feature-agent/server/api/overview';
+import { taskItem } from '@cockpit/feature-agent/server/overview';
 import { awaitExternalSecret, awaitSecret } from '@cockpit/feature-agent/server/secretRequests';
 import { markRunIdle, releaseRun, startRun } from '@cockpit/feature-agent/server/sessionRunHub';
 import type { ScheduledTask } from '@cockpit/feature-agent/server/scheduledTasks';

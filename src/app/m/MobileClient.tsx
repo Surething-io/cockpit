@@ -15,6 +15,7 @@ interface MobileClientProps {
   // SSR session-list snapshot from page.tsx (typed via MobileApp so the server
   // page never needs to reach into client-only modules for the type).
   initialSessions?: ComponentProps<typeof MobileApp>['initialSessions'];
+  initialAssistant?: ComponentProps<typeof MobileApp>['initialAssistant'];
 }
 
 export default function MobileClient(props: MobileClientProps) {

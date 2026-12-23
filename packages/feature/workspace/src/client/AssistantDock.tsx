@@ -13,7 +13,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEv
 import { ExternalLink, Maximize2, Minimize2, Minus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useWebSocket } from '@cockpit/shared-ui';
-import { AssistantFace, AssistantIcon, GLOBAL_STATE_FEED_URL, MobileChat, useAssistantSession, type GlobalSession } from '@cockpit/feature-agent';
+import { AssistantFace, AssistantIcon, GLOBAL_STATE_FEED_URL, MobileChat, assistantStatus, useAssistantSession, type GlobalSession } from '@cockpit/feature-agent';
 import { BUBBLE, clampPlace, largePanelBox, panelBox, parsePlace, replyTime, type BubblePlace, type Size } from './assistantLayout';
 import { usePressOutside } from './usePressOutside';
 
@@ -132,8 +132,7 @@ export const AssistantDock = memo(function AssistantDock({ onOpenSession }: {
 
   if (!session) return null;
   const live = sessions.find((s) => s.sessionId === session.sessionId && s.cwd === session.cwd);
-  const status = live?.status;
-  const state = asking ? 'asking' : status === 'loading' ? 'running' : status === 'unread' ? 'unread' : null;
+  const state = assistantStatus(asking, live?.status);
   // lastActive is stamped when a run starts and when it ends: between runs, that is the last reply.
   const repliedAt = live && state !== 'running' && state !== 'asking'
     ? t('assistant.repliedAt', { time: replyTime(live.lastActive, new Date(), i18n.language) }) : null;

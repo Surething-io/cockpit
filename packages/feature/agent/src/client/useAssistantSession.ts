@@ -11,10 +11,10 @@ import { globalStateFeedUrlForPage } from './globalStateFeed';
 
 const NONE: AssistantState = { session: null, asking: false };
 
-/** The session marked as the assistant (PDR-0007), the same in every window. */
-export function useAssistantSession() {
+/** The session marked as the assistant (PDR-0007), the same in every window. `initial`: what the server rendered. */
+export function useAssistantSession(initial: AssistantState = NONE) {
   const { t } = useTranslation();
-  const [state, setState] = useState<AssistantState>(NONE);
+  const [state, setState] = useState<AssistantState>(initial);
   const request = useRef(0);
 
   const reload = useCallback(() => {

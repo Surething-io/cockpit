@@ -6,6 +6,7 @@ import { MobileChat } from './MobileChat';
 import { useGlobalSessions } from './useGlobalSessions';
 import type { GlobalSession } from '../GlobalSessionMonitor';
 import type { ChatEngine } from '../types';
+import type { AssistantState } from '../../shared/assistant';
 import { overlayEntryOnTop } from '@cockpit/shared-ui';
 
 // Root of the mobile experience (/m). Two screens — recent-session list and a
@@ -23,6 +24,8 @@ interface MobileAppProps {
   initialSessionId?: string;
   // SSR-provided session-list snapshot (see MobileSessionList.initialSessions).
   initialSessions?: GlobalSession[];
+  // SSR'd too: its row stands above the list, which would jump if it came later.
+  initialAssistant?: AssistantState;
 }
 
 interface OpenSession {
@@ -63,7 +66,7 @@ function horizontalScrollerFrom(target: EventTarget | null, root: HTMLElement): 
 }
 const TRACK_TRANSITION = 'transform 220ms ease-out';
 
-export function MobileApp({ initialCwd, initialSessionId, initialSessions }: MobileAppProps) {
+export function MobileApp({ initialCwd, initialSessionId, initialSessions, initialAssistant }: MobileAppProps) {
   // The session loaded into the chat page. Both pages stay mounted, so swiping
   // back to the list never re-fetches the chat's history. Replaced only when a
   // different session is opened (key change → genuine remount).
@@ -370,7 +373,7 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions }: Mob
         }}
       >
         <div className="h-full w-1/2 overflow-hidden">
-          <MobileSessionList onOpen={handleOpen} onUseDesktop={handleUseDesktop} sessions={globalSessions} now={globalNow} />
+          <MobileSessionList onOpen={handleOpen} onUseDesktop={handleUseDesktop} sessions={globalSessions} now={globalNow} initialAssistant={initialAssistant} />
         </div>
         <div className="h-full w-1/2 overflow-hidden">
           {active && (

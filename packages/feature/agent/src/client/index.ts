@@ -124,3 +124,4 @@ export { orderTasks as orderScheduledTasks, formatNextFire, formatType as format
 export { getTaskSummary, type ScheduledTask } from './useScheduledTasks';
 export { GLOBAL_STATE_FEED_URL } from './globalStateFeed';
 export { AssistantFace, AssistantIcon } from './AssistantIcon';
+export { assistantStatus } from '../shared/assistant';

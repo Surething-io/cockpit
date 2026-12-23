@@ -13,3 +13,12 @@ export interface AssistantState {
   /** It is held up by an open card (`cockpit secret` / `ask` / `--confirm`). */
   asking: boolean;
 }
+
+/** What its entry shows, on the desktop bubble and on the phone: a question first, then the run, then a reply not seen. */
+export type AssistantStatus = 'asking' | 'running' | 'unread';
+
+export function assistantStatus(asking: boolean, sessionStatus: string | undefined): AssistantStatus | null {
+  if (asking) return 'asking';
+  if (sessionStatus === 'loading') return 'running';
+  return sessionStatus === 'unread' ? 'unread' : null;
+}

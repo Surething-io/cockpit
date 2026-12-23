@@ -458,7 +458,11 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
   useWebSocket({
     url: `/ws/watch?cwd=${encodeURIComponent(initialCwd || '')}`,
     onMessage: handleWatchMessage,
-    enabled: !!initialCwd,
+    // Catch up on a branch switch missed while the socket was down or paused.
+    onOpen: loadGitInfo,
+    // Paused while this project is hidden: each open socket keeps a recursive
+    // file watch on the whole project (ADR-0004).
+    enabled: !!initialCwd && pageVisible,
   });
 
   // Keyboard shortcuts: Cmd+1/2/3 to switch views;

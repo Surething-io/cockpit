@@ -36,6 +36,44 @@ const GIT_WATCH_DIRS = [
   '.git/refs',
 ];
 
+/** Directories only tools write to: dependencies, build output and caches. */
+const GENERATED_DIRS = new Set([
+  // JavaScript
+  'node_modules', '.next', '.turbo', '.nuxt', '.svelte-kit', '.parcel-cache', '.angular',
+  // Python
+  '__pycache__', '.venv', 'venv', '.tox', '.nox', '.pytest_cache', '.mypy_cache', '.ruff_cache', '.ipynb_checkpoints',
+  // JVM
+  '.gradle', '.bloop', '.metals',
+  // Swift / Xcode, Dart
+  '.build', 'DerivedData', 'Pods', '.dart_tool',
+  // C / C++, Zig, Haskell, Elixir, Terraform
+  'CMakeFiles', '.zig-cache', 'zig-out', '.stack-work', 'dist-newstyle', '_build', '.terraform',
+]);
+
+/**
+ * Output directories whose name alone proves nothing (`target`, `build`, `bin` and
+ * `obj` also hold sources): matched only with a subdirectory the tool itself makes.
+ * Cargo (optionally `target/<triple>/`), Maven, Gradle, .NET.
+ */
+const GENERATED_SUBDIRS = new RegExp('(^|/)(' + [
+  'target/([^/]+-[^/]+/)?(debug|release)',
+  'target/(classes|test-classes|generated-sources|generated-test-sources|maven-status|surefire-reports)',
+  'build/(classes|intermediates|generated|kotlin|tmp)',
+  '(bin|obj)/(Debug|Release)',
+].join('|') + ')(/|$)');
+
+/**
+ * True for a path (relative to the project) inside a generated directory, at any
+ * depth: in a monorepo they sit under each package, and one compile writes
+ * thousands of files there, each of which would refresh the file tree, git status
+ * and file index. `.next-*` is a custom Next distDir such as `.next-dev`.
+ */
+export function isGeneratedPath(filename: string): boolean {
+  const path = filename.replaceAll('\\', '/');
+  return path.split('/').some((part) => GENERATED_DIRS.has(part) || part.startsWith('.next-'))
+    || GENERATED_SUBDIRS.test(path);
+}
+
 const DEBOUNCE_MS = 500;
 /** Maximum wait time for event aggregation in high-frequency scenarios like AI coding (throttle ceiling) */
 const THROTTLE_MS = 3000;
@@ -159,7 +197,6 @@ class FileWatcherManager {
       try {
         const cwdWatcher = hostWatch(cwd, { recursive: true }, (_eventType, filename) => {
           if (!filename) return;
-          if (filename.startsWith('.next/') || filename.startsWith('node_modules/')) return;
           // .git directory: only respond to key file changes (HEAD, refs); ignore high-frequency changes like index.
           // Leverage FSEvents reliability to compensate for single-file kqueue watchers invalidating after atomic renames.
           if (filename.startsWith('.git/')) {
@@ -168,6 +205,7 @@ class FileWatcherManager {
             }
             return;
           }
+          if (isGeneratedPath(filename)) return;
           pushEvent({ type: 'file' });
         });
         cwdWatcher.on('error', (err) => {

@@ -33,6 +33,13 @@ One slow close stalled every request on the server: with 59 projects, `/api/proj
 - − events cross a thread: ~10ms batching, and startup errors arrive asynchronously.
 - − about 30s after every handle leaves (window closed, many projects removed) the lingering
   watchers close together; a brand-new path subscribed in that window can wait a few seconds.
+- − process exit still closes every watcher one by one: libuv rebuilds the thread's single FSEvents
+  stream on each close, so exiting with 103 watchers took 10–15s (53ms with none) and
+  `cockpit restart` waited for it. Neither fewer roots (51) nor 8 threads brought it to a few seconds.
+- 2026-12-23: the sidebar no longer opens a `/ws/watch` per project. It did so only to show the git
+  branch in a tooltip, which now shows the path. The top bar's branch
+  name pauses its socket while the project is hidden and reloads when it reopens, as the file browser
+  already did. So the UI watches only the project on screen; a queried code index keeps its own watch.
 
 ## Verified by
 - `constraints/fs-watch-only-in-watch-host.test.ts::no server source outside src/lib/watchHost.ts calls fs.watch`

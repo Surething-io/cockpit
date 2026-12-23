@@ -447,7 +447,7 @@ async function waitForUpdateResult(job, data, mode = 'update') {
       console.error(`Timed out waiting for the ${mode} result.`);
       break;
     }
-    await sleep(1000);
+    await sleep(200); // a small local file; a longer gap only delays the message
   }
   if (job.logPath) console.error(`Log: ${job.logPath}`);
   return 1;

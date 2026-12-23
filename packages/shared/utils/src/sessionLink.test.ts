@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildSessionLink, parseSessionLink, splitSessionLinks } from './sessionLink';
+import { buildSessionLink, parseSessionLink, reachableHref, splitSessionLinks } from './sessionLink';
 
 describe('sessionLink', () => {
   it('round-trips cwd and sessionId, including spaces and CJK', () => {
@@ -65,5 +65,34 @@ describe('sessionLink', () => {
     for (const text of [`https://other.host${href}`, `foo/bar${href}`, `x${href}`]) {
       expect(splitSessionLinks(text).some((s) => s.kind === 'link')).toBe(false);
     }
+  });
+});
+
+describe('reachableHref', () => {
+  const path = buildSessionLink('/work/a b', 's1');
+  const phone = 'https://machine.example.net';
+
+  it('moves a link to the server\'s own machine to the address the page was opened at', () => {
+    for (const host of ['localhost', '127.0.0.1', '[::1]']) {
+      for (const origin of [phone, 'http://192.0.2.7:3457']) {
+        const href = reachableHref(`http://${host}:3457${path}`, origin);
+        expect(href).toBe(`${origin}${path}`);
+        expect(parseSessionLink(href, origin)).toEqual({ cwd: '/work/a b', sessionId: 's1' });
+      }
+    }
+    expect(reachableHref('http://localhost:3457/apps/local/a.html#x', phone)).toBe(`${phone}/apps/local/a.html#x`);
+  });
+
+  it('on that machine itself, only for the same Cockpit', () => {
+    expect(reachableHref(`http://127.0.0.1:3457${path}`, 'http://localhost:3457')).toBe(`http://localhost:3457${path}`);
+    expect(reachableHref(`http://localhost:3456${path}`, 'http://localhost:3457')).toBe(`http://localhost:3456${path}`);
+  });
+
+  it('leaves every other link as written', () => {
+    for (const href of [path, 'http://localhost:5173/', 'http://localhost:3457/projects', `https://example.org${path}`,
+      `http://localhost.example.org${path}`, 'mailto:a@example.org', '#top', '', 'http://']) {
+      expect(reachableHref(href, phone)).toBe(href);
+    }
+    expect(reachableHref(`http://localhost:3457${path}`, undefined)).toBe(`http://localhost:3457${path}`);
   });
 });

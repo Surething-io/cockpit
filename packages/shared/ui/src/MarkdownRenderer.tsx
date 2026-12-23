@@ -17,7 +17,7 @@ import type { ExtraProps } from 'react-markdown';
 // /html-lib/markdown.js, where esbuild resolves every import in the barrel
 // regardless of tree-shaking and the build fails outright.
 import { resolveLocalMediaUrl } from '@cockpit/shared-utils/htmlBashSdk';
-import { parseSessionLink } from '@cockpit/shared-utils/sessionLink';
+import { parseSessionLink, reachableHref } from '@cockpit/shared-utils/sessionLink';
 import { useThemeSafe } from './ThemeProvider';
 import { scrollToHeadingAnchor } from './markdownLinks';
 import { remarkFrontmatterTable } from './markdownFrontmatter';
@@ -439,7 +439,8 @@ function createMarkdownComponents(
     blockquote: ({ children, node: _node, ...rest }: ComponentPropsWithoutRef<'blockquote'> & ExtraProps) => (
       <blockquote className="border-l-2 border-border pl-4 text-muted-foreground" {...rest}>{children}</blockquote>
     ),
-    a: ({ href, children, node: _node, ...rest }: ComponentPropsWithoutRef<'a'> & ExtraProps) => {
+    a: ({ href: written, children, node: _node, ...rest }: ComponentPropsWithoutRef<'a'> & ExtraProps) => {
+      const href = written && reachableHref(written, typeof window === 'undefined' ? undefined : window.location.origin);
       const sessionTarget = href && SESSION_LINK_ATTR in rest ? parseSessionLink(href) : null;
       if (sessionTarget) {
         return (

@@ -73,6 +73,31 @@ export function parseSessionLink(
   return { cwd, sessionId };
 }
 
+const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
+/** Pages Cockpit serves that a reply links to: the board and HTML apps. */
+const SERVED = /^\/(project$|apps\/)/;
+
+/**
+ * A link to Cockpit on the address this page was opened at.
+ *
+ * The CLI prints `http://localhost:<port>/project?…`, and agents repeat it. That names the
+ * machine the server runs on; on a phone, or over a LAN or tunnel address, it is the reader's
+ * own device, where nothing answers. A page that is itself on localhost keeps links to other
+ * ports: those are another Cockpit on this machine.
+ */
+export function reachableHref(href: string, currentOrigin: string | undefined): string {
+  if (!currentOrigin || !/^https?:/i.test(href)) return href;
+  try {
+    const url = new URL(href);
+    const page = new URL(currentOrigin);
+    if (!LOOPBACK.test(url.hostname) || !SERVED.test(url.pathname)) return href;
+    if (LOOPBACK.test(page.hostname) && page.port !== url.port) return href;
+    return `${page.origin}${url.pathname}${url.search}${url.hash}`;
+  } catch {
+    return href;
+  }
+}
+
 export type SessionLinkSegment =
   | { kind: 'text'; text: string }
   | { kind: 'link'; text: string; target: SessionLinkTarget };

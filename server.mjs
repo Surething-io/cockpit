@@ -12,6 +12,7 @@ import { randomBytes } from 'crypto';
 import { managedInstallRoot, registerLocalUpdatePeer, resolveCockpitHome } from './bin/update-control.mjs';
 import { initializeAccessToken } from './packages/shared/utils/src/remoteAccess.mjs';
 import { installCliShim } from './bin/cli/shim.mjs';
+import { disableReactAsyncDebugTracking } from './bin/devAsyncHooks.mjs';
 import { createActivityLedger } from './packages/shared/utils/src/activityLedger.mjs';
 import { installConsoleRedaction } from './packages/shared/utils/src/redactConsole.mjs';
 import { secretEnvValues, setSecretValues } from './packages/shared/utils/src/redactSecrets.mjs';
@@ -312,6 +313,9 @@ try {
 } catch (err) {
   console.warn(`[cockpit] could not write the CLI shim: ${err?.message ?? err} — agents fall back to the cockpit on PATH`);
 }
+
+// Before Next loads its dev runtime, whose async tracking leaks in this process.
+if (dev) disableReactAsyncDebugTracking();
 
 const app = next({ dev });
 const handle = app.getRequestHandler();

@@ -5,6 +5,8 @@
 
 /** Code location */
 export interface Location {
+  /** Absolute, as this system writes paths — the form of the project's cwd. Servers answer in
+   *  others (tsserver: `C:/x`; LSP: file URLs), which its adapter converts. */
   file: string;
   line: number;      // 1-based
   column: number;    // 1-based

@@ -76,7 +76,7 @@ import { ReferencesPanel } from './ReferencesPanel';
 import { SearchResultsPanel } from './SearchResultsPanel';
 import type { Location } from '../contract/lsp';
 import { useSwipeContext } from '@cockpit/shared-ui';
-import { relativeToRoot } from '@cockpit/shared-utils/pathWithin';
+import { treePath } from './treePath';
 
 /**
  * Drag range for the left file-tree pane. The minimum is the width the pane
@@ -468,8 +468,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
       if (result.waited) toast(t('lsp.definitionNotFound'), 'info');
       return;
     }
-    // tsserver returns absolute paths; convert to relative (relative to cwd)
-    const relativePath = relativeToRoot(cwd, def.file) || def.file;
+    const relativePath = treePath(cwd, def.file);
 
     // Push current position to navigation history before jumping
     navHistory.push({
@@ -507,7 +506,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
   }, [fileTree.selectedPath, isLSPSupported, runLSPTokenHover]);
 
   const handleLSPReferenceSelect = useCallback((ref: Location) => {
-    const relativePath = relativeToRoot(cwd, ref.file) || ref.file;
+    const relativePath = treePath(cwd, ref.file);
 
     // Push current position to navigation history before jumping
     if (fileTree.selectedPath) {

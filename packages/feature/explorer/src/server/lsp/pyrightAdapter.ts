@@ -9,7 +9,7 @@
 import { spawn, execSync, type ChildProcess } from 'child_process';
 import { readFile } from 'fs/promises';
 import { resolve } from 'path';
-import { pathToFileURL } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import type { LanguageServerAdapter } from './types';
 import type { Location, HoverInfo } from '../../contract/lsp';
 
@@ -169,7 +169,7 @@ export class PyrightAdapter implements LanguageServerAdapter {
 
     const results = Array.isArray(response) ? response : [response];
     return Promise.all(results.map(async (loc: { uri: string; range: { start: { line: number; character: number } } }) => {
-      const file = new URL(loc.uri).pathname;
+      const file = fileURLToPath(loc.uri);
       const lineNum = loc.range.start.line + 1;
       const lineText = await this.readLineFromFile(file, lineNum);
       return {
@@ -232,7 +232,7 @@ export class PyrightAdapter implements LanguageServerAdapter {
     if (!Array.isArray(response)) return [];
 
     return Promise.all(response.map(async (ref: { uri: string; range: { start: { line: number; character: number } } }) => {
-      const file = new URL(ref.uri).pathname;
+      const file = fileURLToPath(ref.uri);
       const lineNum = ref.range.start.line + 1;
       const lineText = await this.readLineFromFile(file, lineNum);
       return {

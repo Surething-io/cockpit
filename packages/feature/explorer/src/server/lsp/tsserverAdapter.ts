@@ -11,7 +11,7 @@ import { spawn, execSync, type ChildProcess } from 'child_process';
 import { readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { totalmem } from 'os';
-import { resolve, join } from 'path';
+import { resolve, join, normalize } from 'path';
 import type { LanguageServerAdapter } from './types';
 import type { Location, HoverInfo } from '../../contract/lsp';
 
@@ -140,7 +140,7 @@ export class TSServerAdapter implements LanguageServerAdapter {
     return Promise.all(response.body.map(async (def: { file: string; start: { line: number; offset: number } }) => {
       const lineText = await this.readLineFromFile(def.file, def.start.line);
       return {
-        file: def.file,
+        file: normalize(def.file),
         line: def.start.line,
         column: def.start.offset,
         lineText,
@@ -189,7 +189,7 @@ export class TSServerAdapter implements LanguageServerAdapter {
     if (!response?.body?.refs || !Array.isArray(response.body.refs)) return [];
 
     return response.body.refs.map((ref: { file: string; start: { line: number; offset: number }; lineText: string }) => ({
-      file: ref.file,
+      file: normalize(ref.file),
       line: ref.start.line,
       column: ref.start.offset,
       lineText: ref.lineText || '',

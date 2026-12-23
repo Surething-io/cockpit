@@ -26,7 +26,7 @@ import { recoverStashedTranscripts } from '@cockpit/feature-agent/server/engines
 import { recoverStashedCodexRollouts } from '@cockpit/feature-agent/server/engines/shared/noHistoryRollout';
 // globalStateClients + broadcastToGlobalState live in a side-effect-free module so API
 // routes can broadcast without importing this server.
-import { globalStateClients, broadcastToGlobalState } from '@cockpit/shared-utils/globalStateBroadcast';
+import { globalStateClients, broadcastToGlobalState } from '@cockpit/effect-runtime/server/globalStateBroadcast';
 import {
   createConnectedDevices, publishConnectedDevices, type DevicePeer,
 } from '@cockpit/feature-workspace/server/connectedDevices';

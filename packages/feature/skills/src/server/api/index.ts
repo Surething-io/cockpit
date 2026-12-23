@@ -10,7 +10,7 @@ import {
   writeJsonFile,
   withFileLock,
 } from "@cockpit/shared-utils"
-import { announceResource } from "@cockpit/shared-utils/globalStateBroadcast"
+import { announceResource } from "@cockpit/effect-runtime/server/globalStateBroadcast"
 import { pickRegistered } from "@cockpit/shared-utils/registryRef"
 import { buildFileLink } from "@cockpit/shared-utils/sessionLink"
 import { handler, ok, parseJsonRaw } from "@cockpit/effect-runtime/server"

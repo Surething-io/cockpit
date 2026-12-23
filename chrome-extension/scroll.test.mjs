@@ -8,17 +8,16 @@
 // nothing happened; the panels below the fold stayed out of reach.
 //
 // Real layout decides every case here, so this runs page-core.js in headless
-// Chrome over CDP (the way scripts/perf/mobile-open.mjs does). Without a Chrome
-// on this machine (CHROME_PATH, or the default install path) it is skipped.
+// Chrome over CDP (the way scripts/perf/mobile-open.mjs does). Skipped when
+// this machine has no browser (constraints/findBrowser.ts).
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { findBrowser } from '../constraints/findBrowser';
 
-const CHROME = process.env.CHROME_PATH
-  ?? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium']
-    .find((p) => existsSync(p));
+const CHROME = findBrowser();
 const CORE = readFileSync(new URL('./page-core.js', import.meta.url), 'utf8');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -48,7 +47,7 @@ const tall = (n = 40) => Array.from({ length: n }, (_, i) => `<p>row ${i}</p>`).
 describe.skipIf(!CHROME)('page-core scroll moves what the wheel would', () => {
   beforeAll(async () => {
     profile = mkdtempSync(join(tmpdir(), 'cockpit-scroll-'));
-    chrome = spawn(CHROME, ['--headless=new', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0',
+    chrome = spawn(CHROME, ['--headless=new', '--password-store=basic', '--use-mock-keychain', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0',
       `--user-data-dir=${profile}`, '--window-size=800,600', 'about:blank'], {
       stdio: 'ignore',
       // Own process group (POSIX), so teardown can stop Chrome's helpers too.

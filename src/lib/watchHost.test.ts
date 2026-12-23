@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { WATCH_LIVE_MS } from '../../constraints/watchLive';
 import { hostWatch, watchHost, type HostWatcher, type WatchError } from './watchHost';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -15,7 +16,16 @@ async function until(pred: () => boolean, ms = 3000): Promise<boolean> {
   return pred();
 }
 
-describe('watchHost', () => {
+/** Write `file` until the watch reports it: one write would test how fast a watch goes live. */
+async function writeUntil(file: string, pred: () => boolean): Promise<boolean> {
+  for (const end = Date.now() + WATCH_LIVE_MS; Date.now() < end;) {
+    writeFileSync(file, String(Date.now()));
+    if (await until(pred, 500)) return true;
+  }
+  return false;
+}
+
+describe('watchHost', { timeout: 2 * WATCH_LIVE_MS }, () => {
   let dir: string;
   const handles: HostWatcher[] = [];
 
@@ -31,8 +41,7 @@ describe('watchHost', () => {
     const seen: Array<string | null> = [];
     handles.push(hostWatch(dir, {}, (_type, filename) => seen.push(filename)));
     await sleep(150);
-    writeFileSync(join(dir, 'a.txt'), 'x');
-    expect(await until(() => seen.includes('a.txt'))).toBe(true);
+    expect(await writeUntil(join(dir, 'a.txt'), () => seen.includes('a.txt'))).toBe(true);
   });
 
   it('reports a missing path through the error listener instead of throwing', async () => {
@@ -68,8 +77,7 @@ describe('watchHost', () => {
     await watchHost.terminateWorkerForTest();
     // Respawn waits ~1 s, then replays registrations.
     await sleep(1500);
-    writeFileSync(join(dir, 'after-crash.txt'), 'x');
-    expect(await until(() => seen.includes('after-crash.txt'))).toBe(true);
+    expect(await writeUntil(join(dir, 'after-crash.txt'), () => seen.includes('after-crash.txt'))).toBe(true);
   });
 
   it('re-subscribing a just-closed path reuses the native watcher (no worker round trip)', async () => {
@@ -80,8 +88,7 @@ describe('watchHost', () => {
     const seen: Array<string | null> = [];
     handles.push(hostWatch(dir, { recursive: true }, (_t, f) => seen.push(f)));
     expect(watchHost.postedForTest()).toEqual(before);
-    writeFileSync(join(dir, 'reused.txt'), 'x');
-    expect(await until(() => seen.includes('reused.txt'), 1000)).toBe(true);
+    expect(await writeUntil(join(dir, 'reused.txt'), () => seen.includes('reused.txt'))).toBe(true);
   });
 
   it('shares one native watcher between handles on the same path', async () => {
@@ -92,8 +99,7 @@ describe('watchHost', () => {
     handles.push(hostWatch(dir, {}, (_t, f) => b.push(String(f))));
     expect(watchHost.postedForTest().watch - before.watch).toBe(1);
     await sleep(150);
-    writeFileSync(join(dir, 'shared.txt'), 'x');
-    expect(await until(() => a.includes('shared.txt') && b.includes('shared.txt'))).toBe(true);
+    expect(await writeUntil(join(dir, 'shared.txt'), () => a.includes('shared.txt') && b.includes('shared.txt'))).toBe(true);
   });
 
   it('closes the native watcher once the linger period passes unused', async () => {

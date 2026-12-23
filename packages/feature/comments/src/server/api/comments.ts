@@ -11,7 +11,7 @@ import {
   withFileLock,
 } from "@cockpit/shared-utils"
 import { readFileWithin } from "@cockpit/shared-utils/dirFiles"
-import { announceResource } from "@cockpit/shared-utils/globalStateBroadcast"
+import { announceResource } from "@cockpit/effect-runtime/server/globalStateBroadcast"
 import { buildFileLink, buildProjectLink } from "@cockpit/shared-utils/sessionLink"
 import { CHAT_COMMENT_FILE } from "../../shared/aiMessage"
 import { handler, ok, parseJsonRaw } from "@cockpit/effect-runtime/server"

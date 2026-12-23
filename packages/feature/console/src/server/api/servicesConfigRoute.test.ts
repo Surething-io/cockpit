@@ -26,7 +26,7 @@ let GET: (req: Request) => Promise<Response>
 let POST: (req: Request) => Promise<Response>
 
 beforeAll(async () => {
-  const mod = await import("../../../../../../src/app/api/services/config/route")
+  const mod = await import("./services/config")
   GET = mod.GET as typeof GET
   POST = mod.POST as typeof POST
 })

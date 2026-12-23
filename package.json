@@ -94,6 +94,7 @@
     "packages/shared/utils/src/activityLedger.mjs",
     "packages/shared/utils/src/redactSecrets.mjs",
     "packages/shared/utils/src/redactConsole.mjs",
+    "packages/shared/utils/src/shellWord.mjs",
     "dist",
     ".next-prod",
     "!.next-prod/cache",

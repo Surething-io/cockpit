@@ -5,13 +5,13 @@
  *
  * A report can outlive its window (a crash, a sleeping laptop), so nothing here
  * is trusted without asking: `call` addresses one window over the global-state
- * feed and waits for its ack. Pinned to globalThis: reports, acks and calls
- * arrive through separately bundled route modules.
+ * feed and waits for its ack.
  */
 import { randomUUID } from 'node:crypto';
 import { Deferred, Effect, Option } from 'effect';
 import type { WindowCall, WindowReport } from '../windowPresence';
-import { broadcastToGlobalState } from '@cockpit/shared-utils/globalStateBroadcast';
+import { broadcastToGlobalState } from '@cockpit/effect-runtime/server/globalStateBroadcast';
+import { processState } from '@cockpit/effect-runtime/server/processState';
 
 export type { WindowCall, WindowReport };
 
@@ -25,10 +25,11 @@ export interface OpenWindow extends WindowReport {
 const ACK_TIMEOUT = '1 second';
 const MAX_WINDOWS = 50;
 
-const g = globalThis as unknown as {
-  __cockpitWindows?: { open: Map<string, OpenWindow>; calls: Map<string, Deferred.Deferred<void>> };
-};
-const state = g.__cockpitWindows ?? (g.__cockpitWindows = { open: new Map(), calls: new Map() });
+// Reports, acks and calls arrive through separate routes.
+const state = processState('windows', () => ({
+  open: new Map<string, OpenWindow>(),
+  calls: new Map<string, Deferred.Deferred<void>>(),
+}));
 
 export function reportWindow(report: WindowReport): void {
   const before = state.open.get(report.windowId);

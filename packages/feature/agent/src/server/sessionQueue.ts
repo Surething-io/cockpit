@@ -43,8 +43,7 @@
  * that moment.
  */
 import { randomUUID } from 'crypto';
-import { Effect } from 'effect';
-import { WSError } from '@cockpit/effect-core';
+import { broadcastToGlobalState } from '@cockpit/effect-runtime/server/globalStateBroadcast';
 import { getEngineSpec } from './engines/registry';
 import type { DispatchOutcome, DispatchParams, EngineSpec, ImageData } from './engines/types';
 import {
@@ -116,7 +115,6 @@ const g = globalThis as unknown as {
   __cockpitSessionQueueRevision?: number;
   __cockpitSessionQueueDispatcher?: Dispatcher;
   __cockpitSessionQueueSubscribed?: boolean;
-  __cockpitGlobalStateClients?: Set<{ readyState: number; send: (data: string) => void }>;
 };
 // Never pruned: an emptied queue keeps its revision, so a client that saw it non-empty
 // accepts the empty view. One small object per session that ever queued.
@@ -200,14 +198,7 @@ export function listQueueViews(): QueueView[] {
 
 /** Push the queue to every window over the always-on global-state socket. */
 function broadcast(key: string): void {
-  const message = JSON.stringify({ type: 'session-queue', data: getQueueView(key) });
-  for (const client of g.__cockpitGlobalStateClients ?? []) {
-    if (client.readyState !== 1) continue;
-    Effect.runSync(Effect.try({
-      try: () => client.send(message),
-      catch: (cause) => new WSError({ proto: 'global-state', kind: 'send', cause }),
-    }).pipe(Effect.catchAll((cause) => Effect.logWarning('Session queue notification failed', cause))));
-  }
+  broadcastToGlobalState({ type: 'session-queue', data: getQueueView(key) });
 }
 
 /**

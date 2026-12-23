@@ -10,6 +10,7 @@
  * counts as "told nothing": the caller may hear something twice, never miss it.
  */
 import { createHash } from 'crypto';
+import { processState } from '@cockpit/effect-runtime/server/processState';
 import type { OverviewItem } from './overview';
 
 /** What a user would want to hear about. Running sessions and coming tasks are not news. */
@@ -20,9 +21,8 @@ const isNews = (item: OverviewItem) => (NEWS_KINDS as readonly string[]).include
   && item.unread !== false;
 
 const MAX_CURSORS = 500;
-const g = globalThis as unknown as { __cockpitNewsCursors?: Map<string, readonly string[]> };
 /** cursor → keys of the items its holder was told about; oldest use first. */
-const cursors: Map<string, readonly string[]> = g.__cockpitNewsCursors ?? (g.__cockpitNewsCursors = new Map());
+const cursors = processState('newsCursors', () => new Map<string, readonly string[]>());
 
 /** One occurrence: the same session ending again is another one (`at` moves when a run starts and ends). */
 const keyOf = (i: OverviewItem) => JSON.stringify([i.kind, i.waitingFor, i.sessionId ?? i.taskId, i.requestId ?? i.at]);

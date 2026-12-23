@@ -14,34 +14,17 @@
 // replMode rejects it, and nothing can tell "return" from "top-level await"
 // without running the code, so the CDP path does not try.
 //
-// Skipped when no Chromium binary is found (set CHROME_PATH to force one).
+// Skipped when this machine has no browser (constraints/findBrowser.ts).
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn } from 'child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'fs';
-import { homedir, tmpdir } from 'os';
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
 import { join } from 'path';
 import WebSocket from 'ws';
+import { findBrowser } from '../constraints/findBrowser';
 import { mainWorldEval, cdpEvaluateVia } from './evaluate.js';
 
-function findChrome() {
-  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
-  const candidates = [];
-  for (const cache of [join(homedir(), 'Library/Caches/ms-playwright'), join(homedir(), '.cache/ms-playwright')]) {
-    if (!existsSync(cache)) continue;
-    for (const d of readdirSync(cache).filter(n => n.startsWith('chromium_headless_shell-')).sort().reverse()) {
-      for (const sub of ['chrome-headless-shell-mac-arm64', 'chrome-headless-shell-mac-x64', 'chrome-headless-shell-linux64', 'chrome-linux']) {
-        candidates.push(join(cache, d, sub, 'chrome-headless-shell'));
-      }
-    }
-  }
-  candidates.push(
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
-  );
-  return candidates.find(p => existsSync(p)) ?? null;
-}
-
-const CHROME = findChrome();
+const CHROME = findBrowser();
 
 // Every value kind evaluate must carry back, as source and as expected result.
 const VALUES = [
@@ -127,7 +110,7 @@ describe.skipIf(!CHROME)('evaluate settles every value on both paths (real Chrom
   beforeAll(async () => {
     profile = mkdtempSync(join(tmpdir(), 'cockpit-eval-test-'));
     // Own process group (POSIX), so teardown can stop Chrome's helpers too.
-    proc = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', 'about:blank'], {
+    proc = spawn(CHROME, ['--headless=new', '--password-store=basic', '--use-mock-keychain', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', 'about:blank'], {
       stdio: ['ignore', 'ignore', 'pipe'],
       detached: process.platform !== 'win32',
     });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { GET } from './route';
+import { GET } from './version';
 
 /**
  * COCKPIT_ROOT is pinned per test rather than inherited.

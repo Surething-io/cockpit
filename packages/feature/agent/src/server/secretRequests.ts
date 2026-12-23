@@ -32,7 +32,7 @@
  */
 import { randomUUID } from 'crypto';
 import { Deferred, Effect, Schedule } from 'effect';
-import { broadcastToGlobalState } from '@cockpit/shared-utils/globalStateBroadcast';
+import { broadcastToGlobalState } from '@cockpit/effect-runtime/server/globalStateBroadcast';
 import { setSecretValues } from '@cockpit/shared-utils/redactSecrets';
 import { ValidationError } from '@cockpit/effect-core';
 import type { UserQuestion } from '../shared/userQuestion';

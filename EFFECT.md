@@ -130,6 +130,7 @@ export const XxxServiceLive = Layer.succeed(
 - Tag id must follow `@cockpit/<ServiceName>` format
 - Third-party SDK calls must use `Effect.tryPromise({try, catch})`; `catch` must return a Tagged Error — **never** `() => new Error(...)`
 - Connection pools / subprocesses / `Map<id, conn>` resources → use `Layer.scoped` + `Effect.addFinalizer`, **never globalThis singletons**
+- Plain in-memory data that several routes, or a route and `server.mjs`, must share → `processState(name, create)` (§9)
 
 ---
 
@@ -283,6 +284,13 @@ export const XxxServiceLive = Layer.scoped(
 **Forbidden**:
 - Hand-written `try { ... } finally { resource.release() }`
 - Global manager singletons (`globalThis.__xxx`) — replace with `Layer.scoped` (subprocess IPC adapters excepted, see §0)
+
+**Process-wide data is the one exception** (ADR-0007). The server is several module graphs, and
+each builds its own `AppRuntime`, so a Layer's state is *not* shared between them. Data that must be
+goes through `processState(name, create)` from `@cockpit/effect-runtime/server/processState`, if it
+- is plain data that may be lost at a restart,
+- needs no finalizer (no connection, process or timer), and
+- is bounded by whoever adds to it.
 
 ---
 

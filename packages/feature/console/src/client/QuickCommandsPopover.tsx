@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pencil, Play } from 'lucide-react';
 import { Tooltip } from '@cockpit/shared-ui';
-import type { CustomCommand } from '@/app/api/services/config/route';
+import type { CustomCommand } from '../server/api/services-config';
 import { matchInput } from './useConsoleState';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import {

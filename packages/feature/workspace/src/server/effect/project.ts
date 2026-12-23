@@ -13,7 +13,7 @@ import { Context, Effect, Layer } from "effect"
 import { join } from "path"
 import { COCKPIT_DIR, readJsonFileForUpdate, withFileLock, writeJsonFile } from "@cockpit/shared-utils"
 import { FSError } from "@cockpit/effect-core"
-import { broadcastToGlobalState } from "@cockpit/shared-utils/globalStateBroadcast"
+import { broadcastToGlobalState } from "@cockpit/effect-runtime/server/globalStateBroadcast"
 import { isShared, withProjectChange, type ProjectListChange, type ProjectListMessage } from "../../projectList"
 
 // ─────────────────────────────────────────────────────────

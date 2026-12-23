@@ -1,3 +1,5 @@
+import { shellWord } from './shellWord.mjs';
+
 /**
  * The CLI name a person types for this server: `cockpit-dev` for the dev
  * instance, `cockpit` otherwise. For messages and UI — short and readable.
@@ -22,5 +24,5 @@ export function cockpitCliName(): string {
 export function cockpitCliCommand(): string {
   const shim = process.env.COCKPIT_CLI?.trim();
   if (!shim) return cockpitCliName();
-  return /^[\w@%+=:,./-]+$/.test(shim) ? shim : `'${shim.replaceAll("'", `'\\''`)}'`;
+  return shellWord(shim);
 }

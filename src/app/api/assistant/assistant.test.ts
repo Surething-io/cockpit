@@ -14,7 +14,7 @@ const root = vi.hoisted(() => {
 import { CLAUDE_PROJECTS_DIR, encodePath } from '@cockpit/shared-utils';
 import { awaitSecret } from '@cockpit/feature-agent/server/secretRequests';
 import { markRunIdle, releaseRun, startRun } from '@cockpit/feature-agent/server/sessionRunHub';
-import { globalStateClients } from '@cockpit/shared-utils/globalStateBroadcast';
+import { globalStateClients } from '@cockpit/effect-runtime/server/globalStateBroadcast';
 import { GET, POST } from './route';
 
 mkdirSync(join(root, 'project'), { recursive: true });

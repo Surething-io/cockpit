@@ -8,7 +8,7 @@
  */
 import { Effect } from "effect"
 import { AppError, forgetInFlight, shareInFlight } from "@cockpit/effect-core"
-import type { CustomCommand } from "@/app/api/services/config/route"
+import type { CustomCommand } from "../../server/api/services-config"
 import type {
   BubbleOrderPatchRequest,
   BubbleOrderResponse,

@@ -1,5 +1,6 @@
 import type { ImageMediaType, MessageImage } from '@cockpit/shared-utils';
 import { fileURLToPath } from 'node:url';
+import { shellWord } from '@cockpit/shared-utils/shellWord';
 
 import { CODEX_IMAGE_ONLY_TEXT } from '../../../shared/codexPrompt';
 import { codexUsageToClaude } from '../../engines/shared/codexUsage';
@@ -1156,12 +1157,7 @@ export function codexItemKind(type: string | undefined): string {
 export function codexCommandText(command: unknown): string {
   if (typeof command === 'string') return command;
   if (!Array.isArray(command)) return '';
-  return command
-    .map((a) => {
-      const arg = String(a);
-      return /[\s"'$`\\|&;<>()]/.test(arg) ? `'${arg.replace(/'/g, `'\\''`)}'` : arg;
-    })
-    .join(' ');
+  return command.map((a) => shellWord(String(a))).join(' ');
 }
 
 const patchChanges = (item: CodexItemLike): Array<{ path: string; kind: string }> => {

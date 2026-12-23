@@ -26,7 +26,7 @@ import { API_KEY_ENGINES, engineModelMapKey } from '@cockpit/shared-utils/piEngi
 
 /**
  * Engine id → its map key in session.json. The API-key engines' keys come from the engine
- * registry (piEngines), which src/app/api/project-state/route.ts — the file's other
+ * registry (piEngines), which feature-workspace/server/api/project-state.ts — the file's other
  * writer — derives from too.
  */
 const MODEL_MAP_KEY: Record<string, string> = {

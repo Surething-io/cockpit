@@ -7,7 +7,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./server": "./src/server/index.ts",
-    "./server/fs": "./src/server/fs.ts"
+    "./server/fs": "./src/server/fs.ts",
+    "./server/globalStateBroadcast": "./src/server/globalStateBroadcast.ts",
+    "./server/processState": "./src/server/processState.ts"
   },
   "sideEffects": false,
   "dependencies": {

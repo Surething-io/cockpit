@@ -1,15 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { captureBrowserDom } from './__tests__/browserDom';
+import { findBrowser } from '../../../../../constraints/findBrowser';
 
-const browser = [process.env.CHROME_BIN, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser']
-  .find((path): path is string => !!path && existsSync(path));
+const browser = findBrowser();
 
 describe.skipIf(!browser)('conversation visibility in a browser', () => {
   let directory: string;

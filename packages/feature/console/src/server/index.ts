@@ -34,5 +34,5 @@ export * from './terminal/terminalBubbleControl';
 export { readBubbleTitles } from './api/terminal/bubble-order';
 
 // Services config — legacy `string[]` → `{name, command}[]` upgrade, consumed
-// by src/app/api/services/config/route.ts.
+// by ./api/services/config.ts.
 export { normalizeCustomCommands, type CustomCommand } from './api/services-config';

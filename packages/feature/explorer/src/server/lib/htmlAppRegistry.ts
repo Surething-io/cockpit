@@ -1,7 +1,7 @@
 /** The registered HTML apps on disk (~/.cockpit/html.json), shared by the /api/html-apps routes. */
 import { Effect } from "effect"
 import { HTML_APPS_FILE, readJsonFileForUpdate, withFileLock, writeJsonFile } from "@cockpit/shared-utils"
-import { announceResource } from "@cockpit/shared-utils/globalStateBroadcast"
+import { announceResource } from "@cockpit/effect-runtime/server/globalStateBroadcast"
 import { FSError, NotFoundError } from "@cockpit/effect-core"
 
 export interface HtmlAppRecord {

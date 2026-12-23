@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { OverviewItem } from './overview';
 import { newsSince } from './overviewNews';
 
@@ -32,6 +32,14 @@ describe('newsSince', () => {
 
   it('repeats rather than misses when the cursor is unknown', () => {
     expect(newsSince([item('a')], 'deadbeef')).toMatchObject({ forgotten: true, items: [{ sessionId: 'a' }] });
+  });
+
+  it('knows a cursor another module graph handed out', async () => {
+    const { cursor } = newsSince([item('a')], null);
+    vi.resetModules();
+    const other = await import('./overviewNews');
+    expect(other.newsSince).not.toBe(newsSince);
+    expect(other.newsSince([item('a')], cursor)).toMatchObject({ items: [], forgotten: false });
   });
 
   it('never misses, whatever happens between calls (seeded walk)', () => {

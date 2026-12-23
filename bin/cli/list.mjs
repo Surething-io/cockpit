@@ -22,7 +22,7 @@
 import { dirname, resolve } from 'node:path';
 import { COCKPIT_HOME_DIR } from '../cockpitHome.mjs';
 import { printJsonDoc } from './client.mjs';
-import { shellWord } from './shim.mjs';
+import { shellWord } from '../../packages/shared/utils/src/shellWord.mjs';
 import { given } from './flags.mjs';
 
 let domainName = null;

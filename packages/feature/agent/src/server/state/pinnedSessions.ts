@@ -8,7 +8,7 @@ import type { SessionSearchService } from '@cockpit/effect-services';
 import { PINNED_SESSIONS_FILE, encodePath, readJsonFileForUpdate, withFileLock, writeJsonFile } from '@cockpit/shared-utils';
 import { readProjectTitles } from '../../effect/sessionTitles';
 import { PINNED_SESSIONS_MESSAGE, withPinnedChange, type PinnedChange, type PinnedSession } from '../../shared/pinnedSession';
-import { broadcastToGlobalState } from '@cockpit/shared-utils/globalStateBroadcast';
+import { broadcastToGlobalState } from '@cockpit/effect-runtime/server/globalStateBroadcast';
 import { locateSession } from '../api/sessions/sessionCwd';
 
 /** The favorites in the user's order. A malformed file is an error, never an empty list. */

@@ -3,12 +3,13 @@
  *
  * Here rather than beside the WS server (src/lib/wsServer.ts, which has top-level
  * side effects) so that any package's API route can push a global-state event. The
- * client Set is pinned to globalThis: the WS server realm (server.mjs) fills it on
+ * client Set is one per process: the WS server realm (server.mjs) fills it on
  * connect, and route realms (Next bundle) read the SAME set — same rationale as the
- * run registry in sessionRunHub.ts. Its own subpath, not in the barrel: server only.
+ * run registry in sessionRunHub.ts. Its own subpath, so that a caller does not load AppRuntime.
  */
 
-import { RESOURCE_CHANGED, type SharedResource } from './resourceChange';
+import { RESOURCE_CHANGED, type SharedResource } from '@cockpit/shared-utils/resourceChange';
+import { processState } from './processState';
 
 /** What this needs of a `ws` WebSocket. */
 export interface GlobalStateClient {
@@ -19,10 +20,7 @@ export interface GlobalStateClient {
 /** WebSocket.OPEN */
 const OPEN = 1;
 
-const g = globalThis as unknown as { __cockpitGlobalStateClients?: Set<GlobalStateClient> };
-
-export const globalStateClients: Set<GlobalStateClient> =
-  g.__cockpitGlobalStateClients ?? (g.__cockpitGlobalStateClients = new Set<GlobalStateClient>());
+export const globalStateClients = processState('globalStateClients', () => new Set<GlobalStateClient>());
 
 /** Broadcast a message to all /ws/global-state clients. */
 export function broadcastToGlobalState(msg: Record<string, unknown>): void {

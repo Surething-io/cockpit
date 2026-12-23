@@ -16,7 +16,7 @@ const opened = vi.hoisted(() => ({ urls: [] as string[], works: true }));
 vi.mock('../../../../packages/feature/workspace/src/server/openBrowser', () => ({ openBrowser: (url: string) => Effect.sync(() => { opened.urls.push(url); return opened.works; }) }));
 /** Windows that answer, as the page does: ack every call addressed to them. */
 const alive = vi.hoisted(() => new Map<string, WindowCall[]>());
-vi.mock('@cockpit/shared-utils/globalStateBroadcast', () => ({
+vi.mock('@cockpit/effect-runtime/server/globalStateBroadcast', () => ({
   broadcastToGlobalState: (m: WindowCall) => {
     const calls = alive.get(m.windowId);
     if (!calls) return;

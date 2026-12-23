@@ -3,6 +3,7 @@
  * Shared by `cockpit ask` and the `--confirm` option (bin/cockpit.mjs).
  */
 import { callJson, callerName, serverBase } from './client.mjs';
+import { shellWord } from '../../packages/shared/utils/src/shellWord.mjs';
 
 /** The answer an approved `--confirm` card gives (packages/feature/agent/src/shared/userQuestion.ts). */
 const CONFIRMED = 'yes';
@@ -17,12 +18,10 @@ export async function askUser(body, label) {
   return { value: typeof data?.value === 'string' ? data.value : null, outcome: data?.outcome ?? 'cancelled' };
 }
 
-const quote = (a) => (/^[\w@%+=:,./-]+$/.test(a) ? a : `'${a.replace(/'/g, `'\\''`)}'`);
-
 /** Ask before running `argv`; the card shows it in full. Resolves to `{ ok, outcome }`. */
 export async function confirmCommand({ argv, summary, tier, cwd }) {
   const { value, outcome } = await askUser({
-    prompt: summary, detail: cwd, confirm: true, tier, command: ['cockpit', ...argv].map(quote).join(' '),
+    prompt: summary, detail: cwd, confirm: true, tier, command: ['cockpit', ...argv].map(shellWord).join(' '),
   }, 'cockpit --confirm');
   return { ok: value === CONFIRMED, outcome };
 }

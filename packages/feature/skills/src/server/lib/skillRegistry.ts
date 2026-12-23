@@ -1,7 +1,7 @@
 /** The registered skills on disk (~/.cockpit/skills.json), shared by the /api/skills routes. */
 import { Effect } from "effect"
 import { SKILLS_FILE, readJsonFileForUpdate, withFileLock, writeJsonFile } from "@cockpit/shared-utils"
-import { announceResource } from "@cockpit/shared-utils/globalStateBroadcast"
+import { announceResource } from "@cockpit/effect-runtime/server/globalStateBroadcast"
 import { FSError, NotFoundError } from "@cockpit/effect-core"
 
 export interface SkillRecord {

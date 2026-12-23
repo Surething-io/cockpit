@@ -22,6 +22,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { WATCH_LIVE_MS } from './watchLive';
 
 const home = mkdtempSync(join(tmpdir(), 'cockpit-atomic-writes-'));
 process.env.COCKPIT_HOME = home;
@@ -80,12 +81,15 @@ describe('AtomicStateWrites', () => {
       for (let i = 1; i <= 3; i++) {
         const before = events;
         await sleep(150);
-        await utils.writeJsonFile(utils.GLOBAL_STATE_FILE, { sessions: [{ i }] });
-        for (let t = 0; t < 40 && events === before; t++) await sleep(25);
+        // Again and again (watchLive.ts); one that lost the file at the first rename stays silent all the same.
+        for (let t = 0, end = Date.now() + WATCH_LIVE_MS; Date.now() < end && events === before; t++) {
+          await utils.writeJsonFile(utils.GLOBAL_STATE_FILE, { sessions: [{ i, t }] });
+          for (let w = 0; w < 20 && events === before; w++) await sleep(25);
+        }
         expect(events, `write ${i} was seen`).toBeGreaterThan(before);
       }
     } finally {
       stop();
     }
-  }, 20_000);
+  }, 2 * WATCH_LIVE_MS);
 });

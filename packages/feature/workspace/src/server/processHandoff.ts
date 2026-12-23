@@ -11,14 +11,13 @@
  * boot. A Settings credential is transferred privately for this handoff,
  * including across a package update or rollback.
  *
- * Plain module (not Effect): outside EFFECT.md's enforced globs — src/app/api/**
- * and src/lib/effect/** — same as src/lib/auth.ts.
+ * Plain module (not Effect): outside EFFECT.md's enforced globs, same as src/lib/auth.ts.
  */
 import { spawn } from "child_process"
 import { createServer } from "net"
 import { COCKPIT_DIR, sanitizedSpawnEnv } from "@cockpit/shared-utils"
 import { accessSettings } from "@cockpit/shared-utils/remoteAccess"
-import { stageLocalUpdater } from "../../bin/update-control.mjs"
+import { stageLocalUpdater } from "../../../../../bin/update-control.mjs"
 
 export interface HandoffOptions {
   /** Install directory (COCKPIT_ROOT) — where bin/updater.mjs lives. */

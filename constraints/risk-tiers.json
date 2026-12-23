@@ -4,7 +4,7 @@
     "server.mjs": "R3",
     "src/lib/auth.ts": "R3",
     "src/lib/wsServer.ts": "R3",
-    "src/app/api/settings/route.ts": "R3",
+    "packages/feature/workspace/src/server/api/settings.ts": "R3",
     "packages/feature/console/src/server/api/bash.ts": "R3",
     "packages/feature/agent/src/server/api/engineCredentials.ts": "R3",
     "packages/feature/agent/src/server/push/": "R3",

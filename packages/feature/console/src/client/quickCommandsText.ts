@@ -1,4 +1,4 @@
-import type { CustomCommand } from '@/app/api/services/config/route';
+import type { CustomCommand } from '../server/api/services-config';
 
 /**
  * Plain-text form of a custom-command list, one command per line:

@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'child_process';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
+import { globalStateClients } from '@cockpit/effect-runtime/server/globalStateBroadcast';
 import { getTerminalHistoryPath } from '@cockpit/shared-utils';
 import {
   registerCommand,
@@ -16,16 +17,12 @@ import {
 const children: ChildProcess[] = [];
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// Stand-in for the /ws/global-state client set the WS server pins to globalThis.
+// Stand-in for a /ws/global-state client.
 const sent: string[] = [];
-const g = globalThis as unknown as { __cockpitGlobalStateClients?: Set<unknown> };
-let prevClients: Set<unknown> | undefined;
-beforeAll(() => {
-  prevClients = g.__cockpitGlobalStateClients;
-  g.__cockpitGlobalStateClients = new Set([{ readyState: 1, send: (d: string) => sent.push(d) }]);
-});
+const client = { readyState: 1, send: (d: string) => { sent.push(d); } };
+beforeAll(() => { globalStateClients.add(client); });
 afterAll(() => {
-  g.__cockpitGlobalStateClients = prevClients;
+  globalStateClients.delete(client);
   for (const c of children) { try { c.kill('SIGKILL'); } catch { /* */ } }
 });
 

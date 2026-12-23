@@ -29,7 +29,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { EXIT, HttpError, callJson, failWith, printJsonDoc, projectDir } from './cli/client.mjs';
 import { cliName, countBy, emitList, oneLine } from './cli/list.mjs';
-import { shellWord } from './cli/shim.mjs';
+import { shellWord } from '../packages/shared/utils/src/shellWord.mjs';
 import { queuedNote, waitCommand } from './cli/receipt.mjs';
 import { show as showInWindow } from './cli/show.mjs';
 import { domainHelp } from './cli/help.mjs';

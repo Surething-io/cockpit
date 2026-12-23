@@ -97,10 +97,10 @@ describe('session title API and projections', () => {
     const cacheRequest = () => titlePOST(request({ ...batch, cachedOnly: true }));
     const source = vi.spyOn(await import('../../effect/logicalTranscript'), 'readLogicalTranscript');
     const lookup = vi.spyOn(await import('./session/sessionStore'), 'resolveSessionPath');
-    const shared = globalThis as unknown as { __cockpitGlobalStateClients?: Set<{ readyState: number; send: (data: string) => void }> };
-    const previousClients = shared.__cockpitGlobalStateClients;
+    const { globalStateClients } = await import('@cockpit/effect-runtime/server/globalStateBroadcast');
     const notifications: string[] = [];
-    shared.__cockpitGlobalStateClients = new Set([{ readyState: 1, send: (data) => { notifications.push(data); } }]);
+    const client = { readyState: 1, send: (data: string) => { notifications.push(data); } };
+    globalStateClients.add(client);
     try {
       expect((await (await cacheRequest()).json()).titles).toEqual([]);
       expect(source).not.toHaveBeenCalled();
@@ -127,7 +127,7 @@ describe('session title API and projections', () => {
       expect((await (await cacheRequest()).json()).titles).toEqual([refreshed]);
     } finally {
       source.mockRestore(); lookup.mockRestore();
-      shared.__cockpitGlobalStateClients = previousClients;
+      globalStateClients.delete(client);
     }
   });
 

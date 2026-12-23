@@ -24,6 +24,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { COCKPIT_HOME_DIR, SERVER_LOG_PATH } from './cockpitHome.mjs';
 import { cliVersion, printJsonDoc } from './cli/client.mjs';
+import { shellWord } from '../packages/shared/utils/src/shellWord.mjs';
 
 const PROJECT_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const REINSTALL = 'npm uninstall -g @surething/cockpit && npm install -g @surething/cockpit';
@@ -82,7 +83,7 @@ export async function collectChecks(deps = {}) {
     add('data-dir', 'info', `Data directory ${d.home} does not exist yet (created on first start)`);
   } else if (d.platform !== 'win32' && (d.mode(d.home) & 0o077) !== 0) {
     add('data-dir', 'warn', `Data directory ${d.home} is readable by other users`,
-      `chmod 700 ${shellQuote(d.home)}  (or restart Cockpit, which tightens it)`);
+      `chmod 700 ${shellWord(d.home)}  (or restart Cockpit, which tightens it)`);
   } else {
     add('data-dir', 'ok', `Data directory ${d.home}`);
   }
@@ -163,10 +164,6 @@ async function bridgeManifests() {
   return all
     .filter(({ dir }) => existsSync(join(dir, `${HOST_NAME}.json`)))
     .map(({ base }) => relative(root, base).replace(/[\\/]User Data$/, ''));
-}
-
-function shellQuote(s) {
-  return /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`;
 }
 
 const MARKS = { ok: '✓', info: '·', warn: '!', fail: '✗' };

@@ -45,12 +45,9 @@ let store: StoreModule
 let toShortId: (fullId: string) => string
 
 beforeAll(async () => {
-  // The broadcaster reads this exact global (populated by the WS realm in
-  // production); a fake socket is enough to observe what a UI would receive.
-  ;(globalThis as unknown as { __cockpitGlobalStateClients: Set<unknown> })
-    .__cockpitGlobalStateClients = new Set([
-    { readyState: 1, send: (d: string) => sent.push(JSON.parse(d)) },
-  ])
+  // A fake socket is enough to observe what a UI would receive.
+  const { globalStateClients } = await import("@cockpit/effect-runtime/server/globalStateBroadcast")
+  globalStateClients.add({ readyState: 1, send: (d) => { sent.push(JSON.parse(d)) } })
   control = await import("./browserBubbleControl")
   store = await import("../../terminal/historyStore")
   toShortId = (await import("@cockpit/shared-utils")).toShortId

@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Zap, Variable, LayoutGrid, List } from 'lucide-react';
 import { QuickCommandsPopover, useQuickCommands } from './QuickCommandsPopover';
 import { matchInput } from './useConsoleState';
-import type { CustomCommand } from '@/app/api/services/config/route';
+import type { CustomCommand } from '../server/api/services-config';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { loadHtmlApps } from '@cockpit/shared-api';
 import { fetchAutocomplete } from './effect/consoleClient';

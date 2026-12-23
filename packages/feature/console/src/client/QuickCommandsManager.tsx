@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { Portal, useEscToClose } from '@cockpit/shared-ui';
-import type { CustomCommand } from '@/app/api/services/config/route';
+import type { CustomCommand } from '../server/api/services-config';
 import { formatCommandsText, parseCommandsText } from './quickCommandsText';
 
 /** Marks the portaled dialog so the popover's outside-click handler ignores it. */

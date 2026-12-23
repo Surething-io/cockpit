@@ -22,6 +22,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, wr
 import { homedir } from 'os';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
+import { shellQuote } from '../packages/shared/utils/src/shellWord.mjs';
 
 export const HOST_NAME = 'com.opencockpit.bridge';
 export const EXTENSION_ID = 'lhgblandfgocglaofedkbphcbhcicdal';
@@ -83,8 +84,7 @@ export function launcherScript(platform, nodePath, hostScript) {
   if (platform === 'win32') {
     return `@echo off\r\n"${nodePath}" "${hostScript}" %*\r\n`;
   }
-  const q = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
-  return `#!/bin/sh\nexec ${q(nodePath)} ${q(hostScript)} "$@"\n`;
+  return `#!/bin/sh\nexec ${shellQuote(nodePath)} ${shellQuote(hostScript)} "$@"\n`;
 }
 
 function writeIfChanged(path, content, mode) {

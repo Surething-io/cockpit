@@ -9,7 +9,7 @@ const root = vi.hoisted(() => {
   return dir;
 });
 
-import { globalStateClients } from '@cockpit/shared-utils/globalStateBroadcast';
+import { globalStateClients } from '@cockpit/effect-runtime/server/globalStateBroadcast';
 import { cleanupAll, runCli, serveRoutes } from '../../../../constraints/cliHarness';
 import { DELETE, GET, POST, PUT } from './route';
 

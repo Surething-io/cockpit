@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import { ValidationError, type CockpitError } from "@cockpit/effect-core"
 import { BotRegistryService } from "@cockpit/effect-services"
-import { announceResource } from "@cockpit/shared-utils/globalStateBroadcast"
+import { announceResource } from "@cockpit/effect-runtime/server/globalStateBroadcast"
 import { dynamicHandler, ok } from "@cockpit/effect-runtime/server"
 
 export const runtime = "nodejs"

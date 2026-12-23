@@ -29,11 +29,11 @@ const BASELINE = new Set([
   'packages/feature/agent/src/server/api/scheduled-tasks.ts',
   'packages/feature/agent/src/server/api/session-by-path.ts',
   'packages/feature/agent/src/server/api/session/sessionArtifacts.ts',
+  'packages/feature/console/src/server/api/extension-version.ts',
+  'packages/feature/console/src/server/api/services/scripts.ts',
   'packages/feature/explorer/src/server/api/files/clipboard.ts',
-  'src/app/api/extension/version/route.ts',
-  'src/app/api/services/scripts/route.ts',
-  'src/app/api/shutdown/route.ts',
-  'src/app/api/version/route.ts',
+  'packages/feature/workspace/src/server/api/shutdown.ts',
+  'packages/feature/workspace/src/server/api/version.ts',
 ]);
 
 function* walk(path: string): Generator<string> {

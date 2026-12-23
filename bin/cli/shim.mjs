@@ -21,11 +21,7 @@
  */
 import { chmodSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
-
-/** A POSIX shell word for `s`: bare when safe, single-quoted otherwise. */
-export function shellWord(s) {
-  return /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replaceAll("'", `'\\''`)}'`;
-}
+import { shellWord } from '../../packages/shared/utils/src/shellWord.mjs';
 
 function writeAtomic(file, text, mode) {
   const tmp = `${file}.${process.pid}.tmp`;

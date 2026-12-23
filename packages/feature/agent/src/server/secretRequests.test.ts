@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Effect, Either, Fiber, TestClock, TestContext } from 'effect';
+import { globalStateClients } from '@cockpit/effect-runtime/server/globalStateBroadcast';
 import { startRun, markRunIdle, getRunSnapshot } from './sessionRunHub';
 import { awaitSecret, answerSecret, awaitExternalSecret, listExternalSecrets } from './secretRequests';
 
@@ -92,12 +93,10 @@ describe('secret requests', () => {
   describe('outside a run: a board card', () => {
     /** Collect what global-state clients are sent while `body` runs. */
     const withClients = async <A>(body: (sent: string[]) => Promise<A>) => {
-      const shared = globalThis as unknown as { __cockpitGlobalStateClients?: Set<{ readyState: number; send: (d: string) => void }> };
       const sent: string[] = [];
       const client = { readyState: 1, send: (d: string) => { sent.push(d); } };
-      const set = shared.__cockpitGlobalStateClients ?? (shared.__cockpitGlobalStateClients = new Set());
-      set.add(client);
-      try { return await body(sent); } finally { set.delete(client); }
+      globalStateClients.add(client);
+      try { return await body(sent); } finally { globalStateClients.delete(client); }
     };
     const askExternal = (signal?: AbortSignal) => Effect.gen(function* () {
       const fiber = yield* Effect.fork(awaitExternalSecret({ prompt: 'deploy token', command: 'deploy.sh', caller: 'codex' }, signal));

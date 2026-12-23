@@ -20,7 +20,7 @@
     "./activityLedger": "./src/activityLedger.mjs",
     "./redactSecrets": "./src/redactSecrets.mjs",
     "./redactConsole": "./src/redactConsole.mjs",
-    "./globalStateBroadcast": "./src/globalStateBroadcast.ts",
+    "./shellWord": "./src/shellWord.mjs",
     "./resourceChange": "./src/resourceChange.ts",
     "./listOrder": "./src/listOrder.ts",
     "./registryRef": "./src/registryRef.ts",

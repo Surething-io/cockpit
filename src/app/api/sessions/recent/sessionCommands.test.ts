@@ -12,7 +12,7 @@ const root = vi.hoisted(() => {
 });
 const sent = vi.hoisted(() => [] as unknown[]);
 const running = vi.hoisted(() => new Set<string>());
-vi.mock('@cockpit/shared-utils/globalStateBroadcast', () => ({ broadcastToGlobalState: (m: unknown) => { sent.push(m); } }));
+vi.mock('@cockpit/effect-runtime/server/globalStateBroadcast', () => ({ broadcastToGlobalState: (m: unknown) => { sent.push(m); } }));
 vi.mock('@cockpit/feature-agent/server/sessionRunHub', async (original) => ({
   ...await original<Record<string, unknown>>(),
   isRunActive: (id: string) => running.has(id),

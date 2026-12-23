@@ -10,7 +10,7 @@ const home = vi.hoisted(() => {
   return dir;
 });
 const sent = vi.hoisted(() => [] as unknown[]);
-vi.mock('@cockpit/shared-utils/globalStateBroadcast', () => ({ broadcastToGlobalState: (m: unknown) => { sent.push(m); } }));
+vi.mock('@cockpit/effect-runtime/server/globalStateBroadcast', () => ({ broadcastToGlobalState: (m: unknown) => { sent.push(m); } }));
 
 import { cleanupAll, runCli, serveRoutes } from '../../../../constraints/cliHarness';
 import { GET, POST as change } from './route';

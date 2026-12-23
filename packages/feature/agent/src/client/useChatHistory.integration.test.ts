@@ -1,12 +1,12 @@
 import { createServer, type Server } from 'node:http';
 import { splitTurns } from '../shared/chatTurns';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { captureBrowserDom } from './__tests__/browserDom';
+import { findBrowser } from '../../../../../constraints/findBrowser';
 import { build } from 'esbuild';
 import { deleteCodexTurnLines } from '../server/api/session/codexFork';
 import { parseCodexTranscriptFile, parseTranscriptFile } from '../server/api/session/transcriptParsers';
@@ -29,14 +29,9 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
   })(),
 }));
 
-const browser = [
-  process.env.CHROME_BIN,
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
-].find((candidate): candidate is string => !!candidate && existsSync(candidate));
+const browser = findBrowser();
 
 // Actual React/history/live hooks; only HTTP and WS delivery are controlled.
-// CHROME_BIN enables this suite on runners without a browser at a standard path.
 describe.skipIf(!browser)('history and live replay in a browser', () => {
   let directory: string;
   let historyServer: Server;

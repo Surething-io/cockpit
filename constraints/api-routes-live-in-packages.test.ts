@@ -19,7 +19,7 @@ const WATCHER = /^import \{ wireCodeIndexToFileWatcher \} from '@\/lib\/codeInde
 it('every API route file only mounts a package handler', () => {
   const routes = readdirSync(API, { recursive: true, encoding: 'utf8' }).filter((f) => /(^|[\\/])route\.tsx?$/.test(f));
   expect(routes.length).toBeGreaterThan(100);
-  const code = (f: string) => readFileSync(join(API, f), 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+  const code = (f: string) => readFileSync(join(API, f), 'utf8').replaceAll('\r\n', '\n').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
   const holding = routes.filter((f) => !code(f).match(MOUNT) || code(f).replace(MOUNT, '').replace(OPTION, '').replace(WATCHER, '').trim());
   expect(holding).toEqual([]);
 });

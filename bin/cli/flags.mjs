@@ -23,8 +23,16 @@ const VALUE_IN_PROSE = /--([A-Za-z][\w-]*)(?: (?=[A-Z"<@\d]|[\w-]+[|=]))?/g;
 /** noCache and no-cache are one flag. */
 const canonical = (name) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
+const specs = new Map();
+
 /** Every flag a verb takes → whether it needs a value. No verb: whatever any verb of the domain takes. */
 export function flagsOf(domainName, verbName) {
+  const key = `${domainName} ${verbName ?? ''}`;
+  if (!specs.has(key)) specs.set(key, readSpec(domainName, verbName));
+  return specs.get(key);
+}
+
+function readSpec(domainName, verbName) {
   const help = helpData(domainName);
   const out = new Map();
   const scan = (text, pattern) => {
@@ -46,27 +54,22 @@ export function flagsOf(domainName, verbName) {
   return out;
 }
 
-/** The words of a command that are not flags or their values, before its verb is known. */
-export function wordsOf(domainName, args) {
-  const flags = flagsOf(domainName);
-  const words = [];
-  for (let i = 0; i < args.length; i++) {
-    const m = FLAG.exec(args[i]);
-    if (!m) { if (args[i] !== '-h') words.push(args[i]); continue; }
-    if (m[2] === undefined && flags.get(canonical(m[1]))) i++;
-  }
-  return words;
-}
-
 /**
  * One command read: `words` in order, `flags` by name (`max-depth`; true for a switch, the
  * last value of one given twice), `all` with every value; `args` is the same command with
- * each value after its flag. Or `problem`: what is wrong with it.
+ * each value after its flag. `problem`: what is wrong with it, if anything.
+ *
+ * Until the verb has been read, a bare --json is the output format, whatever it means to the
+ * verb (`browser fetch <url> --json PATH`).
  */
 export function readFlags(domainName, verbName, args) {
+  const domain = findDomain(domainName);
   const known = flagsOf(domainName, verbName);
+  // A flag of another verb is refused, but its value is still not a word of this command.
+  const anywhere = flagsOf(domainName);
   const isKnown = (word) => { const m = FLAG.exec(word ?? ''); return !!m && known.has(canonical(m[1])); };
   const out = { args: [], words: [], flags: {}, all: {} };
+  const refuse = (problem) => { out.problem ??= problem; };
   const put = (name, value) => {
     out.flags[name] = value;
     (out.all[name] ??= []).push(value);
@@ -79,31 +82,54 @@ export function readFlags(domainName, verbName, args) {
     const [, written, inline] = m;
     const name = canonical(written);
     const takesValue = known.get(name);
-    if (takesValue === undefined) return { problem: `unknown flag --${written}` };
-    if (!takesValue) {
-      if (inline !== undefined) return { problem: `--${written} takes no value (got "${inline}")` };
-      put(name, true);
+    if (takesValue === undefined) {
+      refuse(`unknown flag --${written}`);
+      if (inline === undefined && anywhere.get(name) && !isKnown(args[i + 1])) i++;
       continue;
     }
-    const value = inline ?? args[i + 1];
-    if (value === undefined || (inline === undefined && isKnown(value))) {
-      if (name !== 'json') return { problem: `--${written} needs a value` };
-      put(name, true);
+    if (!takesValue) {
+      if (inline !== undefined) refuse(`--${written} takes no value (got "${inline}")`);
+      else put(name, true);
+      continue;
+    }
+    if (inline !== undefined) { put(name, inline); continue; }
+    if (name === 'json' && !(verbName && findVerb(domain, out.words)?.verb === verbName)) { put(name, true); continue; }
+    const value = args[i + 1];
+    if (value === undefined || isKnown(value)) {
+      if (name === 'json') put(name, true);
+      else refuse(`--${written} needs a value`);
       continue;
     }
     put(name, value);
-    if (inline === undefined) i++;
+    i++;
   }
   return out;
 }
 
 let command = null;
 
-/** Read a whole command (argv after the domain name): its verb, then what it was given. */
+/**
+ * Read a whole command (argv after the domain name). What a flag takes depends on the verb,
+ * and which word is the verb depends on what the flags before it take, so each verb the
+ * command could name reads it with its own flags: the verb is the one its own reading finds.
+ */
 export function readCommand(domain, args) {
-  const verb = findVerb(domain, wordsOf(domain.name, args));
-  command = { verb, ...readFlags(domain.name, verb?.verb, args) };
+  const readings = [...domain.collection, ...domain.instance]
+    .filter((v) => args.includes(v.verb) || (domain.runsBare && v.verb === domain.bareVerb))
+    .map((verb) => ({ verb, ...readFlags(domain.name, verb.verb, args) }))
+    .filter((r) => findVerb(domain, r.words) === r.verb)
+    // `--network assert emulate`: assert, or emulate with the network "assert"? The first named.
+    .sort((a, b) => args.indexOf(a.verb.verb) - args.indexOf(b.verb.verb));
+  command = readings[0] ?? withoutVerb(domain, args);
   return command;
+}
+
+/** No verb reads the command as its own: help, a bare id, a word that is no verb — or a flag the verb refuses. */
+function withoutVerb(domain, args) {
+  const read = readFlags(domain.name, undefined, args);
+  const verb = findVerb(domain, read.words);
+  // `<id> --network slow assert`: a verb, but not with the value given to its switch.
+  return verb ? { ...read, verb, problem: `cannot tell the value of a flag from the command; put flags after ${verb.verb}` } : { ...read, verb };
 }
 
 /** Why a command was refused, for stderr. */

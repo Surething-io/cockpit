@@ -105,9 +105,9 @@ if (domain) {
   // --json envelope and board link, for every module at once (bin/cli/output.mjs).
   const args = process.argv.slice(2);
   const { shapeOutput } = await import('./cli/output.mjs');
-  const { readCommand, refusal, wordsOf } = await import('./cli/flags.mjs');
+  const { readCommand, refusal } = await import('./cli/flags.mjs');
   const command = readCommand(domain, args);
-  const { verb } = command;
+  const { verb, words } = command;
   // `--help` asks how a command works: answered here, from the registry and
   // bin/cli/help/<domain>.mjs, before any module can act. A verb gets its own
   // help (also `cockpit browser click --help`, with no id); anything else, and
@@ -115,7 +115,6 @@ if (domain) {
   const wantsHelp = args.includes('--help') || args.includes('-h');
   if (wantsHelp || (args.length === 0 && !domain.runsBare)) {
     const help = await import('./cli/help.mjs');
-    const words = wordsOf(domain.name, args);
     // Help ignores the id's shape: `session <id> wait --help` explains wait
     // whatever stands in for the id.
     const named = (words.length ? verb?.verb : undefined)

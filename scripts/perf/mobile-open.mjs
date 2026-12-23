@@ -59,7 +59,7 @@ const LOADING = `[data-history-loading]`;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const profile = mkdtempSync(join(tmpdir(), 'cockpit-perf-'));
-const chrome = spawn(opt.chrome, ['--headless=new', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
+const chrome = spawn(opt.chrome, ['--headless=new', '--password-store=basic', '--use-mock-keychain', '--disable-gpu', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
 // Synchronous: timers never fire inside an 'exit' handler.
 const cleanup = () => {
   try { chrome.kill('SIGKILL'); } catch { /* already gone */ }

@@ -3,14 +3,17 @@
  * commands it ships and the skills the user registered.
  *
  *   cockpit skill list [--long] [--json]
+ *   cockpit skill add <dir|SKILL.md>
+ *   cockpit skill rm <name|path>
  */
 import { EXIT, callJson, failWith } from './cli/client.mjs';
+import { addRegistered, removeRegistered } from './cli/registered.mjs';
 import { countBy, emitList, oneLine } from './cli/list.mjs';
 import { domainHelp } from './cli/help.mjs';
 
 const args = process.argv.slice(2);
 const json = args.includes('--json');
-const [verb] = args.filter((a) => !a.startsWith('-'));
+const [verb, ...rest] = args.filter((a) => !a.startsWith('-'));
 const fail = (err) => failWith('cockpit skill', err);
 
 async function run() {
@@ -18,6 +21,9 @@ async function run() {
     process.stdout.write(`${domainHelp('skill')}\n`);
     process.exit(verb || args.length ? EXIT.OK : EXIT.USAGE);
   }
+  const target = { domain: 'skill', endpoint: '/api/skills', words: rest, json, label: (s) => `/${String(s.name).replace(/^\//, '')}` };
+  if (verb === 'add') return addRegistered({ ...target, what: 'its directory or its SKILL.md' }).catch(fail);
+  if (verb === 'rm') return removeRegistered({ ...target, what: "the skill's name or path" }).catch(fail);
   if (verb !== 'list') {
     process.stderr.write(`cockpit skill: unknown verb "${verb}"\n  see: cockpit skill --help\n`);
     process.exit(EXIT.USAGE);

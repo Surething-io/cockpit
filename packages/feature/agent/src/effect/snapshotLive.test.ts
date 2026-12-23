@@ -580,7 +580,11 @@ describe('SnapshotServiceLive mark / restore', () => {
     const m1 = (await svc((s) => s.mark(w, 'before'))).hash!;
     await writeFile(join(w, 'src', 'edit.ts'), 'export const edit = 3;\n');
     await writeFile(join(w, 'src', 'keep.ts'), 'export const keep = 2;\n'); // someone else's edit
+    const edited = await readFile(join(w, 'src/edit.ts'), 'utf8');
     const r = await svc((s) => s.restore(w, m1, ['src/edit.ts']));
+    await svc((s) => s.restore(w, r.before, ['src/edit.ts']));
+    expect(await readFile(join(w, 'src/edit.ts'), 'utf8'), 'restoring from `before` undoes it').toBe(edited);
+    await svc((s) => s.restore(w, m1, ['src/edit.ts']));
     expect(r.restored).toEqual([{ path: 'src/edit.ts', action: 'rewritten' }]);
     expect(await readFile(join(w, 'src', 'edit.ts'), 'utf8')).toBe('export const edit = 1;\n');
     expect(await readFile(join(w, 'src', 'keep.ts'), 'utf8')).toBe('export const keep = 2;\n');

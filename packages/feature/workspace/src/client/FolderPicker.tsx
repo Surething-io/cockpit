@@ -1,6 +1,7 @@
 'use client';
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isImeKey } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
@@ -155,7 +156,7 @@ export function FolderPicker({ onPick }: FolderPickerProps) {
     // Keys pressed while an IME candidate window is open belong to the IME:
     // Enter there commits the raw letters, which would land after the folder
     // we just entered (".../continic/" + "con").
-    if (e.nativeEvent.isComposing) return;
+    if (isImeKey(e)) return;
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       if (target) onPick(target);

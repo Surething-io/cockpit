@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, createContext, useContext, ReactNode } from 'react';
 import i18n from '@cockpit/shared-i18n';
+import { isImeKey } from './imeKey';
 
 // Migrated from src/components/shared/Toast.tsx.
 // Translatable defaults inside confirm() come from the shared i18n
@@ -131,6 +132,7 @@ export function confirm(message: string, options?: {
 
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
+    overlay.setAttribute('role', 'alertdialog');
     overlay.className = 'fixed inset-0 z-[200] flex items-center justify-center';
     overlay.style.animation = 'confirmFadeIn 0.15s ease-out';
 
@@ -149,6 +151,7 @@ export function confirm(message: string, options?: {
 
     // ESC to close
     const handleKey = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Escape') {
         e.stopPropagation();
         document.removeEventListener('keydown', handleKey, true);

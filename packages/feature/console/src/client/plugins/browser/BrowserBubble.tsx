@@ -2,7 +2,7 @@
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast, useWebSocket } from '@cockpit/shared-ui';
+import { isImeKey, toast, useWebSocket } from '@cockpit/shared-ui';
 import { BUBBLE_CONTENT_HEIGHT } from '../../CommandBubble';
 import { useBrowserBridge } from '../../useBrowserBridge';
 import { ShortIdBadge } from '../../ShortIdBadge';
@@ -405,6 +405,7 @@ export function BrowserBubble({
   useEffect(() => {
     if (!selected && !maximized) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Escape' && maximized) {
         e.stopPropagation();
         onToggleMaximize();

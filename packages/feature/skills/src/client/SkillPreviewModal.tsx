@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { blurActiveElement } from '@cockpit/shared-ui';
+import { isImeKey, blurActiveElement } from '@cockpit/shared-ui';
 import { SkillPreviewPane } from './SkillPreviewPane';
 
 interface SkillPreviewModalProps {
@@ -19,6 +19,7 @@ export function SkillPreviewModal({ skillId, onClose }: SkillPreviewModalProps) 
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Escape') {
         e.stopPropagation();
         // Blur the trigger so it doesn't keep a stuck focus ring after ESC.

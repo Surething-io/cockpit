@@ -10,7 +10,7 @@ import {
   addBot, failureMessage, loadBots, loadSessionBots, notifyBotsChanged, removeBot, removeSessionBot,
   type BotInfo, type SessionBotInfo,
 } from '@cockpit/shared-api'
-import { MODAL_SHELL_CLASS, toast } from '@cockpit/shared-ui'
+import { isImeKey, MODAL_SHELL_CLASS, toast } from '@cockpit/shared-ui'
 import { DirectoryPane } from '@cockpit/feature-explorer'
 import {
   EngineBadge,
@@ -107,6 +107,7 @@ export function BotsModal({ isOpen, onClose, onOpenSession }: BotsModalProps) {
   useEffect(() => {
     if (!isOpen) return
     const onKey = (event: KeyboardEvent) => {
+      if (isImeKey(event)) return
       if (event.key !== 'Escape') return
       if (showAdd) setShowAdd(false)
       else onClose()
@@ -764,7 +765,7 @@ function AddBotDialog({ onCancel, onAdded }: AddBotDialogProps) {
           value={path}
           onChange={(event) => setPath(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing) void save()
+            if (event.key === 'Enter' && !isImeKey(event)) void save()
           }}
           placeholder={t('bots.pathPlaceholder')}
           className="w-full px-3 py-2 text-sm font-mono border border-border rounded bg-background"

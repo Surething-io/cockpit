@@ -10,6 +10,7 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from 'react';
+import { isImeKey } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
 import { loadBots, loadSessionBots, onBotsChanged, onSkillsChanged, type BotInfo } from '@cockpit/shared-api';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
@@ -367,7 +368,7 @@ export function useCommandAutocomplete({
 
   const handleKeyDown = useCallback((e: KeyboardEvent<HTMLTextAreaElement>): boolean => {
     // IME composition (e.g. Chinese pinyin) must reach the textarea untouched.
-    if (e.nativeEvent.isComposing) return false;
+    if (isImeKey(e)) return false;
     if (!isOpen || items.length === 0) return false;
 
     const consume = () => {

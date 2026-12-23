@@ -35,17 +35,26 @@ look. This is the CLI's vision only; it does not change how the Cockpit UI is po
 - **The first command set** (more are added on demand, one registry row each):
 
   ```
-  session   delegate · search                    <sid> read · status · wait · stop · send
+  session   delegate · list · search             <sid> read · status · wait · stop · send · star · unstar · show
+                                                       rename · fork · context · prs
   task      add · list                           <id>  pause · resume · run · edit · rm · read
   snapshot  mark                                 <hash> diff · restore
   codegraph search … affected · edges · maps · clones · crap
   browser · terminal · connection · secret       (unchanged)
-  comment list · activity list
-  bot list · skill list · guide [--install|--uninstall] [--for claude|codex]
+  comment   list · add · send                    <id>  edit · rm
+  activity  list
+  overview  list · wait                          what needs the user, what runs, what is next
+  ask                                            a question to the user, answered on a card
+  focus                                          the project, session and panel the user is on
+  project   list · open · close · star · unstar · show  (by directory; the user's sidebar list)
+  bot · skill · html  list · add · rm            what the user registers; rm never deletes files
+  model list · usage
+  guide [--install|--uninstall] [--for claude|codex]
   ```
 
   Following up a session is `session <sid> send`, which goes through the delegate endpoint —
-  the one way in, keeping the session's own engine and queueing behind a running turn.
+  the one way in, keeping the session's own engine. It does what typing into that session does
+  (PDR-0002): it joins a running turn, or with `--queue` waits in the session's queue for the next.
   `session <sid> wait` owns the poll loop, budget and terminal states the skills used to copy.
 - **Works from any caller.** No command may require `COCKPIT_RUN_ID` or `COCKPIT_PORT`. Where a
   run id used to be the only context:
@@ -54,6 +63,27 @@ look. This is the CLI's vision only; it does not change how the Cockpit UI is po
   - `session delegate` without a run id requires `--engine`, and the child's parent is recorded
     as the external caller rather than a session;
   - `task add` without a tab creates its own session in `--cwd`, as a delegation does.
+- **Asking comes before acting.** Every verb has a tier in the registry: `look` and `change` (can
+  be undone, on the ledger) are the agent's to run; `page` acts with the user's logins, so ask
+  before it submits or buys; `work` (starts or steers work, uses quota) needs the user to have
+  asked for it; `destroy` is asked every time. `cockpit guide`, the verb's help and
+  `--help --json` state it. `--confirm` on any command shows the user that exact command and runs it
+  only on approval; `cockpit ask` puts any other question. Both wait as `secret` does — a card in the
+  run's chat, or on the board — but the answer is ordinary text. No answer is never a yes.
+  Confirming is opt-in: enforcing it would stop the skills the user started on purpose at every
+  delegation, and an agent with a shell can go around the CLI anyway — tiers prevent mistakes,
+  not malice.
+- **News is a difference, not a log.** `overview wait` blocks until something needs the user that
+  the caller was not told about, and prints the cursor to go on from. The server compares what
+  stands now with what that cursor was told, so nothing between two calls is lost and what the
+  user already opened is not reported. A restart forgets cursors: the caller then hears what
+  stands now again, never misses it. (Rejected: an event log to replay — most of it would be
+  settled by the time an assistant reads it.)
+- **An agent's comment is signed.** `comment add` stores the caller's name with the comment and the
+  Explorer's list shows it: the user must be able to tell their own review from an agent's before
+  sending all of it to a model. What `edit` and `rm` replace is printed, so it can be put back.
+- **Not offered, on purpose**: reading credentials, answering a secret or ask card for the user,
+  remote-access switches, deleting turns of a conversation, clearing all comments at once.
 - **Callers are named.** Every request carries the caller: `--as <name>` > `COCKPIT_CALLER` >
   the run id > a guess from the parent process (`claude`, `codex`, …).
 - **The user can come back to it.** Every command that changes something is recorded on the
@@ -163,6 +193,8 @@ look. This is the CLI's vision only; it does not change how the Cockpit UI is po
   stderr count ahead of them, carries `total` / `truncated` / `next` in `--json`, and the command a page names
   fetches the rest.
 - `constraints/cli-help-never-acts.test.ts`: `--help` on any command sends no request that acts.
+- `constraints/cli-flags-are-never-ignored.test.ts`: an unknown flag, or one without its value,
+  exits 2 before anything runs — never a command wider than the one written
 - `constraints/cli-help-is-per-verb.test.ts`: every verb has its own short help, the domain help
   is an index, and the documented flags and the flags the code reads are the same set.
 - `constraints/cli-guide-install-is-a-pointer.test.ts`: the installed skill is a pointer,

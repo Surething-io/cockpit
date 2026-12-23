@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { saveFile, fetchFileText } from './effect/filesClient';
-import { useMenuContainer } from '@cockpit/shared-ui';
+import { isImeKey, useMenuContainer } from '@cockpit/shared-ui';
 import { AddCommentInput, SendToAIInput } from '@cockpit/shared-ui';
 import { useLineHighlight } from './index';
 import { type BundledLanguage, getHighlighter, getLanguageFromPath, escapeHtml, tokensToHtml } from '@cockpit/shared-ui';
@@ -631,7 +631,7 @@ export const CodeViewer = forwardRef<FileEditorHandle, CodeViewerProps>(function
 
   const handleEditKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
     // Don't intercept during IME composition (e.g., confirming Chinese candidates)
-    if (e.nativeEvent.isComposing) return;
+    if (isImeKey(e)) return;
 
     // Tab → insert 2 spaces
     if (e.key === 'Tab') {
@@ -823,6 +823,7 @@ export const CodeViewer = forwardRef<FileEditorHandle, CodeViewerProps>(function
   useEffect(() => {
     if (!editable) return;
     const handler = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       const isEsc = e.key === 'Escape';
       const isCtrlC = e.ctrlKey && e.key === 'c' && !e.metaKey && !e.shiftKey;
       if (isEsc || (viModeEnabled && isCtrlC)) {
@@ -1127,7 +1128,7 @@ export const CodeViewer = forwardRef<FileEditorHandle, CodeViewerProps>(function
                 onChange={e => vi.setCommandInput(e.target.value)}
                 onKeyDown={e => {
                   // Don't intercept during IME composition (Enter from confirming Chinese candidates)
-                  if (e.nativeEvent.isComposing) return;
+                  if (isImeKey(e)) return;
                   const isCtrlC = e.ctrlKey && e.key === 'c' && !e.metaKey && !e.shiftKey;
                   if (e.key === 'Enter' || e.key === 'Escape' || isCtrlC) {
                     e.preventDefault();
@@ -1149,7 +1150,7 @@ export const CodeViewer = forwardRef<FileEditorHandle, CodeViewerProps>(function
                 value={vi.state.searchInput}
                 onChange={e => vi.setSearchInput(e.target.value)}
                 onKeyDown={e => {
-                  if (e.nativeEvent.isComposing) return;
+                  if (isImeKey(e)) return;
                   const isCtrlC = e.ctrlKey && e.key === 'c' && !e.metaKey && !e.shiftKey;
                   if (e.key === 'Enter' || e.key === 'Escape' || isCtrlC) {
                     e.preventDefault();

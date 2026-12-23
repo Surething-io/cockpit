@@ -1,9 +1,17 @@
 'use client';
 
 import { memo, useCallback, useState, type KeyboardEvent } from 'react';
+import { isImeKey } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Image as ImageIcon, ListOrdered, Pause, Pencil, Play, Trash2, X } from 'lucide-react';
+import { parseMessageOrigin } from '../shared/messageOrigin';
 import type { ChatQueueEdit, ChatQueueView } from './effect/agentClient';
+
+/** A message another session queued starts with its origin line; the person reads and edits what follows. */
+function splitOrigin(text: string): { origin: string; body: string } {
+  const parsed = parseMessageOrigin(text);
+  return parsed?.kind === 'sent' ? { origin: text.slice(0, text.length - parsed.body.length), body: parsed.body } : { origin: '', body: text };
+}
 
 /**
  * The session's queued messages (server/sessionQueue.ts), right above the composer.
@@ -24,7 +32,7 @@ export const QueueBar = memo(function QueueBar({
 }) {
   const { t } = useTranslation();
   const [collapsed, setCollapsed] = useState(false);
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; origin: string; text: string } | null>(null);
 
   const move = useCallback((index: number, delta: -1 | 1) => {
     const ids = items.map((item) => item.id);
@@ -36,12 +44,12 @@ export const QueueBar = memo(function QueueBar({
 
   const commitEdit = useCallback(() => {
     if (!editing) return;
-    void onEdit({ action: 'update', id: editing.id, text: editing.text });
+    void onEdit({ action: 'update', id: editing.id, text: editing.text.trim() ? editing.origin + editing.text : '' });
     setEditing(null);
   }, [editing, onEdit]);
 
   const onEditorKeyDown = useCallback((e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.nativeEvent.isComposing) return;
+    if (isImeKey(e)) return;
     if (e.key === 'Escape') { e.preventDefault(); setEditing(null); }
     else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitEdit(); }
   }, [commitEdit]);
@@ -98,16 +106,16 @@ export const QueueBar = memo(function QueueBar({
                 <textarea
                   autoFocus
                   value={editing.text}
-                  onChange={(e) => setEditing({ id: item.id, text: e.target.value })}
+                  onChange={(e) => setEditing({ ...editing, text: e.target.value })}
                   onKeyDown={onEditorKeyDown}
                   onBlur={commitEdit}
                   rows={Math.min(6, Math.max(1, editing.text.split('\n').length))}
                   className="min-w-0 flex-1 resize-none rounded border border-border bg-card px-1.5 py-0.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                 />
               ) : (
-                <span className="min-w-0 flex-1 truncate pt-0.5 text-foreground" title={item.text}>
+                <span className="min-w-0 flex-1 truncate pt-0.5 text-foreground" title={splitOrigin(item.text).body}>
                   {item.imageCount > 0 && <ImageIcon className="mr-1 inline h-3 w-3 text-muted-foreground" aria-label={t('chat.queueImages', { count: item.imageCount })} />}
-                  {item.text.replace(/\s+/g, ' ')}
+                  {splitOrigin(item.text).body.replace(/\s+/g, ' ')}
                 </span>
               )}
               {editing?.id !== item.id && (
@@ -118,7 +126,7 @@ export const QueueBar = memo(function QueueBar({
                   <button type="button" disabled={index === items.length - 1} onClick={() => move(index, 1)} className="rounded p-0.5 text-muted-foreground hover:text-foreground disabled:opacity-30" title={t('chat.queueMoveDown')} aria-label={t('chat.queueMoveDown')}>
                     <ArrowDown className="h-3 w-3" />
                   </button>
-                  <button type="button" onClick={() => setEditing({ id: item.id, text: item.text })} className="rounded p-0.5 text-muted-foreground hover:text-foreground" title={t('common.edit')} aria-label={t('common.edit')}>
+                  <button type="button" onClick={() => { const { origin, body } = splitOrigin(item.text); setEditing({ id: item.id, origin, text: body }); }} className="rounded p-0.5 text-muted-foreground hover:text-foreground" title={t('common.edit')} aria-label={t('common.edit')}>
                     <Pencil className="h-3 w-3" />
                   </button>
                   <button type="button" onClick={() => void onEdit({ action: 'remove', id: item.id })} className="rounded p-0.5 text-muted-foreground hover:text-destructive" title={t('common.delete')} aria-label={t('common.delete')}>

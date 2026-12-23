@@ -23,6 +23,11 @@ export function buildProjectLink(cwd: string): string {
   return `/project?cwd=${encodeURIComponent(cwd)}`;
 }
 
+/** A file of a project, open in the Explorer — the shape buildProjectUrl emits for a file. */
+export function buildFileLink(cwd: string, file: string): string {
+  return `/project?cwd=${encodeURIComponent(cwd)}&file=${encodeURIComponent(file)}&view=explorer`;
+}
+
 /**
  * A project's Console, revealing one bubble (terminal or browser) when given —
  * the same shape the workspace's buildProjectUrl emits for that target, so the

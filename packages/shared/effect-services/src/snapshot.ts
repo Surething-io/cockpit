@@ -125,6 +125,8 @@ export interface SnapshotMarkResult {
 
 export interface SnapshotRestoreResult {
   readonly base: string
+  /** Mark taken right before: restoring the same files from it undoes this restore. */
+  readonly before: string
   /** Files put back to their state at `base`: rewritten, or deleted because
    *  they did not exist there. */
   readonly restored: ReadonlyArray<{ readonly path: string; readonly action: "rewritten" | "deleted" }>

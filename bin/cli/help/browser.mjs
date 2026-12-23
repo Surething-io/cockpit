@@ -23,6 +23,13 @@ export const notes = [
   'Start: `cockpit browser tabs` → an id → `cockpit browser <id> snapshot`.',
 ];
 
+/** Read by the module or the extension on some verbs, mostly the long form of a bare word; accepted, not shown. */
+export const alsoAccepted = [
+  ['--ref REF'], ['--selector CSS'], ['--text T'], ['--nth N'], ['--to REF'], ['--url U'], ['--value V'], ['--key K'],
+  ['--js JS'], ['--op OP'], ['--action A'], ['--id N'], ['--device D'], ['--width N'], ['--height N'], ['--mode M'],
+  ['--files FILE'], ['--direction D'], ['--timeout MS'], ['--http-only'],
+];
+
 const VERIFY = [
   ['--verify-ms N', 'how long to watch for a visible effect afterwards (default 1000)'],
   ['--skip-verify', 'no post-check (also --no-verify): for actions with no visible effect'],
@@ -187,9 +194,9 @@ export const verbs = {
       ['--text T', 'substring in the body text (also the bare positional)'],
       ['--selector CSS', 'an element; --state visible|hidden|attached|detached (default visible)'],
       ['--url PAT', 'URL substring or *-glob'],
-      ['--network-idle', 'no request in flight for --quiet-ms (500); --max-request-age-ms (30000)'],
+      ['--network-idle', 'no request in flight for --quiet-ms N (500); --max-request-age-ms N (30000)'],
       ['', 'ignores long-lived ones (SSE, long-poll)'],
-      ['--dom-stable', 'no DOM mutation for --quiet-ms (300)'],
+      ['--dom-stable', 'no DOM mutation for --quiet-ms N (300)'],
       ['--extension-ready', 'the bridge answers again (polls health; never blocks on the page)'],
       ['--ref REF', 'the element is still attached'],
       ['--time MS', 'just sleep (prefer a condition)'],

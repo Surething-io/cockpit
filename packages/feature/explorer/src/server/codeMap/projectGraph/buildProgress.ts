@@ -61,7 +61,7 @@ type Listener = (ev: BuildProgressEvent) => void;
 // the other, and progress silently never arrives. That is exactly what the
 // first end-to-end run produced: zero frames.
 //
-// Same pattern as `src/lib/globalStateBroadcast.ts`, `src/lib/fileWatcher.ts`
+// Same pattern as `packages/shared/utils/src/globalStateBroadcast.ts`, `src/lib/fileWatcher.ts`
 // and `lsp/LSPServerRegistry.ts`, which all cross the same realm boundary.
 // ────────────────────────────────────────────────────────────────────────────
 interface ProgressGlobals {

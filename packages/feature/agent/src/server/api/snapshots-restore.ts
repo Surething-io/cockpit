@@ -4,7 +4,8 @@
  * Puts the working tree of `cwd` back to snapshot `base` (a mark), for the
  * files changed since — or only `files` (cwd-relative). Changed files are
  * rewritten, files created since `base` are deleted; nothing else is touched.
- * Returns `{ base, restored: [{ path, action }], head }`.
+ * Returns `{ base, before, restored: [{ path, action }], head }`; `before` is a
+ * mark of the tree right before, so restoring the same files from it undoes this.
  *
  * Pass `files` when anyone else may have edited the tree since the mark: a
  * restore without it also reverts their changes to the same files.

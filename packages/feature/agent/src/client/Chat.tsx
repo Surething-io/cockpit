@@ -8,7 +8,7 @@ import { supportsIndependentTask } from '../shared/independentTask';
 
 import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { ClipboardList, MessageSquareOff } from 'lucide-react';
-import { toast } from '@cockpit/shared-ui';
+import { isImeKey, toast } from '@cockpit/shared-ui';
 import { useLiveStream } from './useLiveStream';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import {
@@ -706,6 +706,7 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
   // and emits a terminal event so every tab finalizes.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Escape' && isHovered && (isLoading || liveRunning)) {
         handleStop();
       }

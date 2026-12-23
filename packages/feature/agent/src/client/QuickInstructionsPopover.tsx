@@ -8,7 +8,7 @@ import {
   Plus, X, Pencil, Send, GripVertical, TextCursorInput,
   FolderPlus, Folder, ChevronRight, ChevronDown, Check, Play,
 } from 'lucide-react';
-import { Tooltip, confirm } from '@cockpit/shared-ui';
+import { isImeKey, Tooltip, confirm } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import {
   computeFlyoutPosition,
@@ -141,6 +141,7 @@ function GroupPicker({
   }, [open]);
 
   const handleKeyDown = useCallback((e: ReactKeyboardEvent) => {
+    if (isImeKey(e)) return;
     if (!open) {
       if (e.key === 'ArrowDown' || e.key === ' ') {
         e.preventDefault();
@@ -282,9 +283,10 @@ function InstructionEditor({
   }, [value, groupId, onCommit]);
 
   const handleKeyDown = useCallback((e: ReactKeyboardEvent<HTMLInputElement>) => {
-    // isComposing guard: Enter while an IME candidate window is open commits the
-    // candidate, it does not mean "save".
-    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+    // Neither "save" nor "cancel" while the input method has the key; stopped here so
+    // the popover does not take its Escape either.
+    if (isImeKey(e)) { e.stopPropagation(); return; }
+    if (e.key === 'Enter') {
       e.preventDefault();
       e.stopPropagation();
       commit();

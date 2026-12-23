@@ -1,5 +1,6 @@
 'use client';
 
+import { isImeKey } from './imeKey';
 import { useState, useCallback, useRef, useEffect } from 'react';
 
 // ============================================
@@ -410,6 +411,7 @@ export function useViMode({
 
     // ---- Insert mode: Escape or Ctrl+C exits ----
     if (mode === 'insert') {
+      if (isImeKey(e)) return false;
       if (e.key === 'Escape' || isCtrlC) {
         enterNormal();
         return true;
@@ -420,7 +422,7 @@ export function useViMode({
     // ---- Command mode: handle input ----
     if (mode === 'command') {
       // Don't intercept Enter/Backspace during IME composition (e.g., confirming candidate words)
-      if (e.isComposing) return false;
+      if (isImeKey(e)) return false;
       if (e.key === 'Escape' || isCtrlC) {
         exitCommand();
         return true;
@@ -448,7 +450,7 @@ export function useViMode({
     // ---- Search mode: handle input ----
     if (mode === 'search') {
       // Don't intercept Enter/Backspace during IME composition (e.g., confirming candidate words)
-      if (e.isComposing) return false;
+      if (isImeKey(e)) return false;
       if (e.key === 'Escape' || isCtrlC) {
         exitSearch();
         return true;

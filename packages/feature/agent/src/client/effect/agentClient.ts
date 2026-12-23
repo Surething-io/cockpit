@@ -135,11 +135,12 @@ const httpPostJson = <A>(
 export const stopChat = (body: { sessionId?: string | null; runId?: string }): Effect.Effect<{ ok: boolean }, AppError> =>
   httpPostJson('/api/chat/stop', body)
 
-/** A `cockpit secret` board card: asked from outside any Cockpit run. */
+/** A `cockpit secret` / `cockpit ask` board card: asked from outside any Cockpit run. */
 export interface ExternalSecretCard {
   id: string;
   prompt: string;
   command?: string;
+  question?: import('../../shared/userQuestion').UserQuestion;
   caller: string;
   at: number;
   expiresAt: number;
@@ -150,7 +151,7 @@ export const loadExternalSecrets = (): Effect.Effect<ExternalSecretCard[], AppEr
   httpJson<{ requests: ExternalSecretCard[] }>('/api/secret/pending', { cache: 'no-store' })
     .pipe(Effect.map((body) => body.requests))
 
-/** Answer a `cockpit secret` request: a value to submit, or null to decline. */
+/** Answer a `cockpit secret` / `cockpit ask` request: a value to submit, or null to decline. */
 export const answerSecretRequest = (secretId: string, value: string | null): Effect.Effect<{ ok: boolean }, AppError> =>
   httpPostJson('/api/secret/answer', value === null ? { secretId, cancel: true } : { secretId, value })
 

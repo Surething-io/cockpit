@@ -10,6 +10,7 @@
 import { Effect } from "effect"
 import { AppError } from "@cockpit/effect-core"
 import type { ProjectsData } from "../../server/effect/project"
+import type { ProjectListChange } from "../../projectList"
 
 /** Browser fetch wrapper; failures are uniformly mapped to AppError. */
 export const fetchProjects: Effect.Effect<ProjectsData, AppError> =
@@ -25,20 +26,21 @@ export const fetchProjects: Effect.Effect<ProjectsData, AppError> =
       new AppError({ message: "fetch /api/projects failed", cause }),
   })
 
-export const saveProjects = (
-  data: ProjectsData
+/** Apply changes to the list on the server; never the list itself (projectList.ts). */
+export const changeProjects = (
+  changes: ReadonlyArray<ProjectListChange>
 ): Effect.Effect<void, AppError> =>
   Effect.tryPromise({
     try: async () => {
       const res = await fetch("/api/projects", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ changes }),
       })
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}`)
       }
     },
     catch: (cause) =>
-      new AppError({ message: "save /api/projects failed", cause }),
+      new AppError({ message: "change /api/projects failed", cause }),
   })

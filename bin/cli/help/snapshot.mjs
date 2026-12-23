@@ -28,14 +28,17 @@ export const verbs = {
   },
   restore: {
     args: '--base HASH (--file PATH… | --all) [--cwd DIR]',
-    about: ['Puts files back as they were at the mark.'],
+    about: [
+      'Puts files back as they were at the mark; files created since are deleted. The tree is marked',
+      'right before, so restoring the same files from that mark undoes it (marks are kept 7 days).',
+    ],
     flags: [
       ['--base HASH', 'the mark to restore from'],
       ['--file PATH', 'this file (repeatable)'],
       ['--all', 'every file changed since the mark — also reverts anyone else\'s edits to them'],
       CWD,
     ],
-    output: 'the files restored',
+    output: 'the files restored; stderr: `before HASH`, the mark to undo from',
     examples: ['snapshot restore --base "$base" --file src/app.ts'],
   },
 };

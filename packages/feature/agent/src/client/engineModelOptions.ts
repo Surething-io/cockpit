@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { Effect } from 'effect';
 import { useEffectQuery } from '@cockpit/effect-react';
 import { isApiKeyEngine } from '@cockpit/shared-utils/piEngines';
-import { CLAUDE_MODELS, CODEX_MODELS } from './AgentModelTraitsPicker';
+import { CLAUDE_MODELS, CODEX_MODELS } from '../shared/agentModels';
 import { fetchOllamaModelsRaw, loadAgyModels, loadEngineModels } from './effect/agentClient';
 import { GROK_MODEL_CATALOG } from '../shared/grokModels';
 import { formatModelLabel } from './modelLabel';

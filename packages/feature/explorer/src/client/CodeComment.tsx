@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { modKey } from '@cockpit/shared-utils';
 import type { CodeComment } from '@cockpit/feature-comments';
+import { isImeKey } from '@cockpit/shared-ui';
 
 // ============================================
 // Inline Comment Display
@@ -41,6 +42,7 @@ export function InlineComment({ comment, onEdit, onDelete }: InlineCommentProps)
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (isImeKey(e)) return;
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       handleSave();
@@ -144,6 +146,7 @@ export function AddCommentForm({ startLine, endLine, onSubmit, onCancel }: AddCo
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (isImeKey(e)) return;
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
       e.preventDefault();
       handleSubmit();

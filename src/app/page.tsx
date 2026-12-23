@@ -6,7 +6,7 @@ import { Workspace } from '@cockpit/feature-workspace/app/Workspace';
 export const dynamic = 'force-dynamic';
 
 interface HomePageProps {
-  searchParams: Promise<{ cwd?: string; sessionId?: string; newChat?: string }>;
+  searchParams: Promise<{ cwd?: string; sessionId?: string; newChat?: string; view?: string }>;
 }
 
 export async function generateMetadata({ searchParams }: HomePageProps): Promise<Metadata> {
@@ -22,7 +22,7 @@ export async function generateMetadata({ searchParams }: HomePageProps): Promise
 
 export default async function Home({ searchParams }: HomePageProps) {
   const params = await searchParams;
-  const { cwd, sessionId, newChat } = params;
+  const { cwd, sessionId, newChat, view } = params;
 
-  return <Workspace initialCwd={cwd} initialSessionId={sessionId} initialBlank={newChat === '1'} />;
+  return <Workspace initialCwd={cwd} initialSessionId={sessionId} initialBlank={newChat === '1'} initialAgent={view === 'agent'} />;
 }

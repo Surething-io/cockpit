@@ -25,11 +25,17 @@
  * is nudged with `secret-requests-changed` and fetches the list, and the card
  * names the caller (`x-cockpit-caller`) so the user can tell it from a request
  * made inside one of their sessions. Same answer route, same timeout.
+ *
+ * `cockpit ask` and `--confirm` wait the same way: a request with a `question`.
+ * Its answer is ordinary text — shown on the settled card, not registered as a
+ * secret (registering "yes" would redact that word everywhere).
  */
 import { randomUUID } from 'crypto';
 import { Deferred, Effect, Schedule } from 'effect';
+import { broadcastToGlobalState } from '@cockpit/shared-utils/globalStateBroadcast';
 import { setSecretValues } from '@cockpit/shared-utils/redactSecrets';
 import { ValidationError } from '@cockpit/effect-core';
+import type { UserQuestion } from '../shared/userQuestion';
 import { appendRun, isRunActive } from './sessionRunHub';
 
 /** How long a request waits for the user before it is withdrawn. */
@@ -42,6 +48,10 @@ export type SecretOutcome = 'submitted' | 'cancelled' | 'expired';
 interface PendingSecret {
   /** The run whose chat shows the card; null for a board card. */
   runKey: string | null;
+  /** What is asked, for a request made inside a run. */
+  prompt?: string;
+  /** Set when this is a question, not a secret. */
+  question?: UserQuestion;
   answer: Deferred.Deferred<string | null>;
   /** Board cards only: what the card shows. */
   external?: ExternalSecret;
@@ -52,6 +62,7 @@ export interface ExternalSecret {
   id: string;
   prompt: string;
   command?: string;
+  question?: UserQuestion;
   caller: string;
   at: number;
   expiresAt: number;
@@ -77,7 +88,7 @@ const aborted = (signal: AbortSignal | undefined) => signal
  */
 export const awaitSecret = (
   runKey: string,
-  request: { prompt: string; command?: string },
+  request: { prompt: string; command?: string; question?: UserQuestion },
   signal?: AbortSignal,
 ): Effect.Effect<{ value: string | null; outcome: SecretOutcome }, ValidationError> => Effect.gen(function* () {
   if (!isRunActive(runKey)) {
@@ -85,11 +96,13 @@ export const awaitSecret = (
   }
   const secretId = randomUUID();
   const answer = yield* Deferred.make<string | null>();
-  pending.set(secretId, { runKey, answer });
+  pending.set(secretId, { runKey, answer, prompt: request.prompt, question: request.question });
   appendRun(runKey, {
     type: 'system', subtype: 'secret_request', secretId, _ts: Date.now(),
     prompt: request.prompt, ...(request.command ? { command: request.command } : {}),
+    ...(request.question ? { question: request.question } : {}),
   });
+  yield* notifyClients;
   const runEnded = Effect.sync(() => isRunActive(runKey)).pipe(
     Effect.repeat({ schedule: Schedule.spaced(RUN_CHECK_INTERVAL), while: (active) => active }),
     Effect.as(null),
@@ -99,12 +112,13 @@ export const awaitSecret = (
     runEnded,
     aborted(signal).pipe(Effect.as(null)),
     Effect.sleep(SECRET_REQUEST_TIMEOUT).pipe(Effect.as(null)),
-  ]).pipe(Effect.ensuring(Effect.sync(() => pending.delete(secretId))));
+  ]).pipe(Effect.ensuring(Effect.sync(() => pending.delete(secretId)).pipe(Effect.zipRight(notifyClients))));
   const outcome: SecretOutcome = value !== null ? 'submitted'
     : (yield* Deferred.isDone(answer)) ? 'cancelled' : 'expired';
   // Settles the card in every viewer. Dropped by appendRun when the run has already ended,
   // which is fine: the card belongs to a live bubble that the transcript then replaces.
-  appendRun(runKey, { type: 'system', subtype: 'secret_resolved', secretId, outcome });
+  appendRun(runKey, { type: 'system', subtype: 'secret_resolved', secretId, outcome,
+    ...(request.question && value !== null ? { answer: value } : {}) });
   return { value, outcome };
 });
 
@@ -114,21 +128,19 @@ export const answerSecret = (secretId: string, value: string | null): Effect.Eff
   if (!entry) return false;
   // The value is a secret for the rest of this server's life: a command that fails with
   // it in its error (a password echoed back) must not carry it into a log or an error.
-  if (value) setSecretValues(`secret-request:${secretId}`, [value]);
+  if (value && !entry.question) setSecretValues(`secret-request:${secretId}`, [value]);
   return yield* Deferred.succeed(entry.answer, value);
 });
 
 const SECRET_REQUEST_TIMEOUT_MS = 10 * 60_000;
 
-/** Nudge every global-state client to refetch the board cards (desktop and /m). */
-const notifyExternal = Effect.sync(() => {
-  const shared = globalThis as unknown as { __cockpitGlobalStateClients?: Set<{ readyState: number; send: (data: string) => void }> };
-  const message = JSON.stringify({ type: 'secret-requests-changed' });
-  for (const client of shared.__cockpitGlobalStateClients ?? []) {
-    if (client.readyState !== 1) continue;
-    try { client.send(message); } catch { /* a dead socket drops out on its own */ }
-  }
-});
+/** Nudge every global-state client: the open requests changed (board cards, and the assistant bubble's mark). */
+const notifyClients = Effect.sync(() => broadcastToGlobalState({ type: 'secret-requests-changed' }));
+
+/** The runs that are held up by an open request, and what each asks. */
+export function listRunSecrets(): { id: string; runKey: string; prompt: string; question: boolean }[] {
+  return [...pending].flatMap(([id, p]) => (p.runKey ? [{ id, runKey: p.runKey, prompt: p.prompt ?? '', question: !!p.question }] : []));
+}
 
 /** The board cards waiting for an answer, oldest first. */
 export function listExternalSecrets(): ExternalSecret[] {
@@ -143,7 +155,7 @@ export function listExternalSecrets(): ExternalSecret[] {
  * disconnects or the request times out.
  */
 export const awaitExternalSecret = (
-  request: { prompt: string; command?: string; caller: string },
+  request: { prompt: string; command?: string; question?: UserQuestion; caller: string },
   signal?: AbortSignal,
 ): Effect.Effect<{ value: string | null; outcome: SecretOutcome }> => Effect.gen(function* () {
   const secretId = randomUUID();
@@ -152,17 +164,19 @@ export const awaitExternalSecret = (
   pending.set(secretId, {
     runKey: null,
     answer,
+    question: request.question,
     external: {
       id: secretId, prompt: request.prompt, caller: request.caller, at, expiresAt: at + SECRET_REQUEST_TIMEOUT_MS,
       ...(request.command ? { command: request.command } : {}),
+      ...(request.question ? { question: request.question } : {}),
     },
   });
-  yield* notifyExternal;
+  yield* notifyClients;
   const value = yield* Effect.raceAll([
     Deferred.await(answer),
     aborted(signal).pipe(Effect.as(null)),
     Effect.sleep(SECRET_REQUEST_TIMEOUT).pipe(Effect.as(null)),
-  ]).pipe(Effect.ensuring(Effect.sync(() => pending.delete(secretId)).pipe(Effect.zipRight(notifyExternal))));
+  ]).pipe(Effect.ensuring(Effect.sync(() => pending.delete(secretId)).pipe(Effect.zipRight(notifyClients))));
   const outcome: SecretOutcome = value !== null ? 'submitted'
     : (yield* Deferred.isDone(answer)) ? 'cancelled' : 'expired';
   return { value, outcome };

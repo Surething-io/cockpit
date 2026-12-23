@@ -68,6 +68,8 @@ export {
   forgetSessionBots,
   type SessionBotInfo,
 } from './sessionBotsClient';
+export { notifyCommentsChanged, onCommentsChanged } from './commentsBus';
+export { notifySettingsChanged, onSettingsChanged } from './settingsBus';
 export { notifyBotsChanged, onBotsChanged } from './botsBus';
 export { failureMessage } from './httpJson';
 export { loadActivity, type ActivityEntry } from './activityClient';

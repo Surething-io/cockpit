@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef, useMemo, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ChangeClassChip, Portal } from '@cockpit/shared-ui';
+import { isImeKey, ChangeClassChip, Portal } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import {
   saveFile,
@@ -122,7 +122,6 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
   // it's only meaningful in the status tab's diff pane and the JSX
   // that reads it lives there.
   const menuContainerRef = useRef<HTMLDivElement>(null);
-  const composingRef = useRef(false);
   const [menuContainer, setMenuContainer] = useState<HTMLElement | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{ path: string; isDirectory: boolean; name: string } | null>(null);
   const [showQuickOpen, setShowQuickOpen] = useState(false);
@@ -677,6 +676,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Only handle shortcuts when Explorer panel is active (except ESC which always works)
+      if (isImeKey(e)) return;
       const isExplorerActive = activeView === 'explorer';
 
       // Ctrl+- → Go Back / Ctrl+Shift+- → Go Forward
@@ -1280,7 +1280,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                       value={contentSearch.contentSearchQuery}
                       onChange={e => contentSearch.setContentSearchQuery(e.target.value)}
                       onKeyDown={e => {
-                        if (e.key === 'Enter') {
+                        if (e.key === 'Enter' && !isImeKey(e)) {
                           contentSearch.performContentSearch(contentSearch.contentSearchQuery);
                         }
                       }}
@@ -1446,11 +1446,9 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                       autoFocus
                       placeholder={t('fileBrowser.fileName')}
                       className="flex-1 px-2 py-1 text-sm border border-border rounded bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                      onCompositionStart={() => { composingRef.current = true; }}
-                      onCompositionEnd={() => { composingRef.current = false; }}
                       onKeyDown={async (e) => {
+                        if (isImeKey(e)) return;
                         if (e.key === 'Enter') {
-                          if (composingRef.current) return;
                           const name = (e.target as HTMLInputElement).value.trim();
                           if (!name) return;
                           const parentPath = fileTree.creatingItem!.parentPath;

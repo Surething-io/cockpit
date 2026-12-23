@@ -2,7 +2,7 @@
 
 import { SessionTitle } from '../SessionTitle';
 
-import { lazy, Suspense, useState, useCallback, useMemo, useRef, useEffect } from 'react';
+import { lazy, Suspense, useState, useCallback, useMemo, useRef, useEffect, type ReactNode } from 'react';
 import { ChevronLeft, History, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
@@ -65,13 +65,18 @@ interface MobileChatProps {
   // comes from its transcript store / session.json.
   initialEngine?: ChatEngine;
   initialTitle?: string;
-  onBack: () => void;
+  onBack?: () => void;
   // Header "+" → start a new chat in this project on the chosen engine.
-  onNewChat: (engine: ChatEngine) => void;
+  onNewChat?: (engine: ChatEngine) => void;
   // A new chat just got its session id (so the host can keep it across Back/Forward).
   onSessionStarted?: (sessionId: string) => void;
   // Header history → this project's sessions → switch the chat to the one picked.
-  onOpenSession: (session: OpenableSession) => void;
+  onOpenSession?: (session: OpenableSession) => void;
+  // Desktop popup (workspace AssistantDock): its own header instead of the back bar,
+  // the parent's height instead of the screen's, and Enter sends. Given the title.
+  popupHeader?: (title: ReactNode) => ReactNode;
+  // Example message shown in the empty box; Tab fills it in.
+  starter?: string;
   // /ws/global-state feed, for the history sheet's running / unread marks.
   globalSessions: GlobalSession[];
   // Whether this chat screen is the one on-screen. Kept mounted (slid off-screen)
@@ -80,7 +85,7 @@ interface MobileChatProps {
   isActive?: boolean;
 }
 
-export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle, onBack, onNewChat, onSessionStarted, onOpenSession, globalSessions, isActive = true }: MobileChatProps) {
+export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle, onBack, onNewChat, onSessionStarted, onOpenSession, popupHeader, starter, globalSessions, isActive = true }: MobileChatProps) {
   const { t } = useTranslation();
   const isNewChat = !initialSessionId;
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -359,12 +364,16 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
     await plainSend(content);
   }, [plainSend, injectMessage, queueMessages, isRunning, acceptsMidRunInput, liveSessionId]);
 
+  const titleNode = liveSessionId
+    ? <SessionTitle cwd={cwd} sessionId={liveSessionId} title={title || '…'} editable={false} />
+    : (title || t('mobile.newChat'));
+
   return (
     <TaskStoreContext.Provider value={taskStore}>
     {drainingSubscriptions}
-    <div className="relative flex h-[100dvh] flex-col bg-card">
+    <div className={`relative flex flex-col bg-card ${popupHeader ? 'h-full' : 'h-[100dvh]'}`}>
       {/* Back bar */}
-      <div className="flex flex-shrink-0 items-center gap-1 border-b border-border bg-card px-2 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
+      {popupHeader ? popupHeader(titleNode) : <div className="flex flex-shrink-0 items-center gap-1 border-b border-border bg-card px-2 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <button
           type="button"
           onClick={onBack}
@@ -375,9 +384,7 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
         </button>
         <div className="min-w-0 flex-1">
           <div className="truncate text-sm font-medium">
-            {liveSessionId
-              ? <SessionTitle cwd={cwd} sessionId={liveSessionId} title={title || '…'} editable={false} />
-              : (title || t('mobile.newChat'))}
+            {titleNode}
           </div>
           <div className="truncate text-xs text-muted-foreground">{cwd.split('/').pop()}</div>
         </div>
@@ -389,8 +396,8 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
         >
           <History className="h-5 w-5" />
         </button>
-        <NewChatMenu onPick={onNewChat} />
-      </div>
+        {onNewChat && <NewChatMenu onPick={onNewChat} />}
+      </div>}
 
       <MobileEngineOptions
         engine={engine}
@@ -437,7 +444,7 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
           globalSessions={globalSessions}
           onSelect={(session) => {
             setHistoryOpen(false);
-            onOpenSession(session);
+            onOpenSession?.(session);
           }}
           onClose={() => setHistoryOpen(false)}
         />
@@ -453,6 +460,8 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
         onSend={onSend}
         onQueue={onQueue}
         restoreDraftRef={restoreDraftRef}
+        enterSends={!!popupHeader}
+        starter={starter}
         onStop={handleStop}
         isRunning={isRunning}
         suggestion={promptSuggestion}

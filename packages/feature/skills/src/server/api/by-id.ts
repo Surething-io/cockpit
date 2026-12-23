@@ -7,27 +7,12 @@
  * '[object Object]' client side — see effect-runtime/next.ts.
  */
 import { Effect } from "effect"
-import {
-  SKILLS_FILE,
-  readJsonFileForUpdate,
-  writeJsonFile,
-  withFileLock,
-} from "@cockpit/shared-utils"
 import { dynamicHandler, ok } from "@cockpit/effect-runtime/server"
 import { FSError, NotFoundError, ValidationError } from "@cockpit/effect-core"
+import { removeSkill } from "../lib/skillRegistry"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
-
-interface SkillRecord {
-  id: string
-  path: string
-  addedAt: string
-}
-interface SkillsFile {
-  skills: SkillRecord[]
-}
-const DEFAULT: SkillsFile = { skills: [] }
 
 export const DELETE = dynamicHandler<
   { id: string },
@@ -39,20 +24,7 @@ export const DELETE = dynamicHandler<
         new ValidationError({ field: "id", reason: "missing" })
       )
     }
-    const removed = yield* Effect.tryPromise({
-      try: () =>
-        withFileLock(SKILLS_FILE, async () => {
-          const data = await readJsonFileForUpdate<SkillsFile>(SKILLS_FILE, DEFAULT)
-          const next = data.skills.filter((s) => s.id !== id)
-          if (next.length === data.skills.length) return false
-          await writeJsonFile(SKILLS_FILE, { skills: next })
-          return true
-        }),
-      catch: (cause) => new FSError({ path: SKILLS_FILE, op: "write", cause }),
-    })
-    if (!removed) {
-      return yield* Effect.fail(new NotFoundError({ resource: "skill", id }))
-    }
+    yield* removeSkill(id)
     return ok({ success: true })
   })
 )

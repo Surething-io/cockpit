@@ -7,7 +7,7 @@ import { Pencil, Sparkles } from 'lucide-react';
 import { Effect } from 'effect';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { forgetSessionBots, notifyBotsChanged } from '@cockpit/shared-api';
-import { onWsReconnect, sessionNumberClass, useWebSocket } from '@cockpit/shared-ui';
+import { isImeKey, onWsReconnect, sessionNumberClass, useWebSocket } from '@cockpit/shared-ui';
 import { readSessionTitle, requestSessionTitle, suggestSessionTitle } from './effect/sessionTitlesClient';
 import { acceptSessionTitle, effectiveTitle, serverTitleSnapshot, subscribeTitles, titleSnapshot, trackTitle, trackedTitles } from './sessionTitleState';
 import { titleNameProblem, type SessionTitleChange, type TitleNameProblem } from '../shared/sessionTitle';
@@ -106,6 +106,7 @@ export function SessionTitle({ cwd, sessionId, title, titleRevision, initialTitl
   useEffect(() => {
     if (!open) return;
     const escape = (event: KeyboardEvent) => {
+      if (isImeKey(event)) return
       if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); if (!pending.current) close(); }
     };
     window.addEventListener('keydown', escape, true);
@@ -167,7 +168,7 @@ export function SessionTitle({ cwd, sessionId, title, titleRevision, initialTitl
       <form role="dialog" aria-modal="true" aria-label={t('sessions.editTitle')} className="w-full max-w-sm rounded-xl border border-border bg-card p-4 shadow-xl space-y-3" onSubmit={(e) => { e.preventDefault(); void save(value); }}>
         <h2 className="text-sm font-medium">{t('sessions.editTitle')}</h2>
         <div className="relative">
-          <input ref={input} autoFocus aria-label={t('sessions.editTitle')} value={value} disabled={busy || suggesting} onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }} onChange={(e) => setValue(e.target.value)} className="w-full rounded border border-border bg-background py-1 pl-2 pr-8 text-sm focus:outline-none focus:ring-1 focus:ring-ring" />
+          <input ref={input} autoFocus aria-label={t('sessions.editTitle')} value={value} disabled={busy || suggesting} onKeyDown={(e) => { if (e.key === 'Enter' && isImeKey(e)) e.preventDefault(); }} onChange={(e) => setValue(e.target.value)} className="w-full rounded border border-border bg-background py-1 pl-2 pr-8 text-sm focus:outline-none focus:ring-1 focus:ring-ring" />
           <button type="button" aria-label={t('sessions.suggestTitle')} data-tooltip={t('sessions.suggestTitle')} disabled={busy || suggesting || !ready} onClick={() => void suggest()} className={`absolute right-1 top-1/2 -translate-y-1/2 rounded-full p-0.5 ${suggesting ? '' : 'hover:bg-hover disabled:opacity-50'}`}>
             <svg width="0" height="0" className="absolute" aria-hidden="true">
               <defs>

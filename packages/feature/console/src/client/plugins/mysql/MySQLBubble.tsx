@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { Portal, usePanelPortalTarget } from '@cockpit/shared-ui';
+import { isImeKey, Portal, usePanelPortalTarget } from '@cockpit/shared-ui';
 import { BUBBLE_CONTENT_HEIGHT } from '../../CommandBubble';
 import { useToast } from '@cockpit/shared-ui';
 import { modKey } from '@cockpit/shared-utils';
@@ -1058,7 +1058,7 @@ function FilterDropdown({ filter, onApply, onClear, onToggle, onClose, colName, 
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') { e.preventDefault(); handleApply(); }
+    if (e.key === 'Enter' && !isImeKey(e)) { e.preventDefault(); handleApply(); }
   };
 
   // Compute dropdown position relative to portal target (panel wrapper or viewport)
@@ -1186,6 +1186,7 @@ function DataView({
   // ESC: exit edit mode / add-row mode / filter dropdown (must be before early returns to follow Rules of Hooks)
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return
       if (e.key === 'Escape') {
         if (filterDropdownCol !== null) { e.stopPropagation(); setFilterDropdownCol(null); }
         else if (editingRowIdx !== null) { e.stopPropagation(); onCancelEdit(); }

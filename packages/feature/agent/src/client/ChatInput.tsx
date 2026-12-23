@@ -4,7 +4,7 @@ import { useState, useEffect, useLayoutEffect, useRef, KeyboardEvent, ClipboardE
 import type { ImageInfo, ChatEngine } from './types';
 import { useTranslation } from 'react-i18next';
 import { ListPlus, Square, TextCursorInput } from 'lucide-react';
-import { ImagePreview } from '@cockpit/shared-ui';
+import { isImeKey, ImagePreview } from '@cockpit/shared-ui';
 import { QuickInstructionsPopover } from './QuickInstructionsPopover';
 import { useCommandAutocomplete, CommandAutocompleteMenu, type CommandInfo } from './commandAutocomplete';
 import { CommandTextarea } from './CommandTextarea';
@@ -198,7 +198,7 @@ export const ChatInput = memo(function ChatInput({ onSend, onQueue, onRunGroup, 
 
   const handleKeyDown = useCallback((e: KeyboardEvent<HTMLTextAreaElement>) => {
     // Check if IME composition is in progress (e.g., Chinese pinyin input)
-    if (e.nativeEvent.isComposing) {
+    if (isImeKey(e)) {
       return;
     }
 
@@ -213,7 +213,7 @@ export const ChatInput = memo(function ChatInput({ onSend, onQueue, onRunGroup, 
     }
 
     // Cmd/Ctrl+Enter queues for after the live turn; plain Enter sends (excluding IME composition state)
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === 'Enter' && !e.shiftKey && !isImeKey(e)) {
       e.preventDefault();
       handleSend((e.metaKey || e.ctrlKey) && onQueue ? 'queue' : 'send');
     }

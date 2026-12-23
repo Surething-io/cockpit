@@ -1,7 +1,7 @@
-/** /api/bailian/models — the models the Bailian Token Plan serves (see makeTableModelsRoute). */
-import { makeTableModelsRoute } from '../engineModels';
+/** /api/bailian/models — see ../engineModels. */
+import { apiKeyModelsRoute } from '../engineModels';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-export const GET = makeTableModelsRoute('bailian');
+export const GET = apiKeyModelsRoute('bailian');

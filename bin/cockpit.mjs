@@ -63,11 +63,17 @@ if (tokenIdx !== -1 && process.argv[tokenIdx + 1] && !process.argv[tokenIdx + 1]
 
 // --as <name>: who is calling, shown on the board. Carried as COCKPIT_CALLER so
 // the flag outranks an inherited value and reaches bin/cli/client.mjs.
+const asInline = process.argv.findIndex((a) => a.startsWith('--as='));
+if (asInline !== -1) process.argv.splice(asInline, 1, '--as', process.argv[asInline].slice(5));
 const asIdx = process.argv.indexOf('--as');
 if (asIdx !== -1 && process.argv[asIdx + 1] && !process.argv[asIdx + 1].startsWith('-')) {
   process.env.COCKPIT_CALLER = process.argv[asIdx + 1];
   process.argv.splice(asIdx, 2);
 }
+
+// --confirm: the user approves this very command before it runs (below).
+const confirmIdx = process.argv.indexOf('--confirm');
+if (confirmIdx !== -1) process.argv.splice(confirmIdx, 1);
 
 // Subcommand routing
 
@@ -97,35 +103,68 @@ const domain = registry.findDomain(process.argv[2]);
 if (domain) {
   process.argv.splice(2, 1);
   // --json envelope and board link, for every module at once (bin/cli/output.mjs).
-  const args = process.argv.slice(2);
+  let args = process.argv.slice(2);
   const { shapeOutput } = await import('./cli/output.mjs');
-  const verb = registry.findVerb(domain, args);
+  const flags = await import('./cli/flags.mjs');
+  // Also with flags in front: `comment --cwd DIR send …`.
+  const verb = registry.findVerb(domain, args) ?? registry.findVerb(domain, flags.wordsOf(domain.name, args));
   // `--help` asks how a command works: answered here, from the registry and
   // bin/cli/help/<domain>.mjs, before any module can act. A verb gets its own
   // help (also `cockpit browser click --help`, with no id); anything else, and
-  // a bare `cockpit <domain>`, gets the domain's verb list.
+  // a bare `cockpit <domain>`, gets the domain's verb list (unless it `runsBare`).
   const wantsHelp = args.includes('--help') || args.includes('-h');
-  if (wantsHelp || args.length === 0) {
+  if (wantsHelp || (args.length === 0 && !domain.runsBare)) {
     const help = await import('./cli/help.mjs');
     const words = args.filter((a) => !a.startsWith('-'));
     // Help ignores the id's shape: `session <id> wait --help` explains wait
     // whatever stands in for the id.
-    const named = verb?.verb
+    const named = (words.length ? verb?.verb : undefined)
       ?? domain.instance.find((x) => x.verb === words[1])?.verb
       ?? [...domain.collection, ...domain.instance].find((x) => x.verb === words[0])?.verb;
     const id = !domain.collection.some((x) => x.verb === words[0]) && words.length >= 2 ? words[0] : undefined;
     process.stdout.write(`${named ? help.verbHelp(domain.name, named, { id }) : help.domainHelp(domain.name, { id })}\n`);
     await flushAndExit(0);
   }
+  // Before anything runs or the user is asked: every flag is one this verb reads, with its value.
+  const checked = flags.checkFlags(domain.name, verb?.verb, args);
+  if (checked.problem) {
+    process.stderr.write(`cockpit ${domain.name}${verb ? ` ${verb.verb}` : ''}: ${checked.problem}; nothing was run\n  see: cockpit ${domain.name}${verb ? ` ${verb.verb}` : ''} --help\n`);
+    await flushAndExit(2);
+  }
+  args = checked.args;
+  process.argv.splice(2, Infinity, ...args);
   shapeOutput({ json: args.includes('--json'), writes: registry.recorded(verb) });
   // A list that stops short names the command for the rest (bin/cli/list.mjs).
   (await import('./cli/list.mjs')).setListDomain(domain.name);
+  if (confirmIdx !== -1) {
+    if (!verb) {
+      process.stderr.write(`cockpit --confirm: not a ${domain.name} command to confirm — see cockpit ${domain.name} --help\n`);
+      await flushAndExit(2);
+    }
+    // Before setWriteCommand: asking changes nothing, so it is not on the ledger.
+    const { confirmCommand } = await import('./cli/ask.mjs');
+    const { failWith, logicalCwd } = await import('./cli/client.mjs');
+    const answer = await confirmCommand({
+      argv: [domain.name, ...args], summary: verb.summary, tier: registry.tierOf(verb), cwd: logicalCwd(),
+    }).catch((err) => failWith('cockpit --confirm', err));
+    if (!answer.ok) {
+      process.stderr.write(`cockpit --confirm: not approved (${answer.outcome}); nothing was run.\n`);
+      if (args.includes('--json')) process.stdout.write(JSON.stringify({ approved: false, outcome: answer.outcome }));
+      await flushAndExit(1);
+    }
+  }
   // A recorded write goes on the activity ledger under its registry name; a
   // page action (a click, a script) changes nothing Cockpit keeps.
   if (registry.recorded(verb)) (await import('./cli/client.mjs')).setWriteCommand(`${domain.name} ${verb.verb}`);
   const mod = await import(domain.handler);
   if (mod.done) await mod.done;
   await flushAndExit(process.exitCode ?? 0);
+}
+
+if (confirmIdx !== -1) {
+  // Said, not ignored: whoever wrote it expects to be asked.
+  console.error('cockpit --confirm: only for domain commands (cockpit <domain> <verb> …); nothing was run.');
+  process.exit(2);
 }
 
 if (process.argv[2] === 'guide' && (process.argv.includes('--install') || process.argv.includes('--uninstall'))) {

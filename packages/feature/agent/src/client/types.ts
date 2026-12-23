@@ -42,6 +42,7 @@ export interface ToolCallInfo {
 // keep a single import site for chat types.
 import type { MessagePart } from '../shared/assistantText';
 export type { MessagePart };
+import type { UserQuestion } from '../shared/userQuestion';
 import type { ToolCallTask, TaskStatus } from '../shared/subagentTask';
 export type { ToolCallTask, TaskStatus };
 
@@ -49,12 +50,16 @@ export type { ToolCallTask, TaskStatus };
 import type { ImageMediaType, ImageInfo, MessageImage } from '@cockpit/shared-utils';
 export type { ImageMediaType, ImageInfo, MessageImage };
 
-/** One `cockpit secret` request shown as an input card (see server/secretRequests.ts). */
+/** One `cockpit secret` / `cockpit ask` request shown as a card (see server/secretRequests.ts). */
 export interface SecretRequest {
   id: string;
   prompt: string;
-  /** The shell command line that asked; the value goes to its stdout. */
+  /** The shell command line that asked; the value goes to its stdout. With `question.confirm`: the command to approve. */
   command?: string;
+  /** Set for `cockpit ask` / `--confirm`: a question, not a secret. */
+  question?: UserQuestion;
+  /** Questions only: what the user answered. */
+  answer?: string;
   status: 'pending' | 'submitted' | 'cancelled' | 'expired';
 }
 

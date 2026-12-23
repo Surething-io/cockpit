@@ -7,28 +7,13 @@
  * side — the exact regression documented in effect-runtime/next.ts.
  */
 import { Effect } from "effect"
-import {
-  HTML_APPS_FILE,
-  readJsonFileForUpdate,
-  writeJsonFile,
-  withFileLock,
-} from "@cockpit/shared-utils"
 import { dynamicHandler, ok } from "@cockpit/effect-runtime/server"
 import { FSError, NotFoundError, ValidationError } from "@cockpit/effect-core"
+import { removeHtmlApp } from "../../lib/htmlAppRegistry"
 import { isBuiltinId } from "./builtins"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
-
-interface HtmlAppRecord {
-  id: string
-  path: string
-  addedAt: string
-}
-interface HtmlAppsFile {
-  apps: HtmlAppRecord[]
-}
-const DEFAULT: HtmlAppsFile = { apps: [] }
 
 export const DELETE = dynamicHandler<
   { id: string },
@@ -50,20 +35,7 @@ export const DELETE = dynamicHandler<
         })
       )
     }
-    const removed = yield* Effect.tryPromise({
-      try: () =>
-        withFileLock(HTML_APPS_FILE, async () => {
-          const data = await readJsonFileForUpdate<HtmlAppsFile>(HTML_APPS_FILE, DEFAULT)
-          const next = data.apps.filter((a) => a.id !== id)
-          if (next.length === data.apps.length) return false
-          await writeJsonFile(HTML_APPS_FILE, { apps: next })
-          return true
-        }),
-      catch: (cause) => new FSError({ path: HTML_APPS_FILE, op: "write", cause }),
-    })
-    if (!removed) {
-      return yield* Effect.fail(new NotFoundError({ resource: "html-app", id }))
-    }
+    yield* removeHtmlApp(id)
     return ok({ success: true })
   })
 )

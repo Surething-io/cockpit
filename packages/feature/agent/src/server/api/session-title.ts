@@ -6,6 +6,8 @@ import { isSessionBot, setSessionBot } from '../lib/sessionBots';
 import { readCachedSessionTitles } from '../sessionTitleCache';
 import { readLogicalTranscript } from '../../effect/logicalTranscript';
 import { defaultSessionTitle } from '../transcriptViews';
+import { sessionCwd } from './sessions/sessionCwd';
+import { buildSessionLink } from '@cockpit/shared-utils/sessionLink';
 import { resolveSessionPath } from './session/sessionStore';
 import { broadcastSessionTitle } from '../sessionTitleBroadcast';
 import type { SessionTitlesResponse } from '../../shared/sessionTitle';
@@ -41,7 +43,9 @@ export const POST = handler((req) => Effect.gen(function* () {
     const response: SessionTitlesResponse = { titles: titles.filter((title) => title !== null) };
     return ok(response);
   }
-  if (typeof body.cwd !== 'string' || !body.cwd) {
+  // One session may be named by its id alone (`cockpit session <id> rename`); a batch names its project.
+  const single = !Object.hasOwn(body, 'sessionIds');
+  if (typeof body.cwd !== 'string' && !(single && body.cwd === undefined) || body.cwd === '') {
     return yield* Effect.fail(new ValidationError({ field: 'cwd', reason: 'cwd is required' }));
   }
   if (body.cachedOnly !== undefined && typeof body.cachedOnly !== 'boolean') {
@@ -52,7 +56,7 @@ export const POST = handler((req) => Effect.gen(function* () {
       || Object.hasOwn(body, 'sessionId') || Object.hasOwn(body, 'customTitle') || Object.hasOwn(body, 'mentionable')) {
       return yield* Effect.fail(new ValidationError({ field: 'sessionIds', reason: 'expected an array of session ids for a title batch' }));
     }
-    const cwd = body.cwd;
+    const cwd = body.cwd as string;
     const ids = [...new Set(body.sessionIds as string[])];
     if (body.cachedOnly) {
       const response: SessionTitlesResponse = { titles: yield* readCachedSessionTitles(cwd, ids) };
@@ -68,7 +72,8 @@ export const POST = handler((req) => Effect.gen(function* () {
   if (body.cachedOnly) {
     return yield* Effect.fail(new ValidationError({ field: 'cachedOnly', reason: 'only supported for title batches' }));
   }
-  const { cwd, sessionId } = body;
+  const { sessionId } = body;
+  const cwd = yield* sessionCwd(sessionId, body.cwd as string | undefined);
   const store = yield* Effect.tryPromise({ try: () => resolveSessionPath(cwd, sessionId), catch: (cause) => new AppError({ message: 'Cannot resolve session', cause }) });
   if (!store) return yield* Effect.fail(new NotFoundError({ resource: 'session', id: sessionId }));
   const refreshed = yield* refreshTitle(cwd, sessionId, store);
@@ -93,7 +98,7 @@ export const POST = handler((req) => Effect.gen(function* () {
     };
     // Saving is authoritative even if a client disconnects before notification.
     yield* broadcastSessionTitle(change);
-    return ok(change);
+    return ok({ ...change, link: buildSessionLink(cwd, sessionId) });
   }
   return ok({ ...refreshed, ...(mentionable && { mentionable: true }) });
 }));

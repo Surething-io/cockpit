@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Board cards for `cockpit secret` requests from callers outside any Cockpit
+ * Board cards for `cockpit secret` and `cockpit ask` requests from callers outside any Cockpit
  * run (server/secretRequests.ts, PDR-0004): an agent in another terminal, an
  * editor, a script. Shown on desktop and /m alike — this is mounted once in the
  * root Providers.
@@ -23,17 +23,17 @@ import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { useWebSocket } from '@cockpit/shared-ui';
 import { loadExternalSecrets, type ExternalSecretCard } from './effect/agentClient';
 import { GLOBAL_STATE_FEED_URL, MOBILE_GLOBAL_STATE_FEED_URL } from './globalStateFeed';
-import { SecretRequestCard } from './SecretRequestCard';
+import { UserRequestCard } from './UserRequestCard';
 import type { SecretRequest } from './types';
 
 const ExternalSecretRow = memo(function ExternalSecretRow({ card }: { card: ExternalSecretCard }) {
   const request = useMemo<SecretRequest>(
-    () => ({ id: card.id, prompt: card.prompt, command: card.command, status: 'pending' }),
-    [card.id, card.prompt, card.command],
+    () => ({ id: card.id, prompt: card.prompt, command: card.command, question: card.question, status: 'pending' }),
+    [card.id, card.prompt, card.command, card.question],
   );
   return (
     <div className="rounded-lg bg-card shadow-lg">
-      <SecretRequestCard request={request} caller={card.caller} />
+      <UserRequestCard request={request} caller={card.caller} />
     </div>
   );
 });

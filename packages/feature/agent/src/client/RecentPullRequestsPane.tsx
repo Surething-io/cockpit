@@ -2,7 +2,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast } from '@cockpit/shared-ui';
+import { isImeKey, toast } from '@cockpit/shared-ui';
 import type { RecentSessionInfo } from './effect/agentClient';
 import type { SessionPullRequest } from '../shared/sessionDto';
 import { matchesPullRequestQuery, parsePullRequestQuery } from '../shared/pullRequests';
@@ -175,6 +175,7 @@ export function RecentPullRequestsPane({ sessions, isLoading, error, sessionNumb
   }, []);
 
   const onSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (isImeKey(e)) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (visibleLinks.length === 0) return;
@@ -183,7 +184,7 @@ export function RecentPullRequestsPane({ sessions, isLoading, error, sessionNumb
         ? Math.min(visibleLinks.length - 1, at + 1)
         : Math.max(0, at - 1);
       setSelectedKey(visibleLinks[next].key);
-    } else if (e.key === 'Enter' && selected && !e.nativeEvent.isComposing) {
+    } else if (e.key === 'Enter' && selected) {
       e.preventDefault();
       if (e.metaKey || e.ctrlKey) openPullRequest(selected.row.url);
       else onOpenSession(selected.link.session);
@@ -462,6 +463,7 @@ function FilterDropdown({ value, allLabel, options, onChange, className = '' }: 
     // Capture phase, so Esc closes only the menu and never reaches the board's
     // own window-level Esc handler, which would close the whole board.
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key !== 'Escape') return;
       e.stopPropagation();
       setOpen(false);

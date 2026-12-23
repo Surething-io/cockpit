@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
+import { isImeKey } from '@cockpit/shared-ui';
 
 interface ChatSearchMatch {
   messageId: string;
@@ -147,6 +148,7 @@ export function useChatSearch(containerRef: React.RefObject<HTMLDivElement | nul
 
   // Handle key events in the search input
   const handleSearchKeyDown = useCallback((e: React.KeyboardEvent) => {
+    if (isImeKey(e)) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       if (e.shiftKey) {

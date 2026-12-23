@@ -45,6 +45,7 @@ export * from './codeHighlighter';
 export { rehypeSourceLines } from './rehypeSourceLines';
 
 // JSON content search (CSS Custom Highlight API + DOM Range mapping)
+export { isImeKey } from './imeKey';
 export { useJsonSearch, JsonSearchBar } from './useJsonSearch';
 
 // Tooltip primitives

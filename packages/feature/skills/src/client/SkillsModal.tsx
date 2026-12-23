@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { FolderOpen, Joystick } from 'lucide-react';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
-import { toast, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
+import { isImeKey, toast, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
 import {
   loadSkillsList,
   loadBuiltinSkills,
@@ -95,6 +95,7 @@ export function SkillsModal({ isOpen, onClose }: SkillsModalProps) {
   useEffect(() => {
     if (!isOpen) return;
     const handler = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Escape') {
         if (showAdd) {
           setShowAdd(false);
@@ -388,7 +389,7 @@ export function SkillsModal({ isOpen, onClose }: SkillsModalProps) {
               value={addPath}
               onChange={(e) => setAddPath(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !adding) handleAdd();
+                if (e.key === 'Enter' && !isImeKey(e) && !adding) handleAdd();
               }}
               placeholder={t('skills.pathPlaceholder')}
               autoFocus

@@ -6,10 +6,22 @@
  *   2  the query appears inside a word               ("ngha")
  * null means no match. Letters scattered across segments ("Asia/Hong_Kong" for
  * "shg") are not a match: in a list of 400 zones that is noise, not recall.
+ *
+ * A query that finds nothing is tried again without its separators: the list filters while
+ * an input method is composing, and that text is split into syllables ("shang hai",
+ * "shang'hai"). It also lets "new york" find New_York.
  */
 export function matchRank(text: string, query: string): number | null {
   const t = text.toLowerCase();
-  const q = query.trim().toLowerCase();
+  const q = halfWidth(query).trim().toLowerCase();
+  const joined = q.replace(/[\s'’_-]+/g, '');
+  return rankOf(t, q) ?? (joined && joined !== q ? rankOf(t, joined) : null);
+}
+
+/** Chinese and Japanese input methods type "ｕｔｃ＋８" and "：" in full-width mode. */
+const halfWidth = (text: string) => text.normalize('NFKC');
+
+function rankOf(t: string, q: string): number | null {
   if (!q) return 0;
   const at = t.indexOf(q);
   if (at === 0 || (at > 0 && /[\s/_\-.(]/.test(t[at - 1]))) return 0;
@@ -28,7 +40,7 @@ function inOrder(text: string, query: string): boolean {
  * anything else → null. Matches the offset spelling the time zone labels lead with.
  */
 export function offsetQuery(query: string): string | null {
-  const match = /^(?:(?:utc|gmt)\s*([+-]?)|([+-]))\s*(\d{1,2})(?::?(\d{2}))?$/i.exec(query.trim());
+  const match = /^(?:(?:utc|gmt)\s*([+-]?)|([+-]))\s*(\d{1,2})(?::?(\d{2}))?$/i.exec(halfWidth(query).trim());
   if (!match) return null;
   const sign = match[1] || match[2] || '+';
   const minutes = match[4] && match[4] !== '00' ? `:${match[4]}` : '';

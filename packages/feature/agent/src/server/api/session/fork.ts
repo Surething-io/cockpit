@@ -24,6 +24,9 @@ import {
   isForkableStore,
   newSessionPathInStore,
 } from './sessionStore';
+import { buildSessionLink } from '@cockpit/shared-utils/sessionLink';
+import { readParsedHistory } from '../../readParsedHistory';
+import { sessionCwd } from '../sessions/sessionCwd';
 import { isHumanTurnStart } from '../../../shared/transcriptTurns';
 import { copyReferencedArtifacts } from './sessionArtifacts';
 import { rewriteTranscript } from '../../transcriptWrite';
@@ -40,12 +43,27 @@ export const runtime = 'nodejs';
 type ForkScope = 'prefix' | 'single';
 
 interface ForkRequestBody {
-  cwd: string;
+  /** Optional: a session is addressable by its id alone (sessionCwd). */
+  cwd?: string;
   // Optional: the message uuid to start forking from; if omitted, copy everything
   fromMessageUuid?: string;
+  /** Instead of a message uuid: the turn, numbered from 1 as `cockpit session <id> read` shows it. */
+  turn?: number;
   // Defaults to 'prefix' so existing callers keep their behaviour
   scope?: ForkScope;
 }
+
+/** The message that stands for turn `turn` (from 1): what the UI passes when its fork button is used there. */
+const messageOfTurn = (sessionPath: string, engine: string, turn: number) =>
+  readLogicalTranscript(sessionPath, engine, (view) => Effect.tryPromise({
+    try: () => readParsedHistory(view, sessionPath, engine),
+    catch: (cause) => new FSError({ path: sessionPath, op: 'read', cause }),
+  })).pipe(Effect.flatMap(({ projection: { turns } }) => {
+    const messages = Number.isInteger(turn) ? turns[turn - 1] : undefined;
+    const message = messages?.find((m) => m.role === 'user') ?? messages?.[0];
+    return message ? Effect.succeed(message.id)
+      : Effect.fail(new ValidationError({ field: 'turn', reason: `the session has turns 1-${turns.length}, not ${turn}` }));
+  }));
 
 /**
  * Re-issue every uuid in an excerpted turn and re-link the parent chain.
@@ -104,18 +122,19 @@ export const POST = dynamicHandler<
 >((req, { sessionId: originalSessionId }) =>
   Effect.gen(function* () {
     const body = (yield* parseJsonRaw(req)) as ForkRequestBody;
-    const { cwd, fromMessageUuid } = body;
     const scope: ForkScope = body.scope === 'single' ? 'single' : 'prefix';
-    if (!cwd) {
+    if (body.turn !== undefined && (typeof body.turn !== 'number' || body.fromMessageUuid)) {
       return yield* Effect.fail(
-        new ValidationError({ field: 'cwd', reason: 'missing' })
+        new ValidationError({ field: 'turn', reason: 'must be a number, without fromMessageUuid' })
       );
     }
-    if (scope === 'single' && !fromMessageUuid) {
+    if (scope === 'single' && !body.fromMessageUuid && body.turn === undefined) {
       return yield* Effect.fail(
         new ValidationError({ field: 'fromMessageUuid', reason: 'missing' })
       );
     }
+    const cwd = yield* sessionCwd(originalSessionId, body.cwd);
+    const linkTo = (newSessionId: string) => buildSessionLink(cwd, newSessionId);
     // Probe every engine store, not just Claude's: the button is offered on deepseek /
     // kimi / ollama chats too, whose transcripts live under different roots entirely —
     // so resolveSessionPath is also what decides which store the fork gets written into.
@@ -125,12 +144,15 @@ export const POST = dynamicHandler<
         new NotFoundError({ resource: 'session', id: originalSessionId })
       );
     }
+    const fromMessageUuid = body.turn === undefined
+      ? body.fromMessageUuid
+      : yield* messageOfTurn(store.sessionPath, store.engine, body.turn);
     if (store.engine === 'grok' || store.engine === 'agy') {
       const endEdit = beginTranscriptEdit(originalSessionId);
       if (!endEdit) return yield* Effect.fail(new ValidationError({ field: 'sessionId', reason: 'session is running' }));
       const result = yield* (store.engine === 'agy' ? editAgyTurn : editGrokTurn)(cwd, originalSessionId, fromMessageUuid, scope).pipe(Effect.ensuring(Effect.sync(endEdit)));
       if (!result) return yield* Effect.fail(new NotFoundError({ resource: 'message', id: fromMessageUuid ?? originalSessionId }));
-      return ok({ success: true, originalSessionId, ...result, artifactCount: 0 });
+      return ok({ success: true, originalSessionId, ...result, artifactCount: 0, link: linkTo(result.newSessionId) });
     }
     if (!isForkableStore(store)) {
       return yield* Effect.fail(
@@ -148,7 +170,7 @@ export const POST = dynamicHandler<
         Effect.ensuring(Effect.sync(endEdit)),
       );
       if (!result) return yield* Effect.fail(new NotFoundError({ resource: 'message', id: fromMessageUuid ?? originalSessionId }));
-      return ok({ success: true, originalSessionId, ...result, artifactCount: 0 });
+      return ok({ success: true, originalSessionId, ...result, artifactCount: 0, link: linkTo(result.newSessionId) });
     }
     const originalPath = store.sessionPath;
     // Finish the retryable read before creating or writing the fork.
@@ -291,6 +313,7 @@ export const POST = dynamicHandler<
       newSessionId: result.newSessionId,
       messageCount: result.newLines.length,
       artifactCount,
+      link: linkTo(result.newSessionId),
     });
   })
 );

@@ -420,6 +420,13 @@ describe('applyStreamEvent keeps the engine outcome of a tool call (decision-mod
 });
 
 describe('secret request cards', () => {
+  it('keeps what a question offers, and shows its answer once settled', () => {
+    const question = { options: ['A', 'B'] };
+    const asked = reduce(seed(), [{ type: 'system', subtype: 'secret_request', secretId: 'q1', prompt: 'A or B?', question }]);
+    expect(asked[0].secretRequests).toEqual([{ id: 'q1', prompt: 'A or B?', question, status: 'pending' }]);
+    const out = reduce(asked, [{ type: 'system', subtype: 'secret_resolved', secretId: 'q1', outcome: 'submitted', answer: 'B' }]);
+    expect(out[0].secretRequests?.[0]).toMatchObject({ status: 'submitted', answer: 'B' });
+  });
   const request: StreamEvent = { type: 'system', subtype: 'secret_request', secretId: 's1', prompt: 'sudo password', command: 'ssh build-host sudo -S true' };
   it('adds one pending card to the current bubble, idempotently', () => {
     const out = reduce(seed(), [request, request]);

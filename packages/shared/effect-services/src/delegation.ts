@@ -24,6 +24,16 @@ export interface DelegateRequest {
   /** Send into this existing session instead of starting one. Its engine and model are
    *  the session's own; `engine` is then read from the session, never from the body. */
   readonly sessionId?: string
+  /** With `sessionId`: wait for the running turn to finish instead of joining it. */
+  readonly queue?: boolean
+}
+
+/** Where a queued message waits in its session's queue (feature-agent server/sessionQueue). */
+export interface DelegationQueued {
+  /** From 1; 0 while its turn is being started. */
+  readonly position: number
+  /** Set when the queue is paused: nothing is sent until the user resumes it. */
+  readonly paused: "stopped" | "error" | "plan" | "dispatch" | null
 }
 
 export interface DelegationParent {
@@ -46,6 +56,8 @@ export interface DelegationReceipt {
   /** Existing-session sends only: this message's identity in the target's transcript. Pass
    *  it to `status` to follow THIS message, not whatever the session last finished. */
   readonly inputId?: string
+  /** Set when the message waits in the session's queue; absent when it went in at once. */
+  readonly queued?: DelegationQueued
 }
 
 /**
@@ -57,6 +69,21 @@ export interface DelegationReceipt {
 export const SESSION_RUN_STATUSES = ["running", "done", "failed", "incomplete"] as const
 export type SessionRunStatus = (typeof SESSION_RUN_STATUSES)[number]
 
+/**
+ * Why the next move is the user's: a plan to approve, a question asked with the
+ * ask tool, or a finished reply whose closing paragraph asks something.
+ */
+export const WAITING_FOR = ["plan", "question", "reply"] as const
+export type WaitingFor = (typeof WAITING_FOR)[number]
+
+/** How a session stands, read from the end of its transcript only. */
+export interface SessionOutcome {
+  readonly status: SessionRunStatus
+  readonly waitingFor: WaitingFor | null
+  /** The closing words of the last turn, clipped to one line. */
+  readonly ending: string | null
+}
+
 export interface SessionStatusReport {
   readonly cwd: string
   readonly sessionId: string
@@ -66,6 +93,10 @@ export interface SessionStatusReport {
   readonly lastReply: string | null
   /** True when lastReply was cut; ask again with `full` for all of it. */
   readonly lastReplyTruncated: boolean
+  /** Set when the session waits for the user; absent from a report on one message (inputId). */
+  readonly waitingFor?: WaitingFor | null
+  /** A report on one message (inputId) that still waits in the session's queue. */
+  readonly queued?: DelegationQueued
   readonly link: string
 }
 
@@ -88,6 +119,8 @@ export interface DelegationService {
     sessionId: string,
     options?: { readonly full?: boolean; readonly inputId?: string }
   ) => Effect.Effect<SessionStatusReport, NotFoundError | AppError>
+  /** `status` without the reply: cheap enough to ask of many sessions, however long. */
+  readonly outcome: (cwd: string, sessionId: string) => Effect.Effect<SessionOutcome, NotFoundError | AppError>
 }
 
 export const DelegationService = Context.GenericTag<DelegationService>(

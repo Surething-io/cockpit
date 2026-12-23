@@ -4,7 +4,7 @@ import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { useTranslation } from 'react-i18next';
 import { BookmarkPlus } from 'lucide-react';
 import { createPortal } from 'react-dom';
-import { useMenuContainer, toast } from '@cockpit/shared-ui';
+import { isImeKey, useMenuContainer, toast } from '@cockpit/shared-ui';
 import { ToolbarRenderer } from '@cockpit/shared-ui';
 import { AddCommentInput, SendToAIInput } from '@cockpit/shared-ui';
 import { ViewCommentCard } from './index';
@@ -378,6 +378,7 @@ export function InteractiveMarkdownPreview({
   // ============================================
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key !== 'Escape') return;
       if (sendToAIInput) { setSendToAIInput(null); e.stopPropagation(); return; }
       if (addCommentInput) { setAddCommentInput(null); e.stopPropagation(); return; }

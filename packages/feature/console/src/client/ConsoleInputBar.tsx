@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback } from 'react';
+import { isImeKey } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
 import { Zap, Variable, LayoutGrid, List } from 'lucide-react';
 import { QuickCommandsPopover, useQuickCommands } from './QuickCommandsPopover';
@@ -236,7 +237,7 @@ export function ConsoleInputBar({
   }, [inputValue]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.nativeEvent.isComposing) return;
+    if (isImeKey(e)) return;
 
     // / candidate list keyboard navigation
     if (showSlashCommands && slashItems.length > 0) {

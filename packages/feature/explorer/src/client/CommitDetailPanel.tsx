@@ -13,7 +13,7 @@ import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { fetchCommitDiff } from './effect/gitClient';
 import { isHtmlFile, isMarkdownFile } from './toolCallUtils';
 import { JsonPreviewModal } from './fileBrowser/JsonPreviewModal';
-import { useJsonSearch, blurActiveElement, useAIBridge, ResizableSidebar } from '@cockpit/shared-ui';
+import { isImeKey, useJsonSearch, blurActiveElement, useAIBridge, ResizableSidebar } from '@cockpit/shared-ui';
 
 // Types
 export interface CommitInfo {
@@ -120,6 +120,7 @@ export function CommitDetailPanel({ isOpen, onClose, commit, cwd, embedded = fal
   // ESC / Cmd+F
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if ((e.metaKey || e.ctrlKey) && e.key === 'f' && jsonPreview) {
         e.preventDefault();
         commitJsonSearch.open();

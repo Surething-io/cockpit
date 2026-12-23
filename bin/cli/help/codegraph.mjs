@@ -11,6 +11,9 @@ const TESTS = [
 const ONE_TARGET_EXIT = 'Exit: 0 output · 1 none · 2 usage, or a name unknown or in several files · 3 server unreachable';
 const PATH = ['--path DIR', 'project-relative directory, with its descendants (default: the project)'];
 
+/** Accepted, not shown. */
+export const alsoAccepted = [['--exclude-tests', 'the default; older scripts still pass it']];
+
 export const notes = [
   'Coordinates only: where things are and how they connect — read the code itself afterwards.',
   'Rows are TAB-separated. Diagnostics go to stderr as `# …` lines, before the rows:',

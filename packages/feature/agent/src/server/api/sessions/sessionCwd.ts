@@ -30,3 +30,16 @@ export const sessionCwd = (
     }
     return cwds[0];
   });
+
+/** Like `sessionCwd`, but a `cwd` the caller gave must really hold the session. */
+export const locateSession = (
+  sessionId: string,
+  given?: string,
+): Effect.Effect<string, NotFoundError | ValidationError | FSError, SessionSearchService> =>
+  Effect.gen(function* () {
+    if (!given) return yield* sessionCwd(sessionId, undefined);
+    if (getRunInfo(sessionId)?.cwd === given) return given;
+    const search = yield* SessionSearchService;
+    if ((yield* search.locate(sessionId)).includes(given)) return given;
+    return yield* Effect.fail(new NotFoundError({ resource: 'session', id: `${sessionId} in ${given}` }));
+  });

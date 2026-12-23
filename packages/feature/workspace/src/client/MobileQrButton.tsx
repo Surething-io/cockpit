@@ -5,7 +5,7 @@ import { Copy, QrCode } from 'lucide-react';
 import { Effect } from 'effect';
 import { useTranslation } from 'react-i18next';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
-import { copyTextToClipboard, toast, useLayoutMode, useTouchScreen } from '@cockpit/shared-ui';
+import { isImeKey, copyTextToClipboard, toast, useLayoutMode, useTouchScreen } from '@cockpit/shared-ui';
 import { loadMobileLinkToken, renderQrSvg } from './effect/workspaceClient';
 import { buildMobileUrl, isLoopbackHostname } from './mobileLink';
 import { useIpDirectStatus, useTailscaleStatus } from './useRemoteAccessStatus';
@@ -79,6 +79,7 @@ export function MobileQrButton({ cwd, sessionId }: MobileQrButtonProps) {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) setOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Escape') setOpen(false);
     };
     document.addEventListener('mousedown', onMouseDown);

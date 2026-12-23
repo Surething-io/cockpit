@@ -1,20 +1,20 @@
 'use client';
 
-import { memo, useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Clock, MessageSquareOff } from 'lucide-react';
 import i18n from '@cockpit/shared-i18n';
 import { modKey } from '@cockpit/shared-utils';
 import { useCommandAutocomplete, CommandAutocompleteMenu } from './commandAutocomplete';
 import { CommandTextarea } from './CommandTextarea';
-import { MenuSelect } from './MenuSelect';
-import { matchRank, offsetQuery, offsetRank } from './menuMatch';
+import { TimeZoneSelect } from './TimeZoneSelect';
 import { OptionToggle } from './OptionToggle';
 import { EngineModelFields } from './EngineModelFields';
 import { supportsIndependentTask } from '../shared/independentTask';
 import { DateTimeField, TimeField, validTime } from './TimeFields';
 import { validTaskCron } from '../shared/taskSchedule';
 import { splitMinutes, toMinutes, type DurationUnit } from './scheduleDuration';
+import { isImeKey } from '@cockpit/shared-ui';
 
 // Convert cron expression to human-readable description
 function describeCron(expr: string): string | null {
@@ -196,65 +196,6 @@ function toLocalInputValue(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** "UTC+8", "UTC-3:30", "UTC" — the zone's offset right now (DST may shift it later). */
-function utcOffset(zone: string, now = new Date()): string {
-  try {
-    const name = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'shortOffset' })
-      .formatToParts(now).find(part => part.type === 'timeZoneName')?.value ?? '';
-    return name === 'GMT' ? 'UTC+0' : name.replace(/^GMT/, 'UTC');
-  } catch {
-    return '';
-  }
-}
-
-/** "UTC+5:30" → 330, for ordering; zones without a known offset sort last. */
-function offsetMinutes(offset: string): number {
-  const match = /^UTC([+-])(\d{1,2})(?::(\d{2}))?$/.exec(offset);
-  if (!match) return Number.POSITIVE_INFINITY;
-  return (match[1] === '-' ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3] ?? 0));
-}
-
-const zoneOption = (zone: string) => {
-  const offset = utcOffset(zone);
-  return { value: zone, label: offset ? `${offset} ${zone}` : zone, minutes: offsetMinutes(offset) };
-};
-
-// "utc+8" / "+0530" pick zones by offset; anything else is the fuzzy name search.
-const zoneRank = (option: { label: string; value: string }, query: string) => {
-  const offset = offsetQuery(query);
-  return offset ? offsetRank(option.label, offset) : matchRank(option.label, query);
-};
-
-// Every zone from UTC-12 to UTC+14, offset first in the label so the order
-// reads at a glance (name within an offset). Offsets are today's, so a DST
-// zone moves one slot with the seasons.
-
-// Keep the zone list out of message keystroke renders. ICU versions can
-// disagree about aliases, so always include the value the server returned.
-export const CronTimeZone = memo(function CronTimeZone({ value, onChange }: {
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const { t } = useTranslation();
-  const [zones] = useState(() => Array.from(new Set(['UTC', ...Intl.supportedValuesOf('timeZone')]))
-    .map(zoneOption)
-    .sort((a, b) => a.minutes - b.minutes || a.value.localeCompare(b.value))
-    .map(({ value: zone, label }) => ({ value: zone, label })));
-  const options = useMemo(() => [
-    { value: '', label: t('scheduledTasks.serverTimeZone') },
-    ...(value && !zones.some(zone => zone.value === value) ? [zoneOption(value)].map(({ value: zone, label }) => ({ value: zone, label })) : []),
-    ...zones,
-  ], [t, value, zones]);
-  return (
-    <div className="block text-xs text-muted-foreground mt-3">
-      {t('scheduledTasks.timeZone')}
-      <MenuSelect value={value} onChange={onChange} options={options} ariaLabel={t('scheduledTasks.timeZone')}
-        searchable searchPlaceholder={t('scheduledTasks.searchTimeZone')} rank={zoneRank}
-        className="w-full mt-1 px-2 py-1.5 text-sm border border-border rounded bg-card text-foreground" />
-    </div>
-  );
-});
-
 export function ScheduleTaskPopover({ onClose, unanchored, embedded, onCreate, editTask, onUpdate, runner: initialRunner, initialTaskFile }: ScheduleTaskPopoverProps) {
   const [runner, setRunner] = useState(initialRunner);
   const { t } = useTranslation();
@@ -369,6 +310,7 @@ export function ScheduleTaskPopover({ onClose, unanchored, embedded, onCreate, e
     // The command menu (when open) already swallowed Escape / Enter / arrows via
     // stopPropagation in its own textarea handler, so anything reaching this
     // root-level handler is genuinely meant for the dialog.
+    if (isImeKey(e)) return;
     if (e.key === 'Escape') {
       // Claimed, so a board hosting the embedded form does not also close on it.
       e.preventDefault();
@@ -545,7 +487,7 @@ export function ScheduleTaskPopover({ onClose, unanchored, embedded, onCreate, e
                   {(validTaskCron(customCron) && describeCron(customCron.trim())) || <span className="text-destructive">{t('scheduledTasks.cronFormat')}</span>}
                 </div>
               )}
-              <CronTimeZone value={timeZone} onChange={setTimeZone} />
+              <TimeZoneSelect value={timeZone} onChange={setTimeZone} emptyLabel={t('scheduledTasks.serverTimeZone')} />
             </>
           ) : (
             <div className="flex gap-1">

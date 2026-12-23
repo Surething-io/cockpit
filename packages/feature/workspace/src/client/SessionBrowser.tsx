@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MODAL_SHELL_CLASS, MODAL_CARD_GRID_CLASS } from '@cockpit/shared-ui';
+import { isImeKey, MODAL_SHELL_CLASS, MODAL_CARD_GRID_CLASS } from '@cockpit/shared-ui';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
@@ -156,6 +156,7 @@ export function SessionBrowser({ isOpen, onClose, onSelectSession, onAddProject,
   // ESC backs out of the folder picker first, then closes the board
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key !== 'Escape' || !isOpen) return;
       if (isPickingFolder) setIsPickingFolder(false);
       else onClose();

@@ -7,6 +7,8 @@ import { toast } from '@cockpit/shared-ui';
 import { isMacClient } from '@cockpit/shared-utils';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { Effect, Fiber, Schedule } from 'effect';
+import { TimeZoneSelect } from '@cockpit/feature-agent';
+import { notifySettingsChanged } from '@cockpit/shared-api';
 import { RemoteAccessSettings } from './RemoteAccessSettings';
 import {
   loadSettings,
@@ -38,6 +40,8 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   // Codex next-prompt prediction; absent in settings.json means on.
   const [codexSuggestions, setCodexSuggestions] = useState(true);
 
+  const [clock, setClock] = useState({ on: false, timeZone: '' });
+
   // Fetch current language setting from backend on open
   useEffect(() => {
     if (!isOpen) return;
@@ -45,6 +49,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       if (exit._tag !== 'Success') return;
       if (exit.value.language) setLanguageState(exit.value.language);
       setCodexSuggestions(exit.value.codexPromptSuggestions !== false);
+      setClock({ on: !!exit.value.sidebarClock, timeZone: exit.value.sidebarClockTimeZone ?? '' });
     });
   }, [isOpen]);
 
@@ -67,6 +72,18 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       saveSettings({ codexPromptSuggestions: enabled }).pipe(Effect.orElse(() => Effect.void))
     );
   }, []);
+
+  const changeClock = useCallback((next: { on: boolean; timeZone: string }) => {
+    setClock(next);
+    BrowserRuntime.runFork(
+      saveSettings({ sidebarClock: next.on, sidebarClockTimeZone: next.timeZone }).pipe(
+        Effect.tap(() => Effect.sync(notifySettingsChanged)),
+        Effect.orElse(() => Effect.void),
+      )
+    );
+  }, []);
+  const clockOn = clock.on;
+  const changeClockZone = useCallback((timeZone: string) => changeClock({ on: clockOn, timeZone }), [changeClock, clockOn]);
 
   const extensionStatus = extensions.length ? 'installed' as const : 'not-installed' as const;
   const extensionVersion = extensions[0]?.version ?? null;
@@ -191,6 +208,26 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                 </button>
               ))}
             </div>
+          </div>
+
+          {/* Divider */}
+          <div className="border-t border-border" />
+
+          {/* Clock Section */}
+          <div>
+            <label className="block text-sm font-medium text-foreground mb-2">
+              {t('settings.clock')}
+            </label>
+            <label className="flex items-start gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={clock.on}
+                onChange={(e) => changeClock({ ...clock, on: e.target.checked })}
+                className="mt-0.5 accent-brand"
+              />
+              <span className="text-xs font-medium text-foreground">{t('settings.clockShow')}</span>
+            </label>
+            {clock.on && <TimeZoneSelect value={clock.timeZone} onChange={changeClockZone} emptyLabel={t('settings.clockDeviceZone')} />}
           </div>
 
           {/* Divider */}

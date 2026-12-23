@@ -1,24 +1,22 @@
 import { attachEngines, getSessionTitle } from '../state/globalState';
-import { readProjectTitles } from '../../effect/sessionTitles';
-import { encodePath } from '@cockpit/shared-utils';
+import { changePinned } from '../state/pinnedSessions';
 /**
  * /api/pinned-sessions — P6 migration
  *
  * JSON file CRUD template (similar to /api/projects):
  * - GET reads ~/.cockpit/pinned-sessions.json; on failure falls back to an empty array
- * - POST writes (validate body shape via ValidationError)
+ * - POST { change } applies one change to it (shared/pinnedSession.ts); a whole list, as
+ *   older pages send, is refused: it would undo whatever was changed since that page read it
  */
 import { Effect } from "effect"
 import {
   PINNED_SESSIONS_FILE,
   readJsonFile,
-  writeJsonFile,
-  withFileLock,
 } from "@cockpit/shared-utils"
 import { handler, ok, parseJsonRaw } from "@cockpit/effect-runtime/server"
 import { FSError, ValidationError } from "@cockpit/effect-core"
 
-import type { PinnedSession } from '../../shared/pinnedSession';
+import { isPinnedChange, type PinnedSession } from '../../shared/pinnedSession';
 export type { PinnedSession } from '../../shared/pinnedSession';
 
 export const GET = handler(() =>
@@ -42,27 +40,13 @@ export const GET = handler(() =>
 
 export const POST = handler((req) =>
   Effect.gen(function* () {
-    const body = (yield* parseJsonRaw(req)) as { sessions?: PinnedSession[] }
-    if (!Array.isArray(body.sessions) || body.sessions.some((s) => !s || typeof s.cwd !== 'string' || !s.cwd || typeof s.sessionId !== 'string' || !s.sessionId)) {
+    const change = ((yield* parseJsonRaw(req)) as { change?: unknown } | null)?.change
+    if (!isPinnedChange(change)) {
       return yield* Effect.fail(
-        new ValidationError({ field: "sessions", reason: "must be an array of cwd and sessionId records" })
+        new ValidationError({ field: "change", reason: "must be one change to the favorites; reload the page if it is from an older version" })
       )
     }
-    // Snapshot legacy names before any old record can be removed or overwritten.
-    const previous = yield* Effect.tryPromise({ try: () => readJsonFile<PinnedSession[]>(PINNED_SESSIONS_FILE, []), catch: (cause) => new FSError({ path: PINNED_SESSIONS_FILE, op: 'read', cause }) })
-    yield* Effect.forEach([...new Set([...previous, ...body.sessions].map((s) => encodePath(s.cwd)))], readProjectTitles)
-    yield* Effect.tryPromise({
-      try: () =>
-        withFileLock(PINNED_SESSIONS_FILE, () =>
-          writeJsonFile(PINNED_SESSIONS_FILE, body.sessions!.map(({ cwd, sessionId }) => ({ cwd, sessionId })))
-        ),
-      catch: (cause) =>
-        new FSError({
-          path: PINNED_SESSIONS_FILE,
-          op: "write",
-          cause,
-        }),
-    })
+    yield* changePinned(change)
     return ok({ success: true })
   })
 )

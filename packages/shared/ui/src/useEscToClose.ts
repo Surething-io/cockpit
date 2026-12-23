@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { isImeKey } from './imeKey';
 
 /**
  * Blur the currently focused element.
@@ -34,6 +35,7 @@ export function useEscToClose(onClose: () => void, enabled: boolean = true): voi
   useEffect(() => {
     if (!enabled) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key !== 'Escape') return;
       blurActiveElement();
       onClose();

@@ -33,6 +33,9 @@ export { DiffViewerModal, FileDiffViewer } from './DiffViewerModal';
 
 // Mobile (/m) — recent-sessions list + single chat, no desktop 3-panel layout
 export { MobileApp } from './mobile/MobileApp';
+// The same single-session chat, also the assistant popup's (workspace AssistantDock)
+export { MobileChat } from './mobile/MobileChat';
+export { useAssistantSession } from './useAssistantSession';
 
 // Workspace sidebar contributions (chat-domain panels mounted by app's Workspace)
 export { PinnedSessionsPanel } from './PinnedSessionsPanel';
@@ -48,6 +51,7 @@ export { sortSessionsForDisplay } from './sessionOrder';
 export { SessionCompleteToastContainer, showSessionCompleteToast } from './SessionCompleteToast';
 
 // Chat ancillary UI
+export { TimeZoneSelect } from './TimeZoneSelect';
 export { ScheduleTaskPopover, type TaskParams as ScheduleTaskParams } from './ScheduleTaskPopover';
 export { scheduleTarget } from './scheduleTarget';
 export { COLUMN_HEADER_ROW } from './columnHeaderRow';
@@ -119,3 +123,4 @@ export { parsePullRequestQuery, matchesPullRequestQuery } from '../shared/pullRe
 export { orderTasks as orderScheduledTasks, formatNextFire, formatType as formatTaskSchedule, getTaskEngine, getEngineTooltip as getTaskEngineTooltip, isFinished as isTaskFinished, resultText as taskResultText, getStatusText as getTaskStatusText } from './ScheduledTasksPanel';
 export { getTaskSummary, type ScheduledTask } from './useScheduledTasks';
 export { GLOBAL_STATE_FEED_URL } from './globalStateFeed';
+export { AssistantFace, AssistantIcon } from './AssistantIcon';

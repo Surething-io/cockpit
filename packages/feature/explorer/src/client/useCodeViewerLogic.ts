@@ -5,7 +5,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { useComments, type CodeComment } from '@cockpit/feature-comments';
 import { fetchAllCommentsWithCode, clearAllComments, buildAIMessage, sendReferenceToAI, type CodeReference } from '@cockpit/feature-comments';
 import i18n from '@cockpit/shared-i18n';
-import { useAIBridge } from '@cockpit/shared-ui';
+import { isImeKey, useAIBridge } from '@cockpit/shared-ui';
 import { useLineHighlight } from './index';
 import { escapeHtml, findMatches, MAX_TOKENS_PER_LINE } from '@cockpit/shared-ui';
 import { useSelectionToolbar } from './useSelectionToolbar';
@@ -341,6 +341,7 @@ export function useCodeViewerLogic({
     if (!showSearch) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if ((e.metaKey || e.ctrlKey) && e.key === 'f') {
         e.preventDefault();
         setIsSearchVisible(true);
@@ -439,6 +440,7 @@ export function useCodeViewerLogic({
   }, [scrollToLine, scrollToLineAlign, rowData.length, virtualizer, onScrollToLineComplete]);
 
   const handleSearchKeyDown = useCallback((e: React.KeyboardEvent) => {
+    if (isImeKey(e)) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       if (e.shiftKey) {

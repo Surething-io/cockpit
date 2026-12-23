@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import { isImeKey } from '@cockpit/shared-ui';
 import { Editor } from '@tiptap/react';
 import { getSlashCommands, type SlashCommand } from './slashCommands';
 
@@ -43,6 +44,7 @@ export function SlashCommandMenu({ editor, query, position, onClose }: SlashComm
   // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         setSelectedIndex((prev) => (prev + 1) % filtered.length);

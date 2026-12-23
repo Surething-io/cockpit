@@ -30,6 +30,8 @@ export interface Verb {
   writes: boolean;
   /** A write to the web page it drives: not on the activity ledger (registry `recorded`). */
   page?: boolean;
+  /** Set on writes that are more than an undoable change. */
+  tier?: string;
   probe: string[];
 }
 export interface Domain {
@@ -39,6 +41,7 @@ export interface Domain {
   handler?: string;
   /** The verb a bare argument means (`cockpit secret "<prompt>"` = `secret ask`). */
   bareVerb?: string;
+  runsBare?: boolean;
   collection: Verb[];
   instance: Verb[];
 }
@@ -48,6 +51,8 @@ export interface Registry {
   LOCAL_COMMANDS: { name: string; summary: string }[];
   /** Whether a verb's runs go on the activity ledger and print a board link. */
   recorded(verb: Verb): boolean;
+  TIERS: [string, string][];
+  tierOf(verb: Verb): string;
   GLOBAL_OPTIONS: { flag: string; summary: string }[];
 }
 
@@ -68,7 +73,13 @@ export interface VerbHelp {
   examples?: string[];
   exit?: string;
 }
-export interface DomainHelp { verbs: Record<string, VerbHelp>; notes?: string[]; exit?: string }
+export interface DomainHelp {
+  verbs: Record<string, VerbHelp>;
+  notes?: string[];
+  exit?: string;
+  /** Flags some verb reads that its help leaves out, each with why. */
+  alsoAccepted?: [string, string?][];
+}
 
 /** Every domain's help data, by domain name; a domain whose module fails to load is left out. */
 export async function loadHelp(reg: Registry): Promise<Record<string, DomainHelp>> {
@@ -139,6 +150,9 @@ export const GENERIC_BODY = {
   results: [],
   tasks: [],
   bots: [],
+  items: [],
+  projects: [],
+  sessions: [],
   skills: [],
   tabs: [],
   callers: [],
@@ -172,6 +186,7 @@ export const GENERIC_BODY = {
  * shape — as the real server answers them.
  */
 export const SHAPED_BODIES: Record<string, unknown> = {
+  '/api/ask': { value: 'yes', outcome: 'submitted' },
   '/api/browser/health': {
     ok: true,
     data: { found: true, kind: 'tab', ws: 'open', extension: 'connected', pendingCommands: 0, lastSuccessMs: null },
@@ -206,6 +221,21 @@ export async function startStub(respond?: Responder): Promise<{ port: number; hi
   cleanups.push(() => server.close());
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   return { port: (server.address() as AddressInfo).port, hits };
+}
+
+/** Real route handlers behind a port, keyed `METHOD /path`, for running the CLI against them. */
+export async function serveRoutes(routes: Record<string, unknown>): Promise<number> {
+  const server = createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const route = routes[`${req.method} ${(req.url ?? '').split('?')[0]}`] as ((r: Request) => Promise<Response>) | undefined;
+    const answer = route ? await route(new Request(`http://x${req.url}`, { method: req.method, headers: req.headers as Record<string, string>, ...(body ? { body } : {}) })) : new Response('{}');
+    res.writeHead(answer.status, { 'content-type': 'application/json' });
+    res.end(await answer.text());
+  });
+  cleanups.push(() => server.close());
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return (server.address() as AddressInfo).port;
 }
 
 /** A COCKPIT_HOME whose server.json names the stub. */

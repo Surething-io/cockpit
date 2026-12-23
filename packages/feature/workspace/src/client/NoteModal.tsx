@@ -22,7 +22,7 @@ import { SlashCommandMenu } from '@cockpit/feature-agent';
 import { NoteToolbar } from './NoteToolbar';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { Effect } from 'effect';
-import { toast, MODAL_SHELL_CLASS, ProjectNumberChip } from '@cockpit/shared-ui';
+import { isImeKey, toast, MODAL_SHELL_CLASS, ProjectNumberChip } from '@cockpit/shared-ui';
 import { Globe } from 'lucide-react';
 import { loadNote, loadNoteList, saveNote as saveNoteEff, type NoteListEntry } from './effect/workspaceClient';
 import { normalizeNoteMarkdown } from './noteMarkdown';
@@ -398,6 +398,7 @@ export function NoteModal({ isOpen, onClose, projectCwd, currentCwd, projectOrde
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Escape') {
         if (slashMenu) {
           setSlashMenu(null);

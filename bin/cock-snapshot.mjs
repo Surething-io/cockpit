@@ -94,10 +94,11 @@ async function run() {
       body: { cwd, base: flags.base, ...(flags.all ? {} : { files: flags.file }) },
     }).catch(fail);
     if (flags.json) {
-      process.stdout.write(`${JSON.stringify({ base: r?.base, head: r?.head, restored: r?.restored ?? [] })}\n`);
+      process.stdout.write(`${JSON.stringify({ base: r?.base, before: r?.before, head: r?.head, restored: r?.restored ?? [] })}\n`);
     } else {
       for (const f of r?.restored ?? []) console.log(`${f.action}\t${f.path}`);
       if (!(r?.restored ?? []).length) process.stderr.write('nothing to restore: no such file changed since the mark\n');
+      else if (r.before) process.stderr.write(`before\t${r.before}  (to undo: restore the same files with this --base)\n`);
     }
     return;
   }

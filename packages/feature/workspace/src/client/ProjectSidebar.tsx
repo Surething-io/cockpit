@@ -11,6 +11,7 @@ import { RunningTerminalsPanel } from '@cockpit/feature-console';
 import { usePinnedSessions } from '@cockpit/feature-agent';
 import { useScheduledTasks } from '@cockpit/feature-agent';
 import { useWebSocket, toast } from '@cockpit/shared-ui';
+import { SidebarClock } from './SidebarClock';
 import { useLatestVersion } from './useLatestVersion';
 import { useSelfUpdate } from './useSelfUpdate';
 import { AppWindow, MoreHorizontal } from 'lucide-react';
@@ -51,7 +52,6 @@ interface ProjectSidebarProps {
   onOpenNote: (cwd?: string) => void;
   onOpenSkills: () => void;
   onOpenBots: () => void;
-  /** Opens the activity board: what `cockpit` commands changed. */
   onOpenApps: () => void;
   htmlAppPreviews: HtmlAppPreview[];
   activeHtmlAppPreviewPath: string | null;
@@ -661,7 +661,7 @@ export function ProjectSidebar({
             language in-app re-renders this component and updates the link. */}
         <div
           className={`relative flex items-center gap-2 px-2 py-2 rounded-lg cursor-pointer text-muted-foreground hover:text-foreground hover:bg-hover transition-colors ${
-            collapsed ? 'justify-center' : ''
+            collapsed ? 'flex-col justify-center' : ''
           }`}
           onClick={onOpenSettings}
           title={t('workspace.settings')}
@@ -682,6 +682,8 @@ export function ProjectSidebar({
             )}
           </div>
           {!collapsed && <span className="flex-1 text-sm">{t('workspace.settings')}</span>}
+          {/* The row fits one of them: the update pill below takes the clock's place. */}
+          {collapsed ? <SidebarClock className="-mt-1 text-[10px] leading-none" /> : !(hasUpdate && latestVersion) && <SidebarClock className="text-xs" />}
           {/* Update version pill — only renders when there's a newer
               @surething/cockpit on npm. Brand-coloured, clickable, opens a
               small popover with the two actions (copy command, view

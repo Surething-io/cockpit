@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
+import { isImeKey } from '@cockpit/shared-ui';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
@@ -89,6 +90,7 @@ export function TitleEditDialog({ open, anchorRef, initialValue, onCancel, onSav
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         onCancel();
@@ -144,9 +146,8 @@ export function TitleEditDialog({ open, anchorRef, initialValue, onCancel, onSav
           if (e.key !== 'Enter') return;
           // IME composition guard: when typing CJK / Hangul / etc. through
           // an input method, Enter commits the candidate — DO NOT treat it
-          // as "save". `isComposing` is the modern signal; `keyCode 229`
-          // is the legacy fallback some browsers/IMEs still use.
-          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          // as "save".
+          if (isImeKey(e)) return;
           e.preventDefault();
           void handleSave();
         }}

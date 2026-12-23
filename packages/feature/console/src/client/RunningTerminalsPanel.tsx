@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { SquareTerminal, ScrollText, X } from 'lucide-react';
 import { Effect } from 'effect';
-import { toast, ProjectNumberChip, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
+import { isImeKey, toast, ProjectNumberChip, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { useRunningTerminals } from './useRunningTerminals';
 import {
@@ -190,6 +190,7 @@ export function RunningTerminalsPanel({ collapsed, currentCwd, projectOrder, onF
       // terminal takes input (a PTY preview is interactive), so Backspace must
       // not arm a stop on the row — and Esc must reach vim and friends rather
       // than close the board. Click outside the terminal first to use the keys.
+      if (isImeKey(e)) return;
       const inTerminal = !!(e.target as HTMLElement | null)?.closest?.('.xterm');
       if (e.key === 'Escape' && !inTerminal) {
         e.preventDefault();

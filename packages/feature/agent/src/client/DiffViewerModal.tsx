@@ -4,7 +4,7 @@ import { useState, useEffect, useMemo, useCallback, useRef, type ReactNode } fro
 import { useTranslation } from 'react-i18next';
 import { Effect } from 'effect';
 import { useEffectQuery } from '@cockpit/effect-react';
-import { Portal, useOverlayDismiss, blurActiveElement, ChangeClassChip, MenuContainerProvider, ResizableSidebar, useLayoutMode } from '@cockpit/shared-ui';
+import { isImeKey, Portal, useOverlayDismiss, blurActiveElement, ChangeClassChip, MenuContainerProvider, ResizableSidebar, useLayoutMode } from '@cockpit/shared-ui';
 import { classifyPath, classifyFiles, type ChangeClass } from '@cockpit/shared-utils';
 import { relativeToRoot } from '@cockpit/shared-utils/pathWithin';
 import { COLUMN_HEADER_ROW } from './columnHeaderRow';
@@ -768,6 +768,7 @@ export function FileDiffViewer({ toolCalls, cwd, sessionId, onClose, onContentSe
   // ESC closes the innermost layer first: preview overlay → whole modal.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key !== 'Escape') return;
       if (showMarkdownPreview) {
         setShowMarkdownPreview(false);

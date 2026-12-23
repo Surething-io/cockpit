@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { TabInfo } from './useTabState';
-import { ViewSwitcherBar, useLayoutMode, useTouchScreen } from '@cockpit/shared-ui';
+import { isImeKey, ViewSwitcherBar, useLayoutMode, useTouchScreen } from '@cockpit/shared-ui';
 import { toast } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
 import { publishTopic } from '@cockpit/effect-react';
@@ -180,6 +180,7 @@ function BranchSwitchDropdown({ cwd, currentBranch, onSwitched }: {
               placeholder={t('git.searchBranch')}
               className="w-full px-2.5 py-1.5 text-sm bg-muted rounded border-none outline-none"
               onKeyDown={e => {
+                if (isImeKey(e)) return;
                 if (e.key === 'Escape') handleClose();
               }}
             />

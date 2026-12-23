@@ -29,6 +29,7 @@ import {
   CockpitConfig,
   NotFoundError,
   ValidationError,
+  type FSError,
 } from "@cockpit/effect-core"
 import {
   DelegationService,
@@ -36,11 +37,13 @@ import {
   type DelegationEngine,
   type DelegationParent,
   type DelegationReceipt,
+  type SessionOutcome,
   type SessionRunStatus,
   type SessionStatusReport,
 } from "@cockpit/effect-services"
 import { buildSessionLink } from "@cockpit/shared-utils/sessionLink"
 import { dispatchChat } from "../server/engines/orchestrator"
+import { enqueue, queuedPlace } from "../server/sessionQueue"
 import { delegatedOriginLine, parseMessageOrigin, sentOriginLine } from "../shared/messageOrigin"
 import type { DispatchParams } from "../server/engines/types"
 import { getEngineSpec } from "../server/engines/registry"
@@ -52,6 +55,7 @@ import {
   isSessionBusy,
   requestStop,
 } from "../server/sessionRunHub"
+import { closingOf, type SessionClosing } from "../server/sessionClosing"
 import { resolveSessionPath } from "../server/api/session/sessionStore"
 import {
   parseCodexTranscriptFile,
@@ -166,12 +170,16 @@ export const validateRequest = (
       if (!(yield* fileExists(briefPath))) return yield* Effect.fail(invalid("briefPath", "file does not exist"))
     }
 
+    if (body.queue !== undefined && typeof body.queue !== "boolean") return yield* Effect.fail(invalid("queue", "must be true or false"))
+    if (body.queue && !sessionId) return yield* Effect.fail(invalid("queue", "only a message into an existing session can be queued"))
+
     const fallbackTitle = prompt ? prompt.split("\n")[0] : basename(briefPath!)
     const title = (str(body.title) ?? fallbackTitle).replace(/\s+/g, " ").slice(0, TITLE_MAX)
     const model = str(body.model)
     return {
       cwd, engine, title,
       ...(model && { model }), ...(prompt && { prompt }), ...(briefPath && { briefPath }), ...(sessionId && { sessionId }),
+      ...(body.queue === true && { queue: true }),
     }
   })
 
@@ -486,7 +494,63 @@ export const inputSegment = (
   return { found: true, latest: false, terminal }
 }
 
-const NOT_DELIVERED = "The message was not delivered: the session stopped before it took it in."
+/** A person's turn; the engine's own "[Request interrupted …]" line is not one. */
+const startsTurn = (format: InputFormat) => (entry: RawEntry): boolean => {
+  const text = humanTurnText(entry, format)
+  return text !== null && !text.startsWith("[Request interrupted by user")
+}
+
+/** Give up looking for the last turn's words this far back; the state itself has no such limit. */
+const CLOSING_MAX_BYTES = 4 * 1024 * 1024
+
+/** The closing of the last turn, from the transcript's tail. */
+const readClosing = (file: TranscriptSource, format: InputFormat, finished: boolean, initialBytes: number): Effect.Effect<SessionClosing, AppError> =>
+  Effect.gen(function* () {
+    for (let bytes = initialBytes; ; bytes *= 4) {
+      const tail = typeof file === "string" ? yield* readTail(file, bytes) : { text: file.text, cut: false }
+      const { found, ...closing } = closingOf(parseTailEntries(tail.text, tail.cut) as unknown as RawEntry[], startsTurn(format), finished)
+      if (found || !tail.cut || bytes >= CLOSING_MAX_BYTES) return closing
+    }
+  })
+
+type PiEntries = import('@earendil-works/pi-coding-agent').SessionEntry[]
+
+const piTerminal = (entries: PiEntries): Terminal => {
+  const last = entries.findLast((entry) => entry.type === 'message')
+  if (last?.type !== 'message' || last.message.role !== 'assistant') return 'incomplete'
+  return last.message.stopReason === 'error' ? 'failed' : last.message.stopReason === 'stop' ? 'done' : 'incomplete'
+}
+
+/** Terminal state and closing of a session that is not running. */
+const settledOutcome = (
+  store: { readonly engine: string; readonly sessionPath: string },
+  source: Effect.Effect<TranscriptSource, FSError>,
+  piEntries: PiEntries | undefined,
+  initialBytes: number = TAIL_BYTES
+): Effect.Effect<SessionOutcome & { readonly status: Terminal }, AppError | FSError> =>
+  Effect.gen(function* () {
+    if (piEntries) {
+      const unfinished = piUnfinishedInput(piEntries)
+      if (unfinished) return { status: unfinished.status, waitingFor: null, ending: unfinished.text }
+      const status = piTerminal(piEntries)
+      const { waitingFor, ending } = closingOf(piEntries as unknown as RawEntry[], startsTurn("pi"), status === "done")
+      return { status, waitingFor, ending }
+    }
+    const read = (file: TranscriptSource) => Effect.gen(function* () {
+      const status = yield* readTerminal(file, (entries) =>
+        store.engine === "codex" ? codexTerminal(entries) : claudeShapedTerminal(entries, store.engine), initialBytes)
+      const closing = yield* readClosing(file, store.engine === "codex" ? "codex" : "claude", status === "done", initialBytes)
+      return { status, ...closing }
+    })
+    // The current file can be absent while an independent task runs: compose it then.
+    return yield* read(store.sessionPath).pipe(Effect.catchAll((error) =>
+      (error.cause as NodeJS.ErrnoException)?.code === 'ENOENT' ? source.pipe(Effect.flatMap(read)) : Effect.fail(error)))
+  })
+
+const NOT_DELIVERED = "The message was not delivered: the session stopped before it took it in, or it was removed from the queue."
+/** Waiting longer cannot help: the queue moves only when the user resumes it. */
+const queuePaused = (reason: string) =>
+  `The message waits in the session's queue, which is paused (${reason}). It is sent once the user resumes the queue in Cockpit.`
 
 /**
  * The status report for ONE message (`inputId`), never the session's latest turn:
@@ -523,6 +587,8 @@ const statusImpl = (
   inputId?: string
 ): Effect.Effect<SessionStatusReport, NotFoundError | AppError> =>
   Effect.gen(function* () {
+    // Before the busy check: a message leaves the queue only into a run, so one of the two sees it.
+    const queued = yield* Effect.sync(() => (inputId ? queuedPlace(sessionId, inputId) : null))
     const busyAtStart = yield* Effect.sync(() => isSessionBusy(sessionId))
     const store = yield* Effect.tryPromise({ try: () => resolveSessionPath(cwd, sessionId), catch: (cause) => new AppError({ message: "Cannot resolve session status", cause }) })
     const link = buildSessionLink(cwd, sessionId)
@@ -543,19 +609,8 @@ const statusImpl = (
       // Stop ends live streaming immediately, but the writer still owns cleanup
       // and persistence. Never derive completion from an older disk image then.
       const running = busyAtStart || (yield* Effect.sync(() => isSessionBusy(sessionId)))
-      const status: SessionRunStatus = running
-        ? "running"
-        : piView
-          ? unfinished?.status ?? (() => {
-              const last = piView.entries.findLast((entry) => entry.type === 'message');
-              if (last?.type !== 'message' || last.message.role !== 'assistant') return 'incomplete';
-              return last.message.stopReason === 'error' ? 'failed' : last.message.stopReason === 'stop' ? 'done' : 'incomplete';
-            })()
-          : yield* readTerminal(store.sessionPath, (entries) =>
-              engine === "codex" ? codexTerminal(entries) : claudeShapedTerminal(entries, engine)
-            ).pipe(Effect.catchAll((error) => (error.cause as NodeJS.ErrnoException)?.code === 'ENOENT'
-              ? readTerminal(source, (entries) => engine === "codex" ? codexTerminal(entries) : claudeShapedTerminal(entries, engine))
-              : Effect.fail(error)))
+      const settled = running ? null : yield* settledOutcome(store, reader.source, piView?.entries)
+      const status: SessionRunStatus = settled?.status ?? "running"
       const max = full ? Number.POSITIVE_INFINITY : LAST_REPLY_MAX
       if (inputId) {
         const format: InputFormat = piView ? "pi" : engine === "codex" ? "codex" : "claude"
@@ -568,6 +623,13 @@ const statusImpl = (
               false
             ) as unknown as RawEntry[]
         const segment = inputSegment(raw, format, engine, inputId)
+        if (queued && !segment.found) {
+          return {
+            cwd, sessionId, engine: store.engine, title: parsed.title, queued, link,
+            status: queued.paused ? "incomplete" as const : "running" as const,
+            lastReply: queued.paused ? queuePaused(queued.paused) : null, lastReplyTruncated: false,
+          }
+        }
         return { cwd, sessionId, engine: store.engine, title: parsed.title, ...inputOutcome(parsed.messages, segment, inputId, status, max), link }
       }
       return {
@@ -577,9 +639,27 @@ const statusImpl = (
         title: parsed.title,
         status,
         ...lastReplyOf(unfinished && !running ? [{ role: 'assistant', content: unfinished.text }] : parsed.messages, max),
+        waitingFor: settled?.waitingFor ?? null,
         link,
       }
     })).pipe(Effect.mapError((cause) => cause instanceof AppError ? cause : new AppError({ message: "Cannot read session status", cause })))
+  })
+
+/** One tail read is enough for most sessions; both readers grow it when it is not. */
+const OUTCOME_BYTES = 128 * 1024
+
+const outcomeImpl = (cwd: string, sessionId: string): Effect.Effect<SessionOutcome, NotFoundError | AppError> =>
+  Effect.gen(function* () {
+    const running: SessionOutcome = { status: "running", waitingFor: null, ending: null }
+    if (yield* Effect.sync(() => isSessionBusy(sessionId))) return running
+    const store = yield* Effect.tryPromise({ try: () => resolveSessionPath(cwd, sessionId), catch: (cause) => new AppError({ message: "Cannot resolve session outcome", cause }) })
+    if (!store) return yield* Effect.fail(new NotFoundError({ resource: "session", id: sessionId }))
+    const settled = yield* readLogicalTranscript(store.sessionPath, store.engine, (reader) => Effect.gen(function* () {
+      const piView = isPiSessionPath(store.sessionPath) ? yield* readPiSession(store.sessionPath) : undefined
+      return yield* settledOutcome(store, reader.source, piView?.entries, OUTCOME_BYTES)
+    })).pipe(Effect.mapError((cause) => cause instanceof AppError ? cause : new AppError({ message: "Cannot read session outcome", cause })))
+    // A run that started meanwhile makes the older end of the file say nothing about now.
+    return (yield* Effect.sync(() => isSessionBusy(sessionId))) ? running : settled
   })
 
 // ─────────────────────────────────────────────────────────
@@ -625,19 +705,7 @@ export const DelegationServiceLive = Layer.effect(
           // The message's own identity: written into its origin line and returned in the
           // receipt, so `status` can follow THIS message rather than the session's last turn.
           const inputId = randomUUID()
-          const outcome = yield* Effect.tryPromise({
-            try: () => dispatchChat(spec, {
-              prompt: buildSessionMessage(request, parent, inputId),
-              cwd: request.cwd,
-              engine: request.engine,
-              sessionId: target,
-              runId: inputId,
-              inject: true,
-            }),
-            catch: (cause) => new AgentError({ provider: request.engine, kind: "unknown", cause }),
-          })
-          if (!outcome.ok) return yield* Effect.fail(invalid("sessionId", outcome.error))
-          return {
+          const receipt: DelegationReceipt = {
             cwd: request.cwd,
             engine: request.engine,
             sessionId: target,
@@ -648,6 +716,32 @@ export const DelegationServiceLive = Layer.effect(
             inputId,
             ...(parent && { parent }),
           }
+          const prompt = buildSessionMessage(request, parent, inputId)
+          if (request.queue) {
+            // The composer's own queue: shown above it, where the user can edit, move or remove it.
+            const queued = yield* Effect.sync(() => {
+              enqueue({
+                key: target, cwd: request.cwd, afterLiveRun: isSessionBusy(target),
+                messages: [{ id: inputId, text: prompt, engine: request.engine }],
+              })
+              return queuedPlace(target, inputId)
+            })
+            // Position 0: the session was free, so its turn is starting already.
+            return queued && (queued.position > 0 || queued.paused) ? { ...receipt, queued } : receipt
+          }
+          const outcome = yield* Effect.tryPromise({
+            try: () => dispatchChat(spec, {
+              prompt,
+              cwd: request.cwd,
+              engine: request.engine,
+              sessionId: target,
+              runId: inputId,
+              inject: true,
+            }),
+            catch: (cause) => new AgentError({ provider: request.engine, kind: "unknown", cause }),
+          })
+          if (!outcome.ok) return yield* Effect.fail(invalid("sessionId", outcome.error))
+          return receipt
         }
 
         const presetId = randomUUID()
@@ -709,6 +803,7 @@ export const DelegationServiceLive = Layer.effect(
       delegate,
       status: (cwd, sessionId, options) =>
         statusImpl(cwd, sessionId, options?.full === true, options?.inputId).pipe(Effect.withSpan("delegation.status")),
+      outcome: (cwd, sessionId) => outcomeImpl(cwd, sessionId).pipe(Effect.withSpan("delegation.outcome")),
     })
   })
 )

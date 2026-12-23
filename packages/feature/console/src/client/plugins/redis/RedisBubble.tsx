@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { Portal, usePanelPortalTarget } from '@cockpit/shared-ui';
+import { isImeKey, Portal, usePanelPortalTarget } from '@cockpit/shared-ui';
 import { BUBBLE_CONTENT_HEIGHT } from '../../CommandBubble';
 import { useToast } from '@cockpit/shared-ui';
 import { modKey } from '@cockpit/shared-utils';
@@ -458,7 +458,7 @@ export function RedisBubble({
                     type="text"
                     value={keyPattern}
                     onChange={(e) => setKeyPattern(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && !isImeKey(e)) handleSearch(); }}
                     placeholder={t('redis.scanPlaceholder')}
                     className="flex-1 min-w-0 text-xs bg-background border border-input rounded px-1.5 py-1 font-mono focus:outline-none focus:ring-1 focus:ring-ring"
                   />
@@ -1003,7 +1003,7 @@ function CliTabContent({
           type="text"
           value={cliInput}
           onChange={(e) => onInputChange(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !loading) onExecute(); }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !isImeKey(e) && !loading) onExecute(); }}
           placeholder={t('redis.cliPlaceholder')}
           className="flex-1 min-w-0 text-xs font-mono bg-transparent border-0 focus:outline-none"
           autoComplete="off"

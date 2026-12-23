@@ -68,7 +68,9 @@ export function historyWindowOf({ referenced, proofs, turns }: HistoryProjection
   const end = requested.beforeTurnIndex ?? turns.length;
   const start = requested.fromTurnIndex !== undefined ? Math.min(Math.max(0, requested.fromTurnIndex), end)
     : requested.limit === undefined ? 0 : Math.max(0, end - requested.limit);
-  const result = { messages: turns.slice(start, end).flat(), totalTurns: turns.length, startTurnIndex: start, hasMore: start > 0 };
+  const shown = turns.slice(start, end);
+  // turnSizes: how many of the messages belong to each turn, so a reader can number them.
+  const result = { messages: shown.flat(), turnSizes: shown.map((turn) => turn.length), totalTurns: turns.length, startTurnIndex: start, hasMore: start > 0 };
   return { ...result, beforeProof: proofs[result.startTurnIndex],
     replacesWindow, targetStatus, resolvedMessageId };
 }

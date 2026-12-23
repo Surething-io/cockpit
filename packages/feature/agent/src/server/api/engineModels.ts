@@ -1,6 +1,6 @@
 /**
- * GET handler for an engine's model list, shared by /api/deepseek/models and
- * /api/kimi/models.
+ * The model lists of the engines that run on an API key: /api/<engine>/models each,
+ * and all of them through /api/models.
  *
  * Live rather than hardcoded: both providers ship new models without a cockpit
  * release, and their OpenAI-compatible /models is the only listing API either of
@@ -14,7 +14,10 @@
 import { Effect } from 'effect';
 import { handler, ok } from '@cockpit/effect-runtime/server';
 import { AgentError } from '@cockpit/effect-core';
-import type { ApiKeyStore } from '../engines/credentials';
+import { deepseekApiKey, glmApiKey, kimiApiKey, type ApiKeyStore } from '../engines/credentials';
+import { readEngineEndpoints } from '../engines/anthropicCompat';
+import { glmProvider } from '../engines/glm';
+import { KIMI_OPENAI_BASE_URL } from '../engines/kimi';
 import { agentErrorKind, getJsonWithKey } from './engineHttp';
 import { PI_MODEL_CAPABILITIES } from '../engines/shared/piModelCapabilities';
 import type { ApiKeyEngine } from '@cockpit/shared-utils/piEngines';
@@ -47,7 +50,7 @@ function toModelInfo(m: RawModel): EngineModelInfo | null {
   };
 }
 
-export function makeModelsRoute(opts: {
+interface KeyedModels {
   /** AgentError provider tag. */
   provider: 'deepseek' | 'kimi' | 'glm';
   /** Human-readable name for the "not configured" message. */
@@ -57,39 +60,59 @@ export function makeModelsRoute(opts: {
   store: ApiKeyStore;
   /** Model ids that remain valid for existing sessions but should not be offered anew. */
   hiddenModelIds?: readonly string[];
-}) {
-  return handler(() =>
-    Effect.gen(function* () {
-      const models = yield* Effect.tryPromise({
-        try: async () => {
-          const data = await getJsonWithKey<{ data?: RawModel[] }>({
-            url: typeof opts.url === 'string' ? opts.url : await opts.url(),
-            store: opts.store,
-            label: opts.label,
-          });
-          const hiddenIds = new Set(opts.hiddenModelIds);
-          return (data.data || [])
-            .map(toModelInfo)
-            .filter((m): m is EngineModelInfo => !!m && !hiddenIds.has(m.id));
-        },
-        catch: (cause) =>
-          new AgentError({ provider: opts.provider, kind: agentErrorKind(cause), cause }),
-      });
-      return ok({ models });
-    })
-  );
 }
 
+const keyedModels = (opts: KeyedModels): Effect.Effect<EngineModelInfo[], AgentError> => Effect.tryPromise({
+  try: async () => {
+    const data = await getJsonWithKey<{ data?: RawModel[] }>({
+      url: typeof opts.url === 'string' ? opts.url : await opts.url(),
+      store: opts.store,
+      label: opts.label,
+    });
+    const hiddenIds = new Set(opts.hiddenModelIds);
+    return (data.data || [])
+      .map(toModelInfo)
+      .filter((m): m is EngineModelInfo => !!m && !hiddenIds.has(m.id));
+  },
+  catch: (cause) =>
+    new AgentError({ provider: opts.provider, kind: agentErrorKind(cause), cause }),
+});
+
 /**
- * GET handler for a plan that documents no /models listing (Ark, Bailian): the list is the
- * audited capability table, since a model outside it could not run anyway — its limits
- * would be unknown.
+ * A plan that documents no /models listing (Ark, Bailian): the list is the audited
+ * capability table, since a model outside it could not run anyway — its limits would be
+ * unknown.
  */
-export function makeTableModelsRoute(engine: ApiKeyEngine, hiddenModelIds: readonly string[] = []) {
+const tableModels = (engine: ApiKeyEngine, hiddenModelIds: readonly string[] = []): Effect.Effect<EngineModelInfo[]> => {
   const hidden = new Set(hiddenModelIds);
-  return handler(() => Effect.succeed(ok({
-    models: Object.entries(PI_MODEL_CAPABILITIES[engine] ?? {})
-      .filter(([id]) => !hidden.has(id))
-      .map(([id, caps]): EngineModelInfo => ({ id, contextTokens: caps.contextWindow })),
-  })));
-}
+  return Effect.sync(() => Object.entries(PI_MODEL_CAPABILITIES[engine] ?? {})
+    .filter(([id]) => !hidden.has(id))
+    .map(([id, caps]): EngineModelInfo => ({ id, contextTokens: caps.contextWindow })));
+};
+
+/** The models of each engine that runs on an API key, as its picker offers them. */
+export const API_KEY_MODELS: Record<ApiKeyEngine, Effect.Effect<EngineModelInfo[], AgentError>> = {
+  deepseek: keyedModels({
+    provider: 'deepseek', label: 'DeepSeek', store: deepseekApiKey,
+    url: 'https://api.deepseek.com/v1/models',
+  }),
+  // Which models a key may call depends on its membership tier. Legacy coding ids remain
+  // runnable for saved sessions but are no longer offered.
+  kimi: keyedModels({
+    provider: 'kimi', label: 'Kimi', store: kimiApiKey,
+    url: `${KIMI_OPENAI_BASE_URL}/models`,
+    hiddenModelIds: ['kimi-for-coding', 'kimi-for-coding-highspeed'],
+  }),
+  // The host follows the configured region (open.bigmodel.cn or api.z.ai): the list must be
+  // of whichever one the user's runs will actually hit. GLM reports bare ids only.
+  glm: keyedModels({
+    provider: 'glm', label: 'GLM', store: glmApiKey,
+    url: async () => `${(await readEngineEndpoints(glmProvider)).openAiBaseUrl}/models`,
+  }),
+  // kimi-k3 is still served for existing sessions, but announced as going offline.
+  ark: tableModels('ark', ['kimi-k3']),
+  bailian: tableModels('bailian'),
+};
+
+export const apiKeyModelsRoute = (engine: ApiKeyEngine) =>
+  handler(() => API_KEY_MODELS[engine].pipe(Effect.map((models) => ok({ models }))));

@@ -12,6 +12,7 @@ lands in the same commit as the code that carries it; dates are UTC. Copy `pdr/_
 | [PDR-0004](pdr/PDR-0004-cli-is-the-agent-surface.md) | Every agent, Cockpit's own or any other, uses Cockpit through the `cockpit` CLI | proposed 2026-12-20 |
 | [PDR-0005](pdr/PDR-0005-cron-task-time-zone.md) | Each cron task can follow its own time zone | accepted 2026-12-22 |
 | [PDR-0006](pdr/PDR-0006-tasks-and-scheduled-messages.md) | A task is one session and one schedule | accepted 2026-12-22 |
+| [PDR-0007](pdr/PDR-0007-the-assistant-is-a-marked-session.md) | The assistant is an ordinary session the user marks, reached from anywhere through a floating bubble | accepted 2026-12-22 |
 
 | ADR | Title | Status |
 |---|---|---|

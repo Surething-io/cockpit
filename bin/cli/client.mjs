@@ -234,13 +234,18 @@ export function neverSent(err) {
   return err instanceof TypeError && NEVER_SENT.has(err?.cause?.code);
 }
 let startAttempted = false;
+/**
+ * A server answered this process. When it is gone later — during a long `wait`,
+ * say — someone stopped or is restarting it: not ours to bring back.
+ */
+let answered = false;
 
 /**
  * Start a background server for this data dir, once per process. Progress goes
  * to stderr so stdout stays the command's own output.
  */
 async function startServer() {
-  if (startAttempted || process.env.COCKPIT_NO_AUTOSTART === '1') return false;
+  if (startAttempted || answered || process.env.COCKPIT_NO_AUTOSTART === '1') return false;
   startAttempted = true;
   process.stderr.write(`cockpit: no server on port ${serverPort()} — starting one in the background…\n`);
   const svc = await import('../cock-service.mjs');
@@ -281,6 +286,7 @@ export async function cockpitFetch(path, init = {}) {
     if (!(await startServer())) throw err;
     res = await once(path, init);
   }
+  answered = true;
   return isMissingRoute(res) ? explainMissingRoute(path, res) : res;
 }
 

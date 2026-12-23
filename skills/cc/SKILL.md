@@ -1,6 +1,6 @@
 ---
 name: cc
-description: "Drive the running Cockpit server through its CLI — Chrome tabs and console bubbles, terminals, the codegraph, past sessions, the user's code comments, snapshots, scheduled tasks."
+description: "Drive the running Cockpit server through its CLI — Chrome tabs and console bubbles, terminals, the codegraph, past sessions, code comments, snapshots, scheduled tasks."
 ---
 
 Enter Cockpit CLI operation mode.
@@ -18,13 +18,19 @@ The Cockpit CLI is a thin local client over the running Cockpit server: each inv
 
 - **terminal / browser / connection** — the console bubbles and Chrome tabs (sections below)
 - **codegraph** — the project's code graph: search, callers, impact, affected tests, …
-- **session** — past and running agent sessions: `search`, `<id> read` (what was said), `status`, `wait`, `send`; `delegate` starts one
-- **comment** — `comment list`: the comments the user left on code in the Explorer. "Look at my comments" / "fix what I marked" starts here
+- **overview** — `overview` alone: what waits for the user, what failed or finished unseen, what runs, which tasks fire next. Start here for "what's going on" / "anything for me?"; then `session <id> read` for the ones that matter. `overview wait` blocks until something new needs the user: for "tell me when anything finishes or gets stuck"
+- **focus** — `focus` alone: the project, session and panel the user is looking at, for "this session" / "the one I have open" when they do not mean this conversation
+- **project** — `list`: the projects in the sidebar, by directory. Look here for the path when the user names a project you are not in, then pass it as `--cwd`; `show` / `open` / `close` / `star` / `unstar` only when the user asks
+- **session** — past and running agent sessions: `list` (recent ones; `--status running` / `unread` for what is going on or waiting for the user, `--starred` for favorites), `search`, `<id> read` (what was said), `status`, `wait`, `send` (joins a running turn; `--queue` waits for it to finish); `context` (how full its window is), `prs` (pull requests it opened); `delegate` starts one; `fork` copies one, whole or `--turn N`, to try another direction without touching the original; `rename` and `show` (jumps the user's window to it) / `star` / `unstar` only when the user asks — otherwise give the link
+- **comment** — `comment list`: the comments the user left on code in the Explorer. "Look at my comments" / "fix what I marked" starts here. `add <file>:<lines>` leaves one for the user, signed with your name: for review findings they want to see on the code. `send <session-id>` hands them to another session, as the "send to AI" button does. Leave the user's own alone (`edit` / `rm`) unless they ask
 - **snapshot** — mark the project tree, diff against a mark, restore files
 - **task** — scheduled prompts: `list`, `add --in / --every / --cron`, pause, run, …
 - **activity** — `activity list`: what cockpit commands changed, by whom
+- **ask** — put a question to the user as a card and wait for the answer, in the middle of your work. `--confirm` on any command asks them to approve that command first: use it for what cannot be undone (`{{COCKPIT_CLI}} guide`, "Before you act") and for anything that starts or stops work they did not ask for
 - **secret** — ask the user for a password or code (section below)
-- **bot / skill** — `list`: the Bots and skills on offer
+- **bot / skill / html** — `list`: the Bots, skills and HTML apps on offer; `add` / `rm` register one or take it off the list, when the user asks
+- **model** — `list`: the model ids each engine offers here, for `session delegate --model`
+- **usage** — `usage` alone: tokens used by the Claude sessions on this machine, per model and day
 
 The full, current reference is generated from the CLI itself — read it rather than guessing flags:
 

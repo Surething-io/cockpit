@@ -19,12 +19,13 @@ import {
 import { UseMobileButton } from './UseMobileButton';
 import { PanelPortalProvider, useLayoutMode } from '@cockpit/shared-ui';
 import { useTabState } from './useTabState';
+import { useWindowPresence } from './useWindowPresence';
 import { TabManagerTopBar } from './TabManagerTopBar';
 import { TabBar } from './TabBar';
 import { Maximize, Minimize } from 'lucide-react';
 import { ChatPanel } from '@cockpit/feature-agent';
 import { useWebSocket } from '@cockpit/shared-ui';
-import { usePinnedSessions } from '@cockpit/feature-agent';
+import { useAssistantSession, usePinnedSessions } from '@cockpit/feature-agent';
 import { useScheduledTasks } from '@cockpit/feature-agent';
 import { Effect } from 'effect';
 import { IframeBus, Topics } from '@cockpit/effect-services';
@@ -280,6 +281,14 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
     }
   }, [tabs, isPinned, pinSession, unpinSession, initialCwd]);
 
+  // The assistant bubble's session (PDR-0007)
+  const { session: assistantSession, mark: markAssistant } = useAssistantSession();
+  const handleToggleAssistant = useCallback((tabId: string) => {
+    const tab = tabs.find(t => t.id === tabId);
+    if (!tab?.sessionId) return;
+    markAssistant(tab.sessionId, tab.cwd || initialCwd || '', tab.sessionId !== assistantSession?.sessionId);
+  }, [tabs, initialCwd, assistantSession, markAssistant]);
+
   // A task created from a tab's row runs on that tab's session, engine and model.
   const handleScheduleTask = useCallback((tabId: string, params: ScheduleTaskParams) => {
     const tab = tabs.find(t => t.id === tabId);
@@ -378,7 +387,7 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
     return () => window.removeEventListener('cockpit-screenshot-state', handler);
   }, [activeView]);
 
-  // Persist activeView on panel switch and notify parent Workspace
+  // Persist activeView on panel switch
   const handleViewChange = useCallback((view: ViewType) => {
     setActiveView(view);
     if (!initialCwd) return;
@@ -387,13 +396,21 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
         Effect.orElse(() => Effect.void)
       )
     );
-    // v2: publish via IframeBus; automatically emits both v1-compat and v2 formats.
+  }, [initialCwd]);
+
+  // Tell the workspace which panel shows, however it came to (a swipe, the URL,
+  // the restored setting). v2: publish via IframeBus, which emits both formats.
+  useEffect(() => {
+    if (!initialCwd) return;
     BrowserRuntime.runFork(
       Effect.flatMap(IframeBus, (bus) =>
-        bus.publish(Topics.ViewChange, { cwd: initialCwd, view })
+        bus.publish(Topics.ViewChange, { cwd: initialCwd, view: activeView })
       )
     );
-  }, [initialCwd]);
+  }, [initialCwd, activeView]);
+
+  // Opened on its own (a session link), this page is the window the user is in.
+  useWindowPresence(() => (initialCwd ? { cwd: initialCwd, sessionId: activeTab?.sessionId ?? null, view: activeView } : null));
 
   // Swipe to the console panel when another panel asks to open a browser bubble
   // there (chat HTML preview's "open in Console" button). ConsoleView is always
@@ -861,6 +878,8 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
                     isPinned={isTabPinned}
                     onTogglePin={handleTogglePin}
                     onScheduleTask={handleScheduleTask}
+                    assistantSessionId={assistantSession?.sessionId}
+                    onToggleAssistant={handleToggleAssistant}
                     onSwitchTab={switchTab}
                     onCloseTab={closeTab}
                     onCloseAllTabs={closeAllTabs}
@@ -1039,6 +1058,8 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
               isPinned={isTabPinned}
               onTogglePin={handleTogglePin}
               onScheduleTask={handleScheduleTask}
+              assistantSessionId={assistantSession?.sessionId}
+              onToggleAssistant={handleToggleAssistant}
               onSwitchTab={switchTab}
               onCloseTab={closeTab}
               onCloseAllTabs={closeAllTabs}

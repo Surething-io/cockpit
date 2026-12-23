@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CodeViewer } from '@cockpit/feature-explorer';
-import { MenuContainerProvider, Portal, copyTextToClipboard, toast, useOverlayDismiss } from '@cockpit/shared-ui';
+import { isImeKey, MenuContainerProvider, Portal, copyTextToClipboard, toast, useOverlayDismiss } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 
 /** Plain text stays literal, including Markdown syntax and HTML tags. */
@@ -27,6 +27,7 @@ export function TextPreviewModal({ filePath, content, onClose }: {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (isImeKey(event)) return;
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       event.preventDefault();
       event.stopPropagation();

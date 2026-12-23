@@ -7,29 +7,40 @@ import { EmptyState } from './EmptyState';
 import { SessionBrowser } from './SessionBrowser';
 import { SettingsModal } from './SettingsModal';
 import { HtmlAppsModal, type HtmlAppPreview } from '@cockpit/feature-explorer';
-import { TokenStatsModal } from '@cockpit/feature-agent';
+import { GLOBAL_STATE_FEED_URL, TokenStatsModal } from '@cockpit/feature-agent';
+import { onWsReconnect, useWebSocket } from '@cockpit/shared-ui';
 import { NoteModal } from './NoteModal';
 import { SkillsModal } from '@cockpit/feature-skills';
 import { BotsModal } from './BotsModal';
 import { ActivityModal } from './ActivityModal';
+import { AssistantDock } from './AssistantDock';
+import { PROJECT_FRAME } from './usePressOutside';
 import { SessionCompleteToastContainer, showSessionCompleteToast } from '@cockpit/feature-agent';
-import { useEffectQuery } from '@cockpit/effect-react';
+import { publishTopic, useEffectQuery } from '@cockpit/effect-react';
+import { Topics } from '@cockpit/effect-services';
 import { browserUuid } from '@cockpit/shared-utils/browserUuid';
 import { Effect } from 'effect';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
-import { fetchProjects, saveProjects as saveProjectsEffect } from './effect/projectClient';
+import { fetchProjects, changeProjects } from './effect/projectClient';
 import { touchRecentSession } from './effect/stateClient';
+import { relayAllResources, relayResourceChange } from './resourceRelay';
 import { buildProjectUrl, type InitialProjectTarget } from './projectUrl';
+import { isProjectListMessage, type ProjectListChange, type ProjectListState } from '../projectList';
+import { createProjectListSync } from './projectListSync';
 import { recentSessionToTouch } from './recentNavigationPolicy';
 import { resetSessionListScope, useGlobalSessionsRelay } from './globalSessionsRelay';
+import { useWindowPresence } from './useWindowPresence';
+import type { WindowPlace } from '../windowPresence';
 
 interface WorkspaceProps {
   initialCwd?: string;
   initialSessionId?: string;
   initialBlank?: boolean;
+  /** Open the initial session on the Agent panel, whatever the project was left on. */
+  initialAgent?: boolean;
 }
 
-export function Workspace({ initialCwd, initialSessionId, initialBlank }: WorkspaceProps) {
+export function Workspace({ initialCwd, initialSessionId, initialBlank, initialAgent }: WorkspaceProps) {
   const { t } = useTranslation();
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -67,6 +78,8 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
   const initialSessionIdsRef = useRef<Map<string, InitialProjectTarget>>(new Map());
   // Track the current sessionId per project (used for URL updates, not iframe src)
   const projectSessionIdsRef = useRef<Map<string, string | null>>(new Map());
+  // The panel each project shows, from its frame's VIEW_CHANGE.
+  const projectViewsRef = useRef<Map<string, WindowPlace['view']>>(new Map());
   // Project index saved before screenshot; restored when screenshot completes
   const preScreenshotIndexRef = useRef<number | null>(null);
 
@@ -88,26 +101,48 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
     }
   }, [projectsQuery]);
 
-  // Save project list — fire-and-forget; failures only logged.
-  const saveProjects = useCallback(
-    async (
-      newProjects: ProjectInfo[],
-      newActiveIndex: number,
-      newCollapsed: boolean,
-    ) => {
-      const exit = await BrowserRuntime.runPromise(
-        saveProjectsEffect({
-          projects: newProjects,
-          activeIndex: newActiveIndex,
-          collapsed: newCollapsed,
-        }).pipe(Effect.either)
-      );
-      if (exit._tag === 'Left') {
-        console.error('Failed to save projects:', exit.left);
-      }
-    },
-    []
-  );
+  // This window's copy of the list. The ref carries it across changes that arrive
+  // before React has rendered the previous one.
+  const listRef = useRef<ProjectListState<ProjectInfo>>({ projects, activeIndex, collapsed });
+  useEffect(() => { listRef.current = { projects, activeIndex, collapsed }; }, [projects, activeIndex, collapsed]);
+  const adoptList = useCallback((next: ProjectListState<ProjectInfo>) => {
+    if (next === listRef.current) return;
+    listRef.current = next;
+    setProjects([...next.projects]);
+    setActiveIndex(next.activeIndex);
+    setCollapsed(!!next.collapsed);
+  }, []);
+  // Every change this window makes is shown at once, then sent as the change it is
+  // (projectList.ts) — never as this window's whole list, which may be out of date.
+  const listSync = useMemo(() => createProjectListSync<ProjectInfo>({
+    current: () => listRef.current,
+    adopt: adoptList,
+    read: fetchProjects,
+    send: changeProjects,
+    run: (effect) => { BrowserRuntime.runFork(effect); },
+  }), [adoptList]);
+  const changeList = useCallback((...changes: ProjectListChange[]) => listSync.change(changes), [listSync]);
+  /** Show a project, adding it to the list when it is not there. */
+  const showProject = useCallback((cwd: string) => changeList({ type: 'open', cwd }, { type: 'select', cwd }), [changeList]);
+
+  // Another window or a `cockpit project` command changed the list. This window's own
+  // changes come back too, in the server's order, so every copy ends up the same.
+  const onGlobalState = useCallback((message: unknown) => {
+    if (relayResourceChange(message)) return;
+    if (isProjectListMessage(message)) listSync.receive(message.changes);
+  }, [listSync]);
+  // Changes made before the socket was open, the first time included, were not announced
+  // to this window: read the list again.
+  useWebSocket({ url: GLOBAL_STATE_FEED_URL, onMessage: onGlobalState, onOpen: listSync.reload, enabled: isLoaded });
+  useEffect(() => onWsReconnect(relayAllResources), []);
+
+  // Where this window is, for `cockpit focus`; and `cockpit … show` goes through
+  // the same OpenProject topic as every other jump.
+  useWindowPresence(() => {
+    const cwd = listRef.current.projects[listRef.current.activeIndex]?.cwd;
+    if (!cwd) return null;
+    return { cwd, sessionId: projectSessionIdsRef.current.get(cwd) || null, view: projectViewsRef.current.get(cwd) ?? null };
+  }, ({ cwd, sessionId }) => publishTopic(Topics.OpenProject, { cwd, ...(sessionId ? { sessionId, switchToAgent: true } : {}) }));
 
   // Global navigation is a context switch, so preserve the session the user is
   // leaving as the return point. Local tab changes never pass through this policy.
@@ -284,6 +319,8 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
     } else {
       url.searchParams.delete('newChat');
     }
+    // One-time intent of the link that opened this page; a reload must not repeat it.
+    url.searchParams.delete('view');
     window.history.replaceState({}, '', url.toString());
 
     // Update the browser tab title. Project name only — an installed PWA window
@@ -301,35 +338,18 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
 
     // If initialSessionId is provided, freeze it for the iframe URL and track it
     if (initialSessionId) {
-      initialSessionIdsRef.current.set(initialCwd, { sessionId: initialSessionId });
+      initialSessionIdsRef.current.set(initialCwd, { sessionId: initialSessionId, ...(initialAgent ? { switchToAgent: true } : {}) });
       projectSessionIdsRef.current.set(initialCwd, initialSessionId);
     } else if (initialBlank) {
       initialSessionIdsRef.current.set(initialCwd, { blank: true });
       projectSessionIdsRef.current.set(initialCwd, null);
     }
 
-    // Check if the project already exists
-    const existingIndex = projects.findIndex(p => p.cwd === initialCwd);
-
-    if (existingIndex >= 0) {
-      // Project already exists, switch to it
-      if (existingIndex !== activeIndex) {
-        setActiveIndex(existingIndex);
-        saveProjects(projects, existingIndex, collapsed);
-      }
-    } else {
-      // New project, add to list
-      const newProject: ProjectInfo = { cwd: initialCwd };
-      const newProjects = [...projects, newProject];
-      const newActiveIndex = newProjects.length - 1;
-      setProjects(newProjects);
-      setActiveIndex(newActiveIndex);
-      saveProjects(newProjects, newActiveIndex, collapsed);
-    }
+    showProject(initialCwd);
 
     // Update URL
     updateUrl(initialCwd, initialSessionId, initialBlank);
-  }, [isLoaded, initialCwd, initialSessionId, initialBlank, projects, activeIndex, collapsed, saveProjects, updateUrl]);
+  }, [isLoaded, initialCwd, initialSessionId, initialBlank, initialAgent, showProject, updateUrl]);
 
   // Listen for messages from iframes
   useEffect(() => {
@@ -360,6 +380,9 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
         if (currentProject?.cwd === cwd) {
           updateUrl(cwd, typeof sessionId === 'string' ? sessionId : undefined, sessionId === null);
         }
+      }
+      if (event.data?.type === 'VIEW_CHANGE' && typeof event.data?.cwd === 'string') {
+        projectViewsRef.current.set(event.data.cwd, event.data.view ?? null);
       }
       // Session complete notification (posted directly via postMessage when Chat completes, bypasses state.json watch)
       if (event.data?.type === 'SESSION_COMPLETE' && event.data?.cwd && event.data?.sessionId) {
@@ -420,7 +443,9 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
         const { cwd, sessionId, switchToAgent, file, keepRecency } = event.data;
         const targetSessionId = sessionId || '';
         if (!keepRecency) touchBeforeGlobalNavigation(cwd, targetSessionId || undefined);
-        projectSessionIdsRef.current.set(cwd, targetSessionId);
+        // Without a session the project keeps the one it is on.
+        const shownSessionId = targetSessionId || projectSessionIdsRef.current.get(cwd) || '';
+        projectSessionIdsRef.current.set(cwd, shownSessionId);
 
         const existingIndex = projects.findIndex(p => p.cwd === cwd);
         if (existingIndex >= 0) {
@@ -447,33 +472,22 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
               initialSessionIdsRef.current.set(cwd, { ...initialSessionIdsRef.current.get(cwd), file });
             }
           }
-          if (existingIndex !== activeIndex) {
-            setActiveIndex(existingIndex);
-            saveProjects(projects, existingIndex, collapsed);
-          }
-        } else {
-          // New project, add to list
-          const newProject: ProjectInfo = { cwd };
-          const newProjects = [...projects, newProject];
-          const newActiveIndex = newProjects.length - 1;
-          setProjects(newProjects);
-          setActiveIndex(newActiveIndex);
-          saveProjects(newProjects, newActiveIndex, collapsed);
-          if (targetSessionId || file) {
-            initialSessionIdsRef.current.set(cwd, {
-              ...(targetSessionId ? { sessionId: targetSessionId } : {}),
-              ...(switchToAgent ? { switchToAgent: true } : {}),
-              ...(file ? { file } : {}),
-            });
-          }
+        } else if (targetSessionId || file) {
+          // A new project: carried by its iframe URL, like a pending session above.
+          initialSessionIdsRef.current.set(cwd, {
+            ...(targetSessionId ? { sessionId: targetSessionId } : {}),
+            ...(switchToAgent ? { switchToAgent: true } : {}),
+            ...(file ? { file } : {}),
+          });
         }
-        updateUrl(cwd, targetSessionId);
+        showProject(cwd);
+        updateUrl(cwd, shownSessionId);
       }
     };
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [projects, activeIndex, collapsed, updateUrl, saveProjects, resolveSessionNumbers, touchBeforeGlobalNavigation]);
+  }, [projects, activeIndex, updateUrl, showProject, resolveSessionNumbers, touchBeforeGlobalNavigation]);
 
   // Parent-window keyboard safety net.
   // iframes don't bubble keydown to the parent window, so the per-panel
@@ -515,56 +529,32 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
         projectSessionIdsRef.current.get(selectedProject.cwd),
       );
     }
-    setActiveIndex(index);
-    saveProjects(projects, index, collapsed);
+    changeList({ type: 'select', cwd: selectedProject.cwd });
     if (selectedProject?.cwd) {
       // Update URL (using the tracked sessionId)
       const sessionId = projectSessionIdsRef.current.get(selectedProject.cwd);
       updateUrl(selectedProject.cwd, sessionId ?? undefined, sessionId === null);
     }
-  }, [projects, activeIndex, collapsed, saveProjects, updateUrl, touchBeforeGlobalNavigation]);
+  }, [projects, activeIndex, changeList, updateUrl, touchBeforeGlobalNavigation]);
 
   // Favorite / unfavorite a project (its number turns amber)
   const handleToggleProjectStar = useCallback((index: number) => {
-    const newProjects = projects.map((p, i) => (i === index ? { ...p, starred: !p.starred } : p));
-    setProjects(newProjects);
-    saveProjects(newProjects, activeIndex, collapsed);
-  }, [projects, activeIndex, collapsed, saveProjects]);
+    const project = projects[index];
+    if (project) changeList({ type: project.starred ? 'unstar' : 'star', cwd: project.cwd });
+  }, [projects, changeList]);
 
-  // Remove project
   const handleRemoveProject = useCallback((index: number) => {
-    const newProjects = projects.filter((_, i) => i !== index);
-    let newActiveIndex = activeIndex;
+    const cwd = projects[index]?.cwd;
+    if (cwd) changeList({ type: 'close', cwd });
+  }, [projects, changeList]);
 
-    // Adjust activeIndex
-    if (index < activeIndex) {
-      newActiveIndex = activeIndex - 1;
-    } else if (index === activeIndex && newActiveIndex >= newProjects.length) {
-      newActiveIndex = Math.max(0, newProjects.length - 1);
-    }
-
-    setProjects(newProjects);
-    setActiveIndex(newActiveIndex);
-    saveProjects(newProjects, newActiveIndex, collapsed);
-  }, [projects, activeIndex, collapsed, saveProjects]);
-
-  // Reorder projects
   const handleReorderProjects = useCallback((newProjects: ProjectInfo[]) => {
-    // Find the position of the currently active project in the new array
-    const currentProject = projects[activeIndex];
-    const newActiveIndex = newProjects.findIndex(p => p.cwd === currentProject?.cwd);
+    changeList({ type: 'reorder', cwds: newProjects.map((p) => p.cwd) });
+  }, [changeList]);
 
-    setProjects(newProjects);
-    setActiveIndex(newActiveIndex >= 0 ? newActiveIndex : 0);
-    saveProjects(newProjects, newActiveIndex >= 0 ? newActiveIndex : 0, collapsed);
-  }, [projects, activeIndex, collapsed, saveProjects]);
-
-  // Toggle collapse
   const handleToggleCollapse = useCallback(() => {
-    const newCollapsed = !collapsed;
-    setCollapsed(newCollapsed);
-    saveProjects(projects, activeIndex, newCollapsed);
-  }, [projects, activeIndex, collapsed, saveProjects]);
+    changeList({ type: 'collapse', collapsed: !collapsed });
+  }, [collapsed, changeList]);
 
   // Add project (selected from SessionBrowser or EmptyState)
   const handleAddProject = useCallback((cwd: string, sessionId: string) => {
@@ -590,25 +580,17 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
         // first mount opens the requested session instead of the most recent one.
         initialSessionIdsRef.current.set(cwd, { sessionId, switchToAgent: true });
       }
-      setActiveIndex(existingIndex);
-      saveProjects(projects, existingIndex, collapsed);
     } else {
-      // New project, append to list
-      const newProject: ProjectInfo = { cwd };
-      const newProjects = [...projects, newProject];
-      const newActiveIndex = newProjects.length - 1;
-      setProjects(newProjects);
-      setActiveIndex(newActiveIndex);
-      saveProjects(newProjects, newActiveIndex, collapsed);
-      // Freeze the selected sessionId (+ agent view intent) for the iframe URL
+      // New project: freeze the selected sessionId (+ agent view intent) for the iframe URL
       initialSessionIdsRef.current.set(cwd, { sessionId, switchToAgent: true });
     }
+    showProject(cwd);
 
     // Update URL
     updateUrl(cwd, sessionId);
     // Close SessionBrowser
     setIsSessionBrowserOpen(false);
-  }, [projects, collapsed, saveProjects, updateUrl, touchBeforeGlobalNavigation]);
+  }, [projects, showProject, updateUrl, touchBeforeGlobalNavigation]);
 
   // Switch project/session (called from GlobalSessionMonitor)
   const handleSwitchProject = useCallback((cwd: string, sessionId: string) => {
@@ -633,25 +615,15 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
         // first mount opens the requested session instead of the most recent one.
         initialSessionIdsRef.current.set(cwd, { sessionId, switchToAgent: true });
       }
-      if (existingIndex !== activeIndex) {
-        setActiveIndex(existingIndex);
-        saveProjects(projects, existingIndex, collapsed);
-      }
     } else {
-      // New project, add to list
-      const newProject: ProjectInfo = { cwd };
-      const newProjects = [...projects, newProject];
-      const newActiveIndex = newProjects.length - 1;
-      setProjects(newProjects);
-      setActiveIndex(newActiveIndex);
-      saveProjects(newProjects, newActiveIndex, collapsed);
-      // Freeze the selected sessionId (+ agent view intent) for the iframe URL
+      // New project: freeze the selected sessionId (+ agent view intent) for the iframe URL
       initialSessionIdsRef.current.set(cwd, { sessionId, switchToAgent: true });
     }
+    showProject(cwd);
 
     // Update URL
     updateUrl(cwd, sessionId);
-  }, [projects, activeIndex, collapsed, saveProjects, updateUrl, touchBeforeGlobalNavigation]);
+  }, [projects, showProject, updateUrl, touchBeforeGlobalNavigation]);
 
   // Reveal one terminal bubble (called from the running-terminals board): switch
   // to its project, swipe to Console, scroll the bubble into view. The session
@@ -670,21 +642,13 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
         // same way a pending file is carried.
         initialSessionIdsRef.current.set(cwd, { ...initialSessionIdsRef.current.get(cwd), bubble: commandId });
       }
-      if (existingIndex !== activeIndex) {
-        setActiveIndex(existingIndex);
-        saveProjects(projects, existingIndex, collapsed);
-      }
     } else {
-      const newProjects = [...projects, { cwd }];
-      const newActiveIndex = newProjects.length - 1;
-      setProjects(newProjects);
-      setActiveIndex(newActiveIndex);
-      saveProjects(newProjects, newActiveIndex, collapsed);
       initialSessionIdsRef.current.set(cwd, { bubble: commandId });
     }
+    showProject(cwd);
 
     updateUrl(cwd, sessionId);
-  }, [projects, activeIndex, collapsed, saveProjects, updateUrl, touchBeforeGlobalNavigation]);
+  }, [projects, showProject, updateUrl, touchBeforeGlobalNavigation]);
 
   // Build iframe URL. For a project opened with a specific session, carry the sessionId
   // (and, when the open intent was "jump into a session", view=agent) in the URL so that
@@ -752,6 +716,7 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
             {projects.map((project, index) => (
               loadedCwds.has(project.cwd) && (
                 <iframe
+                  {...PROJECT_FRAME}
                   key={project.cwd}
                   ref={(el) => {
                     if (el) {
@@ -785,16 +750,7 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
             cwd,
             existingIndex >= 0 ? projectSessionIdsRef.current.get(cwd) : undefined,
           );
-          if (existingIndex >= 0) {
-            setActiveIndex(existingIndex);
-            saveProjects(projects, existingIndex, collapsed);
-          } else {
-            const newProjects = [...projects, { cwd }];
-            const newActiveIndex = newProjects.length - 1;
-            setProjects(newProjects);
-            setActiveIndex(newActiveIndex);
-            saveProjects(newProjects, newActiveIndex, collapsed);
-          }
+          showProject(cwd);
           setIsSessionBrowserOpen(false);
         }}
       />
@@ -851,6 +807,9 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank }: Worksp
 
       {/* Bottom-left session complete notification */}
       <SessionCompleteToastContainer onNavigate={handleSwitchProject} />
+
+      {/* The assistant session's bubble and popup, over every project */}
+      <AssistantDock onOpenSession={handleSwitchProject} />
 
       {/* Narrow window: way back to the mobile route */}
     </div>

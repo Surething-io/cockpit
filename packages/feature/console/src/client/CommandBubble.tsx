@@ -2,7 +2,7 @@
 
 import React, { useRef, useEffect, useLayoutEffect, memo, useState, lazy, Suspense, useCallback } from 'react';
 import { Copy, Clipboard, X, RotateCw, ChevronUp, ChevronDown, Search } from 'lucide-react';
-import { toast } from '@cockpit/shared-ui';
+import { isImeKey, toast } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
 import { AnsiUp } from 'ansi_up';
 import type { XtermSearchHandle } from './XtermRenderer';
@@ -364,6 +364,7 @@ export const CommandBubble = memo(function CommandBubble({
   useEffect(() => {
     if (!maximized) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
@@ -428,6 +429,7 @@ export const CommandBubble = memo(function CommandBubble({
   useEffect(() => {
     if (!selected) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if ((e.metaKey || e.ctrlKey) && e.key === 'f') {
         e.preventDefault();
         e.stopPropagation();
@@ -592,7 +594,7 @@ export const CommandBubble = memo(function CommandBubble({
                   }
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'Enter' && !isImeKey(e)) {
                     e.preventDefault();
                     if (e.shiftKey) doSearchPrev(searchQuery);
                     else doSearchNext(searchQuery);
@@ -710,6 +712,7 @@ export const CommandBubble = memo(function CommandBubble({
                   value={stdinValue}
                   onChange={(e) => setStdinValue(e.target.value)}
                   onKeyDown={(e) => {
+                    if (isImeKey(e)) return;
                     if (e.ctrlKey && !e.metaKey && !e.altKey) {
                       const ctrl = CTRL_KEY_MAP[e.key.toLowerCase()];
                       if (ctrl) {
@@ -719,7 +722,7 @@ export const CommandBubble = memo(function CommandBubble({
                         return;
                       }
                     }
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    if (e.key === 'Enter' && !isImeKey(e)) {
                       e.preventDefault();
                       onStdin(stdinValue + '\n');
                       setStdinValue('');

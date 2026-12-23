@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import { isImeKey } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
 import { X, Plus, Trash2 } from 'lucide-react';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
@@ -136,7 +137,7 @@ export function EnvManager({ cwd, tabId, onClose, onSave }: EnvManagerProps) {
                   placeholder={t('envManager.varNamePlaceholder')}
                   className="flex-1 px-3 py-2 rounded-lg border border-input bg-background text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent"
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    if (e.key === 'Enter' && !isImeKey(e)) {
                       e.preventDefault();
                       handleAdd();
                     }
@@ -149,7 +150,7 @@ export function EnvManager({ cwd, tabId, onClose, onSave }: EnvManagerProps) {
                   placeholder={t('envManager.varValuePlaceholder')}
                   className="flex-1 px-3 py-2 rounded-lg border border-input bg-background text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent"
                   onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+                    if (e.key === 'Enter' && !isImeKey(e)) {
                       e.preventDefault();
                       handleAdd();
                     }

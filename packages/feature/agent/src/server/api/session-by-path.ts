@@ -481,7 +481,7 @@ export const POST = handler((req) =>
     // startTurnIndex: index of the first returned turn, resolved server-side.
     // Clients page further back from this instead of inferring it by counting
     // rendered user bubbles.
-    const { totalTurns, hasMore, startTurnIndex } = parseResult;
+    const { totalTurns, hasMore, startTurnIndex, turnSizes } = parseResult;
     return ok({
       // Long tool results go out as previews; see compactToolResults.
       messages: compactToolResults(messages),
@@ -498,6 +498,7 @@ export const POST = handler((req) =>
       totalTurns,
       hasMore,
       startTurnIndex,
+      turnSizes,
       fingerprint,
       beforeProof: parseResult.beforeProof, replacesWindow: parseResult.replacesWindow,
       stable,

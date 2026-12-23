@@ -1310,7 +1310,7 @@ const restoreImpl = (
     )
 
     const after = yield* markImpl(snapshotsRoot, maxFileBytes, cwd, `restored to ${base.slice(0, 12)}`)
-    return { base, restored, head: after.hash } satisfies SnapshotRestoreResult
+    return { base, before: head, restored, head: after.hash } satisfies SnapshotRestoreResult
   }).pipe(Effect.withSpan("snapshot.restore", { attributes: { cwd, base } }))
 
 // ─────────────────────────────────────────────────────────

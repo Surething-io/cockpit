@@ -1,8 +1,10 @@
 import type { CodeComment } from '../server/api/comments';
+import { CHAT_COMMENT_FILE, formatAIMessage, type CodeReference } from '../shared/aiMessage';
 import i18n from '@cockpit/shared-i18n';
 import { Effect } from 'effect';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { AppError } from '@cockpit/effect-core';
+import { onCommentsChanged } from '@cockpit/shared-api';
 import { loadComments, deleteAllComments } from './effect/commentsClient';
 
 // ============================================
@@ -11,11 +13,19 @@ import { loadComments, deleteAllComments } from './effect/commentsClient';
 
 type CommentsChangeListener = () => void;
 const listeners = new Set<CommentsChangeListener>();
+/** While anyone listens: changes the server reports, made outside this frame. */
+let stopServerChanges: (() => void) | null = null;
 
 /** Subscribe to comment change events */
 export function subscribeCommentsChange(listener: CommentsChangeListener): () => void {
+  if (listeners.size === 0) stopServerChanges = onCommentsChanged(emitCommentsChange);
   listeners.add(listener);
-  return () => listeners.delete(listener);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size > 0) return;
+    stopServerChanges?.();
+    stopServerChanges = null;
+  };
 }
 
 /** Emit a comment change event (notify all subscribers to refresh) */
@@ -27,16 +37,10 @@ export function emitCommentsChange(): void {
 // Types
 // ============================================
 
+export { CHAT_COMMENT_FILE, type CodeReference };
+
 export interface CommentWithCode extends CodeComment {
   codeContent: string;
-}
-
-export interface CodeReference {
-  filePath: string;
-  startLine: number;
-  endLine: number;
-  codeContent: string;
-  note?: string; // Optional comment text
 }
 
 // Effect wrapper for /api/files/text (used locally in this file to avoid depending on the explorer package)
@@ -125,60 +129,12 @@ export async function clearAllComments(cwd: string): Promise<boolean> {
   return false;
 }
 
-/**
- * Build the message to send to AI
- * @param references All references (historical comments + current selection —
- *                   code, AI replies, markdown, ...)
- * @param question User question — appended verbatim (no prefix); may be
- *                 empty, in which case the references go out as-is
- */
-/** Virtual filePath prefix used for comments in AI message bubbles */
-export const CHAT_COMMENT_FILE = '__chat__';
-
+/** The message the "send to AI" buttons send; format and rules in shared/aiMessage. */
 export function buildAIMessage(references: CodeReference[], question: string): string {
-  const chatRefs = references.filter(r => r.filePath === CHAT_COMMENT_FILE);
-  const fileRefs = references.filter(r => r.filePath !== CHAT_COMMENT_FILE);
-  const parts: string[] = [];
-
-  // File comments: keep existing format
-  if (fileRefs.length > 0) {
-    parts.push(`${i18n.t('comments.codeRef')}`, '');
-    fileRefs.forEach((ref, index) => {
-      // Snapshot-anchored references (e.g. HTML preview selections) carry
-      // no line range — omit the meaningless ":0-0".
-      const loc = ref.startLine > 0 || ref.endLine > 0 ? `:${ref.startLine}-${ref.endLine}` : '';
-      parts.push(`[${index + 1}] ${ref.filePath}${loc}`);
-      parts.push('```');
-      parts.push(ref.codeContent);
-      parts.push('```');
-      if (ref.note) {
-        parts.push(i18n.t('comments.note', { content: ref.note }));
-      }
-      parts.push('');
-    });
-  }
-
-  // Chat comments: quote + comment
-  for (const ref of chatRefs) {
-    const quoted = ref.codeContent.split('\n').map(l => `> ${l}`).join('\n');
-    parts.push(quoted);
-    if (ref.note) {
-      parts.push(ref.note);
-    }
-    parts.push('');
-  }
-
-  if (question.trim()) {
-    // Drop the trailing blank separator so the question sits right below the
-    // last reference (no empty line between quote/code and user input).
-    // Blank lines *between* multiple references are kept intact.
-    while (parts.length > 0 && parts[parts.length - 1] === '') {
-      parts.pop();
-    }
-    parts.push(question.trim());
-  }
-
-  return parts.join('\n').trim();
+  return formatAIMessage(references, question, {
+    intro: i18n.t('comments.codeRef'),
+    note: (content) => i18n.t('comments.note', { content }),
+  });
 }
 
 /**

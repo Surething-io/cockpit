@@ -136,7 +136,7 @@ describe('session title API and projections', () => {
     expect(title.title).toBe('Old favorite name');
     expect((await (await detailPOST(request(identity()))).json()).title).toBe(title.title);
     expect((await (await pinGET(new Request('http://localhost/api/pinned-sessions'))).json()).sessions[0]).toMatchObject({ title: title.title });
-    expect((await pinPOST(request({ sessions: [] }))).status).toBe(200);
+    expect((await pinPOST(request({ change: { type: 'unstar', sessionId: 'title-api-session' } }))).status).toBe(200);
     expect((await (await titlePOST(request(identity()))).json()).title).toBe('Old favorite name');
   });
   it('invalidates detail fingerprints on rename and reset without touching the transcript', async () => {

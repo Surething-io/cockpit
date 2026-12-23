@@ -13,7 +13,7 @@ import {
 } from "@cockpit/shared-utils"
 import { handler, ok, parseJsonRaw } from "@cockpit/effect-runtime/server"
 import { FSError, ValidationError } from "@cockpit/effect-core"
-import { broadcastToGlobalState } from "../../../lib/globalStateBroadcast"
+import { broadcastToGlobalState } from "@cockpit/shared-utils/globalStateBroadcast"
 import { API_KEY_ENGINES, engineModelMapKey, type EngineModelMaps } from "@cockpit/shared-utils/piEngines"
 export { GET } from "@cockpit/feature-workspace/server/api/project-state"
 

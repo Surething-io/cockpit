@@ -10,6 +10,10 @@ import {
   writeJsonFile,
   withFileLock,
 } from "@cockpit/shared-utils"
+import { readFileWithin } from "@cockpit/shared-utils/dirFiles"
+import { announceResource } from "@cockpit/shared-utils/globalStateBroadcast"
+import { buildFileLink, buildProjectLink } from "@cockpit/shared-utils/sessionLink"
+import { CHAT_COMMENT_FILE } from "../../shared/aiMessage"
 import { handler, ok, parseJsonRaw } from "@cockpit/effect-runtime/server"
 import {
   FSError,
@@ -24,6 +28,8 @@ export interface CodeComment {
   endLine: number
   content: string
   selectedText?: string
+  /** The agent that wrote it with `cockpit comment add`; absent on the user's own. */
+  author?: string
   createdAt: number
   updatedAt?: number
 }
@@ -42,6 +48,42 @@ const readComments = (
       }),
     catch: (cause) =>
       new FSError({ path: getCommentsFilePath(cwd), op: "read", cause }),
+  })
+
+/** Who wrote it, when a `cockpit` command did (the CLI names its caller; the UI sends none). */
+const agentAuthor = (req: Request): string | undefined => {
+  const caller = req.headers.get("x-cockpit-caller")?.trim()
+  if (!caller) return undefined
+  return caller.startsWith("run:") ? "agent" : caller.slice(0, 40)
+}
+
+/** Where the comment is seen: its file, or the project for one on a chat reply. */
+const linkOf = (cwd: string, c: CodeComment): string =>
+  c.filePath === CHAT_COMMENT_FILE ? buildProjectLink(cwd) : buildFileLink(cwd, c.filePath)
+
+/**
+ * The text of the lines a comment is put on, for a caller that names them instead of
+ * selecting them (`fromFile`). The file and the range must exist: a comment on lines that
+ * are not there would show up nowhere.
+ */
+const linesOfFile = (cwd: string, filePath: string, startLine: number, endLine: number) =>
+  Effect.gen(function* () {
+    const read = yield* Effect.tryPromise({
+      try: () => readFileWithin(cwd, filePath),
+      catch: (cause) => new FSError({ path: filePath, op: "read", cause }),
+    })
+    const invalid = (reason: string) => Effect.fail(new ValidationError({ field: "filePath", reason }))
+    if (read.kind === "missing") return yield* invalid(`no such file in ${cwd}: ${filePath}`)
+    if (read.kind === "outside") return yield* invalid(`${filePath} is outside the project ${cwd}`)
+    if (read.kind !== "text") return yield* invalid(`${filePath} is not a text file that can be commented on`)
+    const lines = read.content.replace(/\r?\n$/, "").split(/\r?\n/)
+    if (!Number.isInteger(startLine) || !Number.isInteger(endLine) || startLine < 1 || endLine < startLine || endLine > lines.length) {
+      return yield* Effect.fail(new ValidationError({
+        field: "startLine|endLine",
+        reason: `${filePath} has lines 1-${lines.length}, not ${startLine}-${endLine}`,
+      }))
+    }
+    return lines.slice(startLine - 1, endLine).join("\n")
   })
 
 export const GET = handler((req) =>
@@ -73,6 +115,8 @@ export const POST = handler((req) =>
       endLine?: number
       content?: string
       selectedText?: string
+      /** Take the text from the file, and require the lines to exist. */
+      fromFile?: boolean
     }
     if (
       !body.cwd ||
@@ -88,7 +132,11 @@ export const POST = handler((req) =>
         })
       )
     }
-    const { cwd, filePath, startLine, endLine, content, selectedText } = body
+    const { cwd, filePath, startLine, endLine, content } = body
+    const selectedText = body.fromFile === true
+      ? yield* linesOfFile(cwd, filePath, startLine, endLine)
+      : body.selectedText
+    const author = agentAuthor(req)
     const path = getCommentsFilePath(cwd)
     const newComment: CodeComment = {
       id: `comment-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
@@ -97,6 +145,7 @@ export const POST = handler((req) =>
       endLine,
       content,
       ...(selectedText ? { selectedText } : {}),
+      ...(author ? { author } : {}),
       createdAt: Date.now(),
     }
     // Locked read-modify-write so concurrent comment adds/deletes don't clobber each other.
@@ -109,7 +158,8 @@ export const POST = handler((req) =>
         }),
       catch: (cause) => new FSError({ path, op: "write", cause }),
     })
-    return ok({ comment: newComment })
+    yield* Effect.sync(() => announceResource("comments"))
+    return ok({ comment: newComment, link: linkOf(cwd, newComment) })
   })
 )
 
@@ -136,20 +186,23 @@ export const PUT = handler((req) =>
           const data = await readJsonFile<CommentsData>(path, { comments: [] })
           const idx = data.comments.findIndex((c) => c.id === id)
           if (idx === -1) return null
+          const previous = data.comments[idx].content
           data.comments[idx] = {
             ...data.comments[idx],
             content,
             updatedAt: Date.now(),
           }
           await writeJsonFile(path, data)
-          return data.comments[idx]
+          return { comment: data.comments[idx], previous }
         }),
       catch: (cause) => new FSError({ path, op: "write", cause }),
     })
     if (!updated) {
       return yield* Effect.fail(new NotFoundError({ resource: "comment", id }))
     }
-    return ok({ comment: updated })
+    yield* Effect.sync(() => announceResource("comments"))
+    // `previous`: what an edit replaced, so it can be put back.
+    return ok({ ...updated, link: linkOf(cwd, updated.comment) })
   })
 )
 
@@ -170,6 +223,7 @@ export const DELETE = handler((req) =>
         try: () => withFileLock(path, () => writeJsonFile(path, { comments: [] })),
         catch: (cause) => new FSError({ path, op: "write", cause }),
       })
+      yield* Effect.sync(() => announceResource("comments"))
       return ok({ success: true })
     }
     if (!id) {
@@ -182,16 +236,17 @@ export const DELETE = handler((req) =>
         withFileLock(path, async () => {
           const data = await readJsonFile<CommentsData>(path, { comments: [] })
           const idx = data.comments.findIndex((c) => c.id === id)
-          if (idx === -1) return false
-          data.comments.splice(idx, 1)
+          if (idx === -1) return null
+          const [gone] = data.comments.splice(idx, 1)
           await writeJsonFile(path, data)
-          return true
+          return gone
         }),
       catch: (cause) => new FSError({ path, op: "write", cause }),
     })
     if (!removed) {
       return yield* Effect.fail(new NotFoundError({ resource: "comment", id }))
     }
-    return ok({ success: true })
+    yield* Effect.sync(() => announceResource("comments"))
+    return ok({ success: true, comment: removed, link: linkOf(cwd, removed) })
   })
 )

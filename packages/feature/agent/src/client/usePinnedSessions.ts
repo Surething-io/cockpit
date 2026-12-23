@@ -1,8 +1,10 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
-import type { PinnedSession } from '../shared/pinnedSession';
 import { Effect } from 'effect';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
-import { loadPinnedSessions, savePinnedSessions } from './effect/pinnedSessionsClient';
+import { useWebSocket } from '@cockpit/shared-ui';
+import { PINNED_SESSIONS_MESSAGE, withPinnedChange, type PinnedChange, type PinnedSession } from '../shared/pinnedSession';
+import { globalStateFeedUrlForPage } from './globalStateFeed';
+import { changePinnedSessions, loadPinnedSessions } from './effect/pinnedSessionsClient';
 
 export type { PinnedSession };
 
@@ -15,7 +17,7 @@ export function usePinnedSessions() {
 
   // Load
   const reload = useCallback(() => {
-    // A successful save will broadcast once the final queued write finishes.
+    // The last pending change reads the list again when it is done.
     if (pendingSaves.current > 0) return;
     const startedAtRevision = revision.current;
     const request = ++readRequest.current;
@@ -37,25 +39,25 @@ export function usePinnedSessions() {
 
   useEffect(() => { reload(); }, [reload]);
 
-  // Listen for cross-iframe notifications
-  useEffect(() => {
-    const handleMessage = (e: MessageEvent) => {
-      if (e.data?.type === 'PINNED_SESSIONS_CHANGED') {
-        reload();
-      }
-    };
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [reload]);
+  // The server tells every frame of every window when the list changed; what changed
+  // before the socket was open, the first time included, has to be read.
+  useWebSocket({
+    url: globalStateFeedUrlForPage(),
+    onMessage: (message) => {
+      if ((message as { type?: string } | null)?.type === PINNED_SESSIONS_MESSAGE) reload();
+    },
+    onOpen: reload,
+  });
 
-  // Save + notify
-  const save = useCallback((sessions: PinnedSession[]) => {
+  // Shown at once, then sent as the change it is — never as this frame's whole list.
+  const change = useCallback((next: PinnedChange) => {
     revision.current++;
     pendingSaves.current++;
-    setPinnedSessions(sessions);
-    BrowserRuntime.runFork(saves.withPermits(1)(savePinnedSessions(sessions)).pipe(
-      Effect.ensuring(Effect.sync(() => { pendingSaves.current--; })),
-      Effect.catchAll((error) => Effect.logWarning('Cannot save favorites', error).pipe(Effect.tap(() => Effect.sync(reload)))),
+    setPinnedSessions((list) => [...withPinnedChange(list, next)]);
+    BrowserRuntime.runFork(saves.withPermits(1)(changePinnedSessions(next)).pipe(
+      Effect.catchAll((error) => Effect.logWarning('Cannot save favorites', error)),
+      // Saved or not, the server's list is the answer: others may have changed it too.
+      Effect.ensuring(Effect.sync(() => { pendingSaves.current--; reload(); })),
     ));
   }, [reload, saves]);
 
@@ -64,17 +66,16 @@ export function usePinnedSessions() {
   }, [pinnedSessions]);
 
   const pinSession = useCallback((sessionId: string, cwd: string, title: string) => {
-    if (pinnedSessions.some(s => s.sessionId === sessionId)) return;
-    save([...pinnedSessions, { sessionId, cwd, title }]);
-  }, [pinnedSessions, save]);
+    change({ type: 'star', sessionId, cwd, title });
+  }, [change]);
 
   const unpinSession = useCallback((sessionId: string) => {
-    save(pinnedSessions.filter(s => s.sessionId !== sessionId));
-  }, [pinnedSessions, save]);
+    change({ type: 'unstar', sessionId });
+  }, [change]);
 
   const reorder = useCallback((newSessions: PinnedSession[]) => {
-    save(newSessions);
-  }, [save]);
+    change({ type: 'reorder', sessionIds: newSessions.map((s) => s.sessionId) });
+  }, [change]);
 
   return {
     pinnedSessions,

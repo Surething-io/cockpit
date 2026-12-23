@@ -2,7 +2,7 @@
 
 import React, { useState, useCallback, useEffect, useRef, useImperativeHandle, forwardRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast, confirm } from '@cockpit/shared-ui';
+import { isImeKey, toast, confirm } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { saveFile, fetchFileText } from './effect/filesClient';
 
@@ -108,6 +108,7 @@ export const FileEditorInline = forwardRef<FileEditorHandle, FileEditorInlinePro
 
   // Tab key inserts 2 spaces
   const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (isImeKey(e)) return;
     if (e.key === 'Tab') {
       e.preventDefault();
       const ta = e.currentTarget;
@@ -212,6 +213,7 @@ export const FileEditorInline = forwardRef<FileEditorHandle, FileEditorInlinePro
   // ESC to close
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();

@@ -7,8 +7,11 @@
  * checked against the code (constraints/cli-help-is-per-verb.test.ts). Domain
  * modules never write help of their own: they call verbHelp / domainHelp.
  */
-import { DOMAINS, EXIT_CODES, GLOBAL_OPTIONS, LOCAL_COMMANDS, OUTPUT_VERSION, findDomain, recorded } from './registry.mjs';
+import { DOMAINS, EXIT_CODES, GLOBAL_OPTIONS, LOCAL_COMMANDS, OUTPUT_VERSION, TIERS, findDomain, recorded, tierOf } from './registry.mjs';
 import * as browser from './help/browser.mjs';
+import * as focus from './help/focus.mjs';
+import * as overview from './help/overview.mjs';
+import * as project from './help/project.mjs';
 import * as session from './help/session.mjs';
 import * as task from './help/task.mjs';
 import * as snapshot from './help/snapshot.mjs';
@@ -16,13 +19,26 @@ import * as comment from './help/comment.mjs';
 import * as activity from './help/activity.mjs';
 import * as bot from './help/bot.mjs';
 import * as skill from './help/skill.mjs';
+import * as html from './help/html.mjs';
+import * as model from './help/model.mjs';
+import * as usage from './help/usage.mjs';
 import * as terminal from './help/terminal.mjs';
 import * as connection from './help/connection.mjs';
 import * as codegraph from './help/codegraph.mjs';
 import * as secret from './help/secret.mjs';
+import * as ask from './help/ask.mjs';
 
-const HELP = { browser, session, task, snapshot, comment, activity, bot, skill, terminal, connection, codegraph, secret };
+const HELP = { browser, overview, focus, project, session, task, snapshot, comment, activity, bot, skill, html, model, usage, terminal, connection, codegraph, secret, ask };
+/** The help data of one domain, for the flag check (./flags.mjs). */
+export const helpData = (domainName) => HELP[domainName];
+
 const DEFAULT_EXIT = 'Exit: 0 ok · 1 empty / declined · 2 usage / rejected · 3 server unreachable';
+
+/** What the verb's own help says when it is not simply yours to run. */
+const ASK_FIRST = {
+  work: 'Unless the user asked for it, ask first (--confirm).',
+  destroy: 'Cannot be undone: ask the user first, every time (--confirm).',
+};
 
 const pad = (s, n) => (s.length >= n ? `${s}  ` : s.padEnd(n));
 
@@ -64,6 +80,7 @@ export function verbHelp(domainName, verbName, { id } = {}) {
   const cli = cliName();
   const out = [`Usage: ${usageOf(d, verb, scope, id)}`, '', verb.summary + (recorded(verb) ? ' — a change, listed in `cockpit activity list`' : '')];
   if (h.about?.length) out.push(...h.about);
+  if (ASK_FIRST[tierOf(verb)]) out.push(ASK_FIRST[tierOf(verb)]);
   if (h.flags?.length) out.push('', 'Flags:', ...flagRows(h.flags));
   out.push('', `Output: ${h.output}`);
   // Examples are argv after `cockpit` (the domain may be left out); `$ …` is a
@@ -125,10 +142,11 @@ export function helpJson(version) {
   };
 }
 
-function verbJson(d, { verb, summary, writes }) {
+function verbJson(d, v) {
+  const { verb, summary, writes } = v;
   const h = HELP[d.name]?.verbs[verb] ?? {};
   return {
-    verb, summary, writes,
+    verb, summary, writes, tier: tierOf(v),
     args: h.args ?? '',
     flags: (h.flags ?? []).filter(([f]) => f).map(([flag, description]) => ({ flag, description })),
     output: h.output ?? null,
@@ -176,6 +194,13 @@ export function helpText(version) {
   return lines.join('\n');
 }
 
+/** The verbs of the tiers that are few enough to name. */
+function tierVerbs(tier) {
+  if (tier !== 'work' && tier !== 'destroy') return '';
+  const names = DOMAINS.flatMap((d) => [...d.collection, ...d.instance].filter((x) => tierOf(x) === tier).map((x) => `${d.name} ${x.verb}`));
+  return `: ${names.join(', ')}`;
+}
+
 /** `cockpit guide`: how an agent — any agent — uses Cockpit through this CLI. */
 export function guideText(version) {
   const out = [
@@ -203,6 +228,14 @@ export function guideText(version) {
     '  reads `# 1-50 of 312 … — rest: <command>`, run the command for the next page (`--json`:',
     '  `total`, `truncated`, `next.command`). Read Cockpit data through these commands, not',
     '  from files under the data directory.',
+    '',
+    '## Before you act',
+    '',
+    'What is yours to do, and what to ask about first. `--confirm` on any command shows the user',
+    'that exact command and runs it only if they approve (exit 1: they did not, nothing ran).',
+    '`cockpit ask "<question>"` asks anything else. Both wait up to 10 minutes.',
+    '',
+    ...TIERS.map(([tier, rule]) => `- **${tier}** — ${rule}${tierVerbs(tier)}`),
     '',
     '## Domains',
     '',

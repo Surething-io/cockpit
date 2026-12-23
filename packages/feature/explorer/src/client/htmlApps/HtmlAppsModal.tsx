@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
+import { isImeKey, toast, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
 import { AppWindow, ExternalLink, FolderOpen, Maximize2, Minimize2, RotateCw, SquareTerminal, Trash2, Plus, X, Search, Copy } from 'lucide-react';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
@@ -94,6 +94,7 @@ export function HtmlAppsModal({
   useEffect(() => {
     if (!isOpen && !activeHtmlAppPreviewPath) return;
     const handler = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key !== 'Escape') return;
       if (activeHtmlAppPreviewPath) { onCloseHtmlAppPreview(activeHtmlAppPreviewPath); return; }
       if (showAdd) { setShowAdd(false); setAddPath(''); return; }
@@ -449,7 +450,7 @@ export function HtmlAppsModal({
               type="text"
               value={addPath}
               onChange={(e) => setAddPath(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && !adding) handleAdd(); }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !isImeKey(e) && !adding) handleAdd(); }}
               placeholder="/Users/you/.../report.html"
               autoFocus
               className="w-full px-3 py-2 text-sm font-mono border border-border rounded-md bg-card text-foreground focus:outline-none focus:ring-2 focus:ring-ring"

@@ -17,6 +17,8 @@ interface CodeComment {
   endLine: number;
   content: string;
   selectedText?: string;
+  /** The agent that wrote it; absent on the user's own. */
+  author?: string;
   createdAt: number;
   updatedAt?: number;
 }
@@ -313,6 +315,9 @@ export function CommentsListModal({ isOpen, onClose, cwd, onNavigateToComment }:
                               <span className="text-xs text-muted-foreground">
                                 {formatDate(comment.updatedAt || comment.createdAt)}
                               </span>
+                              {comment.author && (
+                                <span className="text-xs text-muted-foreground">{t('comments.byAgent', { name: comment.author })}</span>
+                              )}
                             </div>
                             <p className="text-sm text-foreground line-clamp-2">
                               {comment.content || <span className="text-muted-foreground italic">{t('comments.noContent')}</span>}

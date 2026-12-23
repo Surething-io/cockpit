@@ -45,6 +45,7 @@ const wrap = (data: unknown) => ({ ok: true, data });
 const FIXTURES: Record<string, Fixture> = {
   'browser tabs': { routes: { '/api/browser/tabs': (p) => wrap(range(p).map((i) => ({ shortId: `t${i}aa`, title: ML, url: `http://x/${i}`, origin: 'opened', active: false }))) } },
   'browser list': { routes: { '/api/browser/list': (p) => wrap(range(p).map((i) => ({ shortId: `b${i}aa`, kind: 'tab', connected: false, origin: 'opened', title: ML, url: `http://x/${i}` }))) } },
+  'session list': { routes: { '/api/sessions/recent': (p) => ({ sessions: range(p).map((i) => ({ sessionId: `s-${i}`, status: 'idle', engine: 'claude', title: ML, cwd: '/tmp', lastActive: i, starred: i === 0 })) }) } },
   'session search': {
     routes: {
       '/api/sessions/search': (p) => ({
@@ -54,7 +55,7 @@ const FIXTURES: Record<string, Fixture> = {
     },
   },
   'task list': { routes: { '/api/scheduled-tasks': (p) => ({ tasks: range(p).map((i) => ({ id: `task-${i}`, type: 'interval', intervalMinutes: 60, message: ML, cwd: '/tmp', sessionId: 's', paused: i % 2 === 0 })) }) } },
-  'comment list': { routes: { '/api/comments': (p) => ({ comments: range(p).map((i) => ({ filePath: `f${i}.ts`, startLine: 1, endLine: 2, selectedText: ML, content: ML, createdAt: i })) }) } },
+  'comment list': { routes: { '/api/comments': (p) => ({ comments: range(p).map((i) => ({ id: `comment-${i}-probe`, filePath: `f${i}.ts`, startLine: 1, endLine: 2, selectedText: ML, content: ML, createdAt: i })) }) } },
   'activity list': {
     routes: {
       '/api/activity': (p) => ({
@@ -63,7 +64,20 @@ const FIXTURES: Record<string, Fixture> = {
       }),
     },
   },
+  // Sessions and tasks from one endpoint, terminals from another: one list.
+  'overview list': {
+    count: PAGE * 2,
+    routes: {
+      '/api/overview': (p) => ({ items: range(p).map((i) => ({ kind: 'waiting', waitingFor: 'reply', sessionId: `s-${i}`, title: ML, cwd: '/tmp', at: i, unread: false, ending: ML })) }),
+      '/api/terminal/list': (p) => wrap(range(p).map((i) => ({ shortId: `x${i}aa`, running: true, command: ML }))),
+    },
+  },
+  'overview wait': { routes: { '/api/overview/news': (p) => ({ cursor: 'c0ffee00', forgotten: false, items: range(p).map((i) => ({ kind: 'finished', sessionId: `s-${i}`, title: ML, cwd: '/tmp', at: i, unread: true, ending: ML })) }) } },
+  'project list': { routes: { '/api/projects': (p) => ({ projects: range(p).map((i) => ({ cwd: `/tmp/${ML}${i}`, starred: i === 0 })), activeIndex: 0, collapsed: false }) } },
   'bot list': { routes: { '/api/bots': (p) => range(p).map((i) => ({ name: `bot${i}`, valid: true, description: ML, path: '/tmp' })) } },
+  'session prs': { routes: { '/api/session-pull-requests': (p) => ({ pullRequests: range(p).map((i) => ({ url: `https://example.com/o/r/pull/${i}`, repo: 'o/r', number: i, title: ML })) }) } },
+  'html list': { routes: { '/api/html-apps': (p) => range(p).map((i) => ({ name: `app${i}`, title: ML, description: ML, path: '/tmp/a.html', valid: true })) } },
+  'model list': { routes: { '/api/models': (p) => ({ engines: [{ engine: 'claude', models: range(p).map((i) => ({ id: `m${i}`, label: ML })) }] }) } },
   // Two endpoints, one list.
   'skill list': {
     count: PAGE * 2,

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Portal, useOverlayDismiss } from '@cockpit/shared-ui';
+import { isImeKey, Portal, useOverlayDismiss } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { fetchFileByPath } from './effect/filesClient';
 import { DiffView, DiffUnifiedView } from './index';
@@ -194,6 +194,7 @@ export function PreviewModal({ title, content, toolName, result, sidebar, onClos
   // ESC / Cmd+F keyboard handling
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if ((e.metaKey || e.ctrlKey) && e.key === 'f' && viewMode === 'readable' && isJson) {
         e.preventDefault();
         jsonSearch.open();

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef, memo } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
-import { Portal, copyTextToClipboard, toast, confirm as confirmDialog, useOverlayDismiss } from '@cockpit/shared-ui';
+import { isImeKey, Portal, copyTextToClipboard, toast, confirm as confirmDialog, useOverlayDismiss } from '@cockpit/shared-ui';
 import { Copy, FileDiff, MessageCircleQuestion, Circle, Loader, CheckCircle2, MessageSquareDashed, CornerDownRight, GitBranch, MessageSquareQuote, Trash2, ArrowRightToLine, ArrowLeftToLine, ChevronDown, ChevronUp } from 'lucide-react';
 import { ToolCallModal } from './ToolCallModal';
 import { AskQuestionViewerModal } from './AskQuestionViewerModal';
@@ -19,7 +19,7 @@ import { parseSessionLink, splitSessionLinks } from '@cockpit/shared-utils/sessi
 import { openSessionLink } from './openSessionLink';
 import { MarkdownRenderer, SessionLinkChip } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
-import { SecretRequestCard } from './SecretRequestCard';
+import { UserRequestCard } from './UserRequestCard';
 import { Cause, Option } from 'effect';
 import { MdPreviewModal } from './MdPreviewModal';
 import { TextPreviewModal } from './TextPreviewModal';
@@ -739,6 +739,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
       if (!forkMenuRef.current?.contains(event.target as Node)) setForkMenuOpen(false);
     };
     const closeOnEscape = (event: KeyboardEvent) => {
+      if (isImeKey(event)) return;
       if (event.key === 'Escape') {
         setForkMenuOpen(false);
         forkMenuButtonRef.current?.focus();
@@ -1270,9 +1271,9 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
             </div>
           )}
 
-          {/* `cockpit secret` requests from this turn — inline input cards */}
+          {/* `cockpit secret` / `cockpit ask` requests from this turn — inline cards */}
           {message.secretRequests?.map((request) => (
-            <SecretRequestCard key={request.id} request={request} />
+            <UserRequestCard key={request.id} request={request} />
           ))}
 
           {/* Previewable document list */}

@@ -6,6 +6,8 @@
  *   - every endpoint a verb names is a real route (a Next route file exporting
  *     that method, or a prefix the custom server intercepts in server.mjs);
  *   - bin/cockpit.mjs routes from the registry, not from its own list of names;
+ *     the commands that run Cockpit itself are the exception, so those it routes and
+ *     those the registry lists are the same set, and none shares a domain's name;
  *   - `--help`, `--help --json` and `cockpit guide` render the registry: every
  *     domain and verb, nothing else, with the output version.
  *
@@ -145,6 +147,19 @@ describe('CliRegistrySingleSource — what is derived from it', () => {
     }
     expect(missing).toEqual([]);
   }, 120_000);
+
+  it('the commands that run Cockpit itself are routed under the names the help gives', () => {
+    const src = readFileSync(ENTRY, 'utf8');
+    const service = src.match(/SERVICE_COMMANDS = new Set\(\[([^\]]*)\]/)?.[1] ?? '';
+    const routed = [
+      ...[...src.matchAll(/process\.argv\[2\] === '([a-z]\w*)'/g)].map((m) => m[1]),
+      ...[...service.matchAll(/'(\w+)'/g)].map((m) => m[1]),
+    ];
+    const listed = reg.LOCAL_COMMANDS.map((c) => c.name);
+    expect([...new Set(routed)].sort()).toEqual([...listed].sort());
+    const domains = new Set(reg.DOMAINS.map((d) => d.name));
+    expect(listed.filter((name) => domains.has(name))).toEqual([]);
+  });
 
   it('`cockpit guide` names every domain and verb', async () => {
     const r = await runCli(['guide'], { port });

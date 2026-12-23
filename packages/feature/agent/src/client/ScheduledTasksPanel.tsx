@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlarmClock, FolderOpen, FolderPlus, Pause, Play, Trash2, X } from 'lucide-react';
-import { MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
+import { isImeKey, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
 import { DirectoryPane } from '@cockpit/feature-explorer';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
@@ -271,6 +271,7 @@ export function ScheduledTasksPanel({
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (addingFromFolder) setAddingFromFolder(false);
       else closeBoard();
@@ -569,7 +570,7 @@ function AddFromFolderDialog({ onCancel, onCreate, onCreated }: AddFromFolderDia
             value={path}
             onChange={(event) => setPath(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.nativeEvent.isComposing) next();
+              if (event.key === 'Enter' && !isImeKey(event)) next();
             }}
             placeholder={t('scheduledTasks.folderPlaceholder')}
             className="w-full px-3 py-2 text-sm font-mono border border-border rounded bg-background"
@@ -787,6 +788,7 @@ function SessionPickerDialog({ current, onCancel, onPick }: {
   // Claims ESC before the board's own handler: this dialog closes, not the board.
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key !== 'Escape') return;
       e.preventDefault();
       e.stopImmediatePropagation();

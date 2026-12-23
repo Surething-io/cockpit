@@ -26,7 +26,7 @@ export function crc32(str: string): number {
  * that test says to add it here.
  */
 export const RESERVED_SHORT_IDS: ReadonlySet<string> = new Set([
-  'crap', 'diff', 'file', 'help', 'list', 'maps', 'mark', 'open', 'tabs',
+  'crap', 'diff', 'file', 'help', 'list', 'maps', 'mark', 'open', 'send', 'show', 'star', 'tabs', 'wait',
 ]);
 
 function letters(hash: number): string {

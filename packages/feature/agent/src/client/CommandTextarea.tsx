@@ -1,6 +1,7 @@
 'use client';
 
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, type KeyboardEvent, type ReactNode, type RefObject, type TextareaHTMLAttributes } from 'react';
+import { isImeKey } from '@cockpit/shared-ui';
 import type { LineMatcher } from './commandAutocomplete';
 import { commandDeleteRange } from '../shared/commandLine';
 
@@ -142,7 +143,7 @@ export function CommandTextarea({
     const ta = e.currentTarget;
     if (
       (e.key === 'Backspace' || e.key === 'Delete')
-      && !e.nativeEvent.isComposing && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey
+      && !isImeKey(e) && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey
       && ta.selectionStart === ta.selectionEnd
     ) {
       const range = commandDeleteRange(ta.value, ta.selectionStart, e.key, matchLine);

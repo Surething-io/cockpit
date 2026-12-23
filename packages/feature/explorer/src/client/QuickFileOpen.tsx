@@ -3,7 +3,7 @@
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FileNode } from './fileBrowser/types';
-import { FileIcon } from '@cockpit/shared-ui';
+import { isImeKey, FileIcon } from '@cockpit/shared-ui';
 import { Portal } from '@cockpit/shared-ui';
 
 // ============================================
@@ -223,7 +223,7 @@ export function QuickFileOpen({ files, fileIndex, recentFiles, onSelectFile, onC
   }, [onSelectFile, onClose]);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.nativeEvent.isComposing) return;
+    if (isImeKey(e)) return;
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault();

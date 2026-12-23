@@ -38,7 +38,7 @@ import { SymbolIcon } from './symbolIcon';
 
 import { useFileFunctions, type FileFunctionsState } from '../hooks/useFileBlocks';
 import { GraphBuildProgress } from './GraphBuildProgress';
-import { useAIBridge } from '@cockpit/shared-ui';
+import { isImeKey, useAIBridge } from '@cockpit/shared-ui';
 import { useComments, type CodeComment } from '@cockpit/feature-comments';
 import {
   buildAIMessage,
@@ -1003,6 +1003,7 @@ function SearchPalette({ cwd, onSelect, onClose }: SearchPaletteProps) {
 
   const handleKey = useCallback(
     (e: React.KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Escape') {
         onClose();
         return;

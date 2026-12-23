@@ -85,6 +85,8 @@ interface SessionQueue {
   paused?: { reason: QueuePauseReason; error?: string };
   /** A dispatch is in flight: the head item has been taken but the run has not started. */
   dispatching: boolean;
+  /** The id of that message while it is in flight. */
+  starting?: string;
   revision: number;
   /** Keyed by a run id whose session has no id yet: the head starts a new session. */
   sessionless?: boolean;
@@ -174,6 +176,21 @@ export function getQueueView(key: string): QueueView {
 /** The view of the queue `key` reaches — by any key its session ever had (contract D). */
 export function viewQueue(key: string): QueueView {
   return getQueueView(queueKeyFor(key));
+}
+
+export interface QueuedPlace {
+  /** From 1; 0 while its turn is being started. */
+  position: number;
+  /** Why the queue holds, when it does: nothing in it is sent until the person resumes it. */
+  paused: QueuePauseReason | null;
+}
+
+/** Where the message `id` waits in the queue `key` reaches; null when it is not (or no longer) there. */
+export function queuedPlace(key: string, id: string): QueuedPlace | null {
+  const q = queues.get(queueKeyFor(key));
+  if (!q) return null;
+  const position = q.starting === id ? 0 : q.items.findIndex((item) => item.id === id) + 1;
+  return q.starting === id || position > 0 ? { position, paused: q.paused?.reason ?? null } : null;
 }
 
 /** Every non-empty queue, for a client that (re)connects. */
@@ -420,7 +437,7 @@ export async function dispatchNext(key: string): Promise<void> {
     });
     return;
   }
-  mutate(key, null, (it) => { it.items.shift(); it.dispatching = true; });
+  mutate(key, null, (it) => { it.items.shift(); it.dispatching = true; it.starting = head.id; });
   // No session yet (contract D): the head starts a new one instead of resuming `key`.
   const fresh = !!q.sessionless;
   let outcome: DispatchOutcome;
@@ -442,12 +459,13 @@ export async function dispatchNext(key: string): Promise<void> {
   if (outcome.ok && fresh) {
     // The rest follows the new session: under its run key now, its session id once revealed
     // (which may already have happened — follow the alias).
-    mutate(key, null, (it) => { it.dispatching = false; });
+    mutate(key, null, (it) => { it.dispatching = false; it.starting = undefined; });
     moveQueue(key, resolveKey(outcome.runKey), { sessionless: !outcome.sessionId && resolveKey(outcome.runKey) === outcome.runKey });
     return;
   }
   mutate(key, null, (it) => {
     it.dispatching = false;
+    it.starting = undefined;
     if (outcome.ok) return;
     // Never lose the message. Someone else started a turn in the meantime (a hand-typed
     // send, a scheduled task): keep waiting, that run's lease release retries. Anything

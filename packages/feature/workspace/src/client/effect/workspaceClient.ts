@@ -56,6 +56,10 @@ export interface SettingsResponse {
   language?: string
   /** Absent means on. Read server-side by feature-agent's codexSuggestion.ts. */
   codexPromptSuggestions?: boolean
+  /** The clock at the bottom of the sidebar; absent means off. */
+  sidebarClock?: boolean
+  /** Its IANA zone; '' or absent means the zone of the device showing it. */
+  sidebarClockTimeZone?: string
   [key: string]: unknown
 }
 

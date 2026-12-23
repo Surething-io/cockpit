@@ -23,6 +23,8 @@ export const GROK_SESSIONS_DIR = join(COCKPIT_DIR, 'grok', 'sessions');
 export const AGY_SESSIONS_DIR = join(COCKPIT_DIR, 'agy', 'sessions');
 export const COCKPIT_PROJECTS_DIR = join(COCKPIT_DIR, 'projects');
 export const GLOBAL_STATE_FILE = join(COCKPIT_DIR, 'state.json');
+/** The one session marked as the user's assistant (the floating bubble). */
+export const ASSISTANT_FILE = join(COCKPIT_DIR, 'assistant.json');
 export const PINNED_SESSIONS_FILE = join(COCKPIT_DIR, 'pinned-sessions.json');
 export const PUSH_SUBSCRIPTIONS_FILE = join(COCKPIT_DIR, 'push-subscriptions.json');
 // Web Push VAPID key pair. Its own file, NOT settings.json — GET /api/settings ships

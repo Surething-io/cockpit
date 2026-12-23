@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { Portal } from '@cockpit/shared-ui';
+import { isImeKey, Portal } from '@cockpit/shared-ui';
 import { matchRank } from './menuMatch';
 import { ENGINE_MENU_CLASS, ENGINE_MENU_ROW_SELECTED, EngineCheck, useKeepMenuInViewport } from './engineAccents';
 
@@ -70,7 +70,8 @@ export function MenuSelect<V extends string>({ value, options, onChange, classNa
     };
     // Capture, so Escape closes only the menu and not the dialog it sits in.
     const escape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (isImeKey(e)) return;
+      if (e.key !== 'Escape' || isImeKey(e)) return;
       e.stopPropagation();
       setOpen(false);
     };
@@ -107,7 +108,7 @@ export function MenuSelect<V extends string>({ value, options, onChange, classNa
             <div className="px-2 pb-2">
               <input autoFocus value={query} placeholder={searchPlaceholder} aria-label={searchPlaceholder ?? ariaLabel}
                 onChange={e => setQuery(e.target.value)}
-                onKeyDown={e => { if (e.key === 'Enter' && shown[0]) { e.preventDefault(); choose(shown[0].value); } }}
+                onKeyDown={e => { if (e.key === 'Enter' && !isImeKey(e) && shown[0]) { e.preventDefault(); choose(shown[0].value); } }}
                 className="w-full px-2 py-1 text-xs rounded border border-border bg-card text-foreground focus:outline-none focus:border-brand" />
             </div>
           )}

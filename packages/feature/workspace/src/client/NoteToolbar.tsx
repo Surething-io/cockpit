@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import { isImeKey } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
 import { Editor } from '@tiptap/react';
 
@@ -59,6 +60,7 @@ function LinkInput({
         value={url}
         onChange={(e) => setUrl(e.target.value)}
         onKeyDown={(e) => {
+          if (isImeKey(e)) return;
           if (e.key === 'Enter') {
             e.preventDefault();
             handleSubmit();

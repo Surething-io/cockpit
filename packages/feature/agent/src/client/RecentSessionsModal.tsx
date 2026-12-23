@@ -4,7 +4,7 @@ import { SessionTitle, effectiveTitle, useSessionTitleOverrides } from './Sessio
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
+import { isImeKey, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { loadRecentSessions, type RecentSessionInfo } from './effect/agentClient';
 import { EngineBadge } from './EngineBadge';
@@ -104,6 +104,7 @@ export function RecentSessionsModal({ isOpen, onClose, onSwitchProject, sessionN
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);

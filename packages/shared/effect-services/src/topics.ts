@@ -100,9 +100,6 @@ export const Topics = {
   SessionComplete: defineTopic<SessionCompletePayload>("session-complete"),
   OpenTokenStats: defineTopic<Record<string, never>>("open-token-stats"),
   OpenActivity: defineTopic<Record<string, never>>("open-activity"),
-  PinnedSessionsChanged: defineTopic<Record<string, never>>(
-    "pinned-sessions-changed"
-  ),
   ScheduledTasksChanged: defineTopic<Record<string, never>>(
     "scheduled-tasks-changed"
   ),

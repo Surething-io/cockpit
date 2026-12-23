@@ -3,8 +3,8 @@
 import React, { useState, useRef, useEffect, useCallback, useLayoutEffect, useMemo } from 'react';
 
 import { TabInfo } from './useTabState';
-import { SessionNumberChip, sessionNumberRing, sessionNumberWash, type SessionNumberStatus } from '@cockpit/shared-ui';
-import { SessionTitle, useSessionTitleOverrides, effectiveTitle, orderScheduledTasks, COLUMN_HEADER_ROW, EngineBadge, EngineIcon, ENGINE_IDS, ENGINE_LABELS, ScheduleTaskPopover, isApiKeyEngine, type ApiKeyEngine, type EngineAccentId, type ScheduleTaskParams } from '@cockpit/feature-agent';
+import { isImeKey, SessionNumberChip, sessionNumberRing, sessionNumberWash, type SessionNumberStatus } from '@cockpit/shared-ui';
+import { AssistantIcon, SessionTitle, useSessionTitleOverrides, effectiveTitle, orderScheduledTasks, COLUMN_HEADER_ROW, EngineBadge, EngineIcon, ENGINE_IDS, ENGINE_LABELS, ScheduleTaskPopover, isApiKeyEngine, type ApiKeyEngine, type EngineAccentId, type ScheduleTaskParams } from '@cockpit/feature-agent';
 import { Portal, usePanelPortalTarget, useLocalFlag, usePageVisible } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
 import { AlarmClock, BrushCleaning, History, PanelLeftClose, PanelLeftOpen, Plus, Search, Star, X } from 'lucide-react';
@@ -221,6 +221,9 @@ interface TabBarProps {
    *  scheduling needs the tab's project. */
   onTogglePin?: (tabId: string) => void;
   onScheduleTask?: (tabId: string, params: ScheduleTaskParams) => void;
+  /** The session the floating assistant bubble opens (PDR-0007), and marking it. */
+  assistantSessionId?: string;
+  onToggleAssistant?: (tabId: string) => void;
   onSwitchTab: (tabId: string) => void;
   onCloseTab: (tabId: string) => void;
   onCloseAllTabs?: () => void;
@@ -327,6 +330,7 @@ function CrossProjectScope({ scope, currentCwd, activeSessionId, collapsed, onCo
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               onKeyDown={(e) => {
+                if (isImeKey(e)) return
                 if (e.key === 'Escape' && keyword) { e.stopPropagation(); setKeyword(''); }
               }}
               placeholder={placeholder}
@@ -403,6 +407,8 @@ export function TabBar({
   isPinned,
   onTogglePin,
   onScheduleTask,
+  assistantSessionId,
+  onToggleAssistant,
   onSwitchTab,
   onCloseTab,
   onCloseAllTabs,
@@ -546,6 +552,7 @@ export function TabBar({
           const isActive = tab.id === selectedTabId;
           const isVisible = !isActive && (visibleTabIds?.includes(tab.id) ?? false);
           const pinned = isPinned?.(tab.id) ?? false;
+          const assistant = !!tab.sessionId && tab.sessionId === assistantSessionId;
           const status: SessionNumberStatus = tab.isLoading || globalLoadingTabs.has(tab.id)
             ? 'loading'
             : unreadTabs.has(tab.id) && !isActive
@@ -644,6 +651,18 @@ export function TabBar({
                   aria-pressed={pinned}
                 >
                   <Star className="h-3.5 w-3.5" fill={pinned ? 'currentColor' : 'none'} />
+                </button>
+              )}
+              {/* Stays shown on the assistant itself: that is how the list says which one it is. */}
+              {onToggleAssistant && tab.sessionId && (
+                <button
+                  onClick={(e) => { e.stopPropagation(); releaseMouseFocus(e); onToggleAssistant(tab.id); }}
+                  className={`${assistant ? 'flex text-brand' : 'hidden group-hover:flex touch:flex group-focus-within:flex text-muted-foreground hover:text-brand'} h-5 w-5 shrink-0 items-center justify-center rounded hover:bg-muted`}
+                  data-tooltip={t(assistant ? 'assistant.unmark' : 'assistant.mark')}
+                  aria-label={t(assistant ? 'assistant.unmark' : 'assistant.mark')}
+                  aria-pressed={assistant}
+                >
+                  <AssistantIcon className="h-3.5 w-3.5" />
                 </button>
               )}
               {onScheduleTask && tab.cwd && (

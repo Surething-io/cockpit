@@ -9,7 +9,7 @@
  *   ② verb help is short, starts with its usage line and is not the domain help;
  *   ③ domain help stays an index: about one line per verb;
  *   ④ every flag the help documents is read somewhere in the domain's code;
- *   ⑤ every flag the domain module reads is documented.
+ *   ⑤ every flag the domain module reads is documented, or listed as `alsoAccepted`;
  *   ⑥ a fact help states that the server owns (the delegation engines) is the
  *     server's list, not a copy.
  *
@@ -24,20 +24,11 @@ import { join } from 'path';
 import { pathToFileURL } from 'url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  ROOT, cleanupAll, probesOf, globalFlags, loadHelp, loadRegistry, runCli, startStub, verbFlags,
+  ROOT, cleanupAll, probesOf, flagsIn, globalFlags, loadHelp, loadRegistry, runCli, startStub, verbFlags,
   type DomainHelp, type Registry,
 } from './cliHarness';
 
 const MAX_VERB_LINES = 30;
-
-/**
- * Flags a module reads on purpose without documenting them, each with why.
- * Keep this short: a flag worth reading is usually worth a line of help.
- */
-const UNDOCUMENTED: Record<string, Record<string, string>> = {
-  session: { 'poll-ms': 'test hook: the constraints shorten the wait loop' },
-  codegraph: { 'exclude-tests': 'the default; still accepted from older scripts' },
-};
 
 let reg: Registry;
 let help: Record<string, DomainHelp> = {};
@@ -165,9 +156,9 @@ describe('CliHelpIsPerVerb', () => {
         ...[...src.matchAll(/\bflags\['([a-z-]+)'\]/g)].map((m) => m[1]),
       ]);
       const documented = documentedFlags(help[d.name]);
-      const allowed = UNDOCUMENTED[d.name] ?? {};
+      const allowed = new Set((help[d.name].alsoAccepted ?? []).flatMap(([f]) => flagsIn(f)));
       for (const f of read_) {
-        if (GLOBAL_FLAGS.has(f) || f.length === 1 || documented.has(f) || allowed[f]) continue;
+        if (GLOBAL_FLAGS.has(f) || f.length === 1 || documented.has(f) || allowed.has(f)) continue;
         problems.push(`${d.name}: ${d.handler} reads --${f}, which no help documents`);
       }
     }

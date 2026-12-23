@@ -57,6 +57,9 @@ export interface StreamEvent {
   prompt?: string;
   command?: string;
   outcome?: 'submitted' | 'cancelled' | 'expired';
+  /** A `cockpit ask` request, and its answer once settled. */
+  question?: import('../shared/userQuestion').UserQuestion;
+  answer?: string;
   // system/task_notification fields (SDKTaskNotificationMessage) — a background task reporting back.
   task_id?: string;
   status?: 'completed' | 'failed' | 'stopped';
@@ -247,7 +250,7 @@ export function applyStreamEvent(
 
   // An agent asked the user for a value → an input card on this turn's bubble.
   if (ev.type === 'system' && ev.subtype === 'secret_request' && ev.secretId && ev.prompt) {
-    const request: SecretRequest = { id: ev.secretId, prompt: ev.prompt, ...(ev.command ? { command: ev.command } : {}), status: 'pending' };
+    const request: SecretRequest = { id: ev.secretId, prompt: ev.prompt, ...(ev.command ? { command: ev.command } : {}), ...(ev.question ? { question: ev.question } : {}), status: 'pending' };
     let hit = false;
     const out = messages.map((m) => {
       if (m.id !== assistantId || m.secretRequests?.some((r) => r.id === request.id)) return m;
@@ -258,12 +261,12 @@ export function applyStreamEvent(
   }
   // Settled wherever the card is now: a mid-turn send may have opened a newer bubble.
   if (ev.type === 'system' && ev.subtype === 'secret_resolved' && ev.secretId && ev.outcome) {
-    const { secretId, outcome } = ev;
+    const { secretId, outcome, answer } = ev;
     let hit = false;
     const out = messages.map((m) => {
       if (!m.secretRequests?.some((r) => r.id === secretId && r.status !== outcome)) return m;
       hit = true;
-      return { ...m, secretRequests: m.secretRequests.map((r) => (r.id === secretId ? { ...r, status: outcome } : r)) };
+      return { ...m, secretRequests: m.secretRequests.map((r) => (r.id === secretId ? { ...r, status: outcome, ...(answer !== undefined ? { answer } : {}) } : r)) };
     });
     return hit ? out : messages;
   }

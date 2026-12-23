@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Portal, usePanelPortalTarget } from '@cockpit/shared-ui';
+import { isImeKey, Portal, usePanelPortalTarget } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import {
   ENGINE_MENU_CLASS,
@@ -260,7 +260,7 @@ export function OllamaModelPicker({ currentModel, onModelChange, onConnectionCha
               type="text"
               value={baseUrlInput}
               onChange={(e) => setBaseUrlInput(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') handleSaveBaseUrl(); }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !isImeKey(e)) handleSaveBaseUrl(); }}
               placeholder="http://127.0.0.1:11434"
               spellCheck={false}
               className={`flex-1 min-w-0 text-xs px-2 py-1 rounded bg-secondary text-foreground border border-border focus:outline-none font-mono ${ENGINE_MENU_INPUT_FOCUS}`}

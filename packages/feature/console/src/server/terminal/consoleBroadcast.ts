@@ -6,7 +6,7 @@
  * semantics. Deltas carry ONLY bubble-list membership + scalar metadata; PTY/pipe
  * output bytes stay on the per-command terminal WS stream and never travel here.
  *
- * The client Set is pinned to globalThis by src/lib/globalStateBroadcast.ts (the WS
+ * The client Set is pinned to globalThis by packages/shared/utils/src/globalStateBroadcast.ts (the WS
  * server realm populates it on connect). We read that SAME set here instead of
  * importing src/lib — packages/feature/* must not depend on src/. Structural typing
  * avoids pulling in the `ws` package too.

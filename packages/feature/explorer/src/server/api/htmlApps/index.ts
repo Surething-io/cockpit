@@ -1,10 +1,11 @@
 /**
- * /api/html-apps — HTML-apps registry (GET list + POST add).
+ * /api/html-apps — HTML-apps registry (GET list + POST add + DELETE by id, path or name).
  *
  * Global registry (~/.cockpit/html.json) of absolute HTML file paths, launched
  * as console browser bubbles. Mirrors /api/skills; enrichment reads each file's
  * <title>/<meta> head via parseHtmlMeta instead of SKILL.md frontmatter.
  */
+import { basename, dirname } from "node:path"
 import { Effect } from "effect"
 import {
   HTML_APPS_FILE,
@@ -13,36 +14,33 @@ import {
   withFileLock,
   isAbsolutePath,
 } from "@cockpit/shared-utils"
+import { announceResource } from "@cockpit/shared-utils/globalStateBroadcast"
+import { pickRegistered } from "@cockpit/shared-utils/registryRef"
+import { buildFileLink } from "@cockpit/shared-utils/sessionLink"
 import { handler, ok, parseJsonRaw } from "@cockpit/effect-runtime/server"
-import { FSError, ValidationError } from "@cockpit/effect-core"
+import { FSError, NotFoundError, ValidationError } from "@cockpit/effect-core"
 import { parseHtmlMeta } from "../../lib/parseHtmlMeta"
-import { listBuiltinApps } from "./builtins"
+import { NO_HTML_APPS, removeHtmlApp, type HtmlAppRecord, type HtmlAppsFile } from "../../lib/htmlAppRegistry"
+import { isBuiltinId, listBuiltinApps } from "./builtins"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
-interface HtmlAppRecord {
-  id: string
-  path: string
-  addedAt: string
-}
-interface HtmlAppsFile {
-  apps: HtmlAppRecord[]
-}
-const DEFAULT: HtmlAppsFile = { apps: [] }
-
 function makeId(): string {
   return `html-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }
+
+/** Where a registered app is seen: its file in the Explorer (opening it there does not run it). */
+const linkOf = (path: string) => buildFileLink(dirname(path), basename(path))
 
 export const GET = handler(() =>
   Effect.gen(function* () {
     const data = yield* Effect.tryPromise({
       // Read under the same lock as POST writes, so a concurrent write can't be
       // read mid-truncate (which would parse-fail → empty list flash).
-      try: () => withFileLock(HTML_APPS_FILE, () => readJsonFileForUpdate<HtmlAppsFile>(HTML_APPS_FILE, DEFAULT)),
+      try: () => withFileLock(HTML_APPS_FILE, () => readJsonFileForUpdate<HtmlAppsFile>(HTML_APPS_FILE, NO_HTML_APPS)),
       catch: () => null,
-    }).pipe(Effect.orElseSucceed(() => DEFAULT))
+    }).pipe(Effect.orElseSucceed(() => NO_HTML_APPS))
 
     // Built-in cards are merged in at read time, never persisted (see builtins.ts).
     const builtins = yield* listBuiltinApps()
@@ -112,12 +110,12 @@ export const POST = handler((req) =>
     const builtin = (yield* listBuiltinApps()).find(
       (b) => b.path === trimmed
     )
-    if (builtin) return ok({ ...builtin, alreadyExists: true })
+    if (builtin) return ok({ ...builtin, alreadyExists: true, link: linkOf(builtin.path) })
 
     const { record, alreadyExists } = yield* Effect.tryPromise({
       try: () =>
         withFileLock(HTML_APPS_FILE, async () => {
-          const data = await readJsonFileForUpdate<HtmlAppsFile>(HTML_APPS_FILE, DEFAULT)
+          const data = await readJsonFileForUpdate<HtmlAppsFile>(HTML_APPS_FILE, NO_HTML_APPS)
           const existing = data.apps.find((a) => a.path === trimmed)
           if (existing) return { record: existing, alreadyExists: true }
           const next: HtmlAppRecord = {
@@ -131,7 +129,9 @@ export const POST = handler((req) =>
       catch: (cause) => new FSError({ path: HTML_APPS_FILE, op: "write", cause }),
     })
 
+    if (!alreadyExists) yield* Effect.sync(() => announceResource("html-apps"))
     return ok({
+      link: linkOf(record.path),
       id: record.id,
       path: record.path,
       addedAt: record.addedAt,
@@ -142,5 +142,28 @@ export const POST = handler((req) =>
       valid: true,
       alreadyExists,
     })
+  })
+)
+
+/** DELETE ?ref= — unregister the app with this id, path or name; its files stay. */
+export const DELETE = handler((req) =>
+  Effect.gen(function* () {
+    const ref = new URL(req.url).searchParams.get("ref")
+    if (!ref) return yield* Effect.fail(new ValidationError({ field: "ref", reason: "missing" }))
+    const data = yield* Effect.tryPromise({
+      try: () => readJsonFileForUpdate<HtmlAppsFile>(HTML_APPS_FILE, NO_HTML_APPS),
+      catch: (cause) => new FSError({ path: HTML_APPS_FILE, op: "read", cause }),
+    })
+    const entries = yield* Effect.forEach(data.apps, (a) =>
+      Effect.promise(async () => ({ id: a.id, path: a.path, name: (await parseHtmlMeta(a.path)).name })))
+    const picked = pickRegistered([...(yield* listBuiltinApps()), ...entries], ref)
+    if (picked.kind === "none") return yield* Effect.fail(new NotFoundError({ resource: "html-app", id: ref }))
+    if (picked.kind === "many") {
+      return yield* Effect.fail(new ValidationError({ field: "ref", reason: `several apps are named ${ref}; name one by its path: ${picked.paths.join(", ")}` }))
+    }
+    const { id, path, name } = picked.entry
+    if (isBuiltinId(id)) return yield* Effect.fail(new ValidationError({ field: "ref", reason: "built-in apps cannot be removed" }))
+    yield* removeHtmlApp(id)
+    return ok({ id, path, name, link: linkOf(path) })
   })
 )

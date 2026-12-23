@@ -442,6 +442,34 @@ describe('DelegationService.status', () => {
     expect(await ok(sid)).toMatchObject({ status: 'done', lastReplyTruncated: true });
   });
 
+  const outcome = (sid: string) => Effect.runPromise(
+    Effect.flatMap(services.DelegationService, (s) => s.outcome(projectDir, sid)).pipe(Effect.provide(dl.DelegationServiceLive)));
+
+  it('says when the user has to answer, the same in status and in outcome', async () => {
+    const sid = '99999999-9999-4999-8999-999999999999';
+    const both = async () => [(await ok(sid)).waitingFor, (await outcome(sid)).waitingFor];
+    writeClaude(sid, [userLine('go'), asstLine('end_turn', [{ type: 'text', text: 'Fixed.\n\nShall I commit?' }])]);
+    expect(await both()).toEqual(['reply', 'reply']);
+    expect(await outcome(sid)).toEqual({ status: 'done', waitingFor: 'reply', ending: 'Shall I commit?' });
+    // A plan ends its turn by an interrupt, which the CLI records as a user line.
+    writeClaude(sid, [userLine('go'), asstLine('tool_use', [{ type: 'tool_use', id: 't1', name: 'ExitPlanMode', input: { plan: 'Step one' } }]),
+      { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'Plan presented' }] } },
+      userLine('[Request interrupted by user for tool use]')]);
+    expect(await both()).toEqual(['plan', 'plan']);
+    writeClaude(sid, [userLine('go'), asstLine('end_turn', [{ type: 'text', text: 'Shall I?' }]), userLine('yes'), asstLine('end_turn', [{ type: 'text', text: 'Done.' }])]);
+    expect(await both()).toEqual([null, null]);
+    hub.startRun(sid, projectDir);
+    expect(await outcome(sid)).toEqual({ status: 'running', waitingFor: null, ending: null });
+    hub.markRunIdle(sid, 'idle');
+    hub.releaseRun(sid);
+  });
+
+  it('finds the closing words behind records larger than its first read', async () => {
+    const sid = '88888888-8888-4888-8888-888888888888';
+    writeClaude(sid, [userLine('go'), asstLine('end_turn', [{ type: 'text', text: `${'z'.repeat(400_000)}\n\nGo on?` }])]);
+    expect(await outcome(sid)).toEqual({ status: 'done', waitingFor: 'reply', ending: 'Go on?' });
+  });
+
   it('NotFoundError for an unknown, not-running session', async () => {
     const exit = await status('no-such-session');
     expect(Exit.isFailure(exit) && JSON.stringify(exit.cause)).toMatch(/NotFoundError/);

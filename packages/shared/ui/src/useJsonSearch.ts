@@ -1,5 +1,6 @@
 'use client';
 
+import { isImeKey } from './imeKey';
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import i18n from '@cockpit/shared-i18n';
 
@@ -207,6 +208,7 @@ export function useJsonSearch(preRef: React.RefObject<HTMLPreElement | null>) {
   }, []);
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
+    if (isImeKey(e)) return;
     if (e.key === 'Enter') {
       e.preventDefault();
       if (e.shiftKey) goToPrev(); else goToNext();

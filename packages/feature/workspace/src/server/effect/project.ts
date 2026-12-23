@@ -13,6 +13,8 @@ import { Context, Effect, Layer } from "effect"
 import { join } from "path"
 import { COCKPIT_DIR, readJsonFileForUpdate, withFileLock, writeJsonFile } from "@cockpit/shared-utils"
 import { FSError } from "@cockpit/effect-core"
+import { broadcastToGlobalState } from "@cockpit/shared-utils/globalStateBroadcast"
+import { isShared, withProjectChange, type ProjectListChange, type ProjectListMessage } from "../../projectList"
 
 // ─────────────────────────────────────────────────────────
 // Data model — wire contract for /api/projects/route.ts.
@@ -46,7 +48,11 @@ const PROJECTS_FILE = join(COCKPIT_DIR, "projects.json")
 
 export interface ProjectService {
   readonly read: Effect.Effect<ProjectsData, FSError>
-  readonly write: (data: ProjectsData) => Effect.Effect<void, FSError>
+  /**
+   * Apply changes in order to the list as it is now, and tell every window about those
+   * they share. Returns the ones that changed something. The only way to write the list.
+   */
+  readonly change: (...changes: ReadonlyArray<ProjectListChange>) => Effect.Effect<ReadonlyArray<ProjectListChange>, FSError>
 }
 
 export const ProjectService =
@@ -56,6 +62,24 @@ export const ProjectService =
 // Live implementation
 // ─────────────────────────────────────────────────────────
 
+/** Read, change and write the list under one lock; returns the changes that took effect. */
+const update = (changes: ReadonlyArray<ProjectListChange>): Effect.Effect<ReadonlyArray<ProjectListChange>, FSError> =>
+  Effect.tryPromise({
+    try: () =>
+      withFileLock(PROJECTS_FILE, async () => {
+        const data = { ...DEFAULT_DATA, ...(await readJsonFileForUpdate<ProjectsData>(PROJECTS_FILE, DEFAULT_DATA)) }
+        let next = data
+        const effective = changes.filter((change) => {
+          const before = next
+          next = withProjectChange<ProjectInfo, ProjectsData>(next, change)
+          return next !== before
+        })
+        if (next !== data) await writeJsonFile(PROJECTS_FILE, next)
+        return effective
+      }),
+    catch: (cause) => new FSError({ path: PROJECTS_FILE, op: "write", cause }),
+  })
+
 export const ProjectServiceLive = Layer.succeed(
   ProjectService,
   ProjectService.of({
@@ -64,11 +88,9 @@ export const ProjectServiceLive = Layer.succeed(
       catch: (cause) =>
         new FSError({ path: PROJECTS_FILE, op: "read", cause }),
     }),
-    write: (data) =>
-      Effect.tryPromise({
-        try: () => withFileLock(PROJECTS_FILE, () => writeJsonFile(PROJECTS_FILE, data)),
-        catch: (cause) =>
-          new FSError({ path: PROJECTS_FILE, op: "write", cause }),
-      }),
+    change: (...changes) => update(changes).pipe(Effect.tap((effective) => Effect.sync(() => {
+      const shared = effective.filter(isShared)
+      if (shared.length) broadcastToGlobalState({ type: "project-list-changed", changes: shared } satisfies ProjectListMessage)
+    }))),
   })
 )

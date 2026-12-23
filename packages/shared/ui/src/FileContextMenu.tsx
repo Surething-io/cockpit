@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef, ReactNode, createContext, use
 import { useTranslation } from 'react-i18next';
 import { createPortal } from 'react-dom';
 import { toast } from './Toast';
+import { isImeKey } from './imeKey';
 
 // Migrated from src/components/project/FileContextMenu.tsx.
 
@@ -78,6 +79,7 @@ export function FileContextMenu({
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Escape') {
         onClose();
       }

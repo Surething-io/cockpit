@@ -1650,6 +1650,19 @@ mark.chat-search-current { background: var(--highlight-current); color: inherit;
 .dark .ansi-bright-cyan-bg { background-color: #56d4dd; }
 .dark .ansi-bright-white-bg { background-color: #ffffff; }
 
+/* The assistant bubble's eyes (AssistantFace); lengths are in the icon's 24-unit box. */
+.assistant-eyes { transition: transform 0.25s ease-out; }
+.assistant-eyes-up { transform: translateY(-2.5px); }
+.assistant-eyes-reading { animation: assistant-eyes-reading 2.4s ease-in-out infinite; }
+@keyframes assistant-eyes-reading {
+  0%, 10%, 100% { transform: translateX(-2.5px); }
+  50%, 60% { transform: translateX(2.5px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assistant-eyes { transition: none; }
+  .assistant-eyes-reading { animation: none; }
+}
+
 /* xterm.js embedded-bubble styles */
 .xterm-renderer .xterm {
   padding: 0;

@@ -7,7 +7,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Effect } from 'effect';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
-import { MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
+import { isImeKey, MODAL_SHELL_CLASS } from '@cockpit/shared-ui';
 import type { PinnedSession } from './usePinnedSessions';
 import { SessionNumberBadge, badgeStatus } from './SessionNumberBadge';
 import { EngineBadge } from './EngineBadge';
@@ -131,6 +131,7 @@ export function PinnedSessionsPanel({
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key !== 'Escape') return;
       closeBoard();
     };

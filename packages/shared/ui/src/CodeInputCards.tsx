@@ -1,5 +1,6 @@
 'use client';
 
+import { isImeKey } from './imeKey';
 import React, { useState, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -142,7 +143,8 @@ export function AddCommentInput({ x, y, range, filePath, lineSnapshot, container
           rows={2}
           disabled={isSubmitting}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (isImeKey(e)) return;
+            if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
               handleSubmit();
             }
@@ -295,7 +297,8 @@ export function SendToAIInput({
           rows={2}
           disabled={isChatLoading}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (isImeKey(e)) return;
+            if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault();
               handleSubmit();
             }

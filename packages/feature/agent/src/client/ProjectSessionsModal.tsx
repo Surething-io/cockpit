@@ -4,7 +4,7 @@ import { SessionTitle, effectiveTitle, useSessionTitleOverrides } from './Sessio
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { MODAL_SHELL_CLASS_IN_PROJECT } from '@cockpit/shared-ui';
+import { isImeKey, MODAL_SHELL_CLASS_IN_PROJECT } from '@cockpit/shared-ui';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
@@ -131,6 +131,7 @@ export function ProjectSessionsModal({ isOpen, onClose, cwd, onSelectSession, pr
   // Close on ESC key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeKey(e)) return;
       if (e.key === 'Escape' && isOpen) {
         onClose();
       }

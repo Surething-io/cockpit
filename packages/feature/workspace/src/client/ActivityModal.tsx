@@ -7,7 +7,7 @@ import { BrowserRuntime } from '@cockpit/effect-runtime'
 import { publishTopic } from '@cockpit/effect-react'
 import { Topics } from '@cockpit/effect-services'
 import { failureMessage, loadActivity, type ActivityEntry } from '@cockpit/shared-api'
-import { MODAL_SHELL_CLASS, toast, useWebSocket } from '@cockpit/shared-ui'
+import { isImeKey, MODAL_SHELL_CLASS, toast, useWebSocket } from '@cockpit/shared-ui'
 import { GLOBAL_STATE_FEED_URL, formatRelativeTime } from '@cockpit/feature-agent'
 
 interface ActivityModalProps {
@@ -97,6 +97,7 @@ export function ActivityModal({ isOpen, onClose }: ActivityModalProps) {
   useEffect(() => {
     if (!isOpen) return
     const onKey = (event: KeyboardEvent) => {
+      if (isImeKey(event)) return
       if (event.key === 'Escape') onClose()
     }
     document.addEventListener('keydown', onKey)

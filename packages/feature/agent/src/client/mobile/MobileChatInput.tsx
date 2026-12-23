@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useRef, useLayoutEffect, type KeyboardEvent, type MutableRefObject } from 'react';
+import { isImeKey } from '@cockpit/shared-ui';
 import { CornerDownRight, GitBranch, ListOrdered, ListPlus, Send, Square, TextCursorInput, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { CommandAutocompleteMenu, useCommandAutocomplete } from '../commandAutocomplete';
@@ -27,9 +28,15 @@ interface MobileChatInputProps {
   onShowGitChanges?: () => void;
   // The engine's predicted next message (see useChatStream's promptSuggestion), or null.
   suggestion?: string | null;
+  // Desktop popup: keys as in the desktop composer — Enter sends, Shift+Enter is a
+  // newline, Cmd/Ctrl+Enter queues. On a phone Enter is the only way to a newline.
+  enterSends?: boolean;
+  // Desktop popup: an example message shown in the empty box, which Tab fills in. A
+  // predicted next message takes its place. One line: the box is narrow.
+  starter?: string;
 }
 
-export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, restoreDraftRef, onStop, isRunning, onShowGitChanges, suggestion }: MobileChatInputProps) {
+export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, restoreDraftRef, onStop, isRunning, onShowGitChanges, suggestion, enterSends = false, starter }: MobileChatInputProps) {
   const { t } = useTranslation();
   const [input, setInput] = useState('');
   restoreDraftRef.current = (text: string) => setInput((prev) => prev || text);
@@ -101,31 +108,39 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
     });
   }, []);
 
-  // No Tab on a phone: the suggestion is a chip above the box, and a tap fills it
+  // No Tab key on a phone screen: the suggestion is a chip above the box, and a tap fills it
   // in (the /m rule — a tap fills, sending stays an explicit act). Only while the
   // box is empty and idle, the same condition under which the desktop shows it.
   const showSuggestion = !!suggestion && !input && !isRunning && armedSteps.length === 0;
-  const fillSuggestion = useCallback(() => {
-    if (!suggestion) return;
-    setInput(suggestion);
+  const shownStarter = showSuggestion || input || armedSteps.length > 0 ? undefined : starter;
+  // What Tab fills in: always something on screen, the chip or the example.
+  const tabFill = showSuggestion ? suggestion : shownStarter;
+  const fill = useCallback((text: string) => {
+    setInput(text);
     requestAnimationFrame(() => {
       const ta = textareaRef.current;
       if (!ta) return;
       ta.focus();
       ta.setSelectionRange(ta.value.length, ta.value.length);
     });
-  }, [suggestion]);
+  }, []);
 
   // The menu gets first pick of navigation and selection keys. Otherwise plain
   // Enter inserts a newline, and Cmd/Ctrl+Enter sends from a hardware keyboard.
   const handleAutocompleteKeyDown = autocomplete.handleKeyDown;
   const handleKeyDown = useCallback((e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.nativeEvent.isComposing || handleAutocompleteKeyDown(e)) return;
-    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+    if (isImeKey(e) || handleAutocompleteKeyDown(e)) return;
+    if (e.key === 'Tab' && !e.shiftKey && tabFill) {
       e.preventDefault();
-      submit();
+      fill(tabFill);
+      return;
     }
-  }, [handleAutocompleteKeyDown, submit]);
+    if (e.key !== 'Enter') return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (enterSends ? e.shiftKey : !mod) return;
+    e.preventDefault();
+    submit(enterSends && mod ? 'queue' : 'send');
+  }, [handleAutocompleteKeyDown, submit, enterSends, tabFill, fill]);
 
   return (
     <div className="border-t border-border bg-card px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
@@ -146,7 +161,7 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
       {showSuggestion && (
         <button
           type="button"
-          onClick={fillSuggestion}
+          onClick={() => fill(suggestion)}
           aria-label={t('mobile.useSuggestion')}
           data-testid="mobile-prompt-suggestion"
           className="mb-1.5 flex w-full items-center gap-1.5 rounded-lg bg-brand/10 px-2.5 py-1.5 text-left text-xs text-brand active:bg-brand/20"
@@ -194,7 +209,7 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
           onBlur={() => setFocus('blurred')}
           onKeyDown={handleKeyDown}
           rows={1}
-          placeholder={t('mobile.messagePlaceholder')}
+          placeholder={shownStarter ?? t('mobile.messagePlaceholder')}
           wrapperClassName="flex-1 min-w-0"
           boxClassName="rounded-2xl border border-border px-4 py-2.5 text-base leading-snug"
           colorClassName="bg-background text-foreground"

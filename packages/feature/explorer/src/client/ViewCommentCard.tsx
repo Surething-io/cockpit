@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { isImeKey } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
 import type { CodeComment } from '@cockpit/feature-comments';
 
@@ -89,7 +90,8 @@ export function ViewCommentCard({
               rows={3}
               autoFocus
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                if (isImeKey(e)) return;
+                if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
                   handleSave();
                 }

@@ -20,6 +20,10 @@
     "./activityLedger": "./src/activityLedger.mjs",
     "./redactSecrets": "./src/redactSecrets.mjs",
     "./redactConsole": "./src/redactConsole.mjs",
+    "./globalStateBroadcast": "./src/globalStateBroadcast.ts",
+    "./resourceChange": "./src/resourceChange.ts",
+    "./listOrder": "./src/listOrder.ts",
+    "./registryRef": "./src/registryRef.ts",
     "./sessionLink": "./src/sessionLink.ts",
     "./piEngines": "./src/piEngines.ts"
   }

@@ -1,31 +1,40 @@
 #!/usr/bin/env node
 /**
- * cockpit session — start, follow, stop and search agent sessions (PDR-0004).
+ * cockpit session — start, follow, stop, list and search agent sessions (PDR-0004).
  *
  *   cockpit session delegate --engine E [--cwd DIR] [--title T] (--brief FILE|- | --prompt TEXT)
+ *   cockpit session list [--status running|unread] [--starred] [--cwd DIR]
  *   cockpit session search <keyword>… [--cwd DIR] [--since DATE] [--limit N] [--offset N] [--long]
  *   cockpit session <id> read   [--turns N=10] [--before TURN] [--all]
  *   cockpit session <id> status [--full] [--input ID]
  *   cockpit session <id> wait   [--input ID] [--budget SEC] [--full]
  *   cockpit session <id> stop
- *   cockpit session <id> send   (--brief FILE|- | --prompt TEXT) [--title T]
+ *   cockpit session <id> send   (--brief FILE|- | --prompt TEXT) [--queue] [--title T]
+ *   cockpit session <id> star | unstar
+ *   cockpit session <id> show
+ *   cockpit session <id> rename "<title>" | --default
+ *   cockpit session <id> fork   [--turn N [--only]]
+ *   cockpit session <id> context
+ *   cockpit session <id> prs
  *
  * A session is addressed by its id alone; `--cwd` only settles an id that lives
  * in more than one project. `wait` owns the poll loop the /dl, /session-run and
  * /bot-run skills used to carry in bash: `running` keeps waiting, any other
  * status ends it, a failed call is retried, a rejected one (4xx) ends at once.
  *
- * Exit codes: 0 ok · 1 no search hits · 2 usage / rejected · 3 server unreachable
+ * Exit codes: 0 ok · 1 nothing listed · 2 usage / rejected · 3 server unreachable
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { EXIT, HttpError, callJson, failWith, printJsonDoc, projectDir } from './cli/client.mjs';
-import { cliName, emitList, oneLine } from './cli/list.mjs';
+import { cliName, countBy, emitList, oneLine } from './cli/list.mjs';
 import { shellWord } from './cli/shim.mjs';
+import { queuedNote, waitCommand } from './cli/receipt.mjs';
+import { show as showInWindow } from './cli/show.mjs';
 import { domainHelp } from './cli/help.mjs';
 
-const BOOLEAN_FLAGS = new Set(['full', 'json', 'help', 'h', 'all', 'long']);
+const BOOLEAN_FLAGS = new Set(['full', 'json', 'help', 'h', 'all', 'long', 'starred', 'only', 'default', 'queue']);
 
 function parse(argv) {
   const flags = {};
@@ -66,14 +75,17 @@ function printReceipt(r) {
   console.log(`${r.existing ? 'Sent' : 'Delegated'} "${r.title}" to ${r.engine} in ${r.cwd}`);
   console.log(`  session  ${r.sessionId}`);
   if (r.inputId) console.log(`  input    ${r.inputId}`);
+  if (r.queued) console.log(`  queue    ${queuedNote(r.queued)}`);
   console.log(`  link     ${r.link}`);
-  console.log(`Wait for it: cockpit session ${r.sessionId} wait${r.inputId ? ` --input ${r.inputId}` : ''}`);
+  console.log(`Wait for it: ${waitCommand(r)}`);
 }
 
 function printReport(r) {
   console.log(`${r.status}  ${r.title || '(untitled)'}${r.engine ? `  [${r.engine}]` : ''}`);
   console.log(`  cwd   ${r.cwd}`);
   console.log(`  link  ${r.link}`);
+  if (r.queued) console.log(`  queue ${queuedNote(r.queued)}`);
+  if (r.waitingFor) console.log(`  waits for the user: ${r.waitingFor}`);
   if (r.lastReply) {
     console.log('--- last reply ---');
     console.log(r.lastReply);
@@ -103,6 +115,24 @@ async function delegate(flags) {
   const receipt = await callJson('/api/sessions/delegate', { method: 'POST', body });
   if (flags.json) printJsonDoc(receipt);
   else printReceipt(receipt);
+}
+
+async function list(flags, extra) {
+  if (extra.length) usage(`list takes no words (got "${extra.join(' ')}"); to find a session by its text: session search`);
+  const data = await callJson('/api/sessions/recent', {
+    query: { status: flags.status, starred: flags.starred ? '1' : undefined, cwd: flags.cwd ? projectDir(flags.cwd) : undefined },
+  });
+  const sessions = data?.sessions ?? [];
+  const listed = emitList({
+    key: 'sessions', items: sessions, noun: 'session', json: flags.json,
+    breakdown: countBy(sessions, (s) => s.status),
+    line: (s) => [
+      s.status.padEnd(7), s.sessionId,
+      s.lastActive ? new Date(s.lastActive).toISOString().replace('T', ' ').slice(0, 16) : '-'.padEnd(16),
+      s.engine, s.title || '(untitled)', `${s.cwd}${s.starred ? '  ★' : ''}`,
+    ].join('  '),
+  });
+  if (!listed) process.exit(EXIT.EMPTY);
 }
 
 async function search(flags, terms) {
@@ -155,15 +185,18 @@ async function read(sessionId, flags) {
       ...(before !== undefined ? { beforeTurnIndex: before } : {}),
     },
   });
-  const messages = (page?.messages ?? []).filter((m) => m.role !== 'system' || m.systemEvent);
   const start = page?.startTurnIndex ?? 0;
+  // The number `fork --turn` takes. The server says how many messages each turn has.
+  const turnOf = (page?.turnSizes ?? []).flatMap((size, i) => Array(size).fill(start + i + 1));
+  const messages = (page?.messages ?? []).map((m, i) => ({ ...m, turn: turnOf[i] }))
+    .filter((m) => m.role !== 'system' || m.systemEvent);
   const total = page?.totalTurns ?? 0;
   if (flags.json) {
     printJsonDoc({
       sessionId, title: page?.title, engine: page?.engine,
       totalTurns: total, startTurnIndex: start, hasMore: !!page?.hasMore,
       messages: messages.map((m) => ({
-        role: m.role, content: m.content, ...(m.timestamp ? { timestamp: m.timestamp } : {}),
+        ...(m.turn ? { turn: m.turn } : {}), role: m.role, content: m.content, ...(m.timestamp ? { timestamp: m.timestamp } : {}),
         ...(m.toolCalls?.length ? { toolCalls: m.toolCalls.map((tc) => ({
           name: tc.name, input: tc.input,
           ...(tc.result !== undefined ? { result: tc.result } : {}),
@@ -177,7 +210,9 @@ async function read(sessionId, flags) {
     const shown = end <= start ? 'no turns' : `turns ${start + 1}-${end} of ${total}`;
     console.log(`${page?.title || '(untitled)'}${page?.engine ? `  [${page.engine}]` : ''}  ${shown}`);
     if (page?.hasMore) console.log(`  earlier: ${shellWord(cliName())} session ${sessionId} read --before ${start}`);
+    let turn = null;
     for (const m of messages) {
+      if (m.turn && m.turn !== turn) { turn = m.turn; console.log(`\n══ turn ${turn}`); }
       const when = m.timestamp ? ` · ${m.timestamp.replace('T', ' ').slice(0, 16)}` : '';
       console.log(`\n── ${m.role === 'system' ? 'event' : m.role}${when}`);
       if (m.content?.trim()) console.log(m.content.trim());
@@ -246,6 +281,7 @@ async function send(sessionId, flags) {
   const body = {
     sessionId,
     ...(flags.cwd ? { cwd: projectDir(flags.cwd) } : {}),
+    ...(flags.queue ? { queue: true } : {}),
     ...(flags.title ? { title: flags.title } : {}),
     ...task(flags),
   };
@@ -254,10 +290,75 @@ async function send(sessionId, flags) {
   else printReceipt(receipt);
 }
 
+const setStar = (starred) => async (sessionId, flags) => {
+  const res = await callJson('/api/pinned-sessions/star', {
+    method: 'POST', body: { sessionId, starred, ...(flags.cwd ? { cwd: projectDir(flags.cwd) } : {}) },
+  });
+  if (flags.json) { printJsonDoc(res); return; }
+  const said = starred ? 'starred' : 'unstarred';
+  console.log(`${res.changed === false ? `already ${said}` : said}  ${sessionId}  ${res.cwd}`);
+};
+
+const show = (sessionId, flags) =>
+  showInWindow({ sessionId, ...(flags.cwd ? { cwd: projectDir(flags.cwd) } : {}) }, sessionId, flags);
+
+/** The body of a call on one session: its id, and the project only when the caller named it. */
+const target = (sessionId, flags) => ({ sessionId, ...(flags.cwd ? { cwd: projectDir(flags.cwd) } : {}) });
+
+async function rename(sessionId, flags, words) {
+  if (words.length > 1) usage(`one title — quote it (got also "${words.slice(1).join(' ')}")`);
+  if (flags.default ? words.length : !words.length) usage('give the new title, or --default for the automatic one');
+  const res = await callJson('/api/session-title', {
+    method: 'POST', body: { ...target(sessionId, flags), customTitle: flags.default ? null : words[0] },
+  });
+  if (flags.json) { printJsonDoc(res); return; }
+  console.log(`renamed  ${sessionId}  ${oneLine(res.title)}`);
+}
+
+async function fork(sessionId, flags) {
+  const turn = flags.turn === undefined ? undefined : Number(flags.turn);
+  if (turn !== undefined && (!Number.isInteger(turn) || turn < 1)) usage('--turn needs a turn number, as `read` shows it');
+  if (flags.only && turn === undefined) usage('--only needs --turn N: the one turn to keep');
+  const res = await callJson(`/api/session/${encodeURIComponent(sessionId)}/fork`, {
+    method: 'POST',
+    body: {
+      ...(flags.cwd ? { cwd: projectDir(flags.cwd) } : {}),
+      ...(turn === undefined ? {} : { turn }),
+      ...(flags.only ? { scope: 'single' } : {}),
+    },
+  });
+  if (flags.json) { printJsonDoc(res); return; }
+  const kept = turn === undefined ? 'the whole session' : flags.only ? `turn ${turn} only` : `up to turn ${turn}`;
+  console.log(`forked  ${res.newSessionId}  (${kept} of ${sessionId})`);
+}
+
+const count = (n) => (typeof n === 'number' ? n.toLocaleString('en-US') : 'unknown');
+
+async function context(sessionId, flags) {
+  const data = await callJson('/api/session-context', { method: 'POST', body: { ...target(sessionId, flags), categories: true } });
+  if (flags.json) { printJsonDoc({ sessionId, ...data }); return; }
+  const { usedTokens: used, contextWindow: window } = data;
+  const share = typeof used === 'number' && window ? `  (${Math.round((used / window) * 100)}%)` : '';
+  console.log(`${data.engine}${data.model ? `  ${data.model}` : ''}  ${count(used)} of ${count(window)} tokens${share}`);
+  if (data.capturedAt) console.log(`  as of  ${data.capturedAt}`);
+  for (const c of data.categories ?? []) {
+    console.log(`  ${String(c.name ?? c.id).padEnd(24)}  ${`${c.exact ? '' : '~'}${count(c.tokens)}`.padStart(10)}  ${c.itemCount} item${c.itemCount === 1 ? '' : 's'}`);
+  }
+}
+
+async function prs(sessionId, flags) {
+  const data = await callJson('/api/session-pull-requests', { method: 'POST', body: target(sessionId, flags) });
+  const listed = emitList({
+    key: 'pullRequests', items: data?.pullRequests ?? [], noun: 'pull request', json: flags.json, doc: { sessionId },
+    line: (p) => `${p.url}  ${p.createdAt ? p.createdAt.slice(0, 10) : '-'.padEnd(10)}  ${p.title || '(untitled)'}`,
+  });
+  if (!listed) process.exit(EXIT.EMPTY);
+}
+
 // ─── dispatch ───────────────────────────────────────────────────────────────
 
-const COLLECTION = { delegate, search };
-const INSTANCE = { read, status, wait, stop, send };
+const COLLECTION = { delegate, list, search };
+const INSTANCE = { read, status, wait, stop, send, star: setStar(true), unstar: setStar(false), show, rename, fork, context, prs };
 
 async function run() {
   const { flags, positional } = parse(process.argv.slice(2));
@@ -275,7 +376,7 @@ async function run() {
     if (!second || flags.help) { console.log(domainHelp('session')); return; }
     const verb = INSTANCE[second];
     if (!verb) usage(`unknown action "${second}" — one of ${Object.keys(INSTANCE).join(', ')}`);
-    await verb(first, flags);
+    await verb(first, flags, rest);
   } catch (err) {
     failWith(`cockpit session ${COLLECTION[first] ? first : second}`, err);
   }

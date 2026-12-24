@@ -1,6 +1,6 @@
 // End-to-end with agent stores outside the service user's HOME. Set the env
 // before importing paths.ts and its consumers, since paths are fixed at module load.
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -213,6 +213,58 @@ describe('SessionSearchServiceLive', () => {
     appendPi(kimiFile, user('再加一个关键字 websocket'));
     expect((await sync()).rebuilt).toBe(1);
     expect((await search(['websocket']))[0]?.sessionId).toBe(KIMI_SID);
+  });
+
+  it('finds a session on the first search after its store moved to another directory', async () => {
+    const moved = path.join(path.dirname(path.dirname(claudeFile)), 'moved-store', path.basename(claudeFile));
+    fs.mkdirSync(path.dirname(moved), { recursive: true });
+    fs.renameSync(claudeFile, moved);
+    try {
+      expect(await sync()).toMatchObject({ rebuilt: 1, removed: 1 });
+      expect((await search(['快照'])).map((h) => h.sessionId)).toEqual([CLAUDE_SID]);
+    } finally {
+      fs.renameSync(moved, claudeFile);
+      await sync();
+    }
+    expect((await search(['快照'])).map((h) => h.sessionId)).toEqual([CLAUDE_SID]);
+  });
+
+  it('falls back to the remaining copy when one of two copies of a session is deleted', async () => {
+    const copy = path.join(path.dirname(path.dirname(claudeFile)), 'copied-store', path.basename(claudeFile));
+    fs.mkdirSync(path.dirname(copy), { recursive: true });
+    fs.writeFileSync(copy, user('OnlyInTheCopy', { cwd: projA, sessionId: CLAUDE_SID }));
+    await sync();
+    expect(await search(['OnlyInTheCopy'])).toHaveLength(1);
+    fs.rmSync(copy);
+    await sync();
+    expect(await search(['OnlyInTheCopy'])).toEqual([]);
+    expect((await search(['快照'])).map((h) => h.sessionId)).toEqual([CLAUDE_SID]);
+  });
+
+  // chmod 0o000 cannot make a file unreadable as root, nor on Windows.
+  it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')('still falls back to the remaining copy when it was unreadable as the other copy was deleted', async () => {
+    const copy = path.join(path.dirname(path.dirname(claudeFile)), 'copied-store', path.basename(claudeFile));
+    fs.mkdirSync(path.dirname(copy), { recursive: true });
+    fs.writeFileSync(copy, user('OnlyInTheCopy', { cwd: projA, sessionId: CLAUDE_SID }));
+    await sync();
+    expect(await search(['OnlyInTheCopy'])).toHaveLength(1);
+    fs.rmSync(copy);
+    fs.chmodSync(claudeFile, 0o000);
+    // A restarted server with no transcript index: nothing answers for the unreadable file.
+    fs.rmSync(path.join(cockpitHome, 'transcript-index'), { recursive: true, force: true });
+    vi.resetModules();
+    const [coldServices, coldLive] = [await import('@cockpit/effect-services'), await import('./sessionSearchLive')];
+    const coldSync = () => Effect.runPromise(
+      Effect.flatMap(coldServices.SessionSearchService, (svc) => svc.sync).pipe(Effect.provide(coldLive.SessionSearchServiceLive)),
+    );
+    try {
+      await coldSync();
+    } finally {
+      fs.chmodSync(claudeFile, 0o644);
+    }
+    await coldSync();
+    expect(await search(['OnlyInTheCopy'])).toEqual([]);
+    expect((await search(['快照'])).map((h) => h.sessionId)).toEqual([CLAUDE_SID]);
   });
 
   it('drops the corpus file when the source session is deleted', async () => {

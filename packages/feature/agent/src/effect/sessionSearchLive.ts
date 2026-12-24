@@ -457,10 +457,25 @@ const syncImpl = (cockpitDir: string, corpusDir: string): Effect.Effect<CorpusSy
     const titleFiles = new Map<string, TitleFile>()
     const next: Manifest = {}
     const planned: Planned[] = []
+    // Corpus files are named by session id, so a moved or copied transcript shares one
+    // with its other paths. When one of those paths goes away, the file may hold that
+    // path's text: whichever path remains is rebuilt.
+    const sourcePaths = new Set(sources.map((s) => s.sourcePath))
+    const orphanedCorpus = new Set(
+      Object.entries(previous).filter(([path]) => !sourcePaths.has(path)).map(([, entry]) => entry.corpusPath)
+    )
+    // What a source that cannot be read now keeps. The gone path is only known to this
+    // sync, so a pending rebuild is recorded as an empty fingerprint, which never matches.
+    const keepPrevious = (sourcePath: string): ManifestEntry | null => {
+      const entry = previous[sourcePath]
+      if (!entry) return null
+      return orphanedCorpus.has(entry.corpusPath) ? { ...entry, fingerprint: "" } : entry
+    }
     for (const source of sources) {
       const identity = yield* readLogicalTranscript(source.sourcePath, source.engine, (view) => Effect.succeed(view.fingerprint)).pipe(Effect.option)
       if (identity._tag === "None") {
-        if (previous[source.sourcePath]) next[source.sourcePath] = previous[source.sourcePath];
+        const kept = keepPrevious(source.sourcePath)
+        if (kept) next[source.sourcePath] = kept
         continue;
       }
       const titleCwd = source.cwd ?? previous[source.sourcePath]?.cwd ?? (yield* resolveCwd(source, lookup))
@@ -479,7 +494,7 @@ const syncImpl = (cockpitDir: string, corpusDir: string): Effect.Effect<CorpusSy
       const corpusPresent =
         prev !== undefined &&
         (prev.corpusPath === "" ||
-          (yield* fsTry(prev.corpusPath, "stat", () => stat(prev.corpusPath)).pipe(Effect.option))._tag === "Some")
+          (!orphanedCorpus.has(prev.corpusPath) && (yield* fsTry(prev.corpusPath, "stat", () => stat(prev.corpusPath)).pipe(Effect.option))._tag === "Some"))
       if (unchanged && corpusPresent) {
         const prevCwd = prev.cwd ?? null
         // An unknown project directory may have become resolvable without this source's
@@ -509,7 +524,7 @@ const syncImpl = (cockpitDir: string, corpusDir: string): Effect.Effect<CorpusSy
             yield* Effect.logWarning("session search: unreadable transcript, will retry").pipe(
               Effect.annotateLogs({ path: source.sourcePath, error: extracted.left.message })
             )
-            const kept: readonly [string, ManifestEntry | null] = [source.sourcePath, previous[source.sourcePath] ?? null]
+            const kept: readonly [string, ManifestEntry | null] = [source.sourcePath, keepPrevious(source.sourcePath)]
             return kept
           }
           const text = extracted.right
@@ -517,9 +532,7 @@ const syncImpl = (cockpitDir: string, corpusDir: string): Effect.Effect<CorpusSy
             ? fsTry(corpusPath, "write", () => writeAtomically(corpusPath, text)).pipe(
                 Effect.as({ fingerprint, corpusPath, cwd })
               )
-            : fsTry(corpusPath, "rm", () => rm(corpusPath, { force: true })).pipe(
-                Effect.as({ fingerprint, corpusPath: "", cwd })
-              )
+            : Effect.succeed({ fingerprint, corpusPath: "", cwd })
           // A write failure leaves the source out of the manifest, so the next sync retries it.
           const entry = yield* written.pipe(
             Effect.catchAll((e) =>
@@ -538,14 +551,21 @@ const syncImpl = (cockpitDir: string, corpusDir: string): Effect.Effect<CorpusSy
       if (entry) next[sourcePath] = entry
     }
 
-    let removed = 0
-    for (const [sourcePath, entry] of [...Object.entries(legacy), ...Object.entries(previous)]) {
-      if (next[sourcePath] !== undefined || rebuilt.some(([p]) => p === sourcePath)) continue
-      if (entry.corpusPath) {
-        yield* fsTry(entry.corpusPath, "rm", () => rm(entry.corpusPath, { force: true })).pipe(Effect.ignore)
-      }
-      removed++
+    // The only place corpus files are deleted: after every rebuild, and only those no
+    // session refers to. A failed rebuild has no entry but still owns its file.
+    const known = [...Object.entries(legacy), ...Object.entries(previous)]
+    const failed = new Set(rebuilt.filter(([, entry]) => entry === null).map(([path]) => path))
+    const inUse = new Set([
+      ...Object.values(next).map((entry) => entry.corpusPath),
+      ...known.filter(([path]) => failed.has(path)).map(([, entry]) => entry.corpusPath),
+      ...planned.filter((p) => failed.has(p.source.sourcePath)).map((p) => p.corpusPath),
+    ])
+    const candidates = new Set([...known.map(([, entry]) => entry.corpusPath), ...planned.map((p) => p.corpusPath)])
+    for (const corpusPath of candidates) {
+      if (!corpusPath || inUse.has(corpusPath)) continue
+      yield* fsTry(corpusPath, "rm", () => rm(corpusPath, { force: true })).pipe(Effect.ignore)
     }
+    const removed = known.filter(([path]) => next[path] === undefined && !failed.has(path)).length
 
     yield* fsTry(manifestFile, "write", () => writeAtomically(manifestFile, JSON.stringify(next)))
     if (Object.keys(legacy).length > 0) {

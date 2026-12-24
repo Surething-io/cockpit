@@ -142,7 +142,8 @@ interface FloatingToolbarProps {
   visible: boolean;
   container: HTMLElement;
   onAddComment: () => void;
-  onSendToAI: () => void;
+  /** Undefined = no chat to send to: the action (and its quick replies) is not shown. */
+  onSendToAI?: () => void;
   onSearch?: () => void;
   /** One-click "explain this selection" — sends straight away, with no
    *  question card in between. Hosts that wire it must send *only* the
@@ -282,21 +283,23 @@ export function FloatingToolbar({ x, y, visible, container, onAddComment, onSend
         </button>
         {renderQuickReplies('comment')}
       </div>
-      <div
-        className="relative"
-        onMouseEnter={() => { if (!isChatLoading) openPanel('ai'); }}
-        onMouseLeave={scheduleClose}
-      >
-        <button
-          className="px-3 py-1.5 text-xs font-medium border border-brand text-brand rounded-md hover:bg-brand/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          onClick={onSendToAI}
-          disabled={isChatLoading}
-          title={isChatLoading ? t('comments.aiResponding') : undefined}
+      {onSendToAI && (
+        <div
+          className="relative"
+          onMouseEnter={() => { if (!isChatLoading) openPanel('ai'); }}
+          onMouseLeave={scheduleClose}
         >
-          {t('floatingToolbar.sendToAI')}
-        </button>
-        {renderQuickReplies('ai')}
-      </div>
+          <button
+            className="px-3 py-1.5 text-xs font-medium border border-brand text-brand rounded-md hover:bg-brand/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            onClick={onSendToAI}
+            disabled={isChatLoading}
+            title={isChatLoading ? t('comments.aiResponding') : undefined}
+          >
+            {t('floatingToolbar.sendToAI')}
+          </button>
+          {renderQuickReplies('ai')}
+        </div>
+      )}
       {onExplain && (
         <button
           className="px-3 py-1.5 text-xs font-medium border border-brand text-brand rounded-md hover:bg-brand/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
@@ -350,7 +353,7 @@ interface ToolbarRendererProps {
   bumpRef: React.MutableRefObject<() => void>;
   container: HTMLElement;
   onAddComment: () => void;
-  onSendToAI: () => void;
+  onSendToAI?: () => void;
   onSearch?: () => void;
   onExplain?: () => void;
   onQuickReply?: (target: QuickReplyTarget, text: string) => void;

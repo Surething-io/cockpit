@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useState, useCallback, useRef, useMemo, ReactNode } from 'react';
+import { createContext, useContext, useState, useCallback, useRef, useMemo, useLayoutEffect, ReactNode } from 'react';
 import { AIBridgeProvider, type AIBridge } from '@cockpit/shared-ui';
 
 // Migrated from src/components/project/ChatContext.tsx. Fully self-contained
@@ -133,6 +133,39 @@ export function ChatProvider({ children }: { children: ReactNode }) {
       <AIBridgeProvider value={aiBridge}>
         {children}
       </AIBridgeProvider>
+    </ChatContext.Provider>
+  );
+}
+
+const nothing = () => {};
+
+// The same context for a surface that shows exactly one chat and has no tabs (the
+// phone's chat, the assistant popup): whatever is asked from inside it goes to that
+// chat's own `send`. Without a provider every "ask AI" action in the message list has
+// nowhere to send. Never reported as loading: such a chat takes a message at any time
+// (it joins the live run or is queued).
+export function SingleChatProvider({ send, children }: { send: (message: string) => void; children: ReactNode }) {
+  // `send` changes with the run state; the context must not, or every message bubble re-renders.
+  const sendRef = useRef(send);
+  useLayoutEffect(() => { sendRef.current = send; }, [send]);
+  const { chat, bridge } = useMemo(() => {
+    const sendMessage = (message: string) => sendRef.current(message);
+    return {
+      chat: {
+        sendMessage,
+        sendToTab: () => false,
+        isLoading: false,
+        registerChat: nothing,
+        unregisterChat: nothing,
+        setActiveTab: nothing,
+        setChatLoading: nothing,
+      } satisfies ChatContextType,
+      bridge: { sendMessage, isLoading: false } satisfies AIBridge,
+    };
+  }, []);
+  return (
+    <ChatContext.Provider value={chat}>
+      <AIBridgeProvider value={bridge}>{children}</AIBridgeProvider>
     </ChatContext.Provider>
   );
 }

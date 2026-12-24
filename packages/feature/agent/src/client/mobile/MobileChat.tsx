@@ -15,6 +15,7 @@ import { useChatStream, NO_BG_TASKS } from '../useChatStream';
 import { TaskStoreContext, createTaskStore } from '../taskStore';
 import { useLiveStream } from '../useLiveStream';
 import { MessageList, type MessageListHandle } from '../MessageList';
+import { SingleChatProvider } from '../ChatContext';
 import { usePiThinking } from '../usePiThinking';
 import {
   DEFAULT_CLAUDE_MODEL,
@@ -369,12 +370,19 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
     await plainSend(content);
   }, [plainSend, injectMessage, queueMessages, isRunning, acceptsMidRunInput, liveSessionId]);
 
+  // What the message list's "ask AI" actions send. A refused message goes back to the
+  // composer, as one typed there would.
+  const sendFromMessages = useCallback((content: string) => {
+    void onSend(content).catch(() => restoreDraft(content));
+  }, [onSend, restoreDraft]);
+
   const titleNode = liveSessionId
     ? <SessionTitle cwd={cwd} sessionId={liveSessionId} title={title || '…'} editable={false} />
     : (title || t('mobile.newChat'));
 
   return (
     <TaskStoreContext.Provider value={taskStore}>
+    <SingleChatProvider send={sendFromMessages}>
     {drainingSubscriptions}
     <div className={`relative flex flex-col bg-card ${popupHeader ? 'h-full' : 'h-[100dvh]'}`}>
       {/* Back bar */}
@@ -492,6 +500,7 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
         onShowGitChanges={openChanges}
       />
     </div>
+    </SingleChatProvider>
     </TaskStoreContext.Provider>
   );
 }

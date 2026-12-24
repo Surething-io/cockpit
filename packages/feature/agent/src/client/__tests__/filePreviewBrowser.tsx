@@ -7,9 +7,7 @@ declare const __PROJECTS__: string[];
 const root = createRoot(document.getElementById('root')!);
 const results: string[] = [];
 const waitFor = async (check: () => boolean) => {
-  // The first text preview also starts the code highlighter, which is slow on a loaded CI runner.
-  // captureBrowserDom bounds the whole run.
-  const deadline = Date.now() + 20_000;
+  const deadline = Date.now() + 4000;
   while (!check()) {
     if (Date.now() > deadline) throw new Error(`Preview did not reach the expected state; page: ${document.body.innerText.slice(0, 500)}`);
     await new Promise(resolve => setTimeout(resolve, 20));

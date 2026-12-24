@@ -117,6 +117,20 @@ export function overlayEntryOnTop(): boolean {
   return Boolean((window.history.state as Record<string, unknown> | null)?.[OVERLAY_KEY]);
 }
 
+/** Overlays opened while a closed one's entry is being popped; null when no pop is under way. */
+let waitingForPop: Set<() => void> | null = null;
+
+/** Pop our own entry. `history.back()` only starts the traversal: popstate says when it is done. */
+function popOwnEntry(): void {
+  const waiting = new Set<() => void>();
+  waitingForPop = waiting;
+  window.addEventListener('popstate', () => {
+    waitingForPop = null;
+    waiting.forEach((run) => run());
+  }, { once: true });
+  window.history.back();
+}
+
 /**
  * Let the system Back (Android back gesture / button, browser Back) close a
  * full-screen overlay — the same as tapping its ✕ — instead of leaving the
@@ -135,6 +149,10 @@ export function overlayEntryOnTop(): boolean {
  * The pop on unmount is deferred one task and cancelled by a remount: React
  * StrictMode mounts effects twice, and a `history.back()` racing the second
  * `pushState` would drop the entry it just pushed.
+ *
+ * For the same reason an overlay opened while that pop is under way takes its
+ * entry only once the pop is done; otherwise the pop would remove the new entry
+ * and close the new overlay.
  */
 export function useHistoryBackClose(onClose: () => void, enabled = true): void {
   const onCloseRef = useRef(onClose);
@@ -153,18 +171,22 @@ export function useHistoryBackClose(onClose: () => void, enabled = true): void {
       window.clearTimeout(pendingPopRef.current);
       pendingPopRef.current = 0;
     }
-    if (!ours()) {
-      const below = (window.history.state as Record<string, unknown> | null) ?? {};
-      window.history.pushState({ ...below, [OVERLAY_KEY]: token }, '');
-    }
-
     const onPop = () => { if (!ours()) onCloseRef.current(); };
-    window.addEventListener('popstate', onPop);
+    const takeEntry = () => {
+      if (!ours()) {
+        const below = (window.history.state as Record<string, unknown> | null) ?? {};
+        window.history.pushState({ ...below, [OVERLAY_KEY]: token }, '');
+      }
+      window.addEventListener('popstate', onPop);
+    };
+    const waiting = waitingForPop;
+    if (waiting) waiting.add(takeEntry); else takeEntry();
     return () => {
+      waiting?.delete(takeEntry);
       window.removeEventListener('popstate', onPop);
       pendingPopRef.current = window.setTimeout(() => {
         pendingPopRef.current = 0;
-        if (ours()) window.history.back();
+        if (ours()) popOwnEntry();
       }, 0);
     };
   }, [enabled]);

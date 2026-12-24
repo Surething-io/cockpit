@@ -39,6 +39,7 @@ const BY_ELEMENT = [
   ['--text T', 'a button / link by visible text or aria-label'],
   ['--nth N', 'the Nth visible match of --selector / --text'],
 ];
+const FRAME = ['--frame N', 'act in iframe N (7 in the ref f7:e3#v1); tabs only'];
 const REF_RESULT = 'JSON of what the page reports';
 
 export const verbs = {
@@ -95,12 +96,13 @@ export const verbs = {
     output: 'url, title, last console error, last failed request, top visible buttons',
   },
   snapshot: {
-    args: '[--filter REGEX] [--include-hidden-text] [--max-depth N]',
+    args: '[--filter REGEX] [--include-hidden-text] [--max-depth N] [--frame N]',
     about: ['The page as an accessibility tree; every element you can act on carries a ref.'],
     flags: [
       ['--filter REGEX', 'only lines matching REGEX (filtered in the page)'],
       ['--include-hidden-text', 'also text inside collapsed <details> / hidden containers'],
       ['--max-depth N', 'how deep to walk (default 12)'],
+      ['--frame N', 'only iframe N (tabs; default: every frame, nested)'],
     ],
     output: 'a banner explaining the format, then one line per node: role "name" [ref]',
   },
@@ -113,6 +115,8 @@ export const verbs = {
     args: '<ref> | --text T | --selector CSS [--hold MS] [--at X,Y]',
     flags: [
       ...BY_ELEMENT,
+      ['--exact', '--text must match the whole text, not a part of it'],
+      FRAME,
       ['--hold MS', 'long press (mouse, or a finger on an emulated phone)'],
       ['--at X,Y', 'a point inside the element from its top-left, px or % (canvas, maps)'],
       ['--dom', 'synthetic DOM events instead of real input'],
@@ -125,7 +129,7 @@ export const verbs = {
     args: '<ref> <value> | --selector CSS --value V',
     about: ['Sets the value through the native setter and fires input/change — works on',
       'React-controlled inputs where typing key by key is ignored.'],
-    flags: [['--selector CSS', 'the input to fill'], ['--value V', 'the value; "" empties the field']],
+    flags: [['--selector CSS', 'the input to fill'], ['--value V', 'the value; "" empties the field'], FRAME],
     output: REF_RESULT,
     examples: [`<id> fill --selector 'input[name="email"]' --value "user@example.com"`],
   },
@@ -145,7 +149,7 @@ export const verbs = {
   submit: {
     args: '[--form-selector CSS]',
     about: ['form.requestSubmit() — works where pressing Enter is ignored.'],
-    flags: [['--form-selector CSS', 'which form (default: the focused element\'s form)'], ...VERIFY],
+    flags: [['--form-selector CSS', 'which form (default: the focused element\'s form)'], FRAME, ...VERIFY],
     output: REF_RESULT,
   },
   hover: {
@@ -174,7 +178,7 @@ export const verbs = {
     args: '<ref> <file> [file…] | --selector CSS <file>…',
     about: ['Into an <input type=file> (snapshot marks it "file"; it may be hidden) or the button',
       'that opens the file chooser. No OS dialog appears.'],
-    flags: [['--selector CSS', 'the file input, when it has no ref']],
+    flags: [['--selector CSS', 'the file input, when it has no ref'], FRAME],
     output: REF_RESULT,
   },
   dialog: {
@@ -201,6 +205,7 @@ export const verbs = {
       ['--ref REF', 'the element is still attached'],
       ['--time MS', 'just sleep (prefer a condition)'],
       ['--timeout MS', 'give up after MS'],
+      FRAME,
     ],
     output: 'what it waited for and how long; exit 1 on timeout',
     examples: [`<id> wait --selector '[role="status"]'`, '<id> wait --network-idle --quiet-ms 800'],
@@ -216,13 +221,14 @@ export const verbs = {
       ['--network', 'a request matched --method M --url U --status S (2xx ok) [--since MS]'],
       ['--fetch URL', 'request it (page logins); --fetch-method M --body B --fetch-status N'],
       ['', '--jsonpath P with --equals V | --contains V | --not-contains V'],
+      FRAME,
     ],
     output: 'PASS, or FAIL and each failure on stderr (exit 1)',
     exit: 'Exit: 0 pass · 1 fail · 2 usage · 3 server unreachable',
     examples: [`<id> assert --selector '[role="status"]' --text Saved`, `<id> assert --fetch /api/items --jsonpath '$.count' --equals 5`],
   },
   evaluate: {
-    args: '<js> [--all-frames]',
+    args: '<js> [--frame N | --all-frames]',
     about: [
       'Runs in the page; the value of the last expression is printed. `await` works, and fetch()',
       'carries the page\'s logins. Wrap arrow functions: "(() => …)()" — a bare "() => x" only',
@@ -230,14 +236,14 @@ export const verbs = {
       '  "(() => { const el = document.querySelector(\'[contenteditable]\'); el.focus();',
       '     document.execCommand(\'insertText\', false, \'hello\'); return el.innerText })()"',
     ],
-    flags: [['--all-frames', 'run in every frame, results per frame']],
+    flags: [FRAME, ['--all-frames', 'run in every frame, results per frame']],
     output: 'the value (JSON for objects); a hint on stderr when it is undefined',
     examples: [`<id> evaluate "await fetch('/api/me').then(r => r.json())"`],
   },
   fetch: {
-    args: '<url> [--method M] [--body B] [--json PATH]',
+    args: '<url> [--method M] [--body B] [--headers JSON] [--json PATH]',
     about: ['From inside the page, so it carries the page\'s cookies and logins.'],
-    flags: [['--method M', 'HTTP method (default GET)'], ['--body B', 'request body'], ['--json PATH', 'print only this simple JSONPath ($.a.b, [N], [*])']],
+    flags: [['--method M', 'HTTP method (default GET)'], ['--body B', 'request body'], ['--headers JSON', 'extra request headers, as a JSON object'], FRAME, ['--json PATH', 'print only this simple JSONPath ($.a.b, [N], [*])']],
     output: 'status and the body (JSON pretty-printed)',
   },
   computed: { args: '<ref>', output: 'the element\'s computed styles (JSON)' },
@@ -272,8 +278,8 @@ export const verbs = {
     about: ['How much of each stylesheet (and, where allowed, script) was used between start and stop.'],
     output: 'per file: used / total bytes',
   },
-  cookies: { args: '', output: 'the page\'s cookies (JSON)' },
-  storage: { args: '[--type local|session]', flags: [['--type T', 'local (default) or session']], output: 'JSON' },
+  cookies: { args: '[--frame N]', flags: [FRAME], output: 'the page\'s cookies (JSON)' },
+  storage: { args: '[--type local|session]', flags: [['--type T', 'local (default) or session'], FRAME], output: 'JSON' },
   set: {
     args: '--type cookie|local-storage|session-storage --name K --value V [cookie options]',
     flags: [

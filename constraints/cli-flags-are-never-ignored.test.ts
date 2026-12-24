@@ -71,6 +71,28 @@ describe('CliFlagsAreNeverIgnored', () => {
     expect(await accepted(argvs)).toEqual([]);
   }, 120_000);
 
+  it('accepts what the extension reads: --frame, --exact and --headers reach the page', async () => {
+    // Refused from the day flags were checked against the help until 2026-12-23: the
+    // extension read them and the website documented them, but no help named them.
+    const missing: string[] = [];
+    for (const [key, value, argv] of [
+      ['frame', 7, ['snapshot', '--frame', '7']],
+      ['frame', 7, ['click', '--text', 'Pay', '--frame', '7']],
+      ['frame', 7, ['fill', '--selector', 'input', '--value', 'x', '--frame', '7']],
+      ['frame', 7, ['wait', '--selector', 'form', '--frame', '7']],
+      ['frame', 7, ['assert', '--selector', 'form', '--frame', '7']],
+      ['frame', 7, ['evaluate', 'document.title', '--frame', '7']],
+      ['exact', true, ['click', '--text', 'Pay', '--exact']],
+      ['headers', { 'X-Probe': '1' }, ['fetch', '/api/x', '--headers', '{"X-Probe":"1"}']],
+    ] as [string, unknown, string[]][]) {
+      const { port, hits } = await startStub();
+      const r = await runCli(['browser', 'abcd', ...argv], { port });
+      const sent = hits.filter((h) => h.url === `/api/browser/${argv[0]}`).map((h) => JSON.parse(h.body).params?.[key]);
+      if (JSON.stringify(sent) !== JSON.stringify([value])) missing.push(`${argv.join(' ')}: exit ${r.code}, sent ${JSON.stringify(sent)}`);
+    }
+    expect(missing).toEqual([]);
+  }, 60_000);
+
   it('text that only contains a flag is text, and a value may start with dashes', () => {
     const say = ['comment-1-a', '--force is wrong here'];
     expect(flags.readFlags('comment', 'edit', say).words).toEqual(say);

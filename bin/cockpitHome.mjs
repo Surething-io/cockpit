@@ -27,6 +27,22 @@ export function serverPort() {
   } catch {}
   return 3457;
 }
+
+/**
+ * Port the launcher starts the server on: PORT (what --port sets) > COCKPIT_PORT > 3457.
+ */
+export function launchPort(env = process.env) {
+  return String(env.PORT || env.COCKPIT_PORT || 3457);
+}
+
+/**
+ * Environment for the server the launcher starts. server.mjs reads only PORT, so the port
+ * is always passed on as PORT (constraints/cli-starts-the-server-on-the-port-it-names.test.ts).
+ */
+export function serverEnv(env = process.env) {
+  return { ...env, PORT: launchPort(env) };
+}
+
 export const LOG_DIR = join(COCKPIT_HOME_DIR, 'logs');
 
 /**

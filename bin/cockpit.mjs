@@ -268,7 +268,8 @@ if (!process.env.COCKPIT_PORT) {
 // ============================================
 // Check if server is already running
 // ============================================
-const port = process.env.PORT || process.env.COCKPIT_PORT || '3457';
+const { launchPort, serverEnv } = await import('./cockpitHome.mjs');
+const port = launchPort();
 
 async function isServerRunning() {
   try {
@@ -322,5 +323,5 @@ if (projectDir) {
 console.log('Starting Cockpit...');
 const args = [...heapArgs(), ...(isDev ? ['--import', 'tsx', 'server.mjs'] : ['server.mjs'])];
 // Pass a crash on, or a service manager takes it for a clean stop and never restarts.
-const { status } = spawnSync('node', args, { cwd: PROJECT_ROOT, stdio: 'inherit' });
+const { status } = spawnSync('node', args, { cwd: PROJECT_ROOT, stdio: 'inherit', env: serverEnv() });
 process.exitCode = status ?? 1;

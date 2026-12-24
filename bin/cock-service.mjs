@@ -14,7 +14,7 @@ import { spawnSync, spawn } from 'child_process';
 import { existsSync, mkdirSync, openSync, readFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
-import { SERVER_JSON_PATH, LOG_DIR, SERVER_LOG_PATH, COCKPIT_HOME_DIR } from './cockpitHome.mjs';
+import { SERVER_JSON_PATH, LOG_DIR, SERVER_LOG_PATH, COCKPIT_HOME_DIR, launchPort, serverEnv } from './cockpitHome.mjs';
 import { rotateIfLarge } from './rotateLog.mjs';
 import { heapArgs } from './heapLimit.mjs';
 import { canonicalPath, readUpdateState, stageLocalUpdater, updateJob, updatePaths } from './update-control.mjs';
@@ -42,7 +42,7 @@ function readRecord() {
 }
 
 function defaultPort() {
-  return Number(process.env.PORT || process.env.COCKPIT_PORT || 3457);
+  return Number(launchPort());
 }
 
 /**
@@ -136,7 +136,7 @@ export async function start({ quiet = false } = {}) {
 
   // COCKPIT_OPEN_PROJECT is deliberately NOT set: server.mjs only reads it to
   // build the URL it auto-opens, and that is suppressed below.
-  const env = { ...process.env, COCKPIT_MANAGED: 'bare' };
+  const env = { ...serverEnv(), COCKPIT_MANAGED: 'bare' };
   // The detached server has no terminal to open a browser from meaningfully,
   // and doing so on every `cockpit start` would be surprising.
   env.COCKPIT_NO_OPEN = '1';

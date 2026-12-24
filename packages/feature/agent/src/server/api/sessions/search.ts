@@ -1,6 +1,8 @@
 /**
  * GET /api/sessions/search?q=<term>[&q=<term>|<alt>…][&cwd=<abs dir>][&since=<ISO date|epoch ms>][&limit=<n>][&offset=<n>]
  *
+ * Alternatively pass changedFile=<path> (repeatable) and cwd=<project root>.
+ * File searches use the transcript index and shadow git, bypassing text corpus sync.
  * Ranked hits are paged: `total` counts every match, `offset` + `limit` pick the page.
  *
  * Cross-project, cross-engine search over every past session's prompts and replies.
@@ -13,6 +15,7 @@ import { handler, ok } from '@cockpit/effect-runtime/server';
 import { ValidationError } from '@cockpit/effect-core';
 import { SessionSearchService } from '@cockpit/effect-services';
 import { parseSearchTerms, parseSince } from '../../../shared/sessionSearchQuery';
+import { searchChangedFiles } from '../../../effect/sessionFileSearch';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -24,7 +27,11 @@ export const GET = handler((req) =>
   Effect.gen(function* () {
     const { searchParams } = new URL(req.url);
     const terms = parseSearchTerms(searchParams.getAll('q'));
-    if (terms.length === 0) {
+    const files = searchParams.getAll('changedFile');
+    if (files.length && searchParams.has('q')) {
+      return yield* Effect.fail(new ValidationError({ field: 'changedFile', reason: 'use file paths or keywords separately' }));
+    }
+    if (!files.length && terms.length === 0) {
       return yield* Effect.fail(new ValidationError({ field: 'q', reason: 'missing' }));
     }
     const since = parseSince(searchParams.get('since'));
@@ -36,6 +43,8 @@ export const GET = handler((req) =>
     const cwd = searchParams.get('cwd') || undefined;
     const offsetRaw = Number(searchParams.get('offset'));
     const offset = Number.isFinite(offsetRaw) && offsetRaw > 0 ? Math.floor(offsetRaw) : 0;
+
+    if (files.length) return ok(yield* searchChangedFiles({ cwd, files, since, limit, offset }));
 
     const search = yield* SessionSearchService;
     const corpus = yield* search.sync;

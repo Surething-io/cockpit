@@ -4,8 +4,9 @@
  *
  *   cockpit session delegate --engine E [--cwd DIR] [--title T] (--brief FILE|- | --prompt TEXT)
  *   cockpit session list [--status running|unread] [--starred] [--cwd DIR]
- *   cockpit session search <keyword>… [--cwd DIR] [--since DATE] [--limit N] [--offset N] [--long]
+ *   cockpit session search <keyword>… | --changed-file PATH… [--cwd DIR] [--since DATE] [--limit N] [--offset N] [--long]
  *   cockpit session <id> read   [--turns N=10] [--before TURN] [--all] | --message REF
+ *   cockpit session <id> tools  [--name TOOL] [--query TEXT] [--before TURN] [--limit N] [--offset N] | --ref REF [--result]
  *   cockpit session <id> status [--full] [--input ID]
  *   cockpit session <id> wait   [--input ID] [--budget SEC] [--full]
  *   cockpit session <id> stop
@@ -118,23 +119,29 @@ async function list(flags, extra) {
 }
 
 async function search(flags, terms) {
-  if (terms.length === 0) usage('give at least one keyword');
+  const files = given('session').all['changed-file'];
+  if (!files && !terms.length) usage('give at least one keyword or --changed-file PATH');
+  if (files && terms.length) usage('give keywords or --changed-file, not both');
+  if (files && (files.length > 64 || files.some((path) => !path.trim()))) usage('give 1 to 64 non-empty file paths');
   const data = await callJson('/api/sessions/search', {
-    query: { q: terms, cwd: flags.cwd ? projectDir(flags.cwd) : undefined, since: flags.since, limit: flags.limit, offset: flags.offset },
+    query: { q: terms, changedFile: files, cwd: flags.cwd || files ? projectDir(flags.cwd) : undefined, since: flags.since, limit: flags.limit, offset: flags.offset },
   });
+  if (files && !Array.isArray(data?.changedFiles)) usage('server does not support file search');
   const results = data?.results ?? [];
   const { results: _r, total, offset, truncated: _t, ...doc } = data ?? {};
-  const day = (r) => new Date(r.updatedAt).toISOString().slice(0, 10);
+  const day = (r) => new Date(r.lastWrite || r.updatedAt).toISOString().slice(0, 10);
   const listed = emitList({
     key: 'results', items: results, total: total ?? results.length, offset: offset ?? 0, doc,
     noun: ['session', 'sessions'], json: flags.json, long: !!flags.long,
     line: (r) => `${r.sessionId}  ${day(r)}  ${r.engine}  ${r.title || '(untitled)'}${r.cwd ? `  ${r.cwd}` : ''}`
+      + (files ? `  ${r.matchCount}/${doc.changedFiles.length} files` : '')
       + `${r.snippets?.[0] ? `  … ${oneLine(r.snippets[0]).slice(0, 100)}` : ''}`,
     detail: (r) => [
       `${day(r)}  ${r.engine}  ${r.title || '(untitled)'}`,
       ...(r.cwd ? [`  cwd   ${r.cwd}`] : []),
       `  id    ${r.sessionId}`,
       ...(r.link ? [`  link  ${r.link}`] : []),
+      ...(files ? [`  files ${r.matchCount}/${doc.changedFiles.length}`] : []),
       ...(r.snippets ?? []).map((x) => `  … ${oneLine(x)}`),
     ].join('\n'),
   });
@@ -218,6 +225,49 @@ async function read(sessionId, flags) {
     }
   }
   if (messages.length === 0) process.exit(EXIT.EMPTY);
+}
+
+async function tools(sessionId, flags, extra) {
+  if (extra.length) usage('tools takes filters only, use --query TEXT');
+  const { ref, result, name, query } = flags;
+  const filters = ['name', 'query', 'before', 'limit', 'offset'];
+  if (ref !== undefined && (!ref || filters.some(k => flags[k] !== undefined))) {
+    usage('--ref needs a tool reference and cannot be combined with list filters');
+  }
+  if (result && !ref) usage('--result requires --ref');
+  for (const k of ['name', 'query']) {
+    if (flags[k] !== undefined && !flags[k].trim()) usage(`--${k} needs non-empty text`);
+  }
+  const number = (key, min, max = Number.MAX_SAFE_INTEGER) => {
+    if (flags[key] === undefined) return undefined;
+    const value = Number(flags[key]);
+    if (!flags[key].trim() || !Number.isSafeInteger(value) || value < min || value > max) {
+      usage(`invalid --${key}, see session <id> tools --help`);
+    }
+    return value;
+  };
+  const selector = ref ? { ref, result } : {
+    name, query, limit: number('limit', 1, 100), offset: number('offset', 0), before: number('before', 0),
+  };
+  const data = await callJson('/api/session-by-path', {
+    method: 'POST', body: { ...target(sessionId, flags), tools: selector },
+  });
+  if (ref) {
+    if (data?.toolRef !== ref) usage('the server did not return the requested tool');
+    if (flags.json) printJsonDoc(data);
+    else if (result && data.hasResult) process.stdout.write(typeof data.result === 'string' ? data.result : JSON.stringify(data.result));
+    else if (!result) console.log(JSON.stringify(data.input, null, 2));
+    if (result && !data.hasResult) process.exit(EXIT.EMPTY);
+    return;
+  }
+  if (!Array.isArray(data?.calls)) usage('the server does not support tool search');
+  const { calls, total, offset, ...doc } = data;
+  const listed = emitList({
+    key: 'calls', items: calls, total, offset, doc, noun: 'call', json: flags.json,
+    line: c => [c.toolRef, `turn ${c.turn}`, c.timestamp ?? '-', c.name,
+      c.isError || c.exitCode ? '(failed)' : '', c.preview].filter(Boolean).join('  '),
+  });
+  if (!listed) process.exit(EXIT.EMPTY);
 }
 
 async function status(sessionId, flags) {
@@ -356,7 +406,7 @@ async function prs(sessionId, flags) {
 // ─── dispatch ───────────────────────────────────────────────────────────────
 
 const COLLECTION = { delegate, list, search };
-const INSTANCE = { read, status, wait, stop, send, star: setStar(true), unstar: setStar(false), show, rename, fork, context, prs };
+const INSTANCE = { read, tools, status, wait, stop, send, star: setStar(true), unstar: setStar(false), show, rename, fork, context, prs };
 
 async function run() {
   const { flags, words: [first, second, ...rest] } = given('session');

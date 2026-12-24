@@ -168,6 +168,10 @@ export interface SnapshotService {
     toolIds: ReadonlyArray<string>,
     sessionKey?: string
   ) => Effect.Effect<ReadonlyArray<SnapshotCommit>, AppError>
+  /** Exact project paths observed in tool snapshots. Concurrent changes can belong to other sessions. */
+  readonly changesForPaths: (
+    cwd: string, paths: readonly string[]
+  ) => Effect.Effect<ReadonlyArray<{ sessionKey: string; toolId: string; path: string }>, AppError>
   /** Diff of one snapshot commit vs its parent, optionally for one file. */
   readonly diff: (
     cwd: string,

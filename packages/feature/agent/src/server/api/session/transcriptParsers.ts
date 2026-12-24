@@ -147,6 +147,10 @@ export interface ChatMessage {
   parts?: MessagePart[];
   toolCalls?: Array<{
     id: string;
+    /** Timestamp of the individual tool record, even within a merged assistant turn. */
+    timestamp?: string;
+    isError?: boolean;
+    exitCode?: number;
     name: string;
     input: Record<string, unknown>;
     result?: string;
@@ -704,6 +708,7 @@ function convertToChatMessages(rawMessages: TranscriptMessage[], sourceLines?: s
             currentAssistantMessage.parts = appendToolPart(currentAssistantMessage.parts, tool.id);
             currentAssistantMessage.toolCalls!.push({
               id: tool.id,
+              timestamp: msg.timestamp,
               name: tool.name,
               input: tool.input || {},
               result: toolResults.get(tool.id),
@@ -953,6 +958,7 @@ export async function parseCodexTranscriptFile(
           assistant.parts = appendToolPart(assistant.parts, callId);
           const toolCall: CodexToolCall = {
             id: callId,
+            timestamp,
             name: normalizeCodexToolName(fnName),
             input: normalizeCodexToolInput(fnName, input),
             isLoading: false,
@@ -1039,7 +1045,7 @@ export async function parseCodexTranscriptFile(
           const { name, input } = !known
             ? { name: payload.name, input: { input: payload.input || '' } }
             : codexExecScriptCall(payload.input || '');
-          const customCall: CodexToolCall = { id: callId, name, input, isLoading: false };
+          const customCall: CodexToolCall = { id: callId, timestamp, name, input, isLoading: false };
           assistant.toolCalls.push(customCall);
           toolByCallId.set(callId, customCall);
         }
@@ -1072,6 +1078,7 @@ export async function parseCodexTranscriptFile(
           assistant.parts = appendToolPart(assistant.parts, unknownCall.callId);
           const unknownTool: CodexToolCall = {
             id: unknownCall.callId,
+            timestamp,
             name: unknownCall.name,
             input: unknownCall.input,
             isLoading: false,
@@ -1117,6 +1124,7 @@ export async function parseCodexTranscriptFile(
         assistant.parts = appendToolPart(assistant.parts, bubble.id);
         assistant.toolCalls.push({
           id: bubble.id,
+          timestamp,
           name: bubble.name,
           input: bubble.input,
           result: bubble.result,
@@ -1136,7 +1144,7 @@ export async function parseCodexTranscriptFile(
       const { name, input, result } = codexWebSearchCall(payload.query, payload.action);
       assistant.toolCalls = assistant.toolCalls || [];
       assistant.parts = appendToolPart(assistant.parts, payload.call_id);
-      assistant.toolCalls.push({ id: payload.call_id, name, input, result, isLoading: false });
+      assistant.toolCalls.push({ id: payload.call_id, timestamp, name, input, result, isLoading: false });
     }
 
     // A failed turn. codex records the reason ONLY here — the CLI exits non-zero with

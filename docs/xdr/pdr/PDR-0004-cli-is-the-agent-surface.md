@@ -35,7 +35,7 @@ look. This is the CLI's vision only; it does not change how the Cockpit UI is po
 - **The first command set** (more are added on demand, one registry row each):
 
   ```
-  session   delegate · list · search             <sid> read · status · wait · stop · send · star · unstar · show
+  session   delegate · list · search             <sid> read · tools · status · wait · stop · send · star · unstar · show
                                                        rename · fork · context · prs
   task      add · list                           <id>  pause · resume · run · edit · rm · read
   snapshot  mark                                 <hash> diff · restore
@@ -107,6 +107,13 @@ look. This is the CLI's vision only; it does not change how the Cockpit UI is po
   link); how a verb behaves — its output, limits, paging, waiting — lives once, in `<verb> --help`.
   Every copy of that in a skill drifted: `/ss` kept promising a link the default output had
   stopped printing, and two skills listed eight of the ten engines.
+- **Recover tool inputs within a session.** `session <id> tools` filters the same parsed history
+  as `read`. A bounded page contains previews and references. Only an explicit lookup returns
+  the complete stored input or result. The CLI never executes a retrieved command.
+- **File attribution uses operation evidence.** `session search --changed-file` matches project
+  paths independently of conversation text. Count a path once per session and label inferred
+  script writes. Concurrent sessions share the tree, so a snapshot can corroborate a matching
+  tool call but cannot establish authorship on its own.
 - **Self-describing.** `cockpit guide` (and `--help --json`) is generated from the command
   registry; `guide --install` adds a `cockpit` skill to each installed outside agent
   (`~/.claude/skills/`, `~/.codex/skills/`) whose body points at `cockpit guide` — a pointer,

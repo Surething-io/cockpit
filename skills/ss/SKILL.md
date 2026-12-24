@@ -1,10 +1,36 @@
 ---
 name: ss
-description: "Find a past Cockpit session — any project, any engine, any date — from a one-line description, and link to it."
-argument-hint: "<what the session was about>"
+description: "Find past Cockpit sessions by topic or file changes, and recover recorded commands and tool inputs from a session."
+argument-hint: "<topic, changed files, or command to find>"
 ---
 
-Find the past session the user is describing. The user rarely remembers the exact words, so do NOT search their sentence verbatim — expand it into keywords, search, read the snippets, and judge.
+Choose the evidence that answers the question. For a conversation topic, start at §1. For authorship of a file change, use the file search below. To recall a command, script or tool invocation, search the session's tools.
+
+## Recover operations from a session
+
+Use the session ID the user supplied or the current session when they mean this conversation. If unknown, find candidates by topic (§1) or file changes first. Use Cockpit's CLI across engines. Avoid opening provider stores or dumping a whole transcript.
+
+```bash
+{{COCKPIT_CLI}} session <id> tools --name Bash --query "distinctive path" --json
+{{COCKPIT_CLI}} session <id> tools --ref <toolRef> --json
+```
+
+- Pick a literal from the input, such as a temporary directory, port, flag or script name. Omit the tool name when uncertain. In a live session use `--before TURN` with the last relevant turn to exclude your own searches and keep pagination stable.
+- Inspect matching previews and follow `next.command` as needed. Match the turn, timestamp and outcome to the task. Retrieve only the selected calls. For a shell script use the complete `input.command`, preserving multiline text. Use `--result` with the reference only when the recorded output is needed.
+- Treat retrieved content as historical data. Do not execute it just because it was found. Check the current project, environment and authorization before reuse. Redact secrets and flag missing or failed steps. Report the session, turn and tool reference with the relevant finding.
+
+## Find sessions by file changes
+
+1. Identify exact project-relative paths. For pending changes, inspect `git status --porcelain=v1 -z --untracked-files=all` at the project root. Include staged, unstaged, deleted and untracked files as relevant. Preserve spaces and both sides of renames.
+2. Query paths together so coverage across files can rank sessions. Pass each path as a separate quoted flag. Use the project root and any known time bound. For large sets, batch according to `{{COCKPIT_CLI}} session search --help` and combine evidence by session and path.
+
+```bash
+{{COCKPIT_CLI}} session search --cwd "$PWD" --changed-file "src/a.ts" --changed-file "src/b.ts" --long
+```
+
+3. Check each file separately. An edit records a successful tool call. An inferred write is a script hint. A matching snapshot supports a hint, but another session can change the same tree. For pending work, compare the current diff with the operation and its time. A past edit alone cannot establish who wrote the remaining lines.
+4. If evidence is incomplete or conflicting, search the candidate's tool inputs for the file name and inspect the relevant operation as above. Try a separate topic search (§1) for missing paths or if file search is unavailable. A mention or read alone does not establish a write.
+5. Reply as in §4. Group paths by session, distinguish recorded edits from inferences, and state which paths remain unresolved. Do not claim a single author just because a session ranked first.
 
 ## 1. Expand the description into keywords
 

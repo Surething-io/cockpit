@@ -194,6 +194,7 @@ export const GENERIC_BODY = {
   nodes: [],
   history: [],
   messages: [],
+  calls: [],
   comments: [],
   entries: [],
   uncommitted: [],

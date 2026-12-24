@@ -46,6 +46,14 @@ const FIXTURES: Record<string, Fixture> = {
   'browser tabs': { routes: { '/api/browser/tabs': (p) => wrap(range(p).map((i) => ({ shortId: `t${i}aa`, title: ML, url: `http://x/${i}`, origin: 'opened', active: false }))) } },
   'browser list': { routes: { '/api/browser/list': (p) => wrap(range(p).map((i) => ({ shortId: `b${i}aa`, kind: 'tab', connected: false, origin: 'opened', title: ML, url: `http://x/${i}` }))) } },
   'session list': { routes: { '/api/sessions/recent': (p) => ({ sessions: range(p).map((i) => ({ sessionId: `s-${i}`, status: 'idle', engine: 'claude', title: ML, cwd: '/tmp', lastActive: i, starred: i === 0 })) }) } },
+  'session tools': {
+    routes: {
+      '/api/session-by-path': (p) => ({
+        total: p.total, offset: p.offset,
+        calls: range(p).map(i => ({ toolRef: `ref-${i}`, turn: i + 1, name: 'Bash', preview: ML })),
+      }),
+    },
+  },
   'session search': {
     routes: {
       '/api/sessions/search': (p) => ({
@@ -134,6 +142,7 @@ let port: number;
 let hits: Hit[];
 
 function offsetOf(hit: Hit): number {
+  if (hit.url === '/api/session-by-path') return JSON.parse(hit.body).tools?.offset ?? 0;
   const q = new URL(hit.url, 'http://x').searchParams.get('offset');
   return q ? Number(q) : 0;
 }

@@ -49,12 +49,14 @@ import {
   type TranscriptCachePolicy,
   type TranscriptIndexCounters,
   type TranscriptSnapshot,
+  type TranscriptWrite,
   type TranscriptCorpusLine,
   type TranscriptPullRequest,
   type TranscriptStats,
   type TranscriptUserTurn,
 } from "@cockpit/effect-services"
 import { extractCodexUserContent } from "../server/api/session/codexTools"
+import { codexWrites, projectWritePath, writeTargets } from "./transcriptWrites"
 import { getOwn, setOwn } from "../server/transcriptViews"
 import { codexPromptText, projectCodexUserMessage } from "../shared/codexPrompt"
 import { injectionKind, queuedPromptAsUserEntry } from "../shared/transcriptTurns"
@@ -66,7 +68,7 @@ import { writeAtomically } from "@cockpit/effect-runtime/server/fs"
 // ─────────────────────────────────────────────────────────
 
 /** Bump when the folded shape or a fold rule changes: every shard rebuilds once. */
-export const TRANSCRIPT_INDEX_VERSION = 13
+export const TRANSCRIPT_INDEX_VERSION = 14
 const READ_CONCURRENCY = 4
 const ANCHOR_BYTES = 64
 const CHUNK_BYTES = 1024 * 1024
@@ -92,6 +94,8 @@ interface Entry {
   cwd: string | null
   userTurns: TranscriptUserTurn[]
   corpus: TranscriptCorpusLine[]
+  writes: TranscriptWrite[]
+  pendingWrites: Record<string, TranscriptWrite[]>
   pullRequests: TranscriptPullRequest[]
   /**
    * claude: `gh pr create` tool calls still waiting for their tool_result, by
@@ -123,7 +127,7 @@ export const emptyStats = (): TranscriptStats => ({
 })
 
 /** Fold target for one file: everything but the file identity fields. */
-export type FoldState = Pick<Entry, "aiTitle" | "summary" | "cwd" | "userTurns" | "corpus" | "pullRequests" | "pendingPrCreates" | "unresolvedPrCreate" | "stats">
+export type FoldState = Pick<Entry, "aiTitle" | "summary" | "cwd" | "userTurns" | "corpus" | "writes" | "pendingWrites" | "pullRequests" | "pendingPrCreates" | "unresolvedPrCreate" | "stats">
 
 export const emptyFoldState = (): FoldState => ({
   aiTitle: "",
@@ -131,6 +135,8 @@ export const emptyFoldState = (): FoldState => ({
   cwd: null,
   userTurns: [],
   corpus: [],
+  writes: [],
+  pendingWrites: {},
   pullRequests: [],
   pendingPrCreates: {},
   unresolvedPrCreate: null,
@@ -155,6 +161,8 @@ const cloneEntry = (e: Entry): Entry => ({
   ...e,
   userTurns: [...e.userTurns],
   corpus: [...e.corpus],
+  writes: [...e.writes],
+  pendingWrites: { ...e.pendingWrites },
   pullRequests: [...e.pullRequests],
   pendingPrCreates: { ...e.pendingPrCreates },
   stats: structuredClone(e.stats),
@@ -170,6 +178,7 @@ const toSnapshot = (e: Entry): TranscriptSnapshot => ({
   cwd: e.cwd,
   userTurns: e.userTurns,
   corpus: e.corpus,
+  writes: e.writes,
   pullRequests: e.pullRequests,
   stats: e.stats,
 })
@@ -217,7 +226,9 @@ export interface TranscriptRecord {
   /** claude: `gh pr view|list --head` tool call ids this assistant line issued. */
   readonly prLookupCalls?: ReadonlyArray<string>
   /** claude: tool results this user line carries, as plain text, by tool_use id. */
-  readonly toolResults?: ReadonlyArray<{ readonly id: string; readonly text: string }>
+  readonly toolResults?: ReadonlyArray<{ readonly id: string; readonly text: string; readonly failed?: boolean }>
+  readonly writeCalls?: TranscriptWrite[][]
+  readonly writes?: TranscriptWrite[]
   /** codex: a finished `gh pr create` command with its output (one line holds both). */
   readonly prCreateResult?: { readonly output: string; readonly title?: string; readonly timestamp?: string }
   /** codex: a finished `gh pr view|list --head` command's output. */
@@ -277,10 +288,15 @@ export const decodeClaudeLine = (line: string): TranscriptRecord | null => {
   const corpusText = userTurn && !userTurn.isMeta ? userTurn.blocks.join("\n") : assistantText
   let prCreateCalls: Array<{ id: string; title?: string }> | undefined
   let prLookupCalls: string[] | undefined
-  let toolResults: Array<{ id: string; text: string }> | undefined
+  let toolResults: Array<{ id: string; text: string; failed?: boolean }> | undefined
+  let writeCalls: TranscriptWrite[][] | undefined
   for (const b of blocks) {
     if (type === "assistant" && b.type === "tool_use") {
       const id = str(b.id)
+      if (id && isRecord(b.input)) {
+        const paths = writeTargets(id, str(b.name) ?? "", b.input, str(d.cwd))
+        if (paths.length) (writeCalls ??= []).push(paths)
+      }
       const command = isRecord(b.input) ? str(b.input.command) : undefined
       if (!id || !command) continue
       if (isPullRequestCreateCommand(command)) (prCreateCalls ??= []).push({ id, title: pullRequestTitleOf(command) })
@@ -290,7 +306,7 @@ export const decodeClaudeLine = (line: string): TranscriptRecord | null => {
       const text = typeof b.content === "string"
         ? b.content
         : Array.isArray(b.content) ? b.content.filter(isRecord).map((c) => str(c.text) ?? "").join("\n") : ""
-      if (id && text) (toolResults ??= []).push({ id, text })
+      if (id) (toolResults ??= []).push({ id, text, ...(b.is_error ? { failed: true } : {}) })
     }
   }
   return {
@@ -306,31 +322,35 @@ export const decodeClaudeLine = (line: string): TranscriptRecord | null => {
     prCreateCalls,
     prLookupCalls,
     toolResults,
+    writeCalls,
   }
 }
 
-/** Codex rollout decoder: only human and assistant `response_item` messages matter. */
+/** Codex chat text comes from response items, completed operations from events. */
 export const decodeCodexLine = (line: string): TranscriptRecord | null => {
   if (!line.trim()) return null
   const d = parseLine(line)
   if (!d || !isRecord(d.payload)) return null
   const payload = d.payload
+  if (d.type === "session_meta" && typeof payload.cwd === "string") return { type: "session_meta", cwd: payload.cwd }
   // A failed turn: codex records the reason only here, and the chat shows it as the
   // turn's ⚠️ banner (transcriptParsers.ts, same text) — so it is searchable too.
   if (d.type === "event_msg" && payload.type === "task_complete") {
     const message = isRecord(payload.error) ? str(payload.error.message) : undefined
     return message ? { type: "assistant", corpusText: `⚠️ ${message}` } : null
   }
+  const writes = d.type === "event_msg" ? codexWrites(payload, str(d.timestamp)) : []
   // A finished shell command carries its command line and output together.
   if (d.type === "event_msg" && payload.type === "item_completed" && isRecord(payload.item) && payload.item.type === "CommandExecution") {
     const item = payload.item
     const command = Array.isArray(item.command) ? item.command.filter((c): c is string => typeof c === "string").join(" ") : str(item.command) ?? ""
     const output = str(item.aggregated_output) ?? ""
     if (isPullRequestCreateCommand(command)) {
-      return { type: "tool", prCreateResult: { output, title: pullRequestTitleOf(command), timestamp: str(d.timestamp) || undefined } }
+      return { type: "tool", writes, prCreateResult: { output, title: pullRequestTitleOf(command), timestamp: str(d.timestamp) || undefined } }
     }
-    return isPullRequestLookupCommand(command) && output ? { type: "tool", prLookupResult: { output } } : null
+    if (isPullRequestLookupCommand(command) && output) return { type: "tool", writes, prLookupResult: { output } }
   }
+  if (writes.length) return { type: "tool", writes }
   if (d.type !== "response_item") return null
   if (payload.type !== "message" || !Array.isArray(payload.content)) return null
   // Field types are checked per block kind before anything else reads them:
@@ -438,11 +458,18 @@ const applyStats = (s: TranscriptStats, r: TranscriptRecord): void => {
   }
 }
 
+// Drop out-of-project targets (e.g. scratch scripts) and avoid repeating the
+// absolute workspace prefix for every write. Legacy calls may lack a cwd.
+function recordWrite(state: FoldState, write: TranscriptWrite) {
+  const path = state.cwd ? projectWritePath(state.cwd, write.path) : write.path
+  if (path) state.writes.push({ ...write, path })
+}
+
 /** Every reducer, over one validated record. Total: no reducer can throw. */
 export const applyRecord = (state: FoldState, format: TranscriptFormat, r: TranscriptRecord): void => {
+  if (state.cwd === null && r.cwd) state.cwd = r.cwd
   if (format === "claude") {
     applyStats(state.stats, r)
-    if (state.cwd === null && r.cwd) state.cwd = r.cwd
     if (r.aiTitle) state.aiTitle = r.aiTitle
     if (r.summary) state.summary = r.summary
   }
@@ -452,7 +479,14 @@ export const applyRecord = (state: FoldState, format: TranscriptFormat, r: Trans
   if (r.corpusText) state.corpus.push({ role: r.type === "assistant" ? "assistant" : "user", text: r.corpusText })
   for (const call of r.prCreateCalls ?? []) setOwn(state.pendingPrCreates, call.id, call.title ? { title: call.title } : {})
   if (state.unresolvedPrCreate) for (const id of r.prLookupCalls ?? []) setOwn(state.pendingPrCreates, id, { lookup: true })
+  for (const write of r.writes ?? []) recordWrite(state, write)
+  for (const paths of r.writeCalls ?? []) setOwn(state.pendingWrites, paths[0].toolId, paths)
   for (const result of r.toolResults ?? []) {
+    const paths = getOwn(state.pendingWrites, result.id)
+    if (paths) {
+      delete state.pendingWrites[result.id]
+      if (!result.failed) for (const path of paths) recordWrite(state, { ...path, timestamp: r.timestamp })
+    }
     const call = getOwn(state.pendingPrCreates, result.id)
     if (!call) continue
     delete state.pendingPrCreates[result.id]
@@ -642,6 +676,8 @@ const entryBytes = (e: Entry): number => {
     for (const text of turn.blocks) bytes += 16 + 2 * text.length
   }
   for (const line of e.corpus) bytes += 64 + 2 * line.text.length
+  for (const write of e.writes) bytes += 160 + 2 * (write.path.length + write.toolId.length)
+  bytes += JSON.stringify(e.pendingWrites).length * 2
   for (const pr of e.pullRequests) bytes += 128 + 2 * (pr.url.length + (pr.title?.length ?? 0))
   entrySizes.set(e, bytes)
   return bytes

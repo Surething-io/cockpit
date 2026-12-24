@@ -270,6 +270,7 @@ cockpit project open ~/code/my-project
 | `delegate` | 在某个项目里用指定引擎启动新会话 |
 | `list`、`search` | 最近的会话；全文搜索所有历史提问和回复 |
 | `read`、`status`、`wait` | 读对话；看状态和最后一条回复；等到它停止运行 |
+| `tools` | 在一个会话里查找工具调用，按引用读取输入或结果 |
 | `send`、`stop` | 追加一条消息（加 `--queue` 留到下一轮）；停止当前这一轮 |
 | `fork`、`rename`、`star`、`unstar`、`show` | 分叉、改标题、收藏、取消收藏、在你的窗口里打开 |
 | `context`、`prs` | 上下文窗口用了多少；它创建过的 PR |
@@ -278,8 +279,15 @@ cockpit project open ~/code/my-project
 cockpit session delegate --engine codex --title "Fix the flaky test" --brief brief.md
 cockpit session <session-id> wait
 cockpit session <session-id> read --message <message-ref>
+cockpit session <session-id> tools --name Bash --query "pnpm dev"
+cockpit session <session-id> tools --ref <toolRef> --json
 cockpit session search "rate limit" --since 2026-12-01
+cockpit session search --changed-file src/a.ts --changed-file src/b.ts --long
 ```
+
+`tools` 按时间从新到旧列出调用。`--query` 在输入值中搜索字面文本，忽略大小写。用 `--before 12` 限定到第 12 轮及之前。复制列表中的 `toolRef`，用 `--ref` 读取完整的已记录输入，或加 `--result` 读取当时保存的结果。检索不会执行历史命令。
+
+用 `--changed-file` 追溯当前项目的文件修改。每个路径传一次，可用 `--cwd` 指定项目根目录。结果按匹配的文件数排序。`edit` 表示工具报告写入成功，`inferred` 表示从脚本推断，`[snapshot]` 表示对应工具的快照也记录了该路径的变化。并发会话可能同时修改文件，判断未提交改动归属时还要核对差异。
 
 点击已保存的提问或回复下方的终端图标，即可复制只输出这条消息正文的命令。也可以从 `read --json` 的结果中获取 `messageRef`。
 

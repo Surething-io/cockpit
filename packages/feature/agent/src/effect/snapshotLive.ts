@@ -940,6 +940,34 @@ const listByToolIdsImpl = (
       )
   }).pipe(Effect.withSpan("snapshot.listByToolIds", { attributes: { cwd } }))
 
+// One path-limited history walk, never a diff subprocess per tool call.
+// A double NUL separates commits. With -z the filenames are literal, including whitespace.
+const changesForPaths = (root: string, cwd: string, paths: readonly string[]) =>
+  Effect.gen(function* () {
+    if (!paths.length) return []
+    const repo = yield* resolveRepoDir(root, cwd)
+    if ((yield* Effect.tryPromise(() => stat(join(repo, "HEAD"))).pipe(Effect.option))._tag === "None") return []
+    const { stdout } = yield* runGitOk(repo, cwd, [
+      "log", "--all", "--no-renames", "--name-only", "-z", "--format=%x00%B",
+      "--", ...paths.map((path) => ':(literal)' + path),
+    ])
+    const wanted = new Set(paths)
+    const rows: { sessionKey: string; toolId: string; path: string }[] = []
+    // The first commit also has the leading %x00 marker, without a preceding filename.
+    for (const entry of stdout.slice(1).split("\0\0")) {
+      const [body, ...files] = entry.split("\0")
+      const tags = parseTrailers(body)
+      const sessionKey = tags.Session
+      const toolId = tags["Tool-Id"]
+      if (!sessionKey || !toolId || tags.Kind !== "tool" || tags["Baseline-Shift"] === "true") continue
+      for (const [i, file] of files.entries()) {
+        const path = i === 0 ? file.replace(/^\n/, "") : file
+        if (wanted.has(path)) rows.push({ sessionKey, toolId, path })
+      }
+    }
+    return rows
+  }).pipe(Effect.withSpan("snapshot.changesForPaths"))
+
 const showFile = (
   repoDir: string,
   cwd: string,
@@ -1484,6 +1512,7 @@ export const SnapshotServiceLive = Layer.scoped(
         toolIds: ReadonlyArray<string>,
         sessionKey?: string,
       ) => listByToolIdsImpl(snapshotsRoot, cwd, toolIds, sessionKey),
+      changesForPaths: (cwd, paths) => changesForPaths(snapshotsRoot, cwd, paths),
       diff: (cwd, commitHash, file) => diffImpl(snapshotsRoot, cwd, commitHash, file),
       rangeDiff: (cwd, base, head, file) => rangeDiffImpl(snapshotsRoot, cwd, base, head, file),
       blob: (cwd: string, rev: string, file: string) => blobImpl(snapshotsRoot, cwd, rev, file),

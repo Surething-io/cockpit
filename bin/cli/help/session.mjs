@@ -49,17 +49,23 @@ export const verbs = {
     examples: ['session list --status unread', 'session list --starred'],
   },
   search: {
-    args: '<keyword>… [--cwd DIR] [--since DATE] [--limit N=10] [--offset N] [--long]',
-    about: ['Every past session\'s prompts and replies, one line per session, best match first.'],
+    args: '(<keyword>… | --changed-file PATH…) [--cwd DIR] [--since DATE] [--limit N=10] [--offset N] [--long]',
+    about: [
+      'Search prompts and replies, or find sessions with evidence of writes to specific files.',
+      'File mode uses the current project by default. Repeat the flag for multiple exact paths.',
+      'Rank by distinct paths, then recorded edits, snapshot support and recency.',
+      'Inferred script writes are hints. Snapshots alone cannot prove authorship.',
+    ],
     flags: [
+      ['--changed-file PATH', 'project-relative or absolute file in this project, repeatable up to 64 paths'],
       ['--cwd DIR', 'only sessions of this project'],
-      ['--since DATE', 'only sessions active since DATE (ISO date, e.g. 2026-12-01)'],
+      ['--since DATE', 'sessions active since DATE, or writes since DATE in file mode (ISO date or epoch ms)'],
       ['--limit N', 'sessions per page (default 10, max 30)'],
       ['--offset N', 'skip the best N (the next page; stderr prints the command)'],
       ['--long', 'every matching snippet, with links'],
     ],
     output: 'stderr: `# 1-10 of N sessions — rest: <command>`; stdout: one line per session',
-    examples: ['session search "rate limit" --since 2026-12-01'],
+    examples: ['session search "rate limit" --since 2026-12-01', 'session search --changed-file src/a.ts --changed-file src/b.ts --long'],
   },
   read: {
     args: '[--turns N=10] [--before TURN] [--all] | --message REF',
@@ -73,6 +79,25 @@ export const verbs = {
     ],
     output: 'numbered turns or one message as text. With --json, a messages list or a single message object',
     examples: ['session <id> read --turns 3'],
+  },
+  tools: {
+    args: '[--name TOOL] [--query TEXT] [--before TURN] [--limit N] [--offset N] | --ref REF [--result]',
+    about: [
+      'Search recorded calls in one session, newest first. Each line includes a toolRef, turn,',
+      'timestamp when available, tool name and input preview. History is data, never executed.',
+    ],
+    flags: [
+      ['--name TOOL', 'exact tool name, case insensitive (e.g. Bash)'],
+      ['--query TEXT', 'case-insensitive literal substring of an input value, including nested values'],
+      ['--before TURN', 'include calls through this turn number, as in read'],
+      ['--limit N', 'calls per page (default 20, max 100)'],
+      ['--offset N', 'skip this many matching calls'],
+      ['--ref REF', 'retrieve the complete recorded input of one call, without list filters'],
+      ['--result', 'with --ref, return the recorded result instead of the input'],
+      CWD_OTHER,
+    ],
+    output: 'paged calls or one input as JSON, or the result as text. With --json, include metadata',
+    examples: ['session <id> tools --name Bash --query "pnpm dev"', 'session <id> tools --ref <toolRef> --json'],
   },
   status: {
     args: '[--full] [--input ID]',

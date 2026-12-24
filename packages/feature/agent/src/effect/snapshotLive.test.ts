@@ -78,6 +78,11 @@ describe('SnapshotServiceLive', () => {
     );
     expect(r.committed).toBe(true);
 
+    expect(await svc(s => s.changesForPaths(work, ['src/a.ts', 'src/b.ts']))).toEqual([
+      { sessionKey: 'session-1', toolId: 'toolu_123', path: 'src/a.ts' },
+      { sessionKey: 'session-1', toolId: 'toolu_123', path: 'src/b.ts' },
+    ]);
+    expect(await svc(s => s.changesForPaths(work, ['src/*.ts']))).toEqual([]);
     const commits = await svc((s) => s.listByToolIds(work, ['toolu_123']));
     expect(commits).toHaveLength(1);
     expect(commits[0].toolName).toBe('Edit');

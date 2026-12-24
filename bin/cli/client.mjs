@@ -164,6 +164,8 @@ function settleLinks(type, buf) {
     if (Array.isArray(v)) { v.forEach(walk); return; }
     if (!v || typeof v !== 'object') return;
     for (const [k, x] of Object.entries(v)) {
+      // A tool's recorded payload can itself have a "link" field. Preserve it verbatim.
+      if (v === body && body.toolRef && (k === 'input' || k === 'result')) continue;
       if (k === 'link' && typeof x === 'string' && x.startsWith('/') && !x.startsWith('//')) {
         v[k] = `${serverBase()}${x}`;
         changed = true;

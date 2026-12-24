@@ -271,6 +271,7 @@ Start agent sessions on any engine, follow them, and search past ones.
 | `delegate` | Start a new session on an engine, in a project |
 | `list`, `search` | Recent sessions; full-text search over every past prompt and reply |
 | `read`, `status`, `wait` | The conversation; its state and last reply; block until it stops running |
+| `tools` | Find tool calls in one session and retrieve an input or result by reference |
 | `send`, `stop` | Add a message (`--queue` leaves it for the next turn); stop the running turn |
 | `fork`, `rename`, `star`, `unstar`, `show` | Branch it, retitle it, mark it, bring it up in your window |
 | `context`, `prs` | How full its context window is; the pull requests it opened |
@@ -279,8 +280,15 @@ Start agent sessions on any engine, follow them, and search past ones.
 cockpit session delegate --engine codex --title "Fix the flaky test" --brief brief.md
 cockpit session <session-id> wait
 cockpit session <session-id> read --message <message-ref>
+cockpit session <session-id> tools --name Bash --query "pnpm dev"
+cockpit session <session-id> tools --ref <toolRef> --json
 cockpit session search "rate limit" --since 2026-12-01
+cockpit session search --changed-file src/a.ts --changed-file src/b.ts --long
 ```
+
+`tools` lists recent calls first. `--query` matches a literal substring in input values, ignoring case. Use `--before 12` to search through turn 12. Copy a `toolRef` into `--ref` to retrieve the complete recorded input, or add `--result` for its stored output. Retrieval never executes the command.
+
+Use `--changed-file` once per path, relative to the current project or the root given by `--cwd`. Results rank by file coverage. `edit` indicates a successful tool operation, `inferred` a possible script write, and `[snapshot]` a change observed in that tool’s snapshot. Check the diff before attributing pending work when sessions overlap.
 
 Click the terminal icon below a saved prompt or reply to copy the command that prints just its text. You can also get the `messageRef` from `read --json`.
 

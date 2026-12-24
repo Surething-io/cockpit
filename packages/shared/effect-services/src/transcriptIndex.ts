@@ -80,6 +80,15 @@ export interface TranscriptStats {
   modelUsage: Record<string, TranscriptModelUsage>
 }
 
+/** Successful tool results only. Shell targets are inferred, even with a matching snapshot. */
+export interface TranscriptWrite {
+  readonly toolId: string
+  readonly tool: string
+  readonly path: string
+  readonly timestamp?: string
+  readonly inferred?: boolean
+}
+
 export interface TranscriptSnapshot {
   readonly path: string
   readonly format: TranscriptFormat
@@ -95,6 +104,7 @@ export interface TranscriptSnapshot {
   readonly userTurns: ReadonlyArray<TranscriptUserTurn>
   /** Prompts and replies in order — what the search corpus is rendered from. */
   readonly corpus: ReadonlyArray<TranscriptCorpusLine>
+  readonly writes: ReadonlyArray<TranscriptWrite>
   /** Pull requests opened by this session, oldest first, one per URL. */
   readonly pullRequests: ReadonlyArray<TranscriptPullRequest>
   readonly stats: TranscriptStats

@@ -31,6 +31,7 @@ import {
 import { compactToolResults } from './session/compactToolResults';
 import { historyWindowOf } from '../../server/historyWindow';
 import { readParsedHistory } from '../readParsedHistory';
+import { parseToolRequest, sessionTools } from '../sessionTools';
 import { historyReadMarker, isSessionBusy } from '../../server/sessionRunHub';
 import type { HistoryReference } from '../../shared/historyReference';
 import { typedPromptText } from '../../shared/commandPrompt';
@@ -74,6 +75,8 @@ interface SessionByPathBody {
   target?: HistoryReference;
   /** Read just the copyable text of one persisted message. */
   messageRef?: string;
+  /** Page through tool inputs or resolve one tool reference in the same projection. */
+  tools?: unknown;
   /**
    * Return the FULL result of this tool call of the main session. History pages
    * carry only previews of long results (compactToolResults); the expanded tool
@@ -440,6 +443,17 @@ export const POST = handler((req) =>
     // A page read and a later resultOf share one parse (readParsedHistory.ts).
     const parseHistory = (view: Parameters<Parameters<typeof readLogicalTranscript>[2]>[0]) =>
       readParsedHistory(view, sessionPath, engine);
+
+    if (body.tools !== undefined) {
+      const request = parseToolRequest(body.tools);
+      if (!request) return yield* Effect.fail(new ValidationError({ field: 'tools', reason: 'invalid filters or reference' }));
+      const data = yield* readLogicalTranscript(sessionPath, engine, (view) => Effect.tryPromise({
+        try: async () => sessionTools(sessionId, (await parseHistory(view)).projection.turns, request),
+        catch: (cause) => new AppError({ message: 'Cannot read session tools', cause }),
+      }));
+      if (!data) return yield* Effect.fail(new NotFoundError({ resource: 'toolCall', id: 'ref' in request ? request.ref : '' }));
+      return ok({ sessionId, engine, ...data });
+    }
 
     if (body.messageRef !== undefined) {
       const { messageRef } = body;

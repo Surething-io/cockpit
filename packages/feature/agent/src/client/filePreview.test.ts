@@ -1,5 +1,29 @@
 import { describe, expect, it } from 'vitest';
-import { getFilePreviewKind, parseLocalFileLink } from './filePreview';
+import { getFilePreviewKind, parseLocalFileLink, resolveToolFilePreviewPath } from './filePreview';
+
+describe('tool file preview paths', () => {
+  it.each(['assets/picture.png', './assets/picture.png', '../picture.png', 'README', 'a #1%20?.png'])('resolves literal %s using the owning session cwd', (path) => {
+    expect(resolveToolFilePreviewPath(path, '/projects/owner')).toBe(`/projects/owner/${path}`);
+    expect(resolveToolFilePreviewPath(path, '/projects/other/')).toBe(`/projects/other/${path}`);
+  });
+
+  it.each(['/tmp/image.png', 'C:\\work\\image.png', '\\\\host\\share\\image.png'])('preserves absolute %s even without cwd', (path) => {
+    expect(resolveToolFilePreviewPath(path)).toBe(path);
+    expect(resolveToolFilePreviewPath(path, '/other')).toBe(path);
+  });
+
+  it('supports filesystem roots and Windows working directories', () => {
+    expect(resolveToolFilePreviewPath('image.png', '/')).toBe('/image.png');
+    expect(resolveToolFilePreviewPath('image.png', 'C:\\work\\')).toBe('C:\\work/image.png');
+  });
+
+  it('does not guess a base for relative paths without a valid session cwd', () => {
+    expect(resolveToolFilePreviewPath('image.png')).toBeNull();
+    expect(resolveToolFilePreviewPath('image.png', 'relative')).toBeNull();
+    expect(resolveToolFilePreviewPath('', '/project')).toBeNull();
+    expect(resolveToolFilePreviewPath('a\0.png', '/project')).toBeNull();
+  });
+});
 
 describe('chat file previews', () => {
   it.each(['/tmp/cockpit-codex-review.APElEH', '/tmp/README', '/tmp/source.ts', '/tmp/data.json'])('opens %s as source without a suffix allowlist', (path) => {

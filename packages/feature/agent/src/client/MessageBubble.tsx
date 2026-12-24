@@ -25,7 +25,7 @@ import { MdPreviewModal } from './MdPreviewModal';
 import { TextPreviewModal } from './TextPreviewModal';
 import { readFileForPreview } from './effect/agentClient';
 import { useTranslation } from 'react-i18next';
-import { parseLocalFileLink, getFilePreviewKind, type FilePreviewRequest } from './filePreview';
+import { parseLocalFileLink, getFilePreviewKind, resolveToolFilePreviewPath, type FilePreviewRequest } from './filePreview';
 import { splitDecisionContext } from '../shared/decisionContext';
 import { parseMessageOrigin } from '../shared/messageOrigin';
 import { parseCommandPrompt, typedPromptText, type ParsedCommandPrompt } from '../shared/commandPrompt';
@@ -1280,43 +1280,46 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
           {docFiles.length > 0 && (
             <div className={`${message.content || hasImages || lastTodoWrite ? 'mt-2' : ''}`}>
               <div className="border border-border rounded-lg overflow-hidden px-3 py-2 space-y-0.5">
-                {docFiles.map((fp) => (
-                  <button
-                    key={fp}
-                    // Disabled rather than hidden: the file name is half the
-                    // information in this row, only the preview is an overlay.
-                    disabled={disableOverlays}
-                    onClick={() => setPreviewRequest({ path: fp, source: 'tool' })}
-                    className="flex items-center gap-1.5 w-full text-left rounded px-1 py-0.5 group/md transition-colors enabled:hover:bg-hover disabled:cursor-default"
-                  >
-                    {isImageFile(fp) ? (
-                      // Image — picture glyph
-                      <svg className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 5a1 1 0 011-1h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5z" />
-                        <circle cx="8.5" cy="8.5" r="1.5" fill="currentColor" stroke="none" />
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4-4 3 3 4-4 5 5" />
-                      </svg>
-                    ) : isCsvFile(fp) ? (
-                      // CSV/TSV — table glyph
-                      <svg className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h12a2 2 0 012 2v12a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm0 4h16M10 10v10" />
-                      </svg>
-                    ) : isHtmlFile(fp) ? (
-                      // HTML — code/`</>` glyph to distinguish from markdown docs
-                      <svg className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
-                      </svg>
-                    ) : (
-                      // Markdown / plain text — document glyph
-                      <svg className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                      </svg>
-                    )}
-                    <span className="text-xs text-muted-foreground group-hover/md:text-foreground truncate">
-                      {fp.split('/').pop()}
-                    </span>
-                  </button>
-                ))}
+                {docFiles.map((fp) => {
+                  const previewPath = resolveToolFilePreviewPath(fp, cwd);
+                  return (
+                    <button
+                      key={fp}
+                      // Disabled rather than hidden: the file name is half the
+                      // information in this row, only the preview is an overlay.
+                      disabled={disableOverlays || !previewPath}
+                      onClick={() => previewPath && setPreviewRequest({ path: previewPath, source: 'tool' })}
+                      className="flex items-center gap-1.5 w-full text-left rounded px-1 py-0.5 group/md transition-colors enabled:hover:bg-hover disabled:cursor-default"
+                    >
+                      {isImageFile(fp) ? (
+                        // Image — picture glyph
+                        <svg className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 5a1 1 0 011-1h14a1 1 0 011 1v14a1 1 0 01-1 1H5a1 1 0 01-1-1V5z" />
+                          <circle cx="8.5" cy="8.5" r="1.5" fill="currentColor" stroke="none" />
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4-4 3 3 4-4 5 5" />
+                        </svg>
+                      ) : isCsvFile(fp) ? (
+                        // CSV/TSV — table glyph
+                        <svg className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h12a2 2 0 012 2v12a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm0 4h16M10 10v10" />
+                        </svg>
+                      ) : isHtmlFile(fp) ? (
+                        // HTML — code/`</>` glyph to distinguish from markdown docs
+                        <svg className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4" />
+                        </svg>
+                      ) : (
+                        // Markdown / plain text — document glyph
+                        <svg className="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                        </svg>
+                      )}
+                      <span className="text-xs text-muted-foreground group-hover/md:text-foreground truncate">
+                        {fp.split('/').pop()}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}

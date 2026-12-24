@@ -7,6 +7,16 @@ export interface FilePreviewRequest {
   source: 'link' | 'tool';
 }
 
+/** Tool arguments are filesystem paths, not links: keep literal %, # and ? intact. */
+export function resolveToolFilePreviewPath(path: string, cwd?: string): string | null {
+  if (!path || path.includes('\0')) return null;
+  const isAbsolute = (value: string) => value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\');
+  if (isAbsolute(path)) return path;
+  // Never guess from the active project or the server's process directory.
+  if (!cwd || !isAbsolute(cwd)) return null;
+  return `${cwd.replace(/[/\\]+$/, '')}/${path}`;
+}
+
 /** Only an explicit tool-file gesture may launch executable HTML. */
 export function getFilePreviewKind({ path, source }: FilePreviewRequest): 'image' | 'html' | 'csv' | 'markdown' | 'text' {
   if (isImageFile(path)) return 'image';

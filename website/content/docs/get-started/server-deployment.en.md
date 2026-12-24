@@ -125,9 +125,11 @@ Environment=CODEX_HOME=/home/alice/.codex
 Environment=CLAUDE_CONFIG_DIR=/home/alice/.claude
 ```
 
-Cockpit passes these settings to the agent subprocesses and reads history from `CODEX_HOME/sessions` and `CLAUDE_CONFIG_DIR/projects`. Unset variables default to `.codex` and `.claude` under the service account's home. Cockpit's own data directory is unchanged.
+Cockpit passes these settings to the agent subprocesses and Console commands, and reads history from `CODEX_HOME/sessions` and `CLAUDE_CONFIG_DIR/projects`. Unset variables default to `.codex` and `.claude` under the service account's home. Cockpit's own data directory is unchanged.
 
-These settings do not change the Unix user. Grant the service account directory traversal and transcript read access for history. Resuming sessions also requires write access to the agent state and working credentials. Sharing the full directories can give the service account access to your login credentials, so only do this for a trusted service and avoid making credentials world-readable. After editing the unit, run `sudo systemctl daemon-reload` and `sudo systemctl restart opencockpit`.
+These settings do not change the Unix user. Grant the service account directory traversal and transcript read access for history. Resuming sessions also requires write access to the agent state and working credentials. Sharing the full directories can give the service account access to your login credentials, so only do this for a trusted service and avoid making credentials world-readable. After editing the unit, run `sudo systemctl --user -M opencockpit@ daemon-reload` and `sudo systemctl --user -M opencockpit@ restart opencockpit`.
+
+Editing a session in Cockpit, such as deleting a turn, replaces its transcript with a new file owned by the service account. The original user may then be unable to open that session until the ownership is restored. To avoid this, run Cockpit as the same user as the agents, or set default ACLs that give both users access.
 
 ## Open on your phone
 

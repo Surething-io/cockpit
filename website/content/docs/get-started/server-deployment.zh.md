@@ -116,6 +116,21 @@ ssh -N -L 127.0.0.1:13457:127.0.0.1:3457 admin@100.101.102.103
 
 保持 SSH 连接，在浏览器打开 `http://127.0.0.1:13457`，进入 **设置 → 远程访问**。要开启 Tailscale IP 直连，选择 `tailscale ip -4` 显示的服务器地址并点 **开启 IP 直连**。
 
+### 使用已有的 Codex 和 Claude 历史
+
+如果要让服务账号使用自己主目录之外的 Agent 数据，在服务文件的 `[Service]` 部分设置对应目录，必须写绝对路径：
+
+```ini
+Environment=CODEX_HOME=/home/alice/.codex
+Environment=CLAUDE_CONFIG_DIR=/home/alice/.claude
+```
+
+Cockpit 会把这些设置传给 Agent 子进程和控制台里的命令，并从 `CODEX_HOME/sessions` 和 `CLAUDE_CONFIG_DIR/projects` 读取历史。没有设置时，默认使用服务账号主目录下的 `.codex` 和 `.claude`。Cockpit 自己的数据目录不变。
+
+这些设置不会改变运行服务的系统用户。查看历史需要给服务账号目录的进入权限和会话文件的读取权限；继续会话还需要 Agent 数据的写入权限和可用的登录凭据。共享整个目录可能让服务账号读到你的登录凭据，所以只对信任的服务这样做，也不要把凭据设为所有人可读。改完服务文件后，运行 `sudo systemctl --user -M opencockpit@ daemon-reload` 和 `sudo systemctl --user -M opencockpit@ restart opencockpit`。
+
+在 Cockpit 里编辑会话（例如删除一轮对话）时，会用一个新文件替换原来的会话文件，新文件属于服务账号。原用户可能因此打不开这条会话，需要改回文件属主。要避免这种情况，让 Cockpit 和 Agent 使用同一个系统用户运行，或设置默认 ACL，让两个用户都有权限。
+
 ## 手机访问
 
 在另一台已加入 Tailnet 的设备上，用部署后查到的地址或设置中显示的地址检查 `/api/health`。以下以 HTTPS 域名为例，把地址替换成你的实际地址并保留端口。未登录时应返回 `401`。

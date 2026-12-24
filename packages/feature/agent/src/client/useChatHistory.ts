@@ -16,11 +16,12 @@ import { AppError } from '@cockpit/effect-core';
 
 // Shared: POST /api/session-by-path — returns null on failure (matches `!response.ok`).
 // Also used by SubagentTranscript to fetch subagent transcripts (via toolUseId).
-export const postSessionByPath = (body: Record<string, unknown>) =>
+export const postSessionByPath = (body: Record<string, unknown>, priority: RequestPriority = 'auto') =>
   Effect.tryPromise({
     try: async (signal) => {
       const response = await fetch('/api/session-by-path', {
         method: 'POST',
+        priority,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
         signal,
@@ -442,7 +443,7 @@ export function useChatHistory(
         requestBody.ifFingerprint = cached.fingerprint;
       }
 
-      const exit = await BrowserRuntime.runPromiseExit(postSessionByPath(requestBody));
+      const exit = await BrowserRuntime.runPromiseExit(postSessionByPath(requestBody, incremental ? 'auto' : 'high'));
       if (requestId !== requestIdRef.current) return;
       if (exit._tag === 'Success' && exit.value) {
         const data = exit.value as SessionPageData;

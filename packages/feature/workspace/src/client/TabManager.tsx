@@ -30,11 +30,8 @@ import { useScheduledTasks } from '@cockpit/feature-agent';
 import { Effect } from 'effect';
 import { IframeBus, Topics } from '@cockpit/effect-services';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
-import {
-  loadProjectSettings,
-  saveProjectSettings,
-  loadGitWorktrees,
-} from './effect/workspaceClient';
+import { loadProjectSettings, saveProjectSettings } from '@cockpit/shared-api';
+import { loadGitWorktrees } from './effect/workspaceClient';
 import { loadDiffFullscreenDefault, saveDiffFullscreenDefault } from './effect/diffFullscreenPref';
 import { useReportPresses } from './usePressOutside';
 

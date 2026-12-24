@@ -24,3 +24,9 @@ font.save("MapleMono-CN-Regular.woff2")
 
 `public/html-lib/mono-font.css` owns the font face and shared family stack.
 Keep this font and its license in the npm package's `public` directory.
+
+After replacing the WOFF2, run `npm run build` or restart the dev server.
+`next.config.mjs` updates the shared stylesheet with the first 16 hex digits
+of the font's SHA-256. Commit that CSS change with the new font. Next rewrites
+only the matching versioned URL to the original file and gives it a one-year
+immutable cache lifetime. The unversioned file and CSS still revalidate.

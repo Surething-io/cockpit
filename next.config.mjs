@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } from 'next/constants.js';
+
 const dev = process.env.COCKPIT_ENV === 'dev';
 
 // Empty stub used to short-circuit Node-only modules from browser bundles.
@@ -139,4 +143,34 @@ const nextConfig = {
   },
 };
 
-export default nextConfig;
+// The app bundles this stylesheet and HTML widgets import it directly. Keep
+// both on one content-addressed URL without shipping a second font binary.
+export async function monoFontRoutes(root) {
+  const destination = '/html-lib/maple-mono-cn/MapleMono-CN-Regular.woff2';
+  const stylesheet = new URL('public/html-lib/mono-font.css', root);
+  const bytes = await readFile(new URL(`public${destination}`, root));
+  const hash = createHash('sha256').update(bytes).digest('hex').slice(0, 16);
+  const source = destination.replace('.woff2', `.${hash}.woff2`);
+  const css = await readFile(stylesheet, 'utf8');
+  const updated = css.replace(/\/html-lib\/maple-mono-cn\/MapleMono-CN-Regular(?:\.[a-f0-9]+)?\.woff2/, source);
+  if (!updated.includes(source)) throw new Error('Missing Maple Mono CN URL in mono-font.css');
+  if (updated !== css) await writeFile(stylesheet, updated);
+
+  return {
+    async headers() {
+      return [{
+        source,
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }],
+      }];
+    },
+    async rewrites() {
+      return [{ source, destination }];
+    },
+  };
+}
+
+export default async function config(phase) {
+  // Production reads the compiled routes manifest, including on read-only installs.
+  if (phase !== PHASE_DEVELOPMENT_SERVER && phase !== PHASE_PRODUCTION_BUILD) return nextConfig;
+  return { ...nextConfig, ...await monoFontRoutes(import.meta.url) };
+}

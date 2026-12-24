@@ -309,21 +309,6 @@ export const fetchAutocomplete = (body: {
   })
 
 // ─────────────────────────────────────────────────────────
-// project-settings (per-cwd panel/tool settings; workspace has a wrapper with the same name —
-// kept independent here to avoid a console → workspace reverse dependency)
-// ─────────────────────────────────────────────────────────
-
-export const loadProjectSettings = (
-  cwd: string
-): Effect.Effect<Record<string, unknown>, AppError> =>
-  httpGet(`/api/project-settings?cwd=${encodeURIComponent(cwd)}`)
-
-export const saveProjectSettings = (
-  body: { cwd: string; settings: Record<string, unknown> }
-): Effect.Effect<void, AppError> =>
-  httpPostJson("/api/project-settings", body)
-
-// ─────────────────────────────────────────────────────────
 // services/config (GET scope=global / cwd=, POST upsert)
 // ─────────────────────────────────────────────────────────
 

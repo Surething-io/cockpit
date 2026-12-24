@@ -12,10 +12,7 @@ import { ConsoleScrollButtons } from './ConsoleScrollButtons';
 import { OPEN_PREFERRED_SHELL_COMMAND, useConsoleState, type ConsoleItem } from './useConsoleState';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { Effect } from 'effect';
-import {
-  loadProjectSettings,
-  saveProjectSettings,
-} from './effect/consoleClient';
+import { loadProjectSettings, saveProjectSettings } from '@cockpit/shared-api';
 import { FILE_VIEWER_CHIPS } from '@cockpit/shared-utils';
 import { toast } from '@cockpit/shared-ui';
 

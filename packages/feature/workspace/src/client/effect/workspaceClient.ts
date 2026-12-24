@@ -9,7 +9,7 @@
  *   - projectClient — `/api/projects` GET/POST
  *   - stateClient — project-state / global-state / scheduled-tasks
  *   - workspaceClient (this file) — settings / version / note / sessions /
- *     project-settings / fs-dirs / open-vscode / open-cursor / git-worktree
+ *     fs-dirs / open-vscode / open-cursor / git-worktree
  */
 import { Effect, Schedule } from "effect"
 import { AppError, forgetInFlight, shareInFlight } from "@cockpit/effect-core"
@@ -326,24 +326,6 @@ export const loadSessionsByProject = <T = unknown>(
   encodedPath: string
 ): Effect.Effect<ReadonlyArray<T>, AppError> =>
   httpJson(`/api/sessions/projects/${encodeURIComponent(encodedPath)}`)
-
-// ─────────────────────────────────────────────────────────
-// /api/project-settings
-// ─────────────────────────────────────────────────────────
-
-export interface ProjectSettings {
-  [key: string]: unknown
-}
-
-export const loadProjectSettings = (
-  cwd: string
-): Effect.Effect<ProjectSettings, AppError> =>
-  httpJson(`/api/project-settings?cwd=${encodeURIComponent(cwd)}`)
-
-export const saveProjectSettings = (
-  body: Record<string, unknown>
-): Effect.Effect<unknown, AppError> =>
-  httpPostJson("/api/project-settings", body)
 
 // ─────────────────────────────────────────────────────────
 // /api/fs/dirs

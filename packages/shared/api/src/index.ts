@@ -27,6 +27,7 @@
 // half of the /api/skills contract — whoever POSTs must tell the other frames.
 // Splitting the two across packages would hide that pairing.
 
+export { loadProjectSettings, saveProjectSettings } from './projectSettingsClient';
 export { fetchFileText, type TextResponse } from './filesTextClient';
 
 export {

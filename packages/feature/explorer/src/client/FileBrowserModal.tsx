@@ -807,42 +807,32 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [onClose, fileTree.showBlame, fileTree.blameSelectedCommit, fileTree, showQuickOpen, lspReferences.visible, lspReferences.closeReferences, showSearchPanel, handleNavBack, handleNavForward, jsonSearch, jsonPreview, compareMdPreview, closeCompareMdPreview, jsonPreviewSearch, activeTab, handleCopyFile, handlePaste, activeView, onViewChange]);
 
-  // ========== Initial Data Load (once on mount) ==========
+  // All panels mount together. Wait for the first visit before fetching the
+  // full index and starting the watcher, then keep the panel in sync across
+  // swipes. A hidden iframe pauses the watcher, so refresh when it resumes.
+  const [visited, setVisited] = useState(false);
+  const explorerVisible = activeView === 'explorer' && pageVisible;
+  if (explorerVisible && !visited) setVisited(true);
+  const syncExplorer = visited && pageVisible;
+  const { loadFiles, loadFileIndex: loadIndex, loadRecentFiles: loadRecent } = fileTree;
+  const { fetchStatus } = gitStatus;
+  const { loadBranches } = gitHistory;
   useEffect(() => {
-    fileTree.loadFiles();
-    fileTree.loadFileIndex();
-    fileTree.loadRecentFiles();
-    gitStatus.fetchStatus();
-    gitHistory.loadBranches();
-     
-  }, []);
+    if (!syncExplorer) return;
+    loadFiles();
+    loadIndex();
+    loadRecent();
+    fetchStatus();
+    loadBranches();
+  }, [syncExplorer, loadFiles, loadIndex, loadRecent, fetchStatus, loadBranches]);
 
-  // Listen for external git operations (e.g., ChatInput's stage button) to trigger a refresh
+  // External git operations before the first visit are covered by the initial read.
   useEffect(() => {
-    const handler = () => { gitStatus.fetchStatus(); };
+    if (!syncExplorer) return;
+    const handler = () => { fetchStatus(); };
     window.addEventListener('git-status-changed', handler);
     return () => window.removeEventListener('git-status-changed', handler);
-  }, [gitStatus.fetchStatus]);
-
-  // Refresh data once when the iframe becomes visible again (changes may be missed while WS is paused).
-  // Only a *re*-show counts: inside an iframe `pageVisible` starts false until the parent's first
-  // IFRAME_VISIBILITY message, so the first false→true edge is just boot and the mount effect
-  // above has already loaded everything.
-  const prevVisibleRef = useRef(pageVisible);
-  const hasBeenVisibleRef = useRef(pageVisible);
-  useEffect(() => {
-    if (pageVisible && !hasBeenVisibleRef.current) {
-      hasBeenVisibleRef.current = true;
-    } else if (pageVisible && !prevVisibleRef.current) {
-      fileTree.loadFiles();
-      fileTree.loadFileIndex();
-      fileTree.loadRecentFiles();
-      gitStatus.fetchStatus();
-      gitHistory.loadBranches();
-    }
-    prevVisibleRef.current = pageVisible;
-   
-  }, [pageVisible]);
+  }, [syncExplorer, fetchStatus]);
 
   // Load commits when branch changes
   useEffect(() => {
@@ -1000,7 +990,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
   useWebSocket({
     url: `/ws/watch?cwd=${encodeURIComponent(cwd)}`,
     onMessage: handleWatchMessage,
-    enabled: pageVisible,  // Pause file watching for hidden iframes to avoid unnecessary concurrent requests
+    enabled: syncExplorer,
   });
 
   // ========== Helper: locate in tree ==========

@@ -237,7 +237,7 @@ export function ScheduledTasksPanel({
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   // Command lines in a task message show as chips, as they will in the session it runs in.
-  const { matchLine: matchCommandLine } = useCommandRegistry();
+  const { matchLine: matchCommandLine } = useCommandRegistry({ enabled: isOpen });
   // Which task the right-hand side follows. Reset on close so every open lands
   // on the newest task pending review again.
   const [selectedId, setSelectedId] = useState<string | null>(null);

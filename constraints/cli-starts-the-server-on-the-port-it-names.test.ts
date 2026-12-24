@@ -22,7 +22,7 @@ const dirs: string[] = [];
 afterAll(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
 /** Runs the launcher in the foreground with a `node` on PATH that only says which PORT it was given. */
-function foregroundPort(args: string[], env: Record<string, string>): string | undefined {
+function foregroundPort(args: string[], env: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), 'cockpit-launch-port-'));
   dirs.push(dir);
   writeFileSync(join(dir, 'node'), '#!/bin/sh\necho "server PORT=$PORT"\n');
@@ -32,7 +32,11 @@ function foregroundPort(args: string[], env: Record<string, string>): string | u
     cwd: dir, encoding: 'utf8',
     env: callerEnv({ COCKPIT_HOME: dir, COCKPIT_ENV: 'dev', COCKPIT_NO_OPEN: '1', PATH: `${dir}${delimiter}${process.env.PATH}`, ...env }),
   });
-  return /server PORT=(\d*)/.exec(r.stdout)?.[1];
+  const port = /server PORT=(\d*)/.exec(r.stdout)?.[1];
+  if (port === undefined) {
+    throw new Error(`The launcher did not start the server: status=${r.status} signal=${r.signal} error=${r.error}\nstdout: ${r.stdout}\nstderr: ${r.stderr}`);
+  }
+  return port;
 }
 
 describe.skipIf(process.platform === 'win32')('CliStartsTheServerOnThePortItNames', () => {

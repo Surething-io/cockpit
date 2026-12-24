@@ -30,6 +30,10 @@ Thanks for your interest in contributing! Here's how to get started.
    ```bash
    npm run lint
    ```
+   `git push` runs lint, the type check and all tests first (`npm run check:push`, about
+   2 minutes; only the decision record check when just docs changed). `npm install` turns
+   this on. Skip it once with `git push --no-verify`.
+
 4. Commit using [Conventional Commits](https://www.conventionalcommits.org/):
    - `feat:` new feature
    - `fix:` bug fix

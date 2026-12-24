@@ -35,7 +35,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   if (server) await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()));
-  await rm(directory, { recursive: true, force: true });
+  await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 const request = (path: string, raw = false) => GET(new Request(`http://localhost/api/file?${new URLSearchParams({ path, ...(raw ? { raw: 'true' } : {}) })}`));
 

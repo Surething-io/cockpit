@@ -1,0 +1,3 @@
+#!/bin/sh
+# Enabled by `npm install` (scripts/install-git-hooks.mjs). Skip once: git push --no-verify
+exec node scripts/check-push.mjs --hook

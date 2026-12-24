@@ -10,10 +10,18 @@
  */
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { join } from 'node:path';
-import { inject } from 'vitest';
+import { expect, inject } from 'vitest';
+import { refuseWindowsFileNames } from './windowsFileNames';
 
 const home = mkdtempSync(join(inject('testHomes'), 'home-'));
 process.env.HOME = home;
 process.env.USERPROFILE = home; // what os.homedir() reads on Windows
 process.env.COCKPIT_HOME = join(home, '.cockpit');
 mkdirSync(process.env.COCKPIT_HOME);
+
+// Tests about names only POSIX allows. Each skips itself on Windows.
+const POSIX_NAMES = [
+  'G — git output is read without quoting',
+  'preserves newlines in Git paths on supported filesystems',
+];
+refuseWindowsFileNames(() => POSIX_NAMES.some((test) => expect.getState().currentTestName?.includes(test)));

@@ -173,6 +173,7 @@ npm run dev      # Start dev server on port 3456
 npm run build    # Build for production
 npm run setup    # Build + npm link
 npm run lint     # Run ESLint
+npm run check:push  # lint + types + decision records + all tests (~2 min); `git push` runs it via .githooks/pre-push
 cockpit          # Start production server on port 3457 (prefer this — primary entry)
 cockpit-dev      # Start dev server on port 3456 (dev only; no short alias)
 cockpit -v       # Show version

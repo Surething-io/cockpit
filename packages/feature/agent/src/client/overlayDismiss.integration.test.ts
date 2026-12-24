@@ -22,6 +22,6 @@ it.skipIf(!browser)('keeps an overlay open when the previous one is still leavin
     const html = await captureBrowserDom(browser!, directory, undefined, ctx.signal);
     expect(html.match(/<pre id="result">([\s\S]*?)<\/pre>/)?.[1]).toBe('PASSED');
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }, 60_000);

@@ -307,6 +307,10 @@ If `$SMOKE_PORT` is unexpectedly already bound when you START step 2b, that's al
 git push --follow-tags
 ```
 
+The pre-push check (`npm run check:push`) runs first and takes about 2 minutes, so give the
+command a timeout of at least 5 minutes. If it fails, nothing was pushed: fix the cause, do
+not use `--no-verify`.
+
 Pushing the `v*` tag triggers `Publish to npm`. After this point, npm publish is on its way and a published version cannot be retracted (npm's 72h unpublish window exists but should be avoided).
 
 ### Step 4 — Watch `Publish to npm` workflow

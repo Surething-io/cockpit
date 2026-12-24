@@ -14,7 +14,7 @@
 | **`/ex`** | Evidence-backed deep analysis | ❌ | ❌ |
 | **`/go`** | Implement agreed work, verify slices, and log decisions | For blockers or costly choices | ✅ Yes |
 | **`/cg`** | CodeGraph project exploration | ❌ | ❌ |
-| **`/cc`** | Cockpit CLI: browsers, terminal observation, codegraph | If the target remains unclear | ❌ (operates the CLI) |
+| **`/cc`** | Cockpit CLI: browsers, terminals, codegraph | If the target remains unclear | ❌ (operates the CLI) |
 | **`/cr`** | Full code review (static + dynamic) | ❌ | ❌ (produces findings, no edits) |
 | **`/rf`** | Find what makes the code harder to change; root-cause fix plan | For the plan and calls only you can make | ✅ Only after you approve the plan |
 | **`/html`** | Build an interactive local React app wired to the [bash SDK](/en/docs/agent/html-apps/) | Confirms the app and directory first | ✅ Yes |
@@ -145,7 +145,7 @@ Use when the code change is done and you want the AI to **actually run it**, cli
     and the UI should refresh in real time
 ```
 
-`/cc` switches the AI into a mode that **uses the Cockpit CLI** — `cockpit terminal <id> output` to read terminal output, `cockpit browser <id> click/type/network` to drive a Chrome tab or browser bubble, etc. Give **short IDs** when available. Otherwise the AI lists tabs and bubbles and matches their titles or URLs; it can open a page itself (`cockpit browser open`) and closes what it opened when done. Your own tabs ask for permission in the extension's popup first. Terminal observation is read-only. It defaults to `cockpit` (production); use `/cc dev …` or explicitly name `cockpit-dev` for development.
+`/cc` switches the AI into a mode that **uses the Cockpit CLI** — `cockpit terminal <id> output` to read terminal output, `cockpit browser <id> click/type/network` to drive a Chrome tab or browser bubble, etc. Give **short IDs** when available. Otherwise the AI lists tabs and bubbles and matches their titles or URLs; it can open a page itself (`cockpit browser open`) and closes what it opened when done. Your own tabs ask for permission in the extension's popup first. It can also start a command in a terminal bubble of its own (`cockpit terminal open`) and answer its prompts; a terminal you started is off-limits until you click its id badge. It defaults to `cockpit` (production); use `/cc dev …` or explicitly name `cockpit-dev` for development.
 
 Typically chained after [`/go`](#go-land-the-change) — `/go` writes the code, `/cc` verifies it actually works in the rendered UI. Full walkthrough in [Quickstart](/en/docs/get-started/quickstart/#end-to-end-verification-console-cc).
 

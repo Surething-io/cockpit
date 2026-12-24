@@ -19,7 +19,7 @@
 import { readdirSync, readFileSync, statSync } from 'fs';
 import { join, relative } from 'path';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { ROOT, globalFlags, loadHelp, loadRegistry, verbFlags, type DomainHelp, type Registry } from './cliHarness';
+import { ROOT, commandWords as words, loadHelp, loadRegistry, problemsOf, type Call, type DomainHelp, type Registry } from './cliHarness';
 
 const SKILLS = join(ROOT, 'skills');
 
@@ -36,15 +36,6 @@ function walk(dir: string): string[] {
     return statSync(p).isDirectory() ? walk(p) : p.endsWith('.md') ? [p] : [];
   });
 }
-
-/** Shell words of one command, up to where the command ends; quoted words come back as `'…'`. */
-function words(rest: string): string[] {
-  const end = rest.search(/\s(\||;|&&|#)|`|\)\s*$/);
-  const cmd = end === -1 ? rest : rest.slice(0, end);
-  return [...cmd.matchAll(/"[^"]*"|'[^']*'|\S+/g)].map((m) => m[0]);
-}
-
-interface Call { where: string; domain: string; argv: string[] }
 
 /** The CLI commands one skill file writes, direct and through its aliases. */
 function callsIn(where: string, text: string): Call[] {
@@ -67,37 +58,13 @@ function callsIn(where: string, text: string): Call[] {
   return calls;
 }
 
-const isWord = (w: string) => /^[a-z][a-z_-]*$/.test(w);
-
-/** What is wrong with one call, or [] — and whether it named a verb (`checked`). */
-function problemsOf(c: Call): { problems: string[]; checked: boolean } {
-  if (reg.LOCAL_COMMANDS.some((x) => x.name === c.domain)) return { problems: [], checked: false };
-  const d = reg.DOMAINS.find((x) => x.name === c.domain);
-  if (!d) return { problems: [`${c.where}: no domain "${c.domain}"`], checked: false };
-  const positional = c.argv.filter((w) => !w.startsWith('-'));
-  const verbs = [...d.collection, ...d.instance].map((v) => v.verb);
-  const verb = verbs.find((v) => positional.slice(0, 2).includes(v)) ?? (positional.length ? d.bareVerb : undefined);
-  if (!verb) {
-    const first = positional[0];
-    // A bare `{{COCKPIT_CLI}} session` in prose names the domain, not a call.
-    return { problems: first && isWord(first) ? [`${c.where}: ${c.domain} has no verb "${first}"`] : [], checked: false };
-  }
-  const documented = verbFlags(help[d.name]?.verbs[verb]);
-  const globals = globalFlags(reg);
-  const problems = c.argv
-    .map((w) => w.match(/^--([a-z][a-z0-9-]*)/)?.[1])
-    .filter((f): f is string => !!f && !globals.has(f) && !documented.has(f))
-    .map((f) => `${c.where}: \`${c.domain} ${verb}\` has no --${f} (see ${c.domain} ${verb} --help)`);
-  return { problems, checked: true };
-}
-
 describe('SkillsCallTheCliAsItIs', () => {
   it('every CLI command in a skill names a real verb and only flags its help documents', () => {
     const problems: string[] = [];
     let checked = 0;
     for (const file of walk(SKILLS)) {
       for (const c of callsIn(relative(ROOT, file), readFileSync(file, 'utf8'))) {
-        const r = problemsOf(c);
+        const r = problemsOf(c, reg, help);
         problems.push(...r.problems);
         if (r.checked) checked++;
       }
@@ -114,7 +81,7 @@ describe('SkillsCallTheCliAsItIs', () => {
       'x=$(S diff --nope)',
       '{{COCKPIT_CLI}} secret "sudo password" --bogus',
     ].join('\n');
-    const problems = callsIn('probe.md', text).flatMap((c) => problemsOf(c).problems);
+    const problems = callsIn('probe.md', text).flatMap((c) => problemsOf(c, reg, help).problems);
     expect(problems).toEqual([
       'probe.md:3: `codegraph search` has no --include (see codegraph search --help)',
       'probe.md:3: codegraph has no verb "find"',

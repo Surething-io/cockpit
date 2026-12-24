@@ -151,7 +151,7 @@ Cockpit 真正发挥威力的地方是**并行工作流** —— 同时开多个
 代码改完先在本地跑起来:
 
 1. 切到 **Console**(`Cmd+3`),输入 `zsh` 起一个交互式终端,再 `npm run dev`。
-2. 终端气泡头部有个**短 ID 徽章**,点它把 `cockpit terminal <id>` 复制到剪贴板 —— 这样 AI 能通过 Cockpit CLI 读它的输出:`cockpit terminal <id> output`(拿最近输出)、`cockpit terminal <id> wait`(等命令收尾)、`cockpit terminal list`(列出所有注册过的终端)。
+2. 终端气泡头部有个**短 ID 徽章**,点它把 `cockpit terminal <id>` 复制到剪贴板 —— 这样 AI 能通过 Cockpit CLI 读它的输出:`cockpit terminal <id> output`(拿最近输出)、`cockpit terminal <id> wait --pattern 'Ready in'`(等到出现这段文字)、`cockpit terminal list`(列出所有注册过的终端)。
 3. 还在 Console,输入应用 URL(比如 `http://localhost:3456`)。它会在 **Cockpit** 分组里以 Chrome 标签页打开,同时弹出提示给出它的命令,例如 `cockpit browser xyz789`(扩展工具栏小面板里也有 **Copy** 按钮)。**装了 [Chrome 扩展](/zh/docs/console/chrome-extension/#安装) 后**通过 `cockpit browser <id> <action>` 用真实输入操作这个标签页 —— `snapshot` / `click` / `type` / `fill` / `evaluate` / `console` / `network` / `dialog` / `upload` / `viewport` / `screenshot` 等,[完整列表](/zh/docs/reference/cli/#cockpit-browser);不装扩展页面照样会打开,但 AI 没法操作它。
 4. 在 Agent 用 **`/cc`** 让 AI 端到端测一遍 —— 把两个短 ID 顺手粘进 prompt 里:
 

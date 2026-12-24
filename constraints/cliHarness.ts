@@ -108,6 +108,40 @@ export function globalFlags(reg: Registry): Set<string> {
   return new Set(['help', 'h', ...reg.GLOBAL_OPTIONS.flatMap((o) => flagsIn(o.flag))]);
 }
 
+/** Shell words of one command, up to where the command ends; quoted words come back as `'…'`. */
+export function commandWords(rest: string): string[] {
+  const end = rest.search(/\s(\||;|&&|#)|`|\)\s*$/);
+  const cmd = end === -1 ? rest : rest.slice(0, end);
+  return [...cmd.matchAll(/"[^"]*"|'[^']*'|\S+/g)].map((m) => m[0]);
+}
+
+/** A CLI command written in a text: a skill, a docs page. */
+export interface Call { where: string; domain: string; argv: string[] }
+
+const isWord = (w: string) => /^[a-z][a-z_-]*$/.test(w);
+
+/** What is wrong with one call, or [] — and whether it named a verb (`checked`). */
+export function problemsOf(c: Call, reg: Registry, help: Record<string, DomainHelp>): { problems: string[]; checked: boolean } {
+  if (reg.LOCAL_COMMANDS.some((x) => x.name === c.domain)) return { problems: [], checked: false };
+  const d = reg.DOMAINS.find((x) => x.name === c.domain);
+  if (!d) return { problems: [`${c.where}: no domain "${c.domain}"`], checked: false };
+  const positional = c.argv.filter((w) => !w.startsWith('-'));
+  const verbs = [...d.collection, ...d.instance].map((v) => v.verb);
+  const verb = verbs.find((v) => positional.slice(0, 2).includes(v)) ?? (positional.length ? d.bareVerb : undefined);
+  if (!verb) {
+    const first = positional[0];
+    // A bare `cockpit session` in prose names the domain, not a call.
+    return { problems: first && isWord(first) ? [`${c.where}: ${c.domain} has no verb "${first}"`] : [], checked: false };
+  }
+  const documented = verbFlags(help[d.name]?.verbs[verb]);
+  const globals = globalFlags(reg);
+  const problems = c.argv
+    .map((w) => w.match(/^--([a-z][a-z0-9-]*)/)?.[1])
+    .filter((f): f is string => !!f && !globals.has(f) && !documented.has(f))
+    .map((f) => `${c.where}: \`${c.domain} ${verb}\` has no --${f} (see ${c.domain} ${verb} --help)`);
+  return { problems, checked: true };
+}
+
 export interface Probe {
   domain: string;
   scope: 'collection' | 'instance';

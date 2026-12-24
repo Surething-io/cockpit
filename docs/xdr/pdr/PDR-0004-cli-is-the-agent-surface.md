@@ -167,6 +167,10 @@ look. This is the CLI's vision only; it does not change how the Cockpit UI is po
 - `constraints/skills-call-the-cli-as-it-is.test.ts`: every CLI command a skill writes — directly
   or through a shell alias it defines — names a real verb and only flags that verb's help
   documents in its args line or flag rows.
+- `constraints/website-docs-match-the-cli.test.ts`: the same for every command on the website's docs
+  pages; the CLI reference has a section per domain naming all its verbs, in both languages.
+- `constraints/cli-starts-the-server-on-the-port-it-names.test.ts`: the server listens on the port
+  the launcher resolved (`--port` / `PORT` > `COCKPIT_PORT` > 3457).
 - `constraints/cli-exit-code-ignores-format.test.ts`: every command exits the same with and
   without `--json`.
 - `constraints/cli-links-open-as-printed.test.ts`: no command prints a root-relative link.

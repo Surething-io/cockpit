@@ -14,7 +14,7 @@
 | **`/ex`** | 有证据支撑的深度分析 | ❌ | ❌ |
 | **`/go`** | 实现已确认工作，分步验证并记录决策 | 阻塞或难以撤销的选择 | ✅ 是 |
 | **`/cg`** | CodeGraph 项目探索 | ❌ | ❌ |
-| **`/cc`** | 操作 CLI：浏览器、终端观察、代码图谱 | 目标仍不明确时 | ❌（操作 CLI） |
+| **`/cc`** | 操作 CLI：浏览器、终端、代码图谱 | 目标仍不明确时 | ❌（操作 CLI） |
 | **`/cr`** | 完整代码审查(静态 + 动态) | ❌ | ❌(只审查出 findings,不改代码) |
 | **`/rf`** | 找出让代码越来越难改的问题,给出按根因的修复方案 | 只问方案确认和需要你拍板的取舍 | ✅ 方案经你确认后才改 |
 | **`/html`** | 生成接了 [bash SDK](/zh/docs/agent/html-apps/) 的本地交互式 React 应用 | 先确认需求和目录 | ✅ 是 |
@@ -144,7 +144,7 @@ AI 会：
     测一下 chat 输入框的发送功能,验证消息能正确入库且 UI 实时刷新
 ```
 
-`/cc` 把 AI 切到**操作 Cockpit CLI** 的模式 —— 把 `cockpit terminal <id> output` 拿终端输出、`cockpit browser <id> click/type/network` 等操作 Chrome 标签页或浏览器气泡当作主要工具。有**短 ID** 时可以直接提供；没有时，AI 会列出标签页和气泡，按标题或 URL 匹配，也可以自己打开页面（`cockpit browser open`）并在用完后关闭。你自己的标签页会先在扩展小面板里询问授权。终端仅支持只读观察。默认使用 `cockpit` 操作生产实例；`/cc dev …` 或明确指定 `cockpit-dev` 才操作开发实例。
+`/cc` 把 AI 切到**操作 Cockpit CLI** 的模式 —— 把 `cockpit terminal <id> output` 拿终端输出、`cockpit browser <id> click/type/network` 等操作 Chrome 标签页或浏览器气泡当作主要工具。有**短 ID** 时可以直接提供；没有时，AI 会列出标签页和气泡，按标题或 URL 匹配，也可以自己打开页面（`cockpit browser open`）并在用完后关闭。你自己的标签页会先在扩展小面板里询问授权。AI 也可以自己在终端气泡里启动命令（`cockpit terminal open`）并回应它的提示；你启动的终端，要点一下 id 徽标后 AI 才能操作。默认使用 `cockpit` 操作生产实例；`/cc dev …` 或明确指定 `cockpit-dev` 才操作开发实例。
 
 通常配合 [`/go`](#go-落地改动) 使用 —— `/go` 写完代码,`/cc` 验证它确实活在用户那一侧。详细 walkthrough 见[快速开始](/zh/docs/get-started/quickstart/#端到端验证-console-拉起服务-cc-测试)。
 

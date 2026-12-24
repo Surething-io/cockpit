@@ -154,7 +154,7 @@ This shows the full workflow; simple changes can skip stages that add no useful 
 Once the code's in, run it locally:
 
 1. Switch to **Console** (`Cmd+3`), type `zsh` for an interactive terminal, then `npm run dev`.
-2. The terminal bubble's header carries a **short-ID badge** — click it to copy `cockpit terminal <id>` to your clipboard so the AI can read what the terminal's doing via Cockpit's CLI: `cockpit terminal <id> output` (recent output), `cockpit terminal <id> wait` (wait for the running command to settle), `cockpit terminal list` (list all registered terminals).
+2. The terminal bubble's header carries a **short-ID badge** — click it to copy `cockpit terminal <id>` to your clipboard so the AI can read what the terminal's doing via Cockpit's CLI: `cockpit terminal <id> output` (recent output), `cockpit terminal <id> wait --pattern 'Ready in'` (wait until that text appears), `cockpit terminal list` (list all registered terminals).
 3. Still in Console, type your app's URL (e.g. `http://localhost:3456`). It opens as a Chrome tab in the **Cockpit** tab group, and a toast shows its command, e.g. `cockpit browser xyz789` (the extension's toolbar popup has a **Copy** button for it too). **With the [Chrome extension](/en/docs/console/chrome-extension/#install) installed**, `cockpit browser <id> <action>` drives that tab with real input — `snapshot` / `click` / `type` / `fill` / `evaluate` / `console` / `network` / `dialog` / `upload` / `viewport` / `screenshot` and [more](/en/docs/reference/cli/#cockpit-browser). Without the extension the page still opens, but the AI can't drive it.
 4. In Agent, use **`/cc`** and paste both short IDs into the prompt to ask the AI for an end-to-end check:
 

@@ -116,6 +116,19 @@ ssh -N -L 127.0.0.1:13457:127.0.0.1:3457 admin@100.101.102.103
 
 Keep the SSH connection open and visit `http://127.0.0.1:13457` in your browser. Open **Settings → Remote access**. To enable direct IP access, choose the server address reported by `tailscale ip -4` and select **Enable IP access**.
 
+### Use existing Codex and Claude history
+
+If the service account should use agent data outside its own home directory, set the agent directories in the unit's `[Service]` section. Use absolute paths:
+
+```ini
+Environment=CODEX_HOME=/home/alice/.codex
+Environment=CLAUDE_CONFIG_DIR=/home/alice/.claude
+```
+
+Cockpit passes these settings to the agent subprocesses and reads history from `CODEX_HOME/sessions` and `CLAUDE_CONFIG_DIR/projects`. Unset variables default to `.codex` and `.claude` under the service account's home. Cockpit's own data directory is unchanged.
+
+These settings do not change the Unix user. Grant the service account directory traversal and transcript read access for history. Resuming sessions also requires write access to the agent state and working credentials. Sharing the full directories can give the service account access to your login credentials, so only do this for a trusted service and avoid making credentials world-readable. After editing the unit, run `sudo systemctl daemon-reload` and `sudo systemctl restart opencockpit`.
+
 ## Open on your phone
 
 From another device on the tailnet, check `/api/health` using the address you looked up after deployment or found in Settings. This example uses the HTTPS domain. Substitute your own address and keep the port if one is shown. A request without a token should return `401`.

@@ -38,7 +38,7 @@ import { advanceTranscriptGeneration, transcriptGeneration } from "../server/tra
 export { transcriptGeneration } from "../server/transcriptRevision"
 import { createHash } from "node:crypto"
 import { open, readFile, readdir, realpath, rm, stat } from "node:fs/promises"
-import { basename, dirname, join, resolve } from "node:path"
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { Effect, Layer } from "effect"
 import { CockpitConfig, FSError } from "@cockpit/effect-core"
 import { CODEX_SESSIONS_DIR, normalizeCodexSessionId } from "@cockpit/shared-utils"
@@ -948,6 +948,10 @@ const loadCodexHeads = (shardDir: string, s: IndexState): Promise<void> =>
     // malformed entry) is dropped and its rollout's first line read again.
     if (persisted?.v !== CODEX_HEADS_VERSION || !persisted.heads || typeof persisted.heads !== "object") return
     for (const [path, head] of Object.entries(persisted.heads)) {
+      // COCKPIT_HOME can stay the same when CODEX_HOME changes. A direct lookup
+      // can use these heads before the first walk of the current sessions root.
+      const rel = relative(CODEX_SESSIONS_DIR, path)
+      if (!rel || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) continue
       if (typeof head?.ino !== "number") continue
       const meta = head.meta
       if (meta !== null && (typeof meta?.id !== "string" || typeof meta.cwd !== "string")) continue

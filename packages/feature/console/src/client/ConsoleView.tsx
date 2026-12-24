@@ -20,6 +20,8 @@ import { toast } from '@cockpit/shared-ui';
 
 interface ConsoleViewProps {
   cwd: string;
+  /** /m shares the project's bubbles but always uses a single column. */
+  mobile?: boolean;
   initialShellCwd?: string;
   tabId?: string;
   onCwdChange?: (newCwd: string) => void;
@@ -53,7 +55,7 @@ const BUBBLE_GUIDE: { key: string; label: string; triggers: string[]; notes?: st
   { key: 'filePreview', label: 'console.bubbleFilePreview', triggers: [...FILE_VIEWER_CHIPS] },
 ];
 
-function ConsoleViewImpl({ cwd, initialShellCwd, tabId, onCwdChange, onOpenNote, focusBubble, isActive = true }: ConsoleViewProps) {
+function ConsoleViewImpl({ cwd, initialShellCwd, tabId, onCwdChange, onOpenNote, focusBubble, isActive = true, mobile = false }: ConsoleViewProps) {
   const { t } = useTranslation();
   const state = useConsoleState({ cwd, initialShellCwd, tabId, onCwdChange });
   const {
@@ -134,7 +136,9 @@ function ConsoleViewImpl({ cwd, initialShellCwd, tabId, onCwdChange, onOpenNote,
     );
   };
 
-  useEffect(() => { queueMicrotask(() => loadSettings()); }, []);
+  useEffect(() => {
+    if (!mobile) queueMicrotask(() => loadSettings());
+  }, [mobile]);
 
   // ========== Drag-to-reorder ==========
 
@@ -342,7 +346,7 @@ function ConsoleViewImpl({ cwd, initialShellCwd, tabId, onCwdChange, onOpenNote,
       {/* Command history area */}
       <div ref={stateScrollRef} onScroll={handleScroll} className={`console-scroll-root flex-1 overflow-y-auto ${maximizedId ? '' : 'py-4 px-4'}`}>
         {consoleItems.length === 0 ? (
-          <div className="flex items-center justify-center h-full">
+          <div className="flex items-center justify-center min-h-full">
             <div className="w-full max-w-md flex flex-col gap-4 text-sm">
               <p className="text-muted-foreground">{t('console.emptyIntro')}</p>
               <ul className="flex flex-col gap-2">
@@ -390,7 +394,7 @@ function ConsoleViewImpl({ cwd, initialShellCwd, tabId, onCwdChange, onOpenNote,
                 </button>
               </div>
             )}
-            <div className={maximizedId ? 'flex flex-col gap-3' : gridLayout ? 'grid grid-cols-2 gap-3' : 'flex flex-col gap-3'}>
+            <div className={!mobile && !maximizedId && gridLayout ? 'grid grid-cols-2 gap-3' : 'flex flex-col gap-3'}>
             {consoleItems.map((item) => (
               <ConsoleBubbleRow
                 key={item.data.id}
@@ -446,6 +450,7 @@ function ConsoleViewImpl({ cwd, initialShellCwd, tabId, onCwdChange, onOpenNote,
 
       {/* Bottom input area */}
       <ConsoleInputBar
+        mobile={mobile}
         cwd={cwd}
         currentCwd={currentCwd}
         commandHistoryRef={commandHistoryRef}

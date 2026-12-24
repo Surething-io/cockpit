@@ -291,15 +291,12 @@ export const CommandBubble = memo(function CommandBubble({
   const ansiUpRef = useRef<TerminalHtml | null>(null);
   const parsedLenRef = useRef(0);
 
-  useEffect(() => {
-    if (!ansiUpRef.current) {
-      ansiUpRef.current = new TerminalHtml();
-    }
-  }, []);
-
   useLayoutEffect(() => {
     const pre = preRef.current;
-    if (!pre || !ansiUpRef.current) return;
+    if (!pre) return;
+    // Restored commands already have output on the first layout pass and may
+    // never receive another chunk. Initialize the parser before that first write.
+    ansiUpRef.current ??= new TerminalHtml();
 
     if (output.length < parsedLenRef.current) {
       ansiUpRef.current = new TerminalHtml();

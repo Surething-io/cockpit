@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { isImeKey } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
-import { Zap, Variable, LayoutGrid, List } from 'lucide-react';
+import { ArrowUp, Zap, Variable, LayoutGrid, List } from 'lucide-react';
 import { QuickCommandsPopover, useQuickCommands } from './QuickCommandsPopover';
 import { matchInput } from './useConsoleState';
 import type { CustomCommand } from '../server/api/services-config';
@@ -22,6 +22,7 @@ type SlashItem =
 
 interface ConsoleInputBarProps {
   cwd: string;
+  mobile?: boolean;
   currentCwd: string;
   commandHistoryRef: React.RefObject<string[]>;
   gridLayout: boolean;
@@ -35,6 +36,7 @@ interface ConsoleInputBarProps {
 
 export function ConsoleInputBar({
   cwd,
+  mobile = false,
   currentCwd,
   commandHistoryRef,
   gridLayout,
@@ -64,10 +66,10 @@ export function ConsoleInputBar({
 
   const { projectCommands, globalCommands, expandCustomCommand, loadQuickCommands } = useQuickCommands(cwd);
 
-  // Focus input field
+  // Opening the phone Console to read output should not bring up the keyboard.
   useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+    if (!mobile) inputRef.current?.focus();
+  }, [mobile]);
 
   // Registered HTML apps (name → path) for the `/name` autocomplete. Refreshed
   // when the registry changes via the shared BroadcastChannel (mirrors
@@ -305,8 +307,8 @@ export function ConsoleInputBar({
   }, [historyIndex, inputValue, temporaryInput, showAutocomplete, autocompleteSuggestions, autocompleteIndex, handleAutocomplete, applyAutocompleteSuggestion, showSlashCommands, slashItems, slashSelectedIndex, handleSlashSelect, commandHistoryRef]);
 
   return (
-    <div className="border-t border-border p-4">
-      <form onSubmit={handleSubmit} className="relative flex gap-2 items-center">
+    <div className={`border-t border-border ${mobile ? 'p-2' : 'p-4'}`}>
+      <form onSubmit={handleSubmit} className={`relative flex items-center ${mobile ? 'gap-1' : 'gap-2'}`}>
         {/* Quick command button */}
         <div className="relative">
           <button
@@ -348,14 +350,16 @@ export function ConsoleInputBar({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={() => onGridLayoutChange(!gridLayout)}
-          className={`p-2 rounded-lg transition-all ${gridLayout ? 'text-brand bg-brand/10' : 'text-muted-foreground hover:text-foreground hover:bg-hover active:bg-muted active:scale-95'}`}
-          title={gridLayout ? t('console.singleColumn') : t('console.dualColumn')}
-        >
-          {gridLayout ? <List className="w-4 h-4" /> : <LayoutGrid className="w-4 h-4" />}
-        </button>
+        {!mobile && (
+          <button
+            type="button"
+            onClick={() => onGridLayoutChange(!gridLayout)}
+            className={`p-2 rounded-lg transition-all ${gridLayout ? 'text-brand bg-brand/10' : 'text-muted-foreground hover:text-foreground hover:bg-hover active:bg-muted active:scale-95'}`}
+            title={gridLayout ? t('console.singleColumn') : t('console.dualColumn')}
+          >
+            {gridLayout ? <List className="w-4 h-4" /> : <LayoutGrid className="w-4 h-4" />}
+          </button>
+        )}
         <button
           type="button"
           onClick={onShowEnvManager}
@@ -392,9 +396,18 @@ export function ConsoleInputBar({
           onKeyDown={handleKeyDown}
           onCompositionStart={() => { isComposingRef.current = true; }}
           onCompositionEnd={() => { isComposingRef.current = false; }}
-          placeholder={t('console.inputPlaceholder')}
-          className="flex-1 px-3 py-2 rounded-lg border border-input bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring font-mono"
+          placeholder={t(mobile ? 'console.mobileInputPlaceholder' : 'console.inputPlaceholder')}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          className={`min-w-0 flex-1 px-3 py-2 rounded-lg border border-input bg-background focus:outline-none focus:ring-2 focus:ring-ring font-mono ${mobile ? 'text-base' : 'text-sm'}`}
         />
+        {mobile && (
+          <button type="submit" disabled={!inputValue.trim()} aria-label={t('console.runCommand')}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand text-white active:scale-95 disabled:opacity-40">
+            <ArrowUp className="h-5 w-5" />
+          </button>
+        )}
 
         {/* / candidate list — HTML apps + custom commands */}
         {showSlashCommands && slashItems.length > 0 && (

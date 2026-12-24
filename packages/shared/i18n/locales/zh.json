@@ -848,6 +848,9 @@
     "splitPane": "并排双栏"
   },
   "console": {
+    "title": "控制台",
+    "runCommand": "执行命令",
+    "mobileInputPlaceholder": "输入命令或网址",
     "enterCommandOrUrl": "输入命令或网址开始使用",
     "emptyIntro": "在下方输入框输入以下内容，即可创建对应气泡：",
     "bubbleCommand": "命令",

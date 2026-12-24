@@ -3,7 +3,7 @@
 import { SessionTitle } from '../SessionTitle';
 
 import { lazy, Suspense, useState, useCallback, useMemo, useRef, useEffect, type ReactNode } from 'react';
-import { ChevronLeft, GitBranch, History, Plus } from 'lucide-react';
+import { ChevronLeft, GitBranch, History, Plus, Terminal } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { loadSessionEngineState, saveSessionEngineState, loadOllamaDefaultModel } from '../effect';
@@ -24,6 +24,7 @@ import {
 } from '../AgentModelTraitsPicker';
 import { ENGINE_IDS, ENGINE_LABELS, EngineIcon } from '../engineAccents';
 import { MobileChatInput } from './MobileChatInput';
+import { MobileConsoleSheet } from './MobileConsoleSheet';
 import { QueueBar } from '../QueueBar';
 import { useQueuedSend } from '../useSessionQueue';
 import type { ChatQueueMessage } from '../effect/agentClient';
@@ -103,6 +104,7 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
   const [engineHasKey, setEngineHasKey] = useState(false);
   const messageListRef = useRef<MessageListHandle>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [consoleOpen, setConsoleOpen] = useState(false);
   const [changesOpen, setChangesOpen] = useState(false);
   const openChanges = useCallback(() => setChangesOpen(true), []);
 
@@ -401,6 +403,15 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
         </div>
         <button
           type="button"
+          onClick={() => setConsoleOpen(true)}
+          aria-label={t('console.title')}
+          aria-haspopup="dialog"
+          className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-muted-foreground active:bg-active"
+        >
+          <Terminal className="h-5 w-5" />
+        </button>
+        <button
+          type="button"
           onClick={() => setHistoryOpen(true)}
           aria-label={t('sessions.projectSessions')}
           className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-muted-foreground active:bg-active"
@@ -442,6 +453,8 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
         />
       )}
 
+      {consoleOpen && <MobileConsoleSheet cwd={cwd} onClose={() => setConsoleOpen(false)} />}
+
       {changesOpen && (
         <Suspense fallback={<div className="absolute inset-0 z-50 bg-card" />}>
           <MobileChangesSheet cwd={cwd} onClose={() => setChangesOpen(false)} />
@@ -467,7 +480,7 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
       <MobileChatInput
         cwd={cwd}
         sessionId={liveSessionId ?? initialSessionId}
-        isActive={isActive}
+        isActive={isActive && !consoleOpen}
         onSend={onSend}
         onQueue={onQueue}
         restoreDraftRef={restoreDraftRef}

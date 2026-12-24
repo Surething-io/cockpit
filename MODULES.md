@@ -76,7 +76,7 @@ relationship.
 
 ```
 feature-workspace  ──→  agent, console, explorer, skills
-feature-agent      ──→  feature-comments, feature-explorer
+feature-agent      ──→  feature-comments, feature-explorer, feature-console (on demand in /m)
 feature-explorer   ──→  feature-comments
 feature-skills     ──→  feature-explorer
 feature-comments   ──→  (none)

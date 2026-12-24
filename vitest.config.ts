@@ -1,4 +1,10 @@
 import { configDefaults, defineConfig } from 'vitest/config';
+import { AGENT_STORE_ENV_KEYS } from './packages/shared/utils/src/agentStoreEnv.mjs';
+
+// Tests isolate themselves by replacing HOME, which these override: inherited from the
+// developer's shell, they would point fixtures at real session history. Workers copy
+// this process's env, so removing them here covers every test.
+for (const key of AGENT_STORE_ENV_KEYS) delete process.env[key];
 
 export default defineConfig({
   test: {

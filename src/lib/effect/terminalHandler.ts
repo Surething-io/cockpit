@@ -11,6 +11,7 @@ import { execFileSync } from "child_process"
 import { Effect, Scope, Schedule, Stream } from "effect"
 import type { WebSocket } from "ws"
 import { ValidationError, WSError } from "@cockpit/effect-core"
+import { AGENT_STORE_ENV_KEYS } from "@cockpit/shared-utils"
 import type { WSConnection } from "@cockpit/effect-services"
 import { fromWebSocket } from "@cockpit/effect-runtime/server"
 import {
@@ -190,6 +191,9 @@ export function buildChildEnv(env?: Record<string, string>): Record<string, stri
     // already starts with its directory, but a login shell reorders PATH;
     // this survives that.
     COCKPIT_CLI: process.env.COCKPIT_CLI,
+    // An agent CLI run here must open the store this server reads. Only what is
+    // set: an explicit default path is not the same as unset to every CLI.
+    ...Object.fromEntries(AGENT_STORE_ENV_KEYS.map((key) => [key, process.env[key] || undefined])),
     ...env,
   }
 

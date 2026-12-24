@@ -21,6 +21,7 @@ import sharp from 'sharp';
 import { seed } from './seed.mjs';
 import { startMockAnthropic } from './mock-anthropic.mjs';
 import { parallelSessions } from './parallel.mjs';
+import { AGENT_STORE_ENV_KEYS } from '../../../packages/shared/utils/src/agentStoreEnv.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const WEBSITE = join(HERE, '..', '..');
@@ -312,6 +313,8 @@ async function main() {
     cwd: REPO,
     env: {
       ...process.env,
+      // These win over HOME and would put real sessions in the captured frames.
+      ...Object.fromEntries(AGENT_STORE_ENV_KEYS.map((key) => [key, undefined])),
       HOME: home,
       PORT: String(PORT),
       COCKPIT_NO_OPEN: '1',

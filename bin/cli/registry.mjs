@@ -264,7 +264,7 @@ export const DOMAINS = [
         { endpoint: ['GET', '/api/sessions/search'], list: { key: 'results', pages: true }, probe: ['search', 'probe'] }),
     ],
     instance: [
-      v('read', 'Its conversation: prompts, replies, one line per tool call (--turns N, --before T)',
+      v('read', 'Read conversation turns (--turns N, --before T) or one message (--message REF)',
         { endpoint: ['POST', '/api/session-by-path'], probe: [PROBE_SESSION, 'read', '--turns', '2'] }),
       v('status', 'running | done | failed | incomplete, the last reply and a link',
         { endpoint: ['GET', '/api/sessions/status'], probe: [PROBE_SESSION, 'status'] }),

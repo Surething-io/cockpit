@@ -5,7 +5,7 @@
  *   cockpit session delegate --engine E [--cwd DIR] [--title T] (--brief FILE|- | --prompt TEXT)
  *   cockpit session list [--status running|unread] [--starred] [--cwd DIR]
  *   cockpit session search <keyword>… [--cwd DIR] [--since DATE] [--limit N] [--offset N] [--long]
- *   cockpit session <id> read   [--turns N=10] [--before TURN] [--all]
+ *   cockpit session <id> read   [--turns N=10] [--before TURN] [--all] | --message REF
  *   cockpit session <id> status [--full] [--input ID]
  *   cockpit session <id> wait   [--input ID] [--budget SEC] [--full]
  *   cockpit session <id> stop
@@ -154,6 +154,22 @@ function toolLine(tc) {
 }
 
 async function read(sessionId, flags) {
+  if (flags.message !== undefined) {
+    if (!flags.message) usage('--message needs a message reference');
+    if (flags.all || flags.turns !== undefined || flags.before !== undefined) {
+      usage('--message cannot be combined with --all, --turns or --before');
+    }
+    const message = await callJson('/api/session-by-path', {
+      method: 'POST', body: { ...target(sessionId, flags), messageRef: flags.message },
+    });
+    // Older servers ignore the selector and send a whole history page.
+    if (message?.messageRef !== flags.message || typeof message.content !== 'string') {
+      usage('the server did not return the requested message');
+    }
+    if (flags.json) printJsonDoc(message);
+    else process.stdout.write(message.content);
+    return;
+  }
   const turns = flags.turns === undefined ? 10 : Number(flags.turns);
   if (!flags.all && (!Number.isInteger(turns) || turns < 1)) usage('--turns needs a whole number of turns, 1 or more');
   const before = flags.before === undefined ? undefined : Number(flags.before);
@@ -161,8 +177,7 @@ async function read(sessionId, flags) {
   const page = await callJson('/api/session-by-path', {
     method: 'POST',
     body: {
-      sessionId,
-      ...(flags.cwd ? { cwd: projectDir(flags.cwd) } : {}),
+      ...target(sessionId, flags),
       ...(flags.all ? {} : { limit: turns }),
       ...(before !== undefined ? { beforeTurnIndex: before } : {}),
     },
@@ -178,6 +193,7 @@ async function read(sessionId, flags) {
       sessionId, title: page?.title, engine: page?.engine,
       totalTurns: total, startTurnIndex: start, hasMore: !!page?.hasMore,
       messages: messages.map((m) => ({
+        ...(m.messageRef ? { messageRef: m.messageRef } : {}),
         ...(m.turn ? { turn: m.turn } : {}), role: m.role, content: m.content, ...(m.timestamp ? { timestamp: m.timestamp } : {}),
         ...(m.toolCalls?.length ? { toolCalls: m.toolCalls.map((tc) => ({
           name: tc.name, input: tc.input,

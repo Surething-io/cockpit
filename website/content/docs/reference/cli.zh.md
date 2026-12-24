@@ -277,8 +277,11 @@ cockpit project open ~/code/my-project
 ```bash
 cockpit session delegate --engine codex --title "Fix the flaky test" --brief brief.md
 cockpit session <session-id> wait
+cockpit session <session-id> read --message <message-ref>
 cockpit session search "rate limit" --since 2026-12-01
 ```
+
+点击已保存的提问或回复下方的终端图标，即可复制只输出这条消息正文的命令。也可以从 `read --json` 的结果中获取 `messageRef`。
 
 `wait` 默认最多等 540 秒，到时间即使会话还在运行也会返回。可以再执行一次，或调大 `--budget`。
 

@@ -119,6 +119,8 @@ export interface MessageImage {
 export type CodexToolCall = NonNullable<ChatMessage['toolCalls']>[number];
 
 export interface ChatMessage {
+  /** Reference for reading this persisted text bubble with the CLI. */
+  messageRef?: string;
   sourceId?: string;
   /** Source records through this input, before later records enrich rendered rows. */
   sourcePrefix?: string;

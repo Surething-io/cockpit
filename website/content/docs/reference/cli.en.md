@@ -278,8 +278,11 @@ Start agent sessions on any engine, follow them, and search past ones.
 ```bash
 cockpit session delegate --engine codex --title "Fix the flaky test" --brief brief.md
 cockpit session <session-id> wait
+cockpit session <session-id> read --message <message-ref>
 cockpit session search "rate limit" --since 2026-12-01
 ```
+
+Click the terminal icon below a saved prompt or reply to copy the command that prints just its text. You can also get the `messageRef` from `read --json`.
 
 `wait` returns after 540 seconds by default even if the session is still running; run it again, or raise `--budget`.
 

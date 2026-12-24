@@ -10,14 +10,23 @@ function referenceProjection(messages: ChatMessage[], coordinateEpoch = '') {
   const referenced: ChatMessage[] = [];
   for (const turn of splitTurns(messages)) {
     for (const message of turn) {
-      const { sourceRef: _reference, ...source } = message;
+      const source = { ...message };
+      delete source.sourceRef;
+      delete source.messageRef;
       hash.update(JSON.stringify(source)).update('\n');
+      // Some engines reuse positional IDs after a deletion. Bind the CLI reference
+      // to the text too, independent of later tool results and pagination proofs.
+      if (source.content && source.role !== 'system') {
+        source.messageRef = createHash('sha256')
+          .update(JSON.stringify([source.role, source.id, source.timestamp]))
+          .update(source.content).digest('hex').slice(0, 24);
+      }
       referenced.push(message.role === 'user' ? { ...source, sourceRef: {
         id: message.id, sourceId: message.sourceId,
         prefix: message.sourcePrefix
           ? createHash('sha256').update(JSON.stringify([coordinateEpoch, message.sourcePrefix])).digest('hex')
           : hash.copy().digest('hex'),
-      } } : message);
+      } } : source);
     }
     proofs.push(hash.copy().digest('hex'));
   }

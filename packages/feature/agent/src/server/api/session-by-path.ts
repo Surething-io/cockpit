@@ -33,6 +33,8 @@ import { historyWindowOf } from '../../server/historyWindow';
 import { readParsedHistory } from '../readParsedHistory';
 import { historyReadMarker, isSessionBusy } from '../../server/sessionRunHub';
 import type { HistoryReference } from '../../shared/historyReference';
+import { typedPromptText } from '../../shared/commandPrompt';
+import { stripDecisionContext } from '../../shared/decisionContext';
 import { readLogicalTranscript } from '../../effect/logicalTranscript';
 import { sessionCwd } from './sessions/sessionCwd';
 
@@ -70,6 +72,8 @@ interface SessionByPathBody {
   expectedBeforeProof?: string;
   expectedStartProof?: string;
   target?: HistoryReference;
+  /** Read just the copyable text of one persisted message. */
+  messageRef?: string;
   /**
    * Return the FULL result of this tool call of the main session. History pages
    * carry only previews of long results (compactToolResults); the expanded tool
@@ -436,6 +440,20 @@ export const POST = handler((req) =>
     // A page read and a later resultOf share one parse (readParsedHistory.ts).
     const parseHistory = (view: Parameters<Parameters<typeof readLogicalTranscript>[2]>[0]) =>
       readParsedHistory(view, sessionPath, engine);
+
+    if (body.messageRef !== undefined) {
+      const { messageRef } = body;
+      if (typeof messageRef !== 'string' || !/^[a-f0-9]{24}$/.test(messageRef)) {
+        return yield* Effect.fail(new ValidationError({ field: 'messageRef', reason: 'invalid' }));
+      }
+      const message = yield* readLogicalTranscript(sessionPath, engine, (view) => Effect.tryPromise({
+        try: async () => (await parseHistory(view)).projection.referenced.find(row => row.messageRef === messageRef),
+        catch: (cause) => new AppError({ message: 'parseTranscriptFile failed', cause }),
+      }));
+      if (!message) return yield* Effect.fail(new NotFoundError({ resource: 'message', id: messageRef }));
+      const { role, content } = message;
+      return ok({ sessionId, messageRef, role, content: role === 'user' ? typedPromptText(stripDecisionContext(content)) : content });
+    }
 
     if (body.resultOf !== undefined) {
       const callId = body.resultOf;

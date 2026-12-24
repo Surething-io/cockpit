@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useCallback, useRef, memo } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import { isImeKey, Portal, copyTextToClipboard, toast, confirm as confirmDialog, useOverlayDismiss } from '@cockpit/shared-ui';
-import { Copy, FileDiff, MessageCircleQuestion, Circle, Loader, CheckCircle2, MessageSquareDashed, CornerDownRight, GitBranch, MessageSquareQuote, Trash2, ArrowRightToLine, ArrowLeftToLine, ChevronDown, ChevronUp } from 'lucide-react';
+import { Copy, SquareTerminal, FileDiff, MessageCircleQuestion, Circle, Loader, CheckCircle2, MessageSquareDashed, CornerDownRight, GitBranch, MessageSquareQuote, Trash2, ArrowRightToLine, ArrowLeftToLine, ChevronDown, ChevronUp } from 'lucide-react';
 import { ToolCallModal } from './ToolCallModal';
 import { AskQuestionViewerModal } from './AskQuestionViewerModal';
 import { DiffViewerModal, resolveDiffCalls } from './DiffViewerModal';
@@ -16,6 +16,7 @@ import { isMutatingToolName } from '../shared/toolMutation';
 // Allowed by MODULES.md as transitional reverse imports.
 import { HtmlPreviewModal, CsvPreviewModal, isHtmlFile, isImageFile, isCsvFile, fetchFileStat } from '@cockpit/feature-explorer';
 import { parseSessionLink, splitSessionLinks } from '@cockpit/shared-utils/sessionLink';
+import { shellWord } from '@cockpit/shared-utils/shellWord';
 import { openSessionLink } from './openSessionLink';
 import { MarkdownRenderer, SessionLinkChip } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
@@ -916,18 +917,24 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
   }, [previewFile, t]);
 
 
-  // Copy message content
+  const copyText = (text: string, successKey: 'toast.copiedMessage' | 'toast.copiedMessageCommand') => {
+    void BrowserRuntime.runPromiseExit(copyTextToClipboard(text)).then((exit) => {
+      const copied = exit._tag === 'Success';
+      toast(t(copied ? successKey : 'common.copyFailed'), copied ? 'success' : 'error');
+    });
+  };
+
   const handleCopy = () => {
-    if (message.content) {
-      // A user turn copies as typed, so a copied command can be sent again as-is. An
-      // assistant reply is copied verbatim — it was never resolved.
-      const content = decisionContext ? decisionContext.body : message.content;
-      void BrowserRuntime.runPromiseExit(copyTextToClipboard(isUser ? typedPromptText(content) : content))
-        .then((exit) => {
-          const copied = exit._tag === 'Success';
-          toast(t(copied ? 'toast.copiedMessage' : 'common.copyFailed'), copied ? 'success' : 'error');
-        });
-    }
+    // Copy a user turn as typed and an assistant reply verbatim.
+    const content = decisionContext ? decisionContext.body : message.content;
+    copyText(isUser ? typedPromptText(content) : content, 'toast.copiedMessage');
+  };
+
+  const handleCopyMessageCommand = () => {
+    if (!sessionId || !message.messageRef) return;
+    const cli = process.env.NODE_ENV === 'development' ? 'cockpit-dev' : 'cockpit';
+    const command = [cli, 'session', sessionId, 'read', '--message', message.messageRef];
+    copyText(command.map(shellWord).join(' '), 'toast.copiedMessageCommand');
   };
 
   // Fork session (branch from this message, keeping the conversation up to here)
@@ -1445,7 +1452,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
 
             The two sides are the SAME children in opposite order — the user
             turn just reverses the row. Read outward from the bubble's aligned
-            edge, both sides give copy → new-session menu → delete → time; on
+            edge, both sides give copy → CLI command → new session → delete → time. On
             screen that reads time-first on the right and time-last on the
             left, which is what the surrounding chat UIs do.
 
@@ -1473,6 +1480,17 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
                 </svg>
+              </button>
+            )}
+            {message.messageRef && sessionId && (
+              <button
+                type="button"
+                onClick={handleCopyMessageCommand}
+                className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-hover"
+                title={t('chat.copyMessageCommand')}
+                aria-label={t('chat.copyMessageCommand')}
+              >
+                <SquareTerminal className="h-4 w-4" />
               </button>
             )}
             {canFork && (

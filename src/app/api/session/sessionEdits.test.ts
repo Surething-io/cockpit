@@ -64,6 +64,21 @@ describe('cockpit session <id> …', () => {
     expect(page.messages.map((m: { turn: number }) => m.turn)).toEqual([2, 2, 3, 3]);
   });
 
+  it('reads only the selected message from an older page and rejects a stale reference', async () => {
+    const page = await run('read', '--before', '1', '--json');
+    const [user, reply] = JSON.parse(page.stdout).messages;
+    expect(reply.messageRef).toBeTruthy();
+    const command = ['read', '--message', reply.messageRef];
+    expect(await run(...command)).toMatchObject({ code: 0, stdout: 'first answer' });
+    expect(JSON.parse((await run('read', '--message', user.messageRef, '--json')).stdout))
+      .toMatchObject({ sessionId: ID, role: 'user', content: 'first question', messageRef: user.messageRef });
+    expect(await run(...command, '--turns', '1')).toMatchObject({ code: 2, stdout: '' });
+
+    const file = join(dir, `${ID}.jsonl`);
+    writeFileSync(file, readFileSync(file, 'utf8').replace('first answer', 'different answer'));
+    expect(await run(...command)).toMatchObject({ code: 2, stdout: '' });
+  });
+
   it('fork copies up to the turn read named, that turn alone, or everything', async () => {
     const upTo = await run('fork', '--turn', '2');
     expect(upTo.code, upTo.stderr).toBe(0);

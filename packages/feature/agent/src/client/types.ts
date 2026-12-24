@@ -64,6 +64,8 @@ export interface SecretRequest {
 }
 
 export interface ChatMessage {
+  /** Only present on persisted main-session text bubbles. */
+  messageRef?: string;
   sourceId?: string;
   sourceTaskId?: string;
   sourceRef?: import("../shared/historyReference").HistoryReference;

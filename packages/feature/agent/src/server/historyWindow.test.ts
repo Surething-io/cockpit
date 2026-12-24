@@ -48,6 +48,17 @@ async function messages(count = 20, removed = -1, native = true) {
 }
 
 describe('source-coordinate proofs and message references', () => {
+  it('keeps CLI message references across appends without following a reused Codex row ID', async () => {
+    const page = historyWindow(await messages(2), { limit: 1 });
+    const reply = page.messages.at(-1)!;
+    expect(reply.messageRef).toBeTruthy();
+    const appended = historyWindow(await messages(3), { limit: 1, beforeTurnIndex: 2 });
+    expect(appended.messages.at(-1)?.messageRef).toBe(reply.messageRef);
+    const rewritten = historyWindow(await messages(3, 1), {});
+    expect(rewritten.messages.at(-1)?.id).toBe(reply.id);
+    expect(rewritten.messages.some(row => row.messageRef === reply.messageRef)).toBe(false);
+  });
+
   it('keeps ordinary paging incremental across appends', async () => {
     const first = historyWindow(await messages(), { limit: 10 });
     const older = historyWindow(await messages(21), { beforeTurnIndex: 10, limit: 10, expectedBeforeProof: first.beforeProof });

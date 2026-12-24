@@ -62,15 +62,16 @@ export const verbs = {
     examples: ['session search "rate limit" --since 2026-12-01'],
   },
   read: {
-    args: '[--turns N=10] [--before TURN] [--all]',
+    args: '[--turns N=10] [--before TURN] [--all] | --message REF',
     about: ['Its conversation, newest turns last: prompts, replies, one line per tool call.'],
     flags: [
       ['--turns N', 'how many turns (default 10)'],
       ['--before TURN', 'the turns up to this number: take it from the `earlier:` line'],
       ['--all', 'the whole conversation'],
+      ['--message REF', 'only the text of one message, using its messageRef from read --json or the chat copy button'],
       CWD_OTHER,
     ],
-    output: 'the turns as text, each under its number (`fork --turn` takes it); --json: the messages, each with its `turn`',
+    output: 'numbered turns or one message as text. With --json, a messages list or a single message object',
     examples: ['session <id> read --turns 3'],
   },
   status: {

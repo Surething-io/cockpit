@@ -3,7 +3,7 @@
 import { SessionTitle } from '../SessionTitle';
 
 import { lazy, Suspense, useState, useCallback, useMemo, useRef, useEffect, type ReactNode } from 'react';
-import { ChevronLeft, History, Plus } from 'lucide-react';
+import { ChevronLeft, GitBranch, History, Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { loadSessionEngineState, saveSessionEngineState, loadOllamaDefaultModel } from '../effect';
@@ -31,6 +31,7 @@ import { MobileEngineOptions } from './MobileEngineOptions';
 import { MobileProjectSessionsSheet } from './MobileProjectSessionsSheet';
 import { useHistoryBackClose } from '@cockpit/shared-ui';
 import { useMarkReadWhileViewing } from './useMarkReadWhileViewing';
+import { useGitHead } from './useGitHead';
 import { engineAcceptsMidRunInput } from '../midRunInput';
 import type { OpenableSession } from './MobileSessionList';
 import type { GlobalSession } from '../GlobalSessionMonitor';
@@ -304,6 +305,8 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
   // system does — otherwise the phone list keeps the orange dot forever after
   // the result has been read here.
   useMarkReadWhileViewing({ cwd, sessionId: liveSessionId ?? undefined, engine, isActive, isRunning, globalSessions });
+  // The popup draws its own header, which has no branch line.
+  const gitHead = useGitHead({ cwd, enabled: isActive && !popupHeader, isRunning });
   const liveOutputTokens = isLoading ? streamLiveOutputTokens : liveRunning ? viewerLiveOutputTokens : null;
   const runningStartedAt = isLoading ? streamRunningStartedAt : liveRunning ? viewerRunStartedAt : null;
   const liveBackgroundTasks = isLoading ? backgroundTasks : liveRunning ? viewerBackgroundTasks : NO_BG_TASKS;
@@ -386,7 +389,15 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
           <div className="truncate text-sm font-medium">
             {titleNode}
           </div>
-          <div className="truncate text-xs text-muted-foreground">{cwd.split('/').pop()}</div>
+          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span className="min-w-0 truncate">{cwd.split('/').pop()}</span>
+            {gitHead && (
+              <span className="flex min-w-0 items-center gap-0.5" data-testid="mobile-git-head">
+                <GitBranch className="h-3 w-3 flex-shrink-0" />
+                <span className="truncate">{gitHead}</span>
+              </span>
+            )}
+          </div>
         </div>
         <button
           type="button"

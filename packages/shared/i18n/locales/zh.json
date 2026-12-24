@@ -254,7 +254,9 @@
     "notifyError": "无法开启通知",
     "useMobile": "手机版",
     "newChat": "新会话",
-    "quickInstructionsHint": "点一下填入输入框"
+    "quickInstructionsHint": "点一下填入输入框",
+    "commits": "历史提交",
+    "loadFailedRetry": "加载失败，请点右上角刷新重试"
   },
   "sessions": {
     "recentSessions": "最近会话",

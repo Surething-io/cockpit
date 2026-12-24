@@ -89,6 +89,20 @@ export const fetchBranches = (
   )
 
 /**
+ * What is checked out in `cwd`: the branch name, or the short commit hash when
+ * detached (`detached: true`). `head` is null outside a git repository.
+ */
+export interface GitHeadResponse {
+  head: string | null
+  detached: boolean
+}
+
+export const fetchGitHead = (
+  cwd: string
+): Effect.Effect<GitHeadResponse, AppError> =>
+  httpGet<GitHeadResponse>(`/api/git/head?cwd=${encodeURIComponent(cwd)}`)
+
+/**
  * Fetch commit history for a branch (supports paginated offset).
  */
 export const fetchCommits = (

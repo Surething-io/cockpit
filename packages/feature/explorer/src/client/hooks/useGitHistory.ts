@@ -35,6 +35,15 @@ export function useGitHistory({ cwd, addToRecentFiles }: UseGitHistoryOptions) {
   const [isLoadingHistoryFiles, setIsLoadingHistoryFiles] = useState(false);
   const [isLoadingHistoryDiff, setIsLoadingHistoryDiff] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
+  // A failed load must not read as "no commits" / "no changes".
+  const [commitsFailed, setCommitsFailed] = useState(false);
+  const [historyFilesFailed, setHistoryFilesFailed] = useState(false);
+  const [historyDiffFailed, setHistoryDiffFailed] = useState(false);
+  // Latest-request guards. Over a phone link replies can arrive out of order,
+  // and a late one must not land under the commit or file picked after it.
+  const commitsRequestRef = useRef(0);
+  const historyFilesRequestRef = useRef(0);
+  const historyDiffRequestRef = useRef(0);
   const commitListRef = useRef<HTMLDivElement>(null);
   const [tooltipPos, setTooltipPos] = useState<{ x: number; y: number } | null>(null);
 
@@ -101,7 +110,15 @@ export function useGitHistory({ cwd, addToRecentFiles }: UseGitHistoryOptions) {
   }, [cwd]);
 
   const loadCommits = useCallback((branch: string) => {
+    const request = ++commitsRequestRef.current;
+    // The selection is cleared below, so its replies are stale too.
+    historyFilesRequestRef.current++;
+    historyDiffRequestRef.current++;
+    setIsLoadingHistoryFiles(false);
+    setIsLoadingHistoryDiff(false);
+    setIsLoadingMore(false);
     setIsLoadingCommits(true);
+    setCommitsFailed(false);
     setSelectedCommit(null);
     setHistoryFiles([]);
     setHistoryFileTree([]);
@@ -112,21 +129,26 @@ export function useGitHistory({ cwd, addToRecentFiles }: UseGitHistoryOptions) {
       fetchCommits(cwd, branch, COMMITS_PER_PAGE).pipe(
         Effect.match({
           onSuccess: (data) => {
+            if (request !== commitsRequestRef.current) return;
             const newCommits = (data.commits || []) as Commit[];
             setCommits(newCommits);
             setHasMoreCommits(newCommits.length >= COMMITS_PER_PAGE);
           },
           onFailure: (err) => {
             console.error(err);
+            if (request === commitsRequestRef.current) setCommitsFailed(true);
           },
         })
       )
-    ).finally(() => setIsLoadingCommits(false));
+    ).finally(() => {
+      if (request === commitsRequestRef.current) setIsLoadingCommits(false);
+    });
   }, [cwd]);
 
   const loadMoreCommits = useCallback(() => {
     if (isLoadingMore || !hasMoreCommits || !selectedBranch) return;
 
+    const request = commitsRequestRef.current;
     setIsLoadingMore(true);
     const offset = commits.length;
 
@@ -134,6 +156,8 @@ export function useGitHistory({ cwd, addToRecentFiles }: UseGitHistoryOptions) {
       fetchCommits(cwd, selectedBranch, COMMITS_PER_PAGE, offset).pipe(
         Effect.match({
           onSuccess: (data) => {
+            // The list was reloaded meanwhile: this page belongs to the old one.
+            if (request !== commitsRequestRef.current) return;
             const newCommits = (data.commits || []) as Commit[];
             if (newCommits.length > 0) {
               setCommits(prev => [...prev, ...newCommits]);
@@ -145,7 +169,9 @@ export function useGitHistory({ cwd, addToRecentFiles }: UseGitHistoryOptions) {
           },
         })
       )
-    ).finally(() => setIsLoadingMore(false));
+    ).finally(() => {
+      if (request === commitsRequestRef.current) setIsLoadingMore(false);
+    });
   }, [cwd, selectedBranch, commits.length, isLoadingMore, hasMoreCommits]);
 
   const handleCommitListScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
@@ -157,14 +183,21 @@ export function useGitHistory({ cwd, addToRecentFiles }: UseGitHistoryOptions) {
   }, [loadMoreCommits]);
 
   const handleSelectCommit = useCallback((commit: Commit) => {
+    const request = ++historyFilesRequestRef.current;
+    historyDiffRequestRef.current++;
     setSelectedCommit(commit);
+    setHistoryFiles([]);
+    setHistoryFileTree([]);
+    setHistoryFilesFailed(false);
     setHistorySelectedFile(null);
     setHistoryFileDiff(null);
+    setIsLoadingHistoryDiff(false);
     setIsLoadingHistoryFiles(true);
     BrowserRuntime.runPromise(
       fetchCommitDiff(cwd, commit.hash).pipe(
         Effect.match({
           onSuccess: (data) => {
+            if (request !== historyFilesRequestRef.current) return;
             const fileList = (data.files || []) as FileChange[];
             setHistoryFiles(fileList);
             const tree = buildGitFileTree(fileList);
@@ -173,27 +206,38 @@ export function useGitHistory({ cwd, addToRecentFiles }: UseGitHistoryOptions) {
           },
           onFailure: (err) => {
             console.error(err);
+            if (request === historyFilesRequestRef.current) setHistoryFilesFailed(true);
           },
         })
       )
-    ).finally(() => setIsLoadingHistoryFiles(false));
+    ).finally(() => {
+      if (request === historyFilesRequestRef.current) setIsLoadingHistoryFiles(false);
+    });
   }, [cwd]);
 
   const handleSelectHistoryFile = useCallback((file: FileChange) => {
     if (!selectedCommit) return;
+    const request = ++historyDiffRequestRef.current;
     setHistorySelectedFile(file);
+    setHistoryFileDiff(null);
+    setHistoryDiffFailed(false);
     addToRecentFiles(file.path);
     setIsLoadingHistoryDiff(true);
     BrowserRuntime.runPromise(
       fetchCommitDiff(cwd, selectedCommit.hash, file.path).pipe(
         Effect.match({
-          onSuccess: (data) => setHistoryFileDiff(data as unknown as FileDiff),
+          onSuccess: (data) => {
+            if (request === historyDiffRequestRef.current) setHistoryFileDiff(data as unknown as FileDiff);
+          },
           onFailure: (err) => {
             console.error(err);
+            if (request === historyDiffRequestRef.current) setHistoryDiffFailed(true);
           },
         })
       )
-    ).finally(() => setIsLoadingHistoryDiff(false));
+    ).finally(() => {
+      if (request === historyDiffRequestRef.current) setIsLoadingHistoryDiff(false);
+    });
   }, [cwd, selectedCommit, addToRecentFiles]);
 
   const handleHistoryToggle = useCallback((path: string) => {
@@ -363,6 +407,9 @@ export function useGitHistory({ cwd, addToRecentFiles }: UseGitHistoryOptions) {
     isLoadingHistoryFiles,
     isLoadingHistoryDiff,
     historyError,
+    commitsFailed,
+    historyFilesFailed,
+    historyDiffFailed,
     commitListRef,
     tooltipPos,
     loadBranches,

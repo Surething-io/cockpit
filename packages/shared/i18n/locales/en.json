@@ -254,7 +254,9 @@
     "notifyError": "Could not enable notifications",
     "useMobile": "Mobile",
     "newChat": "New chat",
-    "quickInstructionsHint": "Tap to fill the input"
+    "quickInstructionsHint": "Tap to fill the input",
+    "commits": "Commits",
+    "loadFailedRetry": "Failed to load. Tap refresh to retry."
   },
   "sessions": {
     "recentSessions": "Recent Sessions",

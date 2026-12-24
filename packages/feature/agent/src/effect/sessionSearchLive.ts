@@ -158,16 +158,64 @@ export const parseRgJson = (stdout: string): RgLineMatch[] =>
     return [{ file, line: text.replace(/\n$/, ""), lineNumber }]
   })
 
-const snippetAround = (line: string, terms: ReadonlyArray<string>): string => {
-  const lower = line.toLowerCase()
-  const at =
-    terms
-      .map((t) => lower.indexOf(t.toLowerCase()))
-      .filter((i) => i >= 0)
-      .sort((a, b) => a - b)[0] ?? 0
+const snippetAround = (line: string, at: number): string => {
   const start = Math.max(0, at - SNIPPET_RADIUS)
   const end = Math.min(line.length, at + SNIPPET_RADIUS)
   return `${start > 0 ? "…" : ""}${line.slice(start, end)}${end < line.length ? "…" : ""}`
+}
+
+/** Score the rendered windows, not the full lines: distant terms may be clipped. */
+const selectSnippets = (lines: readonly string[], matchedTerms: ReadonlySet<string>): string[] => {
+  const terms = [...matchedTerms].map((term) => term.toLowerCase())
+  if (terms.length === 1) {
+    return lines.slice(0, SNIPPETS_PER_HIT).map((line) => snippetAround(line, line.toLowerCase().indexOf(terms[0])))
+  }
+
+  const candidates = lines.flatMap((line, row) => {
+    const lower = line.toLowerCase()
+    if (line.length <= SNIPPET_RADIUS) {
+      return [{ row, text: line, terms: terms.filter((term) => lower.includes(term)) }]
+    }
+    // One anchor per term, in text order. Nearby anchors can yield the same window.
+    const hits = terms.map((term) => ({ term, at: lower.indexOf(term) })).filter(({ at }) => at >= 0)
+    hits.sort((a, b) => a.at - b.at)
+    const windows = new Set(hits.map(({ at }) => snippetAround(line, at)))
+    return [...windows].map((text) => {
+      const visible = text.toLowerCase()
+      const visibleTerms = hits.filter(({ term }) => visible.includes(term)).map(({ term }) => term)
+      return { row, text, terms: visibleTerms }
+    })
+  })
+  const snippets: string[] = []
+  const covered = new Set<string>()
+  const usedRows = new Set<number>()
+  while (snippets.length < SNIPPETS_PER_HIT && covered.size < terms.length) {
+    let best: (typeof candidates)[number] | undefined
+    let bestGain = 0
+    for (const candidate of candidates) {
+      let gain = 0
+      for (const term of candidate.terms) {
+        if (!covered.has(term)) gain++
+      }
+      // Strict comparison preserves input order for ties.
+      if (gain > bestGain) {
+        best = candidate
+        bestGain = gain
+      }
+    }
+    if (!best) break
+    snippets.push(best.text)
+    best.terms.forEach((term) => covered.add(term))
+    usedRows.add(best.row)
+  }
+  // Once coverage is exhausted, fill from the earliest unrepresented lines.
+  for (const candidate of candidates) {
+    if (snippets.length === SNIPPETS_PER_HIT) break
+    if (usedRows.has(candidate.row)) continue
+    snippets.push(candidate.text)
+    usedRows.add(candidate.row)
+  }
+  return snippets
 }
 
 export interface GroupedMatch {
@@ -180,19 +228,40 @@ export const groupMatches = (
   matches: ReadonlyArray<RgLineMatch>,
   terms: ReadonlyArray<string>
 ): Map<string, GroupedMatch> => {
-  const byFile = new Map<string, GroupedMatch>()
+  const keys = terms.map((term) => term.toLowerCase())
+  const groups = new Map<string, { matchCount: number; matchedTerms: Set<string>; lines: string[] }>()
   for (const { file, line, lineNumber } of matches) {
     // Header fields other than the title are addressing metadata. Decided by position,
     // not by a leading '#': markdown headings inside a reply start with '#' too.
     if (lineNumber <= CORPUS_HEADER_LINES && lineNumber !== CORPUS_TITLE_LINE) continue
     const lower = line.toLowerCase()
-    const hitTerms = terms.filter((t) => lower.includes(t.toLowerCase()))
-    if (hitTerms.length === 0) continue
-    const entry = byFile.get(file) ?? { matchCount: 0, matchedTerms: new Set<string>(), snippets: [] }
-    entry.matchCount++
-    hitTerms.forEach((t) => entry.matchedTerms.add(t))
-    if (entry.snippets.length < SNIPPETS_PER_HIT) entry.snippets.push(snippetAround(line, hitTerms))
-    byFile.set(file, entry)
+    let group = groups.get(file)
+    let matched = false
+    for (let i = 0; i < keys.length; i++) {
+      if (!lower.includes(keys[i])) continue
+      if (!group) {
+        group = { matchCount: 0, matchedTerms: new Set(), lines: [] }
+        groups.set(file, group)
+      }
+      group.matchedTerms.add(terms[i])
+      matched = true
+    }
+    if (!matched || !group) continue
+    group.matchCount++
+    if (terms.length > 1 || group.lines.length < SNIPPETS_PER_HIT) group.lines.push(line)
+  }
+
+  const byFile = new Map<string, GroupedMatch>()
+  for (const [file, { matchCount, matchedTerms, lines }] of groups) {
+    // Ranking only needs the counts. Defer window selection until the page reads it.
+    let snippets: string[] | undefined
+    byFile.set(file, {
+      matchCount,
+      matchedTerms,
+      get snippets() {
+        return snippets ??= selectSnippets(lines, matchedTerms)
+      },
+    })
   }
   return byFile
 }
@@ -532,28 +601,29 @@ const searchImpl = (
   Effect.gen(function* () {
     const grouped = groupMatches(parseRgJson(yield* runRipgrep(corpusDir, query.terms)), query.terms)
     const cwdPrefix = query.cwd ? query.cwd.replace(/\/+$/, "") : undefined
-    const hits: SessionSearchHit[] = []
-    for (const [file, g] of grouped) {
+    const ranked: { meta: CorpusMeta; group: GroupedMatch }[] = []
+    for (const [file, group] of grouped) {
       const meta = yield* readCorpusHeader(resolve(file))
       if (!meta) continue
       if (cwdPrefix && !(meta.cwd === cwdPrefix || meta.cwd?.startsWith(`${cwdPrefix}/`))) continue
       if (query.since !== undefined && meta.updatedAt < query.since) continue
-      hits.push({
-        ...meta,
-        link: meta.cwd ? buildSessionLink(meta.cwd, meta.sessionId) : null,
-        matchCount: g.matchCount,
-        matchedTerms: [...g.matchedTerms],
-        snippets: g.snippets,
-      })
+      ranked.push({ meta, group })
     }
-    hits.sort(
+    ranked.sort(
       (a, b) =>
-        b.matchedTerms.length - a.matchedTerms.length ||
-        b.matchCount - a.matchCount ||
-        b.updatedAt - a.updatedAt
+        b.group.matchedTerms.size - a.group.matchedTerms.size ||
+        b.group.matchCount - a.group.matchCount ||
+        b.meta.updatedAt - a.meta.updatedAt
     )
     const offset = Math.max(0, query.offset ?? 0)
-    return { hits: hits.slice(offset, offset + query.limit), total: hits.length }
+    const hits = ranked.slice(offset, offset + query.limit).map(({ meta, group }) => ({
+      ...meta,
+      link: meta.cwd ? buildSessionLink(meta.cwd, meta.sessionId) : null,
+      matchCount: group.matchCount,
+      matchedTerms: [...group.matchedTerms],
+      snippets: group.snippets,
+    }))
+    return { hits, total: ranked.length }
   })
 
 // ─────────────────────────────────────────────────────────

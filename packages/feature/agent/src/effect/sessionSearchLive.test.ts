@@ -266,6 +266,124 @@ describe('SessionSearchServiceLive', () => {
   });
 });
 
+describe('snippet coverage', () => {
+  const terms = ['tsserver', 'pyright', '简版卡片', '按需启动'];
+  const lines = [
+    ...Array.from({ length: 10 }, (_, i) => `tsserver repeated ${i}`),
+    'pyright configuration',
+    '简版卡片 supports 按需启动',
+    'tsserver repeated 12',
+    'tsserver repeated 13',
+  ];
+  const group = (text: string[], searchTerms = terms) => live.groupMatches(
+    text.map((line, i) => ({ file: 'session.txt', line, lineNumber: 8 + i })), searchTerms,
+  ).get('session.txt')!;
+  const visibleTerms = (snippets: readonly string[], searchTerms = terms) =>
+    searchTerms.filter((term) => snippets.some((text) => text.toLowerCase().includes(term.toLowerCase())));
+
+  it('covers four terms in three snippets instead of repeating the first term on 14 matching lines', () => {
+    expect(visibleTerms(lines.slice(0, 3))).toEqual(['tsserver']);
+    const result = group(lines);
+    expect(result.matchCount).toBe(14);
+    expect([...result.matchedTerms]).toEqual(terms);
+    expect(result.snippets).toEqual([lines[11], lines[0], lines[10]]);
+    expect(visibleTerms(result.snippets)).toEqual(terms);
+  });
+
+  it('prefers multiple visible terms on one line and fills remaining slots in original order', () => {
+    expect(group(['tsserver first', 'pyright second', 'tsserver pyright together', 'tsserver last']).snippets)
+      .toEqual(['tsserver pyright together', 'tsserver first', 'pyright second']);
+  });
+
+  it('can show distant terms on one long line without counting invisible terms as covered', () => {
+    const line = terms.join('x'.repeat(400));
+    const result = group([line]);
+    expect(result.matchCount).toBe(1);
+    expect([...result.matchedTerms]).toEqual(terms);
+    expect(result.snippets).toHaveLength(3);
+    expect(visibleTerms(result.snippets)).toEqual(terms.slice(0, 3));
+    expect(result.snippets.every((text) => text.length <= 242)).toBe(true);
+  });
+
+  it('does not credit a partially clipped term and selects a window where it is fully visible', () => {
+    const result = group(['tsserver' + 'x'.repeat(110) + 'pyright'], terms.slice(0, 2));
+    // The earliest window would end in 'py…'; the later anchor shows both terms.
+    expect(result.snippets).toEqual(['tsserver' + 'x'.repeat(110) + 'pyright']);
+  });
+
+  it('uses the visible gain when choosing between long and short lines', () => {
+    const result = group(['tsserver' + 'x'.repeat(400) + 'pyright', '简版卡片 按需启动']);
+    expect(result.snippets[0]).toBe('简版卡片 按需启动');
+    expect(visibleTerms(result.snippets)).toEqual(terms);
+  });
+
+  it('keeps the first three windows and case-insensitive matching for a single term', () => {
+    const text = ['TSSERVER first', 'prefix ' + 'x'.repeat(400) + 'tsserver tail', 'tsserver third', 'tsserver fourth'];
+    const result = group(text, ['TsSeRvEr']);
+    expect(result.matchCount).toBe(4);
+    expect([...result.matchedTerms]).toEqual(['TsSeRvEr']);
+    expect(result.snippets).toEqual([
+      text[0], '…' + text[1].slice(text[1].indexOf('tsserver') - 120), text[2],
+    ]);
+  });
+
+  it('is deterministic for equal gains and does not mutate the input', () => {
+    const text = ['PYRIGHT first', 'TSSERVER second', '简版卡片 third', '按需启动 fourth'];
+    const before = [...text];
+    for (let i = 0; i < 5; i++) expect(group(text).snippets).toEqual(text.slice(0, 3));
+    expect(text).toEqual(before);
+    expect(group([])).toBeUndefined();
+  });
+
+  it('returns fewer snippets when fewer matching lines and windows exist', () => {
+    expect(group(['tsserver pyright']).snippets).toEqual(['tsserver pyright']);
+    expect(group(['unrelated', 'tsserver']).matchCount).toBe(1);
+  });
+
+  it('preserves header filtering, per-session statistics and insertion order', () => {
+    const result = live.groupMatches([
+      { file: 'b', line: '#cwd: tsserver', lineNumber: 4 },
+      { file: 'a', line: '#title: pyright', lineNumber: 5 },
+      { file: 'b', line: 'tsserver', lineNumber: 8 },
+      { file: 'a', line: '## tsserver', lineNumber: 9 },
+    ], terms);
+    expect([...result.keys()]).toEqual(['a', 'b']);
+    expect(result.get('a')).toEqual({ matchCount: 2, matchedTerms: new Set(['pyright', 'tsserver']), snippets: ['#title: pyright', '## tsserver'] });
+    expect(result.get('b')).toEqual({ matchCount: 1, matchedTerms: new Set(['tsserver']), snippets: ['tsserver'] });
+  });
+
+  it('exposes diversified snippets through the service without changing ranking or pagination', async () => {
+    const corpusDir = path.join(cockpitHome, 'search-corpus', 'claude');
+    const files = ['coverage-four.txt', 'coverage-three.txt'].map((name) => path.join(corpusDir, name));
+    fs.mkdirSync(corpusDir, { recursive: true });
+    const writeCorpus = (file: string, sessionId: string, content: string[], updatedAt: number) =>
+      fs.writeFileSync(file, live.renderCorpusText({ engine: 'claude', sessionId, cwd: projA,
+        title: 'Cockpit 重启会话中断问题', updatedAt,
+      }, [{ role: 'assistant', content: content.join('\n') }]));
+    try {
+      writeCorpus(files[0], 'coverage-four', lines, 1);
+      writeCorpus(files[1], 'coverage-three', Array(20).fill('tsserver pyright 简版卡片'), 999);
+      const page = await run((svc) => svc.searchPage({ terms: query.parseSearchTerms(['tsserver|pyright', '简版卡片', '按需启动']), limit: 1 }));
+      expect(page.total).toBe(2);
+      expect(page.hits[0]).toMatchObject({ sessionId: 'coverage-four', matchCount: 14, matchedTerms: terms });
+      expect(visibleTerms(page.hits[0].snippets)).toEqual(terms);
+      const second = await run((svc) => svc.searchPage({ terms, offset: 1, limit: 1 }));
+      expect(second.hits[0]).toMatchObject({ sessionId: 'coverage-three', matchCount: 20, matchedTerms: terms.slice(0, 3) });
+      expect(second.hits[0].snippets).toEqual(['A: tsserver pyright 简版卡片', 'tsserver pyright 简版卡片', 'tsserver pyright 简版卡片']);
+      const filtered = await run((svc) => svc.searchPage({ terms, since: 2, limit: 1 }));
+      expect(filtered).toEqual({ total: 1, hits: second.hits });
+      const single = await run((svc) => svc.searchPage({ terms: ['TSSERVER'], offset: 1, limit: 1 }));
+      expect(single.total).toBe(2);
+      expect(single.hits[0]).toMatchObject({
+        sessionId: 'coverage-four', matchCount: 12, matchedTerms: ['TSSERVER'],
+        snippets: [`A: ${lines[0]}`, lines[1], lines[2]],
+      });
+    } finally {
+      files.forEach((file) => fs.rmSync(file, { force: true }));
+    }
+  });
+});
+
 describe('writeAtomically', () => {
   const dir = () => fs.mkdtempSync(path.join(root, 'atomic-'));
   const tmpFiles = (d: string) => fs.readdirSync(d).filter((f) => f.endsWith('.tmp'));

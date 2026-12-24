@@ -851,6 +851,8 @@
     "title": "控制台",
     "runCommand": "执行命令",
     "mobileInputPlaceholder": "输入命令或网址",
+    "arrowUp": "上方向键（上一条命令）",
+    "arrowDown": "下方向键（下一条命令）",
     "enterCommandOrUrl": "输入命令或网址开始使用",
     "emptyIntro": "在下方输入框输入以下内容，即可创建对应气泡：",
     "bubbleCommand": "命令",

@@ -855,6 +855,8 @@
     "title": "Console",
     "runCommand": "Run command",
     "mobileInputPlaceholder": "Command or URL",
+    "arrowUp": "Up arrow (previous command)",
+    "arrowDown": "Down arrow (next command)",
     "enterCommandOrUrl": "Enter a command or URL to start",
     "emptyIntro": "Type any of the following in the input bar to create a bubble:",
     "bubbleCommand": "Command",

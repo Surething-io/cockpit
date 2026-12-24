@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useRef, useEffect, useLayoutEffect, memo, useState, lazy, Suspense, useCallback } from 'react';
-import { Copy, Clipboard, X, RotateCw, ChevronUp, ChevronDown, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, Copy, Clipboard, X, RotateCw, ChevronUp, ChevronDown, Search } from 'lucide-react';
 import { isImeKey, toast } from '@cockpit/shared-ui';
 import { useTranslation } from 'react-i18next';
 import { TerminalHtml } from './terminalHtml';
@@ -19,6 +19,7 @@ import {
 const XtermRenderer = lazy(() => import('./XtermRenderer').then(m => ({ default: m.XtermRenderer })));
 
 interface CommandBubbleProps {
+  mobile?: boolean;
   commandId?: string;
   tabId?: string;
   projectCwd?: string;
@@ -78,6 +79,7 @@ const CTRL_KEY_MAP: Record<string, string> = {
 
 // Fullscreen top bar height (px)
 const FULLSCREEN_BAR_HEIGHT = 41;
+export const MOBILE_BUBBLE_BAR_HEIGHT = 28;
 
 /** Bubble content area fixed height (px), ensures exactly 2 full bubbles fit vertically */
 export const BUBBLE_CONTENT_HEIGHT = 360;
@@ -168,6 +170,7 @@ function PipeSearchView({
 }
 
 export const CommandBubble = memo(function CommandBubble({
+  mobile = false,
   commandId,
   tabId,
   projectCwd,
@@ -314,11 +317,11 @@ export const CommandBubble = memo(function CommandBubble({
     if (scrollRef.current) {
       const overflow = scrollRef.current.scrollHeight > scrollRef.current.clientHeight;
       setIsOverflowing(overflow);
-      if (overflow) {
+      if (overflow && (!mobile || shouldAutoScroll.current)) {
         scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
       }
     }
-  }, [output]);
+  }, [output, mobile]);
 
   useEffect(() => {
     if (isRunning && shouldAutoScroll.current && scrollRef.current) {
@@ -326,7 +329,7 @@ export const CommandBubble = memo(function CommandBubble({
         cancelAnimationFrame(rafIdRef.current);
       }
       rafIdRef.current = requestAnimationFrame(() => {
-        if (scrollRef.current) {
+        if (scrollRef.current && shouldAutoScroll.current) {
           scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
         }
         rafIdRef.current = null;
@@ -342,7 +345,7 @@ export const CommandBubble = memo(function CommandBubble({
   const handleScroll = () => {
     if (scrollRef.current) {
       const { scrollTop, scrollHeight, clientHeight } = scrollRef.current;
-      const isAtBottom = scrollHeight - scrollTop - clientHeight < 50;
+      const isAtBottom = scrollHeight - scrollTop - clientHeight < (mobile ? 2 : 50);
       shouldAutoScroll.current = isAtBottom;
     }
   };
@@ -441,9 +444,12 @@ export const CommandBubble = memo(function CommandBubble({
     return () => document.removeEventListener('keydown', handleKeyDown, true);
   }, [selected, searchVisible, openSearch, closeSearch]);
 
-  // Content area height: maximized > 50% layout > default fixed height
+  const showArrows = mobile && usePty && isRunning && !!onStdin;
+  const barHeight = mobile ? MOBILE_BUBBLE_BAR_HEIGHT : undefined;
+  const headerHeight = barHeight ?? FULLSCREEN_BAR_HEIGHT;
+  // Reserve room for the touch keys even in a maximized terminal.
   const contentHeight = maximized && expandedHeight
-    ? expandedHeight - FULLSCREEN_BAR_HEIGHT
+    ? expandedHeight - headerHeight - (showArrows ? MOBILE_BUBBLE_BAR_HEIGHT : 0)
     : (bubbleContentHeight ?? BUBBLE_CONTENT_HEIGHT);
 
   return (
@@ -467,8 +473,8 @@ export const CommandBubble = memo(function CommandBubble({
             /* Top bar when maximized */
             <div
               onDoubleClick={() => onToggleMaximize?.()}
-              className="flex items-center gap-2 px-3 py-2 border-b border-border bg-card"
-              style={{ height: FULLSCREEN_BAR_HEIGHT, flexShrink: 0 }}
+              className="flex items-center gap-2 px-3 border-b border-border bg-card"
+              style={{ height: headerHeight, flexShrink: 0 }}
             >
               <span className="text-[10px] font-mono leading-none px-1 py-0.5 rounded bg-muted text-muted-foreground">&gt;_</span>
               <span className="flex-1 text-xs text-muted-foreground truncate font-mono">{command}</span>
@@ -498,6 +504,7 @@ export const CommandBubble = memo(function CommandBubble({
             /* Title bar when minimized */
             <div
               data-drag-handle
+              style={{ height: barHeight }}
               onMouseDown={() => onTitleMouseDown?.()}
               onDoubleClick={(e) => { e.stopPropagation(); onToggleMaximize?.(); }}
               className={`flex items-center gap-2 px-4 py-1.5 border-b text-xs transition-colors cursor-grab active:cursor-grabbing ${
@@ -645,9 +652,9 @@ export const CommandBubble = memo(function CommandBubble({
           {usePty ? (
             <div className="relative group" style={{ height: contentHeight, overflow: 'hidden' }}>
               <Suspense fallback={<div className="px-4 py-2 text-xs text-muted-foreground" style={{ height: contentHeight }}>{t('console.loadingTerminal')}</div>}>
-                <XtermRenderer ref={xtermSearchRef} output={output} isRunning={isRunning} onInput={onStdin} onResize={onPtyResize} maximized={maximized} height={contentHeight} directWrite={!!subscribePtyOutput} />
+                <XtermRenderer ref={xtermSearchRef} mobile={mobile} output={output} isRunning={isRunning} onInput={onStdin} onResize={onPtyResize} maximized={maximized} height={contentHeight} directWrite={!!subscribePtyOutput} />
               </Suspense>
-              {!isRunning && (
+              {!mobile && !isRunning && (
                 /* bg-background, not bg-black: this veil marks the command as
                    finished by fading its output toward the page, and "toward
                    the page" is white in light and near-black in dark. A fixed
@@ -655,7 +662,8 @@ export const CommandBubble = memo(function CommandBubble({
                    just dropped a dirty gray sheet on the terminal. */
                 <div className="absolute inset-0 bg-background/50 pointer-events-none" />
               )}
-              {!isRunning && onRerun && (
+              {/* On phones, keep the output swipeable. Rerun lives in the title bar. */}
+              {!mobile && !isRunning && onRerun && (
                 <div
                   className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 touch:opacity-100 transition-opacity cursor-pointer"
                   onClick={(e) => { e.stopPropagation(); onRerun(); }}
@@ -677,7 +685,9 @@ export const CommandBubble = memo(function CommandBubble({
             <div
               ref={scrollRef}
               className="overflow-auto px-4 py-2"
-              style={{ height: contentHeight }}
+              // On phones a short command still fills most of the screen. Let
+              // swipes reach the list when the output cannot scroll further.
+              style={{ height: contentHeight, overscrollBehaviorY: mobile ? 'auto' : undefined }}
               onScroll={handleScroll}
             >
               {searchVisible && searchQuery.trim() ? (
@@ -694,9 +704,28 @@ export const CommandBubble = memo(function CommandBubble({
             </div>
           )}
 
-          {/* Running status bar - hidden when maximized */}
-          {isRunning && !maximized && (
-            <div className="border-t border-border px-4 py-2 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+          {showArrows ? (
+            <div className="flex items-center gap-1 border-t border-border px-2" style={{ height: barHeight }} onClick={(e) => e.stopPropagation()}>
+              <span className="mx-1 h-2 w-2 shrink-0 rounded-full bg-green-500" aria-label={t('console.runningText')} />
+              {(['up', 'down'] as const).map((direction) => (
+                <button
+                  key={direction}
+                  type="button"
+                  aria-label={t(direction === 'up' ? 'console.arrowUp' : 'console.arrowDown')}
+                  className="flex h-full w-[48px] touch-manipulation items-center justify-center rounded-lg active:bg-active"
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={() => xtermSearchRef.current?.pressArrow(direction)}
+                >
+                  {direction === 'up' ? <ArrowUp className="h-5 w-5" /> : <ArrowDown className="h-5 w-5" />}
+                </button>
+              ))}
+              <span className="flex-1 truncate text-xs text-muted-foreground">{t('console.clickToInput')}</span>
+              {!maximized && onInterrupt && (
+                <button type="button" onClick={onInterrupt} className="h-full shrink-0 px-2 text-xs text-destructive">Ctrl+C</button>
+              )}
+            </div>
+          ) : isRunning && !maximized && (
+            <div className={`border-t border-border px-4 flex items-center gap-2 ${mobile ? '' : 'py-2'}`} style={{ height: barHeight }} onClick={(e) => e.stopPropagation()}>
               <span className="inline-block w-2 h-2 bg-green-500 rounded-full animate-pulse flex-shrink-0" />
               {usePty ? (
                 <span className="text-xs text-muted-foreground flex-1">{t('console.clickToInput')}</span>
@@ -748,7 +777,7 @@ export const CommandBubble = memo(function CommandBubble({
 
           {/* Finished: exit code - hidden when maximized */}
           {!isRunning && exitCode !== undefined && !maximized && (
-            <div className="border-t border-border px-4 py-2 flex items-center gap-2 text-xs text-muted-foreground">
+            <div className={`border-t border-border px-4 flex items-center gap-2 text-xs text-muted-foreground ${mobile ? '' : 'py-2'}`} style={{ height: barHeight }}>
               <span className={`inline-block w-2 h-2 rounded-full ${exitCode === 0 ? 'bg-green-500' : 'bg-red-500'}`} />
               <span>{t('console.exitCode', { code: exitCode })}</span>
               <span className="flex-1" />

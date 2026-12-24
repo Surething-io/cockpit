@@ -1,6 +1,6 @@
 'use client';
 
-import { lazy, Suspense, useRef } from 'react';
+import { lazy, Suspense, useLayoutEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useEdgeSwipeBack, useHistoryBackClose } from '@cockpit/shared-ui';
@@ -13,6 +13,26 @@ export function MobileConsoleSheet({ cwd, onClose }: { cwd: string; onClose: () 
   const rootRef = useRef<HTMLDivElement>(null);
   useEdgeSwipeBack(rootRef, onClose);
   useHistoryBackClose(onClose);
+
+  // A soft keyboard can shrink and pan only the visual viewport, leaving
+  // 100dvh unchanged. Keep the terminal's touch keys above the keyboard.
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport;
+    const sheet = rootRef.current;
+    if (!viewport || !sheet) return;
+    const fit = () => {
+      if (viewport.scale !== 1) return;
+      sheet.style.top = `${viewport.offsetTop}px`;
+      sheet.style.height = `${viewport.height}px`;
+    };
+    fit();
+    viewport.addEventListener('resize', fit);
+    viewport.addEventListener('scroll', fit);
+    return () => {
+      viewport.removeEventListener('resize', fit);
+      viewport.removeEventListener('scroll', fit);
+    };
+  }, []);
 
   return (
     <div

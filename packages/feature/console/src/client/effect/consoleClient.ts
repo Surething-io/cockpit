@@ -131,25 +131,14 @@ const bubbleOrderUrl = (cwd: string, tabId: string): string =>
  * same moment: the console (order) and every bubble's ShortIdBadge (titles)
  * all load it on mount, so a tab with N bubbles used to fetch it N+1 times.
  */
-const loadBubbleOrderDoc = (cwd: string, tabId: string): Effect.Effect<BubbleOrderResponse, AppError> => {
+export const loadBubbleOrderDoc = (cwd: string, tabId: string): Effect.Effect<BubbleOrderResponse, AppError> => {
   const url = bubbleOrderUrl(cwd, tabId)
   return shareInFlight(url, httpGet<BubbleOrderResponse>(url))
 }
 
 const forgetBubbleOrder = Effect.sync(() => forgetInFlight("/api/terminal/bubble-order"))
 
-export const loadBubbleOrder = (
-  cwd: string,
-  tabId: string
-): Effect.Effect<string[], AppError> =>
-  loadBubbleOrderDoc(cwd, tabId).pipe(
-    Effect.map((data) => data.order || [])
-  )
-
-/**
- * The `titles` half of the same document. Separate from `loadBubbleOrder`
- * because the badge needs only this half and the console only the other.
- */
+/** Badges only need the titles half of the document. */
 export const loadBubbleTitles = (
   cwd: string,
   tabId: string

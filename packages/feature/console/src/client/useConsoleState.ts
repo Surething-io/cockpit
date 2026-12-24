@@ -12,7 +12,7 @@ import { expandHomePath, isHomeRelativePath } from '@cockpit/shared-utils/homePa
 import {
   loadTerminalEnv,
   loadAliases as loadAliasesEff,
-  loadBubbleOrder as loadBubbleOrderEff,
+  loadBubbleOrderDoc,
   saveBubbleOrder as saveBubbleOrderEff,
   loadHistoryPage,
   saveHistoryEntry,
@@ -120,6 +120,7 @@ export function useConsoleState({ cwd, initialShellCwd, tabId, onCwdChange }: Us
   const homeDirRef = useRef('');
   const [aliases, setAliases] = useState<Record<string, string>>({});
   const [bubbleOrder, setBubbleOrder] = useState<string[] | null>(null);
+  const [bubbleTitles, setBubbleTitles] = useState<Record<string, string>>({});
 
   const rafIdRef = useRef<number | null>(null);
   const pendingOutputRef = useRef<Map<string, string>>(new Map());
@@ -564,6 +565,7 @@ export function useConsoleState({ cwd, initialShellCwd, tabId, onCwdChange }: Us
     id?: string;
     fields?: Record<string, unknown>;
     order?: string[];
+    titles?: Record<string, string>;
   }) => {
     if (msg.op === 'add') {
       if (msg.entry) addConsoleEntry(msg.entry);
@@ -621,6 +623,8 @@ export function useConsoleState({ cwd, initialShellCwd, tabId, onCwdChange }: Us
       setSleepingBubbles(new Set());
     } else if (msg.op === 'reorder') {
       if (Array.isArray(msg.order)) setBubbleOrder(msg.order);
+    } else if (msg.op === 'rename' && msg.titles) {
+      setBubbleTitles(prev => ({ ...prev, ...msg.titles }));
     }
   }, [addConsoleEntry, attachRunningCommand, cleanupOutputRefs]);
 
@@ -1109,14 +1113,11 @@ export function useConsoleState({ cwd, initialShellCwd, tabId, onCwdChange }: Us
 
   const loadBubbleOrder = async () => {
     if (!tabId) return;
-    const order = await BrowserRuntime.runPromise(
-      loadBubbleOrderEff(cwd, tabId).pipe(
-        Effect.orElseSucceed(() => [] as string[])
-      )
-    );
-    if (order.length > 0) {
-      setBubbleOrder(order);
-    }
+    const result = await BrowserRuntime.runPromiseExit(loadBubbleOrderDoc(cwd, tabId));
+    if (result._tag !== 'Success') return;
+    const { order, titles } = result.value;
+    if (order?.length) setBubbleOrder(order);
+    if (titles) setBubbleTitles(prev => ({ ...titles, ...prev }));
   };
 
   useEffect(() => {
@@ -1158,6 +1159,7 @@ export function useConsoleState({ cwd, initialShellCwd, tabId, onCwdChange }: Us
     pluginItems,
     sleepingBubbles,
     consoleItems,
+    bubbleTitles,
     currentCwd,
     selectedCommandId,
     setSelectedCommandId,

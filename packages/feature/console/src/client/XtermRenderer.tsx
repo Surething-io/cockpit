@@ -141,6 +141,7 @@ function readSurfaceColor(el: HTMLElement | null, theme: 'light' | 'dark'): stri
 
 /** Interface exposed to parent component (search + direct write) */
 export interface XtermSearchHandle {
+  pressArrow: (direction: 'up' | 'down') => void;
   findNext: (query: string) => boolean;
   findPrevious: (query: string) => boolean;
   clearSearch: () => void;
@@ -153,6 +154,8 @@ export interface XtermSearchHandle {
 }
 
 interface XtermRendererProps {
+  /** Phones use tap-to-focus and swipe through the terminal's scrollback. */
+  mobile?: boolean;
   /** Accumulated raw PTY output (including ANSI control sequences). Ignored when directWrite is true. */
   output: string;
   /** Whether currently running */
@@ -183,6 +186,7 @@ interface XtermRendererProps {
  * Enables stdin input when running, sends each key to PTY
  */
 export const XtermRenderer = memo(forwardRef<XtermSearchHandle, XtermRendererProps>(function XtermRenderer({
+  mobile = false,
   output,
   isRunning,
   onInput,
@@ -235,6 +239,13 @@ export const XtermRenderer = memo(forwardRef<XtermSearchHandle, XtermRendererPro
 
   // Expose search + write interface
   useImperativeHandle(ref, () => ({
+    pressArrow: (direction) => {
+      const term = termRef.current;
+      if (!term) return;
+      // Match xterm's physical keys, including application cursor mode in TUIs.
+      const prefix = term.modes.applicationCursorKeysMode ? '\x1bO' : '\x1b[';
+      term.input(prefix + (direction === 'up' ? 'A' : 'B'));
+    },
     findNext: (query: string) => {
       return searchAddonRef.current?.findNext(query, { caseSensitive: false, decorations: {
         matchBackground: '#facc1550',
@@ -318,13 +329,13 @@ export const XtermRenderer = memo(forwardRef<XtermSearchHandle, XtermRendererPro
       onInputRef.current?.(data);
     });
 
-    // Initial fit + notify server of size
-    try {
-      fitAddon.fit();
-      if (onResizeRef.current) {
-        onResizeRef.current(term.cols, term.rows);
-      }
-    } catch { /* not ready */ }
+    // A folded PTY keeps consuming output, but must not resize the remote shell.
+    if (containerRef.current.clientWidth > 0) {
+      try {
+        fitAddon.fit();
+        onResizeRef.current?.(term.cols, term.rows);
+      } catch { /* not ready */ }
+    }
 
     termRef.current = term;
     fitAddonRef.current = fitAddon;
@@ -381,16 +392,16 @@ export const XtermRenderer = memo(forwardRef<XtermSearchHandle, XtermRendererPro
 
   // Focus terminal when running state changes
   useEffect(() => {
-    if (isRunning && termRef.current) {
+    if (!mobile && isRunning && termRef.current) {
       termRef.current.focus();
     }
-  }, [isRunning]);
+  }, [mobile, isRunning]);
 
   // resize: fit xterm and notify server to resize PTY
   const doFit = useCallback(() => {
     const term = termRef.current;
     const fitAddon = fitAddonRef.current;
-    if (!term || !fitAddon) return;
+    if (!term || !fitAddon || !containerRef.current?.clientWidth) return;
     // A fixed-size terminal never follows its container (see `fixedSize`).
     if (fixedSizeRef.current) return;
     try {
@@ -430,6 +441,51 @@ export const XtermRenderer = memo(forwardRef<XtermSearchHandle, XtermRendererPro
     observer.observe(el);
     return () => observer.disconnect();
   }, [doFit]);
+
+  // xterm renders only the visible rows. Native panning would move the bubble
+  // list instead, so translate vertical drags into whole scrollback lines.
+  useEffect(() => {
+    const el = containerRef.current;
+    const term = termRef.current;
+    if (!mobile || !el || !term) return;
+
+    let drag: { x: number; y: number; lineHeight: number; active: boolean } | null = null;
+    const onStart = (event: TouchEvent) => {
+      drag = null;
+      if (event.touches.length !== 1 || !term.buffer.active.baseY) return;
+      const screen = el.querySelector<HTMLElement>('.xterm-screen');
+      if (!screen?.clientHeight) return;
+      const { clientX, clientY } = event.touches[0];
+      drag = { x: clientX, y: clientY, lineHeight: screen.clientHeight / term.rows, active: false };
+    };
+    const onMove = (event: TouchEvent) => {
+      if (!drag || event.touches.length !== 1) return;
+      const { clientX, clientY } = event.touches[0];
+      const delta = drag.y - clientY;
+      if (!drag.active) {
+        const { viewportY, baseY } = term.buffer.active;
+        // Leave horizontal gestures and outward swipes at either edge to the parent.
+        if (Math.abs(clientX - drag.x) >= Math.abs(delta) ||
+            (delta < 0 ? viewportY === 0 : viewportY === baseY)) {
+          drag = null;
+          return;
+        }
+        drag.active = true;
+      }
+      if (event.cancelable) event.preventDefault();
+      const lines = Math.trunc(delta / drag.lineHeight);
+      if (lines) {
+        term.scrollLines(lines);
+        drag.y -= lines * drag.lineHeight;
+      }
+    };
+    el.addEventListener('touchstart', onStart, { passive: true });
+    el.addEventListener('touchmove', onMove, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', onStart);
+      el.removeEventListener('touchmove', onMove);
+    };
+  }, [mobile]);
 
   // Stop wheel scroll from chaining to the outer bubble list once the terminal
   // hits its top/bottom. xterm only preventDefaults while the buffer can still

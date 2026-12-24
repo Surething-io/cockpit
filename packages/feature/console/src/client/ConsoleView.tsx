@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback, memo } from 'react';
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, memo } from 'react';
 import { isWebUrl, openWebPage } from './openWebPage';
 import { useTranslation } from 'react-i18next';
 import { ConsoleBubbleRow } from './ConsoleBubbleRow';
+import { MOBILE_BUBBLE_BAR_HEIGHT } from './CommandBubble';
 import { EnvManager } from './EnvManager';
 import { AliasManager } from './AliasManager';
 import { ConsoleInputBar } from './ConsoleInputBar';
@@ -59,7 +60,7 @@ function ConsoleViewImpl({ cwd, initialShellCwd, tabId, onCwdChange, onOpenNote,
   const { t } = useTranslation();
   const state = useConsoleState({ cwd, initialShellCwd, tabId, onCwdChange });
   const {
-    consoleItems, scrollRef: stateScrollRef, selectedCommandId, setSelectedCommandId,
+    consoleItems, bubbleTitles, scrollRef: stateScrollRef, selectedCommandId, setSelectedCommandId,
     interruptCommand, sendStdin, deleteCommand, rerunCommand, ptySizeRef, resizePty,
     executeCommand: stateExecuteCommand, addPluginItem, closePluginItem,
     sleepingBubbles, handleBubbleSleep, handleBubbleWake,
@@ -70,7 +71,14 @@ function ConsoleViewImpl({ cwd, initialShellCwd, tabId, onCwdChange, onOpenNote,
     subscribePtyRefresh,
   } = state;
 
+  // Commands and plugins select themselves on creation. On first open and
+  // after deletion, show the last bubble in the project's saved order.
+  const currentId = mobile && !consoleItems.some((item) => item.data.id === selectedCommandId)
+    ? consoleItems.at(-1)?.data.id
+    : selectedCommandId;
   const [maximizedId, setMaximizedId] = useState<string | null>(null);
+  // A newly submitted command replaces the maximized bubble on a phone.
+  if (mobile && maximizedId && maximizedId !== currentId) setMaximizedId(null);
   const [consoleHeight, setConsoleHeight] = useState(0);
   const [scrollAreaHeight, setScrollAreaHeight] = useState(0);
   const [gridLayout, setGridLayout] = useState(true);
@@ -221,14 +229,14 @@ function ConsoleViewImpl({ cwd, initialShellCwd, tabId, onCwdChange, onOpenNote,
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 'm' && !e.shiftKey && !e.altKey) {
         e.preventDefault();
-        if (selectedCommandId) {
-          toggleMaximize(selectedCommandId);
+        if (currentId) {
+          toggleMaximize(currentId);
         }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isActive, selectedCommandId, toggleMaximize]);
+  }, [isActive, currentId, toggleMaximize]);
 
   // Track visible area height
   useEffect(() => {
@@ -336,15 +344,29 @@ function ConsoleViewImpl({ cwd, initialShellCwd, tabId, onCwdChange, onOpenNote,
     return () => window.removeEventListener('console-open-browser', handler);
   }, [addPluginItem]);
 
-  // Bubble 50% layout
+  useLayoutEffect(() => {
+    const list = scrollRef.current;
+    if (!mobile || !list || !currentId || maximizedId) return;
+    const row = list.querySelector(`[data-bubble-id="${CSS.escape(currentId)}"]`);
+    if (!row) return;
+    // Collapsing a preceding row moves the target. Adjust only this scroller.
+    const bounds = list.getBoundingClientRect();
+    const rect = row.getBoundingClientRect();
+    if (rect.top < bounds.top || rect.bottom > bounds.bottom) {
+      list.scrollTop += rect.top - bounds.top - Math.max(0, (bounds.height - rect.height) / 2);
+    }
+  }, [mobile, currentId, maximizedId, scrollAreaHeight, scrollRef]);
+
+  // Leave room for the toolbar, touch keys and a neighboring title on phones.
   const bubbleContentHeight = scrollAreaHeight > 0
-    ? Math.floor((scrollAreaHeight - 32 - 12) / 2 - TOOLBAR_HEIGHT)
+    ? mobile ? Math.max(96, Math.floor(scrollAreaHeight - 3 * MOBILE_BUBBLE_BAR_HEIGHT - 24))
+      : Math.floor((scrollAreaHeight - 32 - 12) / 2 - TOOLBAR_HEIGHT)
     : undefined;
 
   return (
     <div ref={terminalRootRef} className="h-full flex flex-col bg-background relative">
       {/* Command history area */}
-      <div ref={stateScrollRef} onScroll={handleScroll} className={`console-scroll-root flex-1 overflow-y-auto ${maximizedId ? '' : 'py-4 px-4'}`}>
+      <div ref={stateScrollRef} onScroll={mobile ? undefined : handleScroll} className={`console-scroll-root flex-1 overflow-y-auto ${maximizedId ? '' : mobile ? 'p-2' : 'p-4'}`}>
         {consoleItems.length === 0 ? (
           <div className="flex items-center justify-center min-h-full">
             <div className="w-full max-w-md flex flex-col gap-4 text-sm">
@@ -394,19 +416,21 @@ function ConsoleViewImpl({ cwd, initialShellCwd, tabId, onCwdChange, onOpenNote,
                 </button>
               </div>
             )}
-            <div className={!mobile && !maximizedId && gridLayout ? 'grid grid-cols-2 gap-3' : 'flex flex-col gap-3'}>
+            <div className={mobile ? 'flex flex-col gap-1.5' : !maximizedId && gridLayout ? 'grid grid-cols-2 gap-3' : 'flex flex-col gap-3'}>
             {consoleItems.map((item) => (
               <ConsoleBubbleRow
                 key={item.data.id}
                 item={item}
+                mobile={mobile}
+                title={mobile ? bubbleTitles[item.data.id] : undefined}
                 // Gated on isActive: the selection survives a panel switch, but
                 // its document-level shortcuts must not fire from other panels.
-                selected={isActive && selectedCommandId === item.data.id}
+                selected={isActive && currentId === item.data.id}
                 maximized={maximizedId === item.data.id}
                 initialSleeping={sleepingBubbles.has(item.data.id)}
                 tabId={tabId}
                 projectCwd={cwd}
-                expandedHeight={consoleHeight}
+                expandedHeight={mobile ? scrollAreaHeight : consoleHeight}
                 bubbleContentHeight={bubbleContentHeight}
                 onDragStart={handleDragStart}
                 onDragOver={handleDragOver}
@@ -439,7 +463,7 @@ function ConsoleViewImpl({ cwd, initialShellCwd, tabId, onCwdChange, onOpenNote,
       </div>
 
       {/* Jump buttons */}
-      {!maximizedId && consoleItems.length > 0 && (
+      {!mobile && !maximizedId && consoleItems.length > 0 && (
         <ConsoleScrollButtons
           showTop={showTopButton}
           showBottom={showBottomButton}

@@ -1,5 +1,5 @@
-// End-to-end over a throwaway HOME / COCKPIT_HOME: paths.ts reads both at module load,
-// so the env is set before the modules are imported.
+// End-to-end with agent stores outside the service user's HOME. Set the env
+// before importing paths.ts and its consumers, since paths are fixed at module load.
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import fs from 'fs';
 import os from 'os';
@@ -12,10 +12,14 @@ import { writeAtomically } from '@cockpit/effect-runtime/server/fs';
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cockpit-ss-'));
 const home = path.join(root, 'home');
 const cockpitHome = path.join(root, 'cockpit');
+const claudeConfigDir = path.join(root, 'claude');
+const codexHome = path.join(root, 'codex');
 process.env.HOME = home;
 // os.homedir() reads USERPROFILE on Windows, not HOME.
 process.env.USERPROFILE = home;
 process.env.COCKPIT_HOME = cockpitHome;
+process.env.CLAUDE_CONFIG_DIR = claudeConfigDir;
+process.env.CODEX_HOME = codexHome;
 
 type LiveMod = typeof import('./sessionSearchLive');
 type Services = typeof import('@cockpit/effect-services');
@@ -74,7 +78,7 @@ beforeAll(async () => {
   live = await import('./sessionSearchLive');
   query = await import('../shared/sessionSearchQuery');
 
-  const claudeDir = path.join(home, '.claude', 'projects', encodePath(projA));
+  const claudeDir = path.join(claudeConfigDir, 'projects', encodePath(projA));
   fs.mkdirSync(claudeDir, { recursive: true });
   claudeFile = path.join(claudeDir, `${CLAUDE_SID}.jsonl`);
   fs.writeFileSync(
@@ -219,7 +223,7 @@ describe('SessionSearchServiceLive', () => {
 
   it.each(['legacy', 'previous-index'] as const)('rebuilds a %s corpus after classification changes without a transcript or title write', async (version) => {
     const sid = '77777777-7777-4777-8777-777777777777';
-    const dir = path.join(home, '.codex', 'sessions', '2026', '11', '06');
+    const dir = path.join(codexHome, 'sessions', '2026', '11', '06');
     fs.mkdirSync(dir, { recursive: true });
     fs.mkdirSync(projA, { recursive: true });
     const file = path.join(dir, `rollout-2026-11-06T00-00-00-${sid}.jsonl`);

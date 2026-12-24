@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import { MobileSessionList, type OpenableSession } from './MobileSessionList';
 import { MobileChat } from './MobileChat';
 import { useGlobalSessions } from './useGlobalSessions';
+import { sessionKey } from '../usePromptSuggestions';
 import type { GlobalSession } from '../GlobalSessionMonitor';
 import type { ChatEngine } from '../types';
 import type { AssistantState } from '../../shared/assistant';
@@ -41,7 +42,14 @@ interface OpenSession {
 }
 
 let newChatSeq = 0;
-const sessionKey = (cwd: string, sessionId: string) => `${cwd}-${sessionId}`;
+
+// A chat started here keeps its provisional React key even after it gets an id.
+// Tapping its row must resume the mounted composer, just like swiping forward.
+function openSession(current: OpenSession | null, session: OpenableSession): OpenSession {
+  const key = sessionKey(session.cwd, session.sessionId);
+  if (current?.sessionId && sessionKey(current.cwd, current.sessionId) === key) return current;
+  return { ...session, key };
+}
 
 // Marker stamped on the history entry pushed when a chat opens, so popstate
 // (system Back/Forward button) can tell chat-entry from list-entry.
@@ -79,7 +87,7 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions, initi
   const [showChat, setShowChat] = useState(Boolean(initialCwd && initialSessionId));
   const [pageWidth, setPageWidth] = useState(0);
 
-  const { sessions: globalSessions, now: globalNow } = useGlobalSessions(initialSessions);
+  const { sessions: globalSessions, now: globalNow, promptSuggestions } = useGlobalSessions(initialSessions);
   const pushedRef = useRef(false);
   const containerRef = useRef<HTMLDivElement>(null);
   // The 2-page track. A finger drag moves it by writing its transform directly,
@@ -137,7 +145,7 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions, initi
   }, []);
 
   const handleOpen = useCallback((session: OpenableSession) => {
-    const next = { cwd: session.cwd, sessionId: session.sessionId, title: session.title, key: sessionKey(session.cwd, session.sessionId) };
+    const next = openSession(activeRef.current, session);
     setActive(next);
     setShowChat(true);
     window.history.pushState({ [CHAT_MARKER]: next }, '');
@@ -163,7 +171,7 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions, initi
   // Header history sheet: switch the open chat to another session of the project.
   // Replaces the chat history entry for the same reason handleNewChat does.
   const handleSwitchSession = useCallback((session: OpenableSession) => {
-    const next: OpenSession = { cwd: session.cwd, sessionId: session.sessionId, title: session.title, key: sessionKey(session.cwd, session.sessionId) };
+    const next = openSession(activeRef.current, session);
     setActive(next);
     setShowChat(true);
     if (pushedRef.current) writeChatEntry(next);
@@ -379,6 +387,7 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions, initi
           {active && (
             <MobileChat
               key={active.key}
+              promptSuggestions={promptSuggestions}
               cwd={active.cwd}
               initialSessionId={active.sessionId}
               initialEngine={active.engine}

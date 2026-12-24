@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useWebSocket } from '@cockpit/shared-ui';
 import type { GlobalSession } from '../GlobalSessionMonitor';
+import { sessionKey, usePromptSuggestions } from '../usePromptSuggestions';
 import { MOBILE_GLOBAL_STATE_FEED_URL } from '../globalStateFeed';
 
 /**
@@ -18,12 +19,27 @@ export function useGlobalSessions(initialSessions?: GlobalSession[]) {
   const [sessions, setSessions] = useState<GlobalSession[]>(() => initialSessions ?? []);
   const [now, setNow] = useState(() => Date.now());
 
+  const promptSuggestions = usePromptSuggestions(100);
+  const setSuggestion = promptSuggestions.set;
+  const running = useRef(new Set<string>());
   const handleMessage = useCallback((msg: unknown) => {
     const parsed = msg as { type?: string; data?: { sessions?: GlobalSession[] } };
     if (parsed.type !== 'global-state' || !parsed.data) return;
-    setSessions(parsed.data.sessions || []);
+    const rows = parsed.data.sessions || [];
+    // A turn started elsewhere also consumes the previous prediction.
+    // Only clear on a new run: Claude may deliver its next suggestion before
+    // the final loading frame of the current run.
+    const next = new Set<string>();
+    for (const row of rows) {
+      if (row.status !== 'loading') continue;
+      const id = sessionKey(row.cwd, row.sessionId);
+      if (!running.current.has(id)) setSuggestion(row.cwd, row.sessionId, null);
+      next.add(id);
+    }
+    running.current = next;
+    setSessions(rows);
     setNow(Date.now());
-  }, []);
+  }, [setSuggestion]);
 
   // The whole retained list (up to 100), not the desktop's top 20 — on the phone
   // this list is the main way back into a session. Must match page.tsx's SSR limit,
@@ -31,5 +47,5 @@ export function useGlobalSessions(initialSessions?: GlobalSession[]) {
   // bridge on this page (one socket) — see globalStateFeed.ts.
   useWebSocket({ url: MOBILE_GLOBAL_STATE_FEED_URL, onMessage: handleMessage, reconnectOnResume: true });
 
-  return { sessions, now };
+  return { sessions, now, promptSuggestions };
 }

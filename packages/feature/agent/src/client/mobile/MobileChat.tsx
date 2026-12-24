@@ -10,6 +10,7 @@ import { loadSessionEngineState, saveSessionEngineState, loadOllamaDefaultModel 
 import { readSessionTitle } from '../effect/sessionTitlesClient';
 import { acceptSessionTitle, effectiveTitle, titleSnapshot } from '../sessionTitleState';
 import type { SessionTitleChange } from '../../shared/sessionTitle';
+import type { PromptSuggestions } from '../usePromptSuggestions';
 import { useChatHistory } from '../useChatHistory';
 import { useChatStream, NO_BG_TASKS } from '../useChatStream';
 import { TaskStoreContext, createTaskStore } from '../taskStore';
@@ -61,6 +62,7 @@ const MobileChangesSheet = lazy(() => import('./MobileChangesSheet').then((m) =>
 // window, plan-mode / independent-task toggles, image paste, and the
 // git/comments/note/scheduled-task buttons.
 interface MobileChatProps {
+  promptSuggestions?: PromptSuggestions;
   cwd: string;
   // Absent for a brand-new chat: the session id arrives with the first send.
   initialSessionId?: string;
@@ -88,7 +90,7 @@ interface MobileChatProps {
   isActive?: boolean;
 }
 
-export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle, onBack, onNewChat, onSessionStarted, onOpenSession, popupHeader, starter, globalSessions, isActive = true }: MobileChatProps) {
+export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEngine, initialTitle, onBack, onNewChat, onSessionStarted, onOpenSession, popupHeader, starter, globalSessions, isActive = true }: MobileChatProps) {
   const { t } = useTranslation();
   const isNewChat = !initialSessionId;
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -244,6 +246,7 @@ export function MobileChat({ cwd, initialSessionId, initialEngine, initialTitle,
     liveRunKey,
     lastLaunchKey,
   } = useChatStream(messages, setRunMessages, {
+    promptSuggestions,
     sessionId,
     cwd,
     engine,

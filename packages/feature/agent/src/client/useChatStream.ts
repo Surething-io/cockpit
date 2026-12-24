@@ -38,6 +38,7 @@ import { browserUuid } from '@cockpit/shared-utils/browserUuid';
 export const NO_BG_TASKS: BackgroundTaskInfo[] = [];
 
 import type { RunMessageUpdate, LiveHistoryRun, HistoryFailure, HistoryMessageUpdate } from './chatHistoryState';
+import { sessionKey, usePromptSuggestions, type PromptSuggestions } from './usePromptSuggestions';
 import { globalStateFeedUrlForPage } from './globalStateFeed';
 
 // Migrated from src/components/project/useChatStream.ts.
@@ -50,6 +51,8 @@ import { globalStateFeedUrlForPage } from './globalStateFeed';
 type RawUsage = { input_tokens?: number; output_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number };
 
 export interface UseChatStreamOptions {
+  /** Hosts that remount their chat can retain predictions for the lifetime of the page. */
+  promptSuggestions?: PromptSuggestions;
   sessionId: string | null;
   cwd?: string;
   engine?: ChatEngine;
@@ -153,7 +156,7 @@ function DrainingRun({ run, update, engine, onAccepted, onEnd, onDeleted, onSett
 export function useChatStream(
   messages: ChatMessage[],
   updateRunMessages: RunMessageUpdate,
-  { sessionId, cwd, engine, planMode, noHistory, ollamaModel, engineModel, piThinkingLevel, claudeModel, claudeEffort, claudeFastMode, claudeThinking, codexModel, codexReasoningEffort, grokModel, grokReasoningEffort, agyModel, agyReasoningEffort, onSessionId, onFetchTitle, onSendStart, onRunEnd, onRunAccepted, onSendFailure, onInputRejected, onRecoveryDeleted, onOllamaRunContext, taskStore }: UseChatStreamOptions
+  { sessionId, cwd, engine, planMode, noHistory, ollamaModel, engineModel, piThinkingLevel, claudeModel, claudeEffort, claudeFastMode, claudeThinking, codexModel, codexReasoningEffort, grokModel, grokReasoningEffort, agyModel, agyReasoningEffort, onSessionId, onFetchTitle, onSendStart, onRunEnd, onRunAccepted, onSendFailure, onInputRejected, onRecoveryDeleted, onOllamaRunContext, taskStore, promptSuggestions }: UseChatStreamOptions
 ): UseChatStreamReturn {
   // Each subscriber needs its own initial snapshot, including a sender/viewer handoff.
   const subscriptionId = useId();
@@ -180,9 +183,8 @@ export function useChatStream(
   const [rateLimitInfo, setRateLimitInfo] = useState<RateLimitInfo | null>(null);
   const [apiRetryInfo, setApiRetryInfo] = useState<ApiRetryInfo | null>(null);
   const [backgroundTasks, setBackgroundTasks] = useState<BackgroundTaskInfo[]>(NO_BG_TASKS);
-  // Tagged with the session it was predicted for, so switching this tab to another session hides
-  // it without an effect to reset it.
-  const [suggestion, setSuggestion] = useState<{ sessionId: string; text: string } | null>(null);
+  const localSuggestions = usePromptSuggestions(1);
+  const { get: getSuggestion, set: setSuggestion } = promptSuggestions ?? localSuggestions;
   const abortControllerRef = useRef<AbortController | null>(null);
 
   // #10 ws-converge: the active detached run the originator is tailing over
@@ -617,7 +619,7 @@ export function useChatStream(
     if (eventType === 'prompt_suggestion') {
       const text = typeof event.suggestion === 'string' ? event.suggestion.trim() : '';
       const sid = sessionIdRef.current;
-      setSuggestion(text && sid ? { sessionId: sid, text } : null);
+      setSuggestion(cwd, sid, text);
     }
 
     // Handle final result
@@ -670,7 +672,7 @@ export function useChatStream(
       // Finalize the assistant bubble (resultText fallback + isStreaming off + toolCalls done)
       setMessages({ event: event as unknown as StreamEvent, engine, assistantId: messageId });
     }
-  }, [setMessages, flushStreamBuffer, onSessionId, onFetchTitle, onOllamaRunContext, cwd, engine]);
+  }, [setMessages, flushStreamBuffer, onSessionId, onFetchTitle, onOllamaRunContext, cwd, engine, setSuggestion]);
 
   // #10 ws-converge: tail the active detached run over /ws/session-stream and feed every
   // event through the SAME handleStreamEvent the SSE path used — so token usage, title,
@@ -790,9 +792,10 @@ export function useChatStream(
     if (msg.type !== 'prompt-suggestion' || isLoadingRef.current) return;
     const sid = sessionIdRef.current;
     const text = typeof msg.data?.suggestion === 'string' ? msg.data.suggestion.trim() : '';
-    if (!sid || msg.data?.sessionId !== sid || !text) return;
-    setSuggestion({ sessionId: sid, text });
-  }, []);
+    const target = msg.data?.sessionId;
+    if (!sid || !text || typeof target !== 'string' || sessionKey(cwd, target) !== sessionKey(cwd, sid)) return;
+    setSuggestion(cwd, sid, text);
+  }, [cwd, setSuggestion]);
   // Page's feed URL, so this rides the socket the title bridge already holds (globalStateFeed.ts).
   const [globalStateUrl] = useState(globalStateFeedUrlForPage);
   useWebSocket({ url: globalStateUrl, enabled: engine === 'codex', onMessage: onGlobalStateMessage });
@@ -850,7 +853,7 @@ export function useChatStream(
         images: messageImages,
       };
       setMessages((prev) => [...prev, userMessage]);
-      setSuggestion(null);
+      setSuggestion(cwd, sessionIdRef.current, null);
       setIsLoading(true);
       setLiveOutputTokens(null);
       sawServerUsageUpdateRef.current = false;
@@ -961,7 +964,7 @@ export function useChatStream(
         setActiveRun(null);
       }
     },
-    [cwd, engine, planMode, turnParams, setMessages, endRun, onSendStart, onRunAccepted, onSendFailure]
+    [cwd, engine, planMode, turnParams, setMessages, endRun, onSendStart, onRunAccepted, onSendFailure, setSuggestion]
   );
 
   // A queued message (server/sessionQueue.ts) is dispatched by the server later, so it
@@ -983,7 +986,7 @@ export function useChatStream(
 
   const injectMessage = useCallback(
     async (content: string, images: ImageInfo[] | undefined, targetSessionId: string) => {
-      setSuggestion(null);
+      setSuggestion(cwd, targetSessionId, null);
       const inputId = browserUuid();
       const startedAt = Date.now();
       const messageImages = images?.map((image) => ({ type: 'base64' as const, media_type: image.media_type, data: image.data }));
@@ -1005,7 +1008,7 @@ export function useChatStream(
         ] });
       }))));
     },
-    [cwd, engine, planMode, turnParams, onInputRejected]
+    [cwd, engine, planMode, turnParams, onInputRejected, setSuggestion]
   );
 
   return {
@@ -1020,7 +1023,7 @@ export function useChatStream(
     rateLimitInfo,
     apiRetryInfo,
     backgroundTasks,
-    promptSuggestion: suggestion && suggestion.sessionId === sessionId ? suggestion.text : null,
+    promptSuggestion: getSuggestion(cwd, sessionId),
     handleSend,
     handleStop,
     injectMessage,

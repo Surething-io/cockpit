@@ -216,6 +216,13 @@ describe.runIf(process.platform === 'darwin')('installApp on macOS', () => {
     await installApp({ platform: 'darwin', root, base: 'http://127.0.0.1:1', target, from: zip, register: false, log: quiet });
     expect(readFileSync(join(target, 'Contents', 'marker.txt'), 'utf8')).toBe('local');
 
+    // An unpacked app, as electron-builder's `dir` target leaves it.
+    const app = join(dir, 'src-unpacked', 'OpenCockpit.app');
+    fakeRelease('unpacked');
+    writeFileSync(join(app, 'Contents', 'Info.plist'), '');
+    await installApp({ platform: 'darwin', root, base: 'http://127.0.0.1:1', target, from: app, register: false, log: quiet });
+    expect(readFileSync(join(target, 'Contents', 'marker.txt'), 'utf8')).toBe('unpacked');
+    expect(existsSync(app)).toBe(true); // copied, not moved
   });
 
   it('--stage prepares the update beside the app without touching it; --apply swaps it in', async () => {

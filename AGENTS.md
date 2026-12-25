@@ -172,6 +172,9 @@ When working in this area:
 npm run dev      # Start dev server on port 3456
 npm run build    # Build for production
 npm run setup    # Build + npm link
+npm run install:local  # Build, install as the global cockpit and restart it (~40s, ~1s of downtime).
+                 # Rolls back if the new build does not start; `-- --no-restart` leaves the
+                 # switch to the next `cockpit restart`; `-- --desktop` forces the desktop app
 npm run lint     # Run ESLint
 npm run check:push  # lint + types + decision records + all tests (~2 min); `git push` runs it via .githooks/pre-push
 cockpit          # Start production server on port 3457 (prefer this — primary entry)

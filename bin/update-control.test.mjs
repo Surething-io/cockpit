@@ -1,8 +1,8 @@
-import { chmod, mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { acquireLocalUpdate, installBlocker, installPrefix, registerLocalUpdatePeer, supervisingUnit } from './update-control.mjs';
+import { acquireLocalUpdate, applyStagedPackage, discardStagedPackage, installBlocker, installedBuild, installPrefix, markStagedPackage, readStagedPackage, registerLocalUpdatePeer, stagedPackagePaths, supervisingUnit } from './update-control.mjs';
 
 const USER = '/user.slice/user-1000.slice/user@1000.service/app.slice/opencockpit.service';
 const find = (path, mainPid, prefix = '0::') => {
@@ -75,3 +75,56 @@ it('installs over the running copy, wherever npm would put it by default', async
     await rm(base, { recursive: true, force: true });
   }
 });
+
+async function makePackage(root, build, modules) {
+  await mkdir(join(root, '.next-prod'), { recursive: true });
+  await writeFile(join(root, 'package.json'), JSON.stringify({ version: '1.0.0' }));
+  await writeFile(join(root, '.next-prod', 'BUILD_ID'), build);
+  if (modules) {
+    await mkdir(join(root, 'node_modules'));
+    await writeFile(join(root, 'node_modules', 'owner'), modules);
+  }
+}
+
+async function withStage(reuseModules, check) {
+  const scope = await mkdtemp(join(tmpdir(), 'cockpit-staged-'));
+  const root = join(scope, 'cockpit');
+  const owner = () => readFile(join(root, 'node_modules', 'owner'), 'utf8');
+  try {
+    await makePackage(root, 'old', 'old');
+    await makePackage(stagedPackagePaths(root).package, 'new', reuseModules ? null : 'new');
+    markStagedPackage(root, { reuseModules });
+    await check(root, owner);
+  } finally {
+    await rm(scope, { recursive: true, force: true });
+  }
+}
+
+it.each([[true, 'old'], [false, 'new']])('swaps a staged package in and back out (reuse modules: %s)', (reuse, modules) =>
+  withStage(reuse, async (root, owner) => {
+    const undo = await applyStagedPackage(root);
+    expect(installedBuild(root)).toBe('1.0.0:new');
+    expect(await owner()).toBe(modules);
+    await undo();
+    expect(installedBuild(root)).toBe('1.0.0:old');
+    expect(await owner()).toBe('old');
+    expect(await applyStagedPackage(root)).toBeTypeOf('function');
+    discardStagedPackage(root)();
+    expect(await readdir(dirname(root))).toEqual(['cockpit']);
+    expect(installedBuild(root)).toBe('1.0.0:new');
+    expect(await owner()).toBe(modules);
+  }));
+
+it('leaves the old package in place when the swap fails halfway', () => withStage(true, async (root, owner) => {
+  await rm(join(root, 'node_modules'), { recursive: true });
+  await expect(applyStagedPackage(root)).rejects.toThrow();
+  expect(installedBuild(root)).toBe('1.0.0:old');
+  await expect(owner()).rejects.toThrow();
+}));
+
+it('ignores a stage made for a build that has been replaced since', () => withStage(true, async (root) => {
+  await writeFile(join(root, '.next-prod', 'BUILD_ID'), 'updated');
+  expect(readStagedPackage(root)).toBeNull();
+  expect(await applyStagedPackage(root)).toBeNull();
+  expect(installedBuild(root)).toBe('1.0.0:updated');
+}));

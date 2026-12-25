@@ -18,7 +18,7 @@
 // GitHub Release. No checksum, no install.
 import { execFile, spawn } from 'child_process';
 import { createHash } from 'crypto';
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
+import { cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'fs';
 import { homedir } from 'os';
 import { basename, dirname, join, relative, resolve } from 'path';
 import { Readable } from 'stream';
@@ -46,7 +46,7 @@ Options:
   --relaunch              Open the app when done
   --stage                 update: download and unpack next to the app, don't swap
   --apply                 update: swap in what --stage prepared
-  --from <zip|dir>        Install a local build instead of downloading
+  --from <zip|dir|app>    Install a local build instead of downloading
                           (e.g. desktop/dist after \`npm run desktop:build\`)`;
 
 // ─────────────────────────────────────────────────────────
@@ -142,8 +142,16 @@ async function nativeArch(platform) {
   }
 }
 
-/** The zip to install for `--from`: the path itself, or `asset` inside a directory. */
-export function localArchive(from, asset) {
+/** Whether `--from` names an app that is already unpacked, not an archive. */
+export function isUnpackedApp(platform, from) {
+  return platform === 'darwin'
+    ? existsSync(join(from, 'Contents', 'Info.plist'))
+    : existsSync(join(from, `${PRODUCT_NAME}.exe`));
+}
+
+/** What to install for `--from`: the path itself, or `asset` inside a directory. */
+export function localArchive(from, asset, platform = process.platform) {
+  if (isUnpackedApp(platform, from)) return from;
   const file = existsSync(from) && statSync(from).isDirectory() ? join(from, asset) : from;
   if (!existsSync(file)) {
     throw new Error(`No ${basename(file)} at ${dirname(file)}. Build it with \`npm run desktop:build\` first.`);
@@ -304,7 +312,7 @@ function launch(platform, target) {
  * from a local build — and unpack it there. Returns the unpacked app's path.
  */
 async function prepare({ platform, root, base, version, asset, from, staging, log }) {
-  const local = from ? localArchive(resolve(from), asset) : null;
+  const local = from ? localArchive(resolve(from), asset, platform) : null;
   const sha = local ? null : expectedChecksum(readChecksums(root), version, asset);
   let archive = local;
   if (local) {
@@ -327,6 +335,12 @@ async function prepare({ platform, root, base, version, asset, from, staging, lo
     log('Checksum verified.');
   }
   const unpacked = join(staging, 'unpacked');
+  if (local && isUnpackedApp(platform, local)) {
+    // ditto keeps the bundle's symlinks and code signature intact.
+    if (platform === 'darwin') await run('/usr/bin/ditto', [local, unpacked]);
+    else cpSync(local, unpacked, { recursive: true });
+    return unpacked;
+  }
   mkdirSync(unpacked);
   const app = await extract(platform, archive, unpacked);
   if (!local) rmSync(archive, { force: true });
@@ -369,7 +383,7 @@ export async function installApp({
   const { version, dest, asset } = await resolveRequest({ platform, root, target });
   if (requireExisting && !existsSync(dest)) throw new Error(`No desktop app at ${dest}. Run \`cockpit app install\`.`);
   // Validate before touching the disk, so a refused install leaves nothing behind.
-  if (from) localArchive(resolve(from), asset);
+  if (from) localArchive(resolve(from), asset, platform);
   else expectedChecksum(readChecksums(root), version, asset);
 
   mkdirSync(dirname(dest), { recursive: true });

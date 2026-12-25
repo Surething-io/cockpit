@@ -35,7 +35,7 @@ npm run desktop:build                    # output in desktop/dist/
 cockpit app install --from desktop/dist  # install that build
 ```
 
-`npm run install:local` builds and installs both Cockpit and the app from the checkout in one go.
+`npm run install:local` builds and installs Cockpit from the checkout and restarts a running server onto it. The app is included when its own sources changed; add `-- --desktop` to rebuild it anyway, or `-- --no-restart` to switch later with `cockpit restart`.
 
 ## What happens when you open it
 

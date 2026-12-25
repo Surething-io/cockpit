@@ -495,7 +495,7 @@ cockpit app status --json        # 当前 cockpit 的版本和桌面壳指纹
 | 选项 | 适用于 | 含义 |
 |---|---|---|
 | `--target <路径>` | install / update / uninstall | App 的位置。默认 macOS 是 `~/Applications/OpenCockpit.app`，Windows 是 `%LOCALAPPDATA%\Programs\OpenCockpit`（另建开始菜单快捷方式）。 |
-| `--from <zip\|目录>` | install / update | 安装本地构建（比如 `npm run desktop:build` 之后的 `desktop/dist`），不下载。 |
+| `--from <zip\|目录\|app>` | install / update | 安装本地构建（比如 `npm run desktop:build` 之后的 `desktop/dist`），不下载。 |
 | `--json` | status | 输出机器可读的 JSON。 |
 
 `install` 和 `update` 会从 GitHub Release 下载与当前 cockpit 版本完全对应的 App 包，并用 npm 包里附带的 SHA-256 校验，对不上就什么都不装。App 没有代码签名，但用这种方式写下的文件不带"来自网络"的标记，所以打开时不会弹 Gatekeeper / SmartScreen 提示。源码目录里没有校验和，`install` 会拒绝；请用 `--from` 安装自己的构建。

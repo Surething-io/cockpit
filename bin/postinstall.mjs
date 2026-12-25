@@ -61,6 +61,11 @@ if (process.platform !== 'win32') {
   } catch {}
 }
 
+// scripts/install-local.mjs installs into a staging prefix first. What follows
+// points the machine at this package's path, so it waits for the final one:
+// this script runs again after the swap.
+if (process.env.COCKPIT_STAGED_INSTALL === '1') process.exit(0);
+
 // OpenCockpit Bridge native host: register it with every installed Chromium
 // browser now, so the extension can connect before the first server boot
 // (server.mjs refreshes it on every boot as well).

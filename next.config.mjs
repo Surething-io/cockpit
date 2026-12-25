@@ -15,6 +15,11 @@ const EMPTY_STUB = './src/lib/empty-stub.js';
 const nextConfig = {
   // dev 和 prod 使用不同输出目录，避免 Turbopack 热更新影响 prod
   distDir: dev ? '.next' : '.next-prod',
+  // Dependency traces (*.nft.json) only serve standalone/serverless output. The
+  // npm package leaves them out, so don't spend a third of the build on them.
+  outputFileTracingExcludes: { '*': ['**/*'] },
+  // install-local.mjs runs tsc beside the build instead of inside it.
+  typescript: { ignoreBuildErrors: process.env.COCKPIT_TYPES_CHECKED_SEPARATELY === '1' },
   // Allow loading dev resources (HMR, /_next/*) through tunnels — needed to test
   // the mobile /m route on a real phone via ngrok / Cloudflare quick tunnels.
   // Dev-only; wildcards cover the rotating tunnel hostnames so we don't have to

@@ -35,7 +35,7 @@ npm run desktop:build                    # 产物在 desktop/dist/
 cockpit app install --from desktop/dist  # 安装这份构建
 ```
 
-`npm run install:local` 会一次性从源码构建并安装 Cockpit 和 App。
+`npm run install:local` 会从源码构建并安装 Cockpit，并把正在运行的服务重启到新版本。App 只在自身源码有改动时才一起构建；加 `-- --desktop` 可强制重新构建，加 `-- --no-restart` 则留到下次 `cockpit restart` 再切换。
 
 ## 打开 App 时发生了什么
 

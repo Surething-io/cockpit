@@ -496,7 +496,7 @@ cockpit app status --json        # this cockpit's version and desktop-shell fing
 | Option | Applies to | Meaning |
 |---|---|---|
 | `--target <path>` | install / update / uninstall | Where the app lives. Default `~/Applications/OpenCockpit.app` on macOS, `%LOCALAPPDATA%\Programs\OpenCockpit` on Windows (plus a Start-menu shortcut). |
-| `--from <zip\|dir>` | install / update | Install a local build (for example `desktop/dist` after `npm run desktop:build`) instead of downloading. |
+| `--from <zip\|dir\|app>` | install / update | Install a local build (for example `desktop/dist` after `npm run desktop:build`) instead of downloading. |
 | `--json` | status | Machine-readable output. |
 
 `install` and `update` download the app archive for this exact cockpit version from the GitHub Release and verify it against the SHA-256 shipped inside the npm package; a mismatch installs nothing. The builds are not code-signed, but files written this way carry no "downloaded from the internet" mark, so the app opens without the Gatekeeper or SmartScreen prompt. A source checkout carries no checksums, so `install` refuses there; use `--from` with your own build.

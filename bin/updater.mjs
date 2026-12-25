@@ -23,7 +23,7 @@ import { createServer } from 'http';
 import { basename, dirname, join } from 'path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { acquireLocalUpdate, authenticatedUpdateHealth, canonicalPath, checkUpdateBinaries, createUpdateRecord, installPrefix, supportsAccessHandoff, updateJob, updatePaths, waitForUpdateHealth } from './update-control.mjs';
+import { acquireLocalUpdate, applyStagedPackage, authenticatedUpdateHealth, canonicalPath, checkUpdateBinaries, createUpdateRecord, discardStagedPackage, installPrefix, runPostinstall, supportsAccessHandoff, updateJob, updatePaths, waitForUpdateHealth } from './update-control.mjs';
 
 // Consume before starting npm or any other process. Only a compatible
 // replacement receives the private Settings credential.
@@ -412,15 +412,8 @@ async function main() {
   // native .node files; installing too early fails with EPERM/EBUSY.
   if (process.platform === 'win32') await sleep(2000);
 
-  // 2. Bring it back. A restart stops here — no install, no rollback path.
-  if (restartOnly) {
-    writeState({ mode, phase: 'restarting' });
-    const error = await launchAndVerify(fromVersion);
-    writeState({ mode, phase: error ? 'failed' : 'done', restarted: !error, error, finishedAt: Date.now() });
-    log(`--- restart ${error || 'complete'} ---`);
-    await finish(error ? 1 : 0);
-    return;
-  }
+  // 2. Bring it back. A restart stops here — no npm install.
+  if (restartOnly) return restart();
 
   const installStartedAt = Date.now();
   writeState({ phase: 'installing' });
@@ -443,6 +436,60 @@ async function main() {
   });
   log(`--- update complete: ${installed} ---`);
   await finish(0);
+}
+
+/**
+ * Relaunch, first swapping in a package staged by `npm run install:local`. If
+ * that one cannot be put in place or does not come up healthy, the old package
+ * is put back and relaunched instead.
+ */
+async function restart() {
+  writeState({ mode, phase: 'restarting' });
+  let undo = null;
+  let swapError = null;
+  try {
+    undo = await applyStagedPackage(installRoot);
+  } catch (e) {
+    swapError = `Could not swap in the staged package: ${e.message}`;
+  }
+  if (undo) {
+    log(`swapped in the staged package ${readInstalledVersion()}`);
+    await postinstall();
+  }
+
+  let error = swapError ?? await launchAndVerify(undo ? readInstalledVersion() : fromVersion);
+  let restarted = !error;
+  if (error && (undo || swapError)) {
+    log(`${error} — bringing back the previous package`);
+    if (undo) {
+      await undo();
+      await postinstall();
+    }
+    const recoveryError = await launchAndVerify(fromVersion);
+    restarted = !recoveryError;
+    if (recoveryError) error += `. Recovery: ${recoveryError}`;
+  }
+  writeState({
+    mode, phase: error ? 'failed' : 'done', restarted, rolledBack: Boolean(error) && restarted, error,
+    installed: readInstalledVersion(), finishedAt: Date.now(),
+  });
+  log(`--- restart ${error || 'complete'} ---`);
+  // Also drops a stage that was not meant for this build.
+  try {
+    const deleteFiles = discardStagedPackage(installRoot);
+    updateLock.release();
+    deleteFiles();
+  } catch (e) { log(`Could not remove the staged files: ${e.message}`); }
+  await finish(error ? 1 : 0);
+}
+
+async function postinstall() {
+  try {
+    const output = await runPostinstall(installRoot);
+    if (output) log(output);
+  } catch (e) {
+    log(`postinstall failed: ${e.message}`);
+  }
 }
 
 async function launchAndVerify(version) {

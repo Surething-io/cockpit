@@ -1,0 +1,13 @@
+{
+  // Type check for install-local.mjs, run while `next build` rewrites the
+  // generated types under .next-prod. Those are left out: `npm run build` and
+  // `npx tsc` still check them.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "next", "next/image-types/global"],
+    "paths": { "@/*": ["../src/*"] },
+    "tsBuildInfoFile": "../node_modules/.cache/install-local.tsbuildinfo"
+  },
+  "include": ["../src", "../packages", "../constraints", "../tsup.server.ts", "../vitest.config.ts"],
+  "exclude": ["../node_modules"]
+}

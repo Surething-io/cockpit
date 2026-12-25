@@ -240,7 +240,133 @@ export async function waitForUpdateHealth(probe, { version, buildId, previousPid
         && (!home || (typeof health.home === 'string' && canonicalPath(health.home) === canonicalPath(home)))
         && (!pid || health.pid === pid)
         && (!previousPid || (health.pid && health.pid !== previousPid))) return health;
+    if (pid && !isAlive(pid)) throw new Error('Cockpit exited while starting; see server.log');
     await sleep(250);
   } while (performance.now() < deadline);
   throw new Error('Cockpit did not become healthy at the expected build');
+}
+
+// A package staged beside the installed one by scripts/install-local.mjs. The
+// next restart swaps it in, so a server is only down for a few renames.
+export function stagedPackagePaths(root) {
+  const scope = dirname(canonicalPath(root));
+  const directory = join(scope, '.cockpit-staged');
+  return {
+    directory,
+    package: join(directory, 'package'),
+    marker: join(directory, 'ready.json'),
+    previous: join(scope, '.cockpit-previous'),
+  };
+}
+
+/** Which build sits at `root`: a rebuild of the same version is a different one. */
+export function installedBuild(root) {
+  const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const buildId = readFileSync(join(root, '.next-prod', 'BUILD_ID'), 'utf8').trim();
+  return `${version}:${buildId}`;
+}
+
+/**
+ * Written last: its presence marks the stage complete. It names the build it
+ * replaces, so a stage left behind cannot undo an update installed since.
+ */
+export function markStagedPackage(root, { reuseModules }) {
+  const staged = stagedPackagePaths(root);
+  writeFileSync(staged.marker, JSON.stringify({ replaces: installedBuild(root), reuseModules }));
+}
+
+/** The complete stage meant for the build now at `root`, or null. */
+export function readStagedPackage(root) {
+  const staged = stagedPackagePaths(root);
+  try {
+    const { replaces, reuseModules } = JSON.parse(readFileSync(staged.marker, 'utf8'));
+    if (replaces !== installedBuild(root)) return null;
+    installedBuild(staged.package); // throws when the stage is incomplete
+    return { ...staged, reuseModules: reuseModules === true };
+  } catch {
+    return null;
+  }
+}
+
+// Windows refuses a rename while a scanner or a just-exited process holds a file.
+async function renameWhenFree(from, to) {
+  for (let attempt = 0; ; attempt++) {
+    try { return renameSync(from, to); } catch (error) {
+      if (!['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || attempt >= 20) throw error;
+      await sleep(250);
+    }
+  }
+}
+
+/**
+ * Put the staged package at `root`, and return what puts the old one back.
+ * With unchanged dependencies the old node_modules moves over instead of being
+ * installed again. The old package stays until `discardStagedPackage`.
+ */
+export async function applyStagedPackage(root) {
+  const staged = readStagedPackage(root);
+  if (!staged) return null;
+  const target = canonicalPath(root);
+  const moves = [
+    [target, staged.previous],
+    [staged.package, target],
+    ...(staged.reuseModules ? [[join(staged.previous, 'node_modules'), join(target, 'node_modules')]] : []),
+  ];
+  rmSync(staged.previous, { recursive: true, force: true });
+  const done = [];
+  const undo = async () => {
+    while (done.length) {
+      const [from, to] = done.at(-1);
+      await renameWhenFree(to, from);
+      done.pop();
+    }
+  };
+  try {
+    for (const move of moves) {
+      await renameWhenFree(...move);
+      done.push(move);
+    }
+  } catch (error) {
+    await undo();
+    throw error;
+  }
+  return undo;
+}
+
+/**
+ * Drop the stage and the replaced package. Call it under the install lock and
+ * the returned function after releasing it: deleting an old node_modules takes
+ * seconds, which would otherwise refuse the next restart.
+ */
+export function discardStagedPackage(root) {
+  const staged = stagedPackagePaths(root);
+  const scope = dirname(staged.directory);
+  for (const path of [staged.directory, staged.previous]) {
+    try { renameSync(path, join(scope, `.cockpit-trash-${randomUUID()}`)); } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
+  return () => {
+    let names = [];
+    try { names = readdirSync(scope); } catch { /* nothing was installed */ }
+    // Includes what an interrupted run left behind.
+    for (const name of names) {
+      if (name.startsWith('.cockpit-trash-')) rmSync(join(scope, name), { recursive: true, force: true });
+    }
+  };
+}
+
+/** What npm would run after an install: browser host, extension copy, native binaries. */
+export async function runPostinstall(root) {
+  const { stdout, stderr } = await promisify(execFile)(process.execPath, [join(root, 'bin', 'postinstall.mjs')], {
+    cwd: root, timeout: 60_000, windowsHide: true,
+  });
+  return `${stdout}${stderr}`.trim();
+}
+
+/** Live servers running from the installation at `root`. */
+export function localUpdatePeers(root) {
+  return readdirSync(localControlDirectory(root))
+    .map((name) => Number(/^server-(\d+)$/.exec(name)?.[1]))
+    .filter((pid) => pid && isAlive(pid));
 }

@@ -42,6 +42,8 @@ export interface GitFileStatus {
 export interface GitStatusResponse {
   staged: GitFileStatus[];
   unstaged: GitFileStatus[];
+  /** Git-ignored paths relative to cwd; a directory stands for everything below it, "" for cwd itself. */
+  ignored: string[];
   cwd: string;
 }
 

@@ -549,6 +549,11 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
     return map;
   }, [gitStatus.status]);
 
+  const ignoredPaths = useMemo(
+    () => (gitStatus.status ? new Set(gitStatus.status.ignored) : null),
+    [gitStatus.status],
+  );
+
   /** New path -> pre-rename path. Only staged entries carry `oldPath` (git only
    *  detects renames once they are in the index), and it is what lets a renamed
    *  file diff against its real HEAD content instead of looking wholly new. */
@@ -1496,6 +1501,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                     expandedPaths={fileTree.effectiveExpandedPaths}
                     matchedPaths={fileTree.matchedPaths}
                     gitStatusMap={gitStatusMap}
+                    ignoredPaths={ignoredPaths}
                     loadingDirs={fileTree.loadingDirs}
                     onSelect={(path) => {
                       fileTree.setShouldScrollToSelected(false);

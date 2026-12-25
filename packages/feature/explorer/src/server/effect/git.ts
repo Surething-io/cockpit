@@ -29,6 +29,12 @@ export interface GitFileStatus {
 export interface GitStatusResponse {
   staged: GitFileStatus[]
   unstaged: GitFileStatus[]
+  /**
+   * Paths git ignores, relative to `cwd`, no trailing slash. A wholly ignored
+   * directory is one entry that stands for everything below it; "" means `cwd`
+   * itself is ignored.
+   */
+  ignored: string[]
   cwd: string
 }
 
@@ -99,6 +105,14 @@ function parseGitStatus(output: string): {
   return { staged, unstaged }
 }
 
+/** Parse NUL-separated `ls-files --directory` output ("./" is the cwd itself). */
+function parseIgnored(output: string): string[] {
+  return output
+    .split("\0")
+    .filter(Boolean)
+    .map((p) => (p === "./" ? "" : p.replace(/\/$/, "")))
+}
+
 function parseNumstat(
   output: string
 ): Map<string, { additions: number; deletions: number }> {
@@ -148,12 +162,16 @@ export const GitService = Context.GenericTag<GitService>("@cockpit/GitService")
 // Adapter — wrap exec, map failures to AppError (EFFECT.md §9).
 // ─────────────────────────────────────────────────────────
 
+/** A pattern like `*.o` lists files one by one, which can pass execFile's 1 MB default. */
+const IGNORED_MAX_BUFFER = 32 * 1024 * 1024
+
 const runGit = (
   args: string[],
-  cwd: string
+  cwd: string,
+  maxBuffer?: number
 ): Effect.Effect<string, AppError> =>
   Effect.tryPromise({
-    try: () => execFileAsync("git", args, { cwd }).then((r) => r.stdout),
+    try: () => execFileAsync("git", args, { cwd, maxBuffer }).then((r) => r.stdout),
     catch: (cause) =>
       new AppError({ message: `git command failed: git ${args.join(" ")}`, cause }),
   })
@@ -199,10 +217,10 @@ export const GitServiceLive = Layer.succeed(
         )
         const { staged, unstaged } = parseGitStatus(stdout)
 
-        // 3. Fetch both numstats concurrently (EFFECT.md §8: Effect.all over Promise.all).
-        //    On failure (e.g. initial-commit edge case), fall back to an empty Map so
-        //    the main response is not affected.
-        const [stagedNumstat, unstagedNumstat] = yield* Effect.all(
+        // 3. Fetch both numstats and the ignored paths concurrently (EFFECT.md §8:
+        //    Effect.all over Promise.all). On failure (e.g. initial-commit edge
+        //    case), fall back to empty so the main response is not affected.
+        const [stagedNumstat, unstagedNumstat, ignored] = yield* Effect.all(
           [
             runGit(["-c", "core.quotePath=false", "diff", "--cached", "--numstat"], cwd).pipe(
               Effect.map(parseNumstat),
@@ -216,9 +234,19 @@ export const GitServiceLive = Layer.succeed(
                 () => new Map<string, { additions: number; deletions: number }>()
               )
             ),
+            // ls-files, not `status --ignored`: paths come relative to cwd (what
+            // the file tree is keyed by) and tracked files are never listed.
+            runGit(
+              ["ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory"],
+              cwd,
+              IGNORED_MAX_BUFFER
+            ).pipe(
+              Effect.map(parseIgnored),
+              Effect.orElseSucceed((): string[] => [])
+            ),
           ],
           { concurrency: "unbounded" }
-        ).pipe(Effect.withSpan("git.numstat"))
+        ).pipe(Effect.withSpan("git.statusDetails"))
 
         for (const file of staged) {
           const stat = stagedNumstat.get(file.path)
@@ -265,7 +293,7 @@ export const GitServiceLive = Layer.succeed(
           Effect.annotateLogs("unstaged.count", unstaged.length)
         )
 
-        return { staged, unstaged, cwd } satisfies GitStatusResponse
+        return { staged, unstaged, ignored, cwd } satisfies GitStatusResponse
       }).pipe(Effect.withSpan("git.status", { attributes: { cwd } })),
   })
 )

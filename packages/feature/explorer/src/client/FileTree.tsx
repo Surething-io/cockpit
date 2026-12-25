@@ -31,6 +31,7 @@ interface FlatTreeItem {
   level: number;
   gitStatus?: GitStatusCode;
   hasChangedChildren?: boolean; // Whether the directory contains changed files
+  isIgnored: boolean; // Ignored by git, itself or through a parent directory
 }
 
 // ============================================================================
@@ -53,12 +54,14 @@ function hasChangedFilesInDir(dirPath: string, gitStatusMap: GitStatusMap | null
   return false;
 }
 
-function flattenTree(
+export function flattenTree(
   nodes: FileNode[],
   expandedPaths: Set<string>,
   matchedPaths: Set<string> | null,
   gitStatusMap: GitStatusMap | null = null,
-  level: number = 0
+  ignoredPaths: ReadonlySet<string> | null = null,
+  level: number = 0,
+  parentIgnored: boolean = ignoredPaths?.has('') ?? false
 ): FlatTreeItem[] {
   const result: FlatTreeItem[] = [];
 
@@ -71,10 +74,12 @@ function flattenTree(
     const gitStatus = gitStatusMap?.get(node.path);
     const hasChangedChildren = node.isDirectory ? hasChangedFilesInDir(node.path, gitStatusMap) : undefined;
 
-    result.push({ node, level, gitStatus, hasChangedChildren });
+    const isIgnored = parentIgnored || (ignoredPaths?.has(node.path) ?? false);
+
+    result.push({ node, level, gitStatus, hasChangedChildren, isIgnored });
 
     if (node.isDirectory && node.children && expandedPaths.has(node.path)) {
-      result.push(...flattenTree(node.children, expandedPaths, matchedPaths, gitStatusMap, level + 1));
+      result.push(...flattenTree(node.children, expandedPaths, matchedPaths, gitStatusMap, ignoredPaths, level + 1, isIgnored));
     }
   }
 
@@ -114,7 +119,7 @@ const VirtualTreeRow = React.memo(function VirtualTreeRow({
   onContextMenu,
   renderActions,
 }: VirtualTreeRowProps) {
-  const { node, level, gitStatus, hasChangedChildren } = item;
+  const { node, level, gitStatus, hasChangedChildren, isIgnored } = item;
   const statusColors = gitStatus ? GIT_STATUS_COLORS[gitStatus] : null;
 
   const handleClick = useCallback(() => {
@@ -139,6 +144,8 @@ const VirtualTreeRow = React.memo(function VirtualTreeRow({
     ? 'text-yellow-600 dark:text-yellow-500'  // Highlight .env sensitive files
     : isSelected && !node.isDirectory
     ? 'text-brand'
+    : isIgnored
+    ? 'text-foreground-subtle'
     : 'text-foreground';
 
   return (
@@ -166,7 +173,7 @@ const VirtualTreeRow = React.memo(function VirtualTreeRow({
           </svg>
         )
       ) : (
-        <FileIcon name={node.name} size={16} className="flex-shrink-0 ml-4" />
+        <FileIcon name={node.name} size={16} className={`flex-shrink-0 ml-4 ${isIgnored ? 'opacity-50' : ''}`} />
       )}
       <span className={`text-sm truncate flex-1 ${nameColorClass}`} data-tooltip={node.isSymlink && node.symlinkTarget ? `${node.path} → ${node.symlinkTarget}` : node.path}>
         {node.name}
@@ -200,6 +207,8 @@ export interface FileTreeProps {
   expandedPaths: Set<string>;
   matchedPaths?: Set<string> | null;
   gitStatusMap?: GitStatusMap | null;
+  /** Git-ignored paths, shown dimmed; a directory covers everything below it. */
+  ignoredPaths?: ReadonlySet<string> | null;
   loadingDirs?: Set<string>;
   onSelect: (path: string) => void;
   onToggle: (path: string) => void;
@@ -224,6 +233,7 @@ export function FileTree({
   expandedPaths,
   matchedPaths = null,
   gitStatusMap = null,
+  ignoredPaths = null,
   loadingDirs,
   onSelect,
   onToggle,
@@ -244,8 +254,8 @@ export function FileTree({
   const { contextMenu, showContextMenu, hideContextMenu } = useFileContextMenu();
 
   const flatItems = useMemo(() => {
-    return flattenTree(files, expandedPaths, matchedPaths, gitStatusMap);
-  }, [files, expandedPaths, matchedPaths, gitStatusMap]);
+    return flattenTree(files, expandedPaths, matchedPaths, gitStatusMap, ignoredPaths);
+  }, [files, expandedPaths, matchedPaths, gitStatusMap, ignoredPaths]);
 
   const virtualizer = useVirtualizer({
     count: flatItems.length,

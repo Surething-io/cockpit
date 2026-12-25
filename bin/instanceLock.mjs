@@ -28,31 +28,33 @@ function parse(text) {
   try { return JSON.parse(text); } catch { return null; }
 }
 
-function readText(path) {
-  try { return readFileSync(path, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
-}
-
-function isStale(rec) {
-  if (!rec || !Number.isInteger(rec.pid)) return true; // not a lock record we can read
-  if (typeof rec.boot === 'number' && Math.abs(rec.boot - bootTime()) > BOOT_SLACK_S) return true;
-  return !pidAlive(rec.pid);
-}
-
 /**
- * renameSync that rides out Windows sharing violations: a contender reading the lock at
- * that instant makes the rename fail with EPERM / EACCES / EBUSY. The read is brief, so
- * retry with a short (synchronous — this runs before anything else boots) backoff.
+ * Run one operation on a file the contenders share, riding out Windows sharing violations:
+ * while another contender is deleting, renaming or reading that file, the operation can
+ * fail with EPERM / EACCES / EBUSY. That lasts a moment, so retry with a short (synchronous
+ * — this runs before anything else boots) backoff; a refusal that persists is thrown.
+ * Every link, read and rename of the lock or a claim goes through here.
  */
-function renameOver(from, to) {
+function onShared(operation) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return renameSync(from, to);
+      return operation();
     } catch (e) {
       const blocked = e.code === 'EPERM' || e.code === 'EACCES' || e.code === 'EBUSY';
       if (!blocked || attempt >= 20) throw e;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
     }
   }
+}
+
+function readText(path) {
+  try { return onShared(() => readFileSync(path, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+}
+
+function isStale(rec) {
+  if (!rec || !Number.isInteger(rec.pid)) return true; // not a lock record we can read
+  if (typeof rec.boot === 'number' && Math.abs(rec.boot - bootTime()) > BOOT_SLACK_S) return true;
+  return !pidAlive(rec.pid);
 }
 
 /**
@@ -65,7 +67,7 @@ function createExclusive(path, body) {
   const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
   writeFileSync(tmp, body, { mode: 0o600 });
   try {
-    linkSync(tmp, path);
+    onShared(() => linkSync(tmp, path));
     return true;
   } catch (e) {
     if (e.code === 'EEXIST') return false;
@@ -113,7 +115,7 @@ export function acquireInstanceLock(home) {
       const tmp = `${path}.${process.pid}.${randomUUID()}.tmp`;
       writeFileSync(tmp, body, { mode: 0o600 });
       try {
-        renameOver(tmp, path);
+        onShared(() => renameSync(tmp, path));
       } catch (e) {
         try { unlinkSync(tmp); } catch { /* gone */ }
         throw e;

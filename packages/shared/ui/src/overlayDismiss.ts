@@ -12,7 +12,7 @@
  * Both close through the overlay's own onClose, so a dismissal is exactly a ✕.
  */
 
-import { useEffect, useRef, type RefObject } from 'react';
+import { createElement, useEffect, useRef, type RefObject } from 'react';
 import { useLayoutMode } from './layoutMode';
 
 /** A drag must start this close to the overlay's left edge: elsewhere a sideways
@@ -109,6 +109,20 @@ export function useEdgeSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () 
   }, [ref]);
 }
 
+/**
+ * Lets the edge swipe start over a framed page: an iframe keeps every touch on it, so the
+ * overlay never sees the drag. Covers only a sliver of the left edge, on touch screens; the
+ * rest of the page keeps its own taps and its scrolling in both directions. Render it after
+ * the iframe, in the same positioned box.
+ */
+export function FrameEdgeSwipeStrip() {
+  return createElement('div', {
+    'aria-hidden': true,
+    'data-edge-swipe': '',
+    className: 'absolute inset-y-0 left-0 z-10 hidden w-5 touch-none [@media(pointer:coarse)]:block',
+  });
+}
+
 /** History-state key of an overlay's entry (see useHistoryBackClose). */
 export const OVERLAY_KEY = 'cockpitOverlay';
 
@@ -120,15 +134,43 @@ export function overlayEntryOnTop(): boolean {
 /** Overlays opened while a closed one's entry is being popped; null when no pop is under way. */
 let waitingForPop: Set<() => void> | null = null;
 
-/** Pop our own entry. `history.back()` only starts the traversal: popstate says when it is done. */
-function popOwnEntry(): void {
+type NavigationApi = {
+  readonly currentEntry: { readonly key: string } | null;
+  traverseTo(key: string): { readonly committed: Promise<unknown>; readonly finished: Promise<unknown> };
+};
+const navigationApi = () => (window as { navigation?: NavigationApi }).navigation;
+
+const POP_TIMEOUT_MS = 500;
+
+/**
+ * Pop our own entry, back to the one it was put on (`below`). A page framed in the overlay adds
+ * an entry per navigation, and `history.back()` would only undo the last of those; it is the
+ * fallback for browsers without the Navigation API. Either only starts the traversal: popstate
+ * says when it is done.
+ *
+ * It may never say so: the entry below can have been dropped from a full history, and a `back()`
+ * spent inside a frame is not reported here. Overlays wait for this pop, so it always ends.
+ */
+function popOwnEntry(below: string | undefined): void {
   const waiting = new Set<() => void>();
   waitingForPop = waiting;
-  window.addEventListener('popstate', () => {
-    waitingForPop = null;
+  const end = () => {
+    window.clearTimeout(timer);
+    window.removeEventListener('popstate', end);
+    if (waitingForPop === waiting) waitingForPop = null;
     waiting.forEach((run) => run());
-  }, { once: true });
-  window.history.back();
+    waiting.clear();
+  };
+  const timer = window.setTimeout(end, POP_TIMEOUT_MS);
+  window.addEventListener('popstate', end);
+  const navigation = below ? navigationApi() : undefined;
+  if (!navigation) {
+    window.history.back();
+    return;
+  }
+  const { committed, finished } = navigation.traverseTo(below!);
+  committed.catch(end);
+  finished.catch(() => {});
 }
 
 /**
@@ -159,6 +201,7 @@ export function useHistoryBackClose(onClose: () => void, enabled = true): void {
   useEffect(() => { onCloseRef.current = onClose; });
   const tokenRef = useRef('');
   const pendingPopRef = useRef(0);
+  const belowRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     if (!enabled) return;
@@ -174,6 +217,7 @@ export function useHistoryBackClose(onClose: () => void, enabled = true): void {
     const onPop = () => { if (!ours()) onCloseRef.current(); };
     const takeEntry = () => {
       if (!ours()) {
+        belowRef.current = navigationApi()?.currentEntry?.key;
         const below = (window.history.state as Record<string, unknown> | null) ?? {};
         window.history.pushState({ ...below, [OVERLAY_KEY]: token }, '');
       }
@@ -186,7 +230,7 @@ export function useHistoryBackClose(onClose: () => void, enabled = true): void {
       window.removeEventListener('popstate', onPop);
       pendingPopRef.current = window.setTimeout(() => {
         pendingPopRef.current = 0;
-        if (ours()) popOwnEntry();
+        if (ours()) popOwnEntry(belowRef.current);
       }, 0);
     };
   }, [enabled]);

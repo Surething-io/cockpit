@@ -116,6 +116,7 @@ export default async function RootLayout({
           bootScript={bootScript}
           buildId={process.env.COCKPIT_BUILD_ID ?? null}
           serverId={process.env.COCKPIT_SERVER_ID ?? null}
+          port={process.env.COCKPIT_PORT ?? null}
           forceUpdate={process.env.COCKPIT_FORCE_UPDATE_BADGE === "1"}
         />
       </head>

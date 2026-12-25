@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useCallback, useRef, memo } from 'react';
+import { useState, useEffect, useMemo, useCallback, useContext, useRef, memo } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import { isImeKey, Portal, copyTextToClipboard, toast, confirm as confirmDialog, useOverlayDismiss } from '@cockpit/shared-ui';
 import { Copy, SquareTerminal, FileDiff, MessageCircleQuestion, Circle, Loader, CheckCircle2, MessageSquareDashed, CornerDownRight, GitBranch, MessageSquareQuote, Trash2, ArrowRightToLine, ArrowLeftToLine, ChevronDown, ChevronUp } from 'lucide-react';
@@ -17,7 +17,9 @@ import { isMutatingToolName } from '../shared/toolMutation';
 import { HtmlPreviewModal, CsvPreviewModal, isHtmlFile, isImageFile, isCsvFile, fetchFileStat } from '@cockpit/feature-explorer';
 import { parseSessionLink, splitSessionLinks } from '@cockpit/shared-utils/sessionLink';
 import { shellWord } from '@cockpit/shared-utils/shellWord';
+import { parseLocalServiceLink } from '@cockpit/shared-utils/localService';
 import { openSessionLink } from './openSessionLink';
+import { LocalServiceContext } from './LocalServiceHost';
 import { MarkdownRenderer, SessionLinkChip } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { UserRequestCard } from './UserRequestCard';
@@ -421,6 +423,8 @@ const TextPartRow = memo(function TextPartRow({
   // Session links (from /ss, /dl replies) open that project's session; everything else
   // falls through to the file-link handling above. Not gated on onOpenFileLink: a
   // session link is clickable in any assistant message.
+  // A localhost link read on another device asks to open that port instead of failing there.
+  const showLocalService = useContext(LocalServiceContext);
   const handleLinkClick = useMemo(() => {
     if (isUser) return undefined;
     return (href: string) => {
@@ -429,9 +433,14 @@ const TextPartRow = memo(function TextPartRow({
         openSessionLink(session, href);
         return true;
       }
+      const service = showLocalService && parseLocalServiceLink(href, window.location.origin);
+      if (service) {
+        showLocalService(service);
+        return true;
+      }
       return handleFileLinkClick ? handleFileLinkClick(href) : false;
     };
-  }, [isUser, handleFileLinkClick]);
+  }, [isUser, handleFileLinkClick, showLocalService]);
 
   // A turn another session wrote (`@<session Bot>`, `/dl`, `@bot`) opens with an origin
   // line meant for the model. It is shown as a small "from <project> <session>" label

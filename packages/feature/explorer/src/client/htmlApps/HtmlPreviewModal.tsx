@@ -2,7 +2,7 @@
 
 import { useState, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Portal, toast, useOverlayDismiss } from '@cockpit/shared-ui';
+import { FrameEdgeSwipeStrip, Portal, toast, useOverlayDismiss } from '@cockpit/shared-ui';
 import { ExternalLink, BookmarkPlus, SquareTerminal } from 'lucide-react';
 import { toExternalBrowserAppUrl, toLocalAppUrl } from '@cockpit/shared-utils';
 import { HtmlAppFrame } from '../HtmlAppFrame';
@@ -98,8 +98,9 @@ export function HtmlPreviewModal({ filePath, content, cwd, onClose, onContentSea
           </button>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground px-1.5 py-0.5 rounded hover:bg-hover transition-colors flex-shrink-0">✕</button>
         </div>
-        <div className="flex-1 overflow-hidden">
+        <div className="relative flex-1 overflow-hidden">
           {mode === 'preview' ? (
+            <>
             <HtmlAppFrame
               content={content}
               filePath={filePath}
@@ -108,6 +109,8 @@ export function HtmlPreviewModal({ filePath, content, cwd, onClose, onContentSea
               // results aren't hidden underneath it.
               onContentSearch={onContentSearch ? (query) => { onContentSearch(query); onClose(); } : undefined}
             />
+            <FrameEdgeSwipeStrip />
+            </>
           ) : (
             // Source view: entry file + its sibling deps (sidebar); text via
             // CodeViewer, images previewed. Raw files (pre-injection).

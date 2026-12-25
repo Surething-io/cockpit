@@ -26,10 +26,19 @@ IP 直连使用 HTTP，由 Tailscale 加密设备之间的流量。Tailscale DNS
 - **Android**。在 Native Alpha 里添加 Cockpit 的打开链接，就能从应用内打开，也可以创建主屏幕快捷方式。 [Native Alpha](https://github.com/cylonid/NativeAlphaForAndroid)
 - **iPhone**。用 Safari 打开 Cockpit。经常使用时，可以在 Safari 中点 **分享 → 添加到主屏幕**。 [Apple 支持](https://support.apple.com/guide/iphone/iphea86e5236/ios)
 
+## 在手机上打开电脑的本地服务
+
+AI 回复里的 `http://localhost:5173/` 这类链接指向运行 Cockpit 的电脑。在手机上点这种链接，Cockpit 会询问是否开放该端口。点 **开放端口** 后，页面会在 Cockpit 内全屏打开，从屏幕左边缘向右滑即可关闭。如果页面空白，点右上角的新窗口按钮。
+
+- 手机需要用 Tailscale 域名打开 Cockpit。用 IP 直连或其他隧道打开时，不能开放端口。
+- 每个端口单独开放，只有同一 Tailnet 中已登录 Cockpit 的设备能访问。关闭网页后，端口仍保持开放；重启 Cockpit 或关闭 **Tailscale DNS** 时，所有端口自动关闭。
+- 在 **设置 → 远程访问 → 已开放的端口** 中可以查看和关闭端口。手机上也可以点页面顶部的关闭端口按钮。
+- 如果网页代码固定请求另一个 `localhost` 端口，这些请求在手机上仍会失败。请改用相对路径，由开发服务器转发。
+
 ## 停止与故障排查
 
 - **手机打不开直连地址**。确认手机与电脑已加入同一个 Tailnet，且 **IP 直连**显示 **监听中**。用设置里的链接或二维码重试，确保手机打开的是电脑的 Tailscale IPv4，且地址以 `http://` 开头。
-- **关闭远程入口**。在 **设置 → 远程访问** 中，按需点 **关闭 IP 直连** 或 **关闭 Tailscale DNS**。项目顶栏二维码会切换到仍可用的入口。
+- **关闭远程入口**。在 **设置 → 远程访问** 中，按需点 **关闭 IP 直连** 或 **关闭 Tailscale DNS**。关闭 Tailscale DNS 会同时关闭从链接开放的端口。项目顶栏二维码会切换到仍可用的入口。
 
 ### Tailscale 连接慢时检查中继
 

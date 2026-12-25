@@ -6,6 +6,7 @@ import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { copyTextToClipboard, toast } from '@cockpit/shared-ui';
 import { IpDirectSettings } from './IpDirectSettings';
 import { TailscaleServeSettings } from './TailscaleServeSettings';
+import { OpenedPortsSettings } from './OpenedPortsSettings';
 import { ConnectedDevices } from './ConnectedDevices';
 import {
   generateRemoteAccessToken,
@@ -111,6 +112,7 @@ export function RemoteAccessSettings() {
           </div>
         </>
       )}
+      <OpenedPortsSettings buttonClass={buttonClass} />
       {error && <p role="alert" className="text-xs text-foreground">{t(`settings.remoteAccess.${error}`)}</p>}
     </section>
   );

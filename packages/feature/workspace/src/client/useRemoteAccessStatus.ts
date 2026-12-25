@@ -4,6 +4,8 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { Effect } from 'effect';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { useWebSocket } from '@cockpit/shared-ui';
+import { loadOpenedPorts } from '@cockpit/shared-api';
+import { OPENED_PORTS_CHANGED } from '@cockpit/shared-utils/localService';
 import { IP_DIRECT_CHANGED } from '../ipDirect';
 import { TAILSCALE_SERVE_CHANGED } from '../tailscaleServe';
 import { loadIpDirect, loadTailscaleServe } from './effect/workspaceClient';
@@ -66,3 +68,4 @@ function remoteStatus<A, E>(load: () => Effect.Effect<A, E>, event: string) {
 
 export const { refresh: refreshIpDirectStatus, useStatus: useIpDirectStatus } = remoteStatus(loadIpDirect, IP_DIRECT_CHANGED);
 export const { refresh: refreshTailscaleStatus, useStatus: useTailscaleStatus } = remoteStatus(loadTailscaleServe, TAILSCALE_SERVE_CHANGED);
+export const { refresh: refreshOpenedPorts, useStatus: useOpenedPorts } = remoteStatus(loadOpenedPorts, OPENED_PORTS_CHANGED);

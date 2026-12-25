@@ -6,6 +6,7 @@ import { ENGINE_LABELS, EngineIcon, isEngineAccentId } from './engineAccents';
 import { BotBadge } from './BotBadge';
 import type { ChatMessage, ApiRetryInfo, BackgroundTaskInfo, ChatEngine, ToolCallInfo, LiveOutputTokens } from './types';
 import { MessageBubble } from './MessageBubble';
+import { LocalServiceHost } from './LocalServiceHost';
 import { RecoveryCopies } from './RecoveryCopies';
 import type { HistoryFailure } from './chatHistoryState';
 // Tech debt: cross-package imports into the main shell.
@@ -1027,6 +1028,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   }, [messages, isActive, readGeometry, refreshActiveUserMessage]);
 
   return (
+    <LocalServiceHost>
     <div ref={outerRef} className="relative flex-1 min-h-0 overflow-hidden flex flex-col outline-none" tabIndex={-1} onMouseUp={handleSelectionMouseUp} onMouseDown={handleSelectionMouseDown}>
       {recoveryCopies && <RecoveryCopies copies={recoveryCopies} onDismiss={onDismissRecoveryCopy} />}
       {/* Search bar */}
@@ -1351,5 +1353,6 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         />
       )}
     </div>
+    </LocalServiceHost>
   );
 });

@@ -26,10 +26,19 @@ Once remote access is on, **Open on phone** appears in the project top bar when 
 - **Android**. Add the Cockpit link to Native Alpha to open it in the app or create a Home screen shortcut. [Native Alpha](https://github.com/cylonid/NativeAlphaForAndroid)
 - **iPhone**. Open Cockpit in Safari. For quick access, choose **Share → Add to Home Screen**. [Apple Support](https://support.apple.com/guide/iphone/iphea86e5236/ios)
 
+## Open a local service from your phone
+
+A link such as `http://localhost:5173/` in an AI reply points to the computer running Cockpit. When you tap one on your phone, Cockpit asks whether to open that port. Select **Open port**, and the page opens full screen inside Cockpit. Swipe right from the left edge to close it. If it stays blank, use the new-window button at the top right.
+
+- Open Cockpit on your phone at its Tailscale domain. Ports cannot be opened over direct IP access or another tunnel.
+- Each port is opened separately. Only devices on your tailnet that are signed in to Cockpit can reach it. Closing the page leaves the port open. All opened ports close when Cockpit restarts or you turn off **Tailscale DNS**.
+- See and close ports in **Settings → Remote access → Opened ports**. On your phone, you can also use the close port button at the top of the page.
+- If the page's code calls another `localhost` port, those requests still fail on the phone. Use relative paths and let the dev server forward them.
+
 ## Stop and troubleshoot
 
 - **The phone cannot reach the direct IP address**. Check that both devices are on the same tailnet and that **Direct IP access** shows **Listening**. Try the link or QR code in Settings and check that the phone opens your computer's Tailscale IPv4 address with `http://`.
-- **Disable remote access**. In **Settings → Remote access**, choose **Disable IP access** or **Disable Tailscale DNS**. The project QR code switches to the other address if it is still available.
+- **Disable remote access**. In **Settings → Remote access**, choose **Disable IP access** or **Disable Tailscale DNS**. Disabling Tailscale DNS also closes the ports you opened from links. The project QR code switches to the other address if it is still available.
 
 ### Check for relays when Tailscale is slow
 

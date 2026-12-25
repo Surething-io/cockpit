@@ -497,10 +497,16 @@ app.prepare().then(async () => {
 
   // Every listener shares this factory. Host, Origin, and token checks run
   // before app code on both HTTP requests and WebSocket upgrades.
-  function createCockpitServer(direct = false, tailnetProxy = false) {
+  // With a `localPort` proxy, requests that pass go to that local service instead
+  // of the app (packages/feature/workspace/src/server/localPortProxy.ts).
+  function createCockpitServer(direct = false, tailnetProxy = false, localPort = null) {
     const server = createServer(async (req, res) => {
       const decision = gateRequest(req, direct, false, tailnetProxy);
       if (decision.action !== 'pass' && applyHttpGate(decision, res)) return;
+      if (localPort) {
+        localPort.request(req, res);
+        return;
+      }
       markRequest(req, decision);
       if (req.url?.startsWith('/api/')) gzipJsonResponse(req, res);
       // After gzip, so it wraps outermost and reads the body uncompressed.
@@ -541,6 +547,10 @@ app.prepare().then(async () => {
         socket.destroy();
         return;
       }
+      if (localPort) {
+        localPort.upgrade(req, socket, head);
+        return;
+      }
       markRequest(req, decision);
       if (!handleUpgrade(req, socket, head, decision.remotePeer)) {
         upgradeHandler(req, socket, head);
@@ -561,7 +571,7 @@ app.prepare().then(async () => {
   const { startTailscaleServe } = await import(dev ? './src/lib/tailscaleServeRuntime.ts' : './dist/tailscaleServeRuntime.mjs');
   const stopTailscaleServe = await startTailscaleServe({
     home: cockpitHome, root: __dirname, port, hasToken: auth.tokenEnabled(),
-    createServer: () => createCockpitServer(false, true),
+    createServer: (localPort) => createCockpitServer(false, true, localPort),
   }, broadcastToGlobalState);
 
   const server = createCockpitServer();

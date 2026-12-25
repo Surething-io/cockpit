@@ -88,6 +88,13 @@ describe('reachableHref', () => {
     expect(reachableHref(`http://localhost:3456${path}`, 'http://localhost:3457')).toBe(`http://localhost:3456${path}`);
   });
 
+  it('tells Cockpit from another service with the same paths by its port', () => {
+    for (const own of [path, '/apps/local/a.html']) {
+      expect(reachableHref(`http://localhost:3457${own}`, phone, '3457')).toBe(phone + own);
+      expect(reachableHref(`http://localhost:5173${own}`, phone, '3457')).toBe(`http://localhost:5173${own}`);
+    }
+  });
+
   it('leaves every other link as written', () => {
     for (const href of [path, 'http://localhost:5173/', 'http://localhost:3457/projects', `https://example.org${path}`,
       `http://localhost.example.org${path}`, 'mailto:a@example.org', '#top', '', 'http://']) {

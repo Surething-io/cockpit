@@ -1124,6 +1124,18 @@
     "copyFileName": "Copy File Name",
     "copyFolderName": "Copy Folder Name"
   },
+  "localService": {
+    "title": "Open {{address}}",
+    "ask": "This page runs on the computer running Cockpit. Open the port through Tailscale? Only devices on your tailnet that are signed in to Cockpit can reach it, until you close it or Cockpit restarts.",
+    "opening": "Opening the port. It stays open if you close this; tap the link again to view or close it.",
+    "opened": "The port is open to devices on your tailnet that are signed in to Cockpit.",
+    "cockpit": "This address is Cockpit itself.",
+    "notListening": "Nothing is listening on {{address}} on that computer. Start the service, then try again.",
+    "otherAddress": "Your login does not reach the port from the address you are using now. Open Cockpit at its Tailscale DNS address (on the computer: Settings → Remote access), then tap the link again.",
+    "open": "Open port",
+    "view": "View page",
+    "close": "Close port"
+  },
   "settings": {
     "title": "Settings",
     "remoteAccess": {
@@ -1197,6 +1209,13 @@
       "portsInUse": "Tailscale Serve already uses the available HTTPS ports on this computer.",
       "error": "Tailscale Serve could not start or has stopped. Check Tailscale and try again.",
       "changeFailed": "Could not update Tailscale DNS settings."
+    },
+    "openedPorts": {
+      "title": "Opened ports",
+      "description": "Local services opened from a link on another device. Only devices on your tailnet that are signed in to Cockpit can reach them. They close when Cockpit restarts or Tailscale DNS is turned off.",
+      "closeFailed": "Could not close the port.",
+      "loadFailed": "Could not read which ports are open. Some may be.",
+      "reload": "Try again"
     },
     "theme": "Theme",
     "themeLight": "Light",

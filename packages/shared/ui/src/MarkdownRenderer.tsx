@@ -440,7 +440,8 @@ function createMarkdownComponents(
       <blockquote className="border-l-2 border-border pl-4 text-muted-foreground" {...rest}>{children}</blockquote>
     ),
     a: ({ href: written, children, node: _node, ...rest }: ComponentPropsWithoutRef<'a'> & ExtraProps) => {
-      const href = written && reachableHref(written, typeof window === 'undefined' ? undefined : window.location.origin);
+      const href = written && (typeof window === 'undefined' ? written
+        : reachableHref(written, window.location.origin, (window as { __COCKPIT_PORT__?: string | null }).__COCKPIT_PORT__));
       const sessionTarget = href && SESSION_LINK_ATTR in rest ? parseSessionLink(href) : null;
       if (sessionTarget) {
         return (

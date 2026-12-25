@@ -87,7 +87,15 @@ export function selectServePort(config: ServeConfig | null, cockpitPort: number)
   return [443, 8443, 9443].find((port) => port !== cockpitPort && !occupied(config, port));
 }
 
-export const inspectTailscale = (cockpitPort: number) => Effect.gen(function* () {
+/** The service's own port when it is free on the tailnet, so the address stays recognizable. */
+export function selectOpenedPort(config: ServeConfig | null, servicePort: number, cockpitPort: number) {
+  // The ports selectServePort may still need for Cockpit's own address are left to it.
+  const reserved = [443, 8443, 9443, cockpitPort];
+  return [0, 10_000, 20_000, -10_000, -20_000].map((offset) => servicePort + offset)
+    .find((port) => port > 0 && port <= 65_535 && !reserved.includes(port) && !occupied(config, port));
+}
+
+export const inspectTailscale = (selectPort: (config: ServeConfig | null) => number | undefined) => Effect.gen(function* () {
   const result = yield* Effect.firstSuccessOf(tailscaleCandidates().map((executable) =>
     jsonCommand<NodeStatus>(executable, ['status', '--json', '--peers=false'], 'notConnected').pipe(
       Effect.map((status) => ({ executable, status })),
@@ -107,7 +115,7 @@ export const inspectTailscale = (cockpitPort: number) => Effect.gen(function* ()
   }
 
   const config = yield* jsonCommand<ServeConfig | null>(executable, ['serve', 'status', '--json']);
-  const port = selectServePort(config, cockpitPort);
+  const port = selectPort(config);
   if (!port) return yield* new TailscaleError({ state: 'portsInUse' });
   return { executable, port, url: `https://${host}${port === 443 ? '' : ':' + port}` };
 });

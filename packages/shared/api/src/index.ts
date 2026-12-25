@@ -74,3 +74,4 @@ export { notifySettingsChanged, onSettingsChanged } from './settingsBus';
 export { notifyBotsChanged, onBotsChanged } from './botsBus';
 export { failureMessage } from './httpJson';
 export { loadActivity, type ActivityEntry } from './activityClient';
+export { loadOpenedPorts, openPort, closePort } from './openedPortsClient';

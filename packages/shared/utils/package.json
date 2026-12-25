@@ -25,6 +25,7 @@
     "./projectOrder": "./src/projectOrder.ts",
     "./listOrder": "./src/listOrder.ts",
     "./registryRef": "./src/registryRef.ts",
+    "./localService": "./src/localService.ts",
     "./sessionLink": "./src/sessionLink.ts",
     "./piEngines": "./src/piEngines.ts"
   }

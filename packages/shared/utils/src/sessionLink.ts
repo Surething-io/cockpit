@@ -9,6 +9,8 @@
  * strips custom schemes, and a relative URL still works when opened directly.
  */
 
+import { isLoopbackHost } from './localService';
+
 export interface SessionLinkTarget {
   cwd: string;
   sessionId: string;
@@ -73,7 +75,6 @@ export function parseSessionLink(
   return { cwd, sessionId };
 }
 
-const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])$/;
 /** Pages Cockpit serves that a reply links to: the board and HTML apps. */
 const SERVED = /^\/(project$|apps\/)/;
 
@@ -82,16 +83,18 @@ const SERVED = /^\/(project$|apps\/)/;
  *
  * The CLI prints `http://localhost:<port>/project?…`, and agents repeat it. That names the
  * machine the server runs on; on a phone, or over a LAN or tunnel address, it is the reader's
- * own device, where nothing answers. A page that is itself on localhost keeps links to other
- * ports: those are another Cockpit on this machine.
+ * own device, where nothing answers. `cockpitPort` tells Cockpit from another local service that
+ * has the same paths; without it (a page Cockpit did not render) the path alone decides. A page
+ * that is itself on localhost keeps links to other ports: those are another Cockpit on this machine.
  */
-export function reachableHref(href: string, currentOrigin: string | undefined): string {
+export function reachableHref(href: string, currentOrigin: string | undefined, cockpitPort?: string | null): string {
   if (!currentOrigin || !/^https?:/i.test(href)) return href;
   try {
     const url = new URL(href);
     const page = new URL(currentOrigin);
-    if (!LOOPBACK.test(url.hostname) || !SERVED.test(url.pathname)) return href;
-    if (LOOPBACK.test(page.hostname) && page.port !== url.port) return href;
+    if (!isLoopbackHost(url.hostname) || !SERVED.test(url.pathname)) return href;
+    if (cockpitPort && (url.port || '80') !== cockpitPort) return href;
+    if (isLoopbackHost(page.hostname) && page.port !== url.port) return href;
     return `${page.origin}${url.pathname}${url.search}${url.hash}`;
   } catch {
     return href;

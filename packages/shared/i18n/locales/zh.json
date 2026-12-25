@@ -1120,6 +1120,18 @@
     "copyFileName": "复制文件名",
     "copyFolderName": "复制文件夹名"
   },
+  "localService": {
+    "title": "打开 {{address}}",
+    "ask": "这个页面运行在 Cockpit 所在的电脑上。要通过 Tailscale 开放这个端口吗？只有同一 Tailnet 中已登录 Cockpit 的设备能访问，直到你关闭它或 Cockpit 重启。",
+    "opening": "正在开放端口。现在关掉这个弹窗，端口仍会开放；再点一次链接可以查看或关闭。",
+    "opened": "端口已开放，同一 Tailnet 中已登录 Cockpit 的设备可以访问。",
+    "cockpit": "这个地址就是 Cockpit 自己。",
+    "notListening": "那台电脑上没有服务在监听 {{address}}。请先启动服务再重试。",
+    "otherAddress": "从当前地址打开时，登录状态带不到这个端口。请改用 Tailscale DNS 地址打开 Cockpit（在电脑上的 设置 → 远程访问 中查看），再点一次链接。",
+    "open": "开放端口",
+    "view": "打开页面",
+    "close": "关闭端口"
+  },
   "settings": {
     "title": "设置",
     "remoteAccess": {
@@ -1193,6 +1205,13 @@
       "portsInUse": "这台电脑的 Tailscale Serve 已占用可用的 HTTPS 端口。",
       "error": "Tailscale Serve 启动失败或已停止，请检查 Tailscale 后重试。",
       "changeFailed": "无法更新 Tailscale DNS 设置。"
+    },
+    "openedPorts": {
+      "title": "已开放的端口",
+      "description": "在其他设备上点链接开放的本地服务。只有同一 Tailnet 中已登录 Cockpit 的设备能访问，Cockpit 重启或关闭 Tailscale DNS 后自动关闭。",
+      "closeFailed": "无法关闭端口。",
+      "loadFailed": "无法读取已开放的端口，可能仍有端口开着。",
+      "reload": "重试"
     },
     "theme": "主题",
     "themeLight": "浅色",

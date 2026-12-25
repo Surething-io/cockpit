@@ -18,6 +18,8 @@ const nextConfig = {
   // Dependency traces (*.nft.json) only serve standalone/serverless output. The
   // npm package leaves them out, so don't spend a third of the build on them.
   outputFileTracingExcludes: { '*': ['**/*'] },
+  // `page.dev.tsx` (the /ui-lab page) is a route in dev only; a production build never sees it.
+  pageExtensions: ['tsx', 'ts', 'jsx', 'js', ...(dev ? ['dev.tsx'] : [])],
   // install-local.mjs runs tsc beside the build instead of inside it.
   typescript: { ignoreBuildErrors: process.env.COCKPIT_TYPES_CHECKED_SEPARATELY === '1' },
   // Allow loading dev resources (HMR, /_next/*) through tunnels — needed to test

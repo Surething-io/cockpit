@@ -4,6 +4,10 @@ import { useState, useEffect, useCallback, createContext, useContext, ReactNode 
 import i18n from '@cockpit/shared-i18n';
 import { isImeKey } from './imeKey';
 
+// toast() and confirm() build their DOM by hand. Text from the caller (error messages, file and
+// group names) is only ever set as textContent: this page can run shell commands, so markup in
+// a message must stay text.
+
 // Migrated from src/components/shared/Toast.tsx.
 // Translatable defaults inside confirm() come from the shared i18n
 // dictionary at @cockpit/shared-i18n. The host's app/I18nProvider drives
@@ -117,6 +121,8 @@ function ToastItem({ toast, onRemove }: { toast: Toast; onRemove: (id: string) =
 // confirm() - Custom confirm dialog (replaces window.confirm)
 // ============================================
 
+let confirmCount = 0;
+
 export function confirm(message: string, options?: {
   title?: string;
   confirmText?: string;
@@ -131,68 +137,80 @@ export function confirm(message: string, options?: {
   } = options || {};
 
   return new Promise((resolve) => {
-    const overlay = document.createElement('div');
+    const opener = document.activeElement;
+    const openerHadRing = opener instanceof HTMLElement && opener.matches(':focus-visible');
+
+    // A native modal: the browser keeps the page behind out of reach (focus, Tab, clicks, the
+    // screen reader) and gives the focus back. Dialog.tsx cannot use one: it belongs to a
+    // panel, and this covers the whole window.
+    const overlay = document.createElement('dialog');
+    const id = `confirm-${++confirmCount}`;
     overlay.setAttribute('role', 'alertdialog');
-    overlay.className = 'fixed inset-0 z-[200] flex items-center justify-center';
+    overlay.setAttribute('aria-labelledby', `${id}-title`);
+    overlay.setAttribute('aria-describedby', `${id}-message`);
+    overlay.className = 'fixed inset-0 m-0 flex h-full max-h-none w-full max-w-none items-center justify-center bg-scrim p-0 backdrop:bg-transparent focus:outline-none';
     overlay.style.animation = 'confirmFadeIn 0.15s ease-out';
-
-    const cleanup = (result: boolean) => {
-      overlay.style.animation = 'confirmFadeOut 0.12s ease-in';
-      overlay.addEventListener('animationend', () => {
-        document.body.removeChild(overlay);
-        resolve(result);
-      }, { once: true });
-    };
-
-    // Close on background click
-    overlay.addEventListener('mousedown', (e) => {
-      if (e.target === overlay) cleanup(false);
-    });
-
-    // ESC to close
-    const handleKey = (e: KeyboardEvent) => {
-      if (isImeKey(e)) return;
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        document.removeEventListener('keydown', handleKey, true);
-        cleanup(false);
-      } else if (e.key === 'Enter') {
-        e.stopPropagation();
-        document.removeEventListener('keydown', handleKey, true);
-        cleanup(true);
-      }
-    };
-    document.addEventListener('keydown', handleKey, true);
 
     const confirmBtnClass = danger
       ? 'bg-red-9 hover:bg-red-10 text-white'
       : 'bg-brand hover:bg-brand/90 text-white';
-
     overlay.innerHTML = `
-      <div class="fixed inset-0 bg-scrim"></div>
       <div class="relative bg-card border border-border rounded-xl shadow-lv3 p-6 max-w-sm w-full mx-4" style="animation: confirmScaleIn 0.15s ease-out">
-        <div class="text-base font-medium text-foreground mb-2">${title}</div>
-        <div class="text-sm text-muted-foreground mb-6">${message}</div>
+        <div id="${id}-title" class="text-base font-medium text-foreground mb-2"></div>
+        <div id="${id}-message" class="text-sm text-muted-foreground mb-6 wrap-anywhere"></div>
         <div class="flex justify-end gap-3">
-          <button data-action="cancel" class="px-4 py-2 text-sm rounded-lg border border-border text-foreground hover:bg-hover transition-colors">${cancelText}</button>
-          <button data-action="confirm" class="px-4 py-2 text-sm rounded-lg ${confirmBtnClass} transition-colors">${confirmText}</button>
+          <button type="button" data-action="cancel" class="px-4 py-2 text-sm rounded-lg border border-border text-foreground hover:bg-hover transition-colors"></button>
+          <button type="button" data-action="confirm" class="px-4 py-2 text-sm rounded-lg ${confirmBtnClass} transition-colors"></button>
         </div>
       </div>
     `;
+    const cancelButton = overlay.querySelector<HTMLButtonElement>('[data-action="cancel"]')!;
+    const confirmButton = overlay.querySelector<HTMLButtonElement>('[data-action="confirm"]')!;
+    overlay.querySelector(`#${id}-title`)!.textContent = title;
+    overlay.querySelector(`#${id}-message`)!.textContent = message;
+    cancelButton.textContent = cancelText;
+    confirmButton.textContent = confirmText;
 
-    overlay.querySelector('[data-action="cancel"]')!.addEventListener('click', () => {
-      document.removeEventListener('keydown', handleKey, true);
-      cleanup(false);
-    });
-    overlay.querySelector('[data-action="confirm"]')!.addEventListener('click', () => {
-      document.removeEventListener('keydown', handleKey, true);
-      cleanup(true);
-    });
+    // The answer is the first one given; the box stays modal, and keeps its keys, until it is gone.
+    let answered = false;
+    const answer = (result: boolean) => {
+      if (answered) return;
+      answered = true;
+      overlay.style.animation = 'confirmFadeOut 0.12s ease-in forwards';
+      // A timer, not animationend: that never comes in a frame that is hidden meanwhile.
+      window.setTimeout(() => {
+        window.removeEventListener('keydown', handleKey, true);
+        overlay.close();
+        overlay.remove();
+        // A clicked opener would now show a keyboard ring it did not have (see blurActiveElement).
+        if (!openerHadRing && opener instanceof HTMLElement && document.activeElement === opener) opener.blur();
+        resolve(result);
+      }, 120);
+    };
+
+    // On the window, before every other listener: no key typed here is meant for the page.
+    // Enter and Space press the focused button by themselves.
+    const handleKey = (e: KeyboardEvent) => {
+      e.stopImmediatePropagation();
+      if (isImeKey(e)) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        answer(false);
+      } else if (e.key === 'Enter' && (e.repeat || answered)) {
+        e.preventDefault(); // still held from what opened the box
+      }
+    };
+    window.addEventListener('keydown', handleKey, true);
+    // The browser's own way out: the Back gesture on Android.
+    overlay.addEventListener('cancel', (e) => { e.preventDefault(); answer(false); });
+    overlay.addEventListener('close', () => answer(false));
+    overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) answer(false); });
+    cancelButton.addEventListener('click', () => answer(false));
+    confirmButton.addEventListener('click', () => answer(true));
 
     document.body.appendChild(overlay);
-
-    // Auto-focus the confirm button
-    (overlay.querySelector('[data-action="confirm"]') as HTMLButtonElement)?.focus();
+    overlay.showModal();
+    confirmButton.focus();
   });
 }
 
@@ -211,7 +229,8 @@ function getToastContainer() {
   return toastContainer;
 }
 
-export function toast(message: string, type: Toast['type'] = 'success') {
+/** `duration`: longer for a message that takes reading, such as a database error. */
+export function toast(message: string, type: Toast['type'] = 'success', { duration = 3000 }: { duration?: number } = {}) {
   const container = getToastContainer();
   const toastEl = document.createElement('div');
   toastEl.className = `${
@@ -227,8 +246,9 @@ export function toast(message: string, type: Toast['type'] = 'success') {
 
   toastEl.innerHTML = `
     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">${iconSvg}</svg>
-    <span class="text-sm">${message}</span>
+    <span class="text-sm min-w-0 wrap-anywhere"></span>
   `;
+  toastEl.querySelector('span')!.textContent = message;
 
   container.appendChild(toastEl);
 
@@ -237,5 +257,5 @@ export function toast(message: string, type: Toast['type'] = 'success') {
     setTimeout(() => {
       container.removeChild(toastEl);
     }, 300);
-  }, 3000);
+  }, duration);
 }

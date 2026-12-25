@@ -334,6 +334,10 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                 </p>
               )}
               <p className="text-muted-foreground/60">One seat. One AI. Everything under control.</p>
+              {/* The page exists on the dev server only (page.dev.tsx). */}
+              {process.env.NODE_ENV === 'development' && (
+                <p><a href="/ui-lab" target="_blank" rel="noopener noreferrer" className="text-brand hover:underline">{t('settings.uiLab')}</a></p>
+              )}
             </div>
           </div>
         </div>

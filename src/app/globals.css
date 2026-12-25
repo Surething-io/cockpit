@@ -144,6 +144,9 @@ html, body {
   --ring: var(--teal-9);
   --brand: var(--teal-9);
   --brand-foreground: var(--teal-11);
+  /* Text and icons ON a solid brand fill (`bg-brand text-on-brand`); --brand-foreground is
+   * brand-coloured text on a tint. The dark theme's teal is bright, where white is only 2.45:1. */
+  --on-brand: 0 0% 100%;
 
   /* ---- Text ramp (4 levels) ----
    * --foreground        slate-12  primary body text
@@ -343,6 +346,7 @@ html, body {
   --ring: var(--teal-9);
   --brand: var(--teal-9);
   --brand-foreground: var(--teal-11);
+  --on-brand: var(--slate-1);
 
   /* Text ramp, dark */
   --foreground-subtle: var(--slate-10);
@@ -426,6 +430,7 @@ html, body {
   --color-ring: hsl(var(--ring));
   --color-brand: hsl(var(--brand));
   --color-brand-foreground: hsl(var(--brand-foreground));
+  --color-on-brand: hsl(var(--on-brand));
 
   /* Text ramp */
   --color-foreground-subtle: hsl(var(--foreground-subtle));
@@ -496,6 +501,20 @@ html, body {
   --color-blue-9: hsl(var(--blue-9));
   --color-blue-10: hsl(var(--blue-10));
   --color-blue-11: hsl(var(--blue-11));
+
+  /* Type scale by purpose (docs/UI.md), on the 14px root. caption / body / title / heading are
+   * the sizes of text-xs / text-sm / text-base / text-lg under a name that says what they are
+   * for; micro replaces the hand-written 8-11px sizes. */
+  --text-micro: 10px;
+  --text-micro--line-height: 1.4;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: calc(1 / 0.75);
+  --text-body: 0.875rem;
+  --text-body--line-height: calc(1.25 / 0.875);
+  --text-title: 1rem;
+  --text-title--line-height: 1.5;
+  --text-heading: 1.125rem;
+  --text-heading--line-height: calc(1.75 / 1.125);
 
   /* Border radius */
   --radius-sm: calc(var(--radius) - 4px);

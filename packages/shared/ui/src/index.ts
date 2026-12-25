@@ -1,5 +1,12 @@
 // @cockpit/shared-ui — cross-feature reusable presentation components / utilities
 
+// Base controls — what each is for, and what not to use it for: docs/UI.md
+export { Button, type ButtonProps, type ButtonVariant, type ButtonSize } from './Button';
+export { TextField, TextArea, FIELD_CLASS, focusFirstInvalid } from './TextField';
+export { Card, CardButton } from './Card';
+export { Dialog, type DialogProps } from './Dialog';
+export { EmptyState, ErrorNotice } from './StateNotice';
+
 // Shared modal shell / card grid class strings
 export { MODAL_SHELL_CLASS, MODAL_SHELL_CLASS_IN_PROJECT, MODAL_CARD_GRID_CLASS } from './modalShell';
 

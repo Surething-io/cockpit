@@ -195,8 +195,12 @@ function popOwnEntry(below: string | undefined): void {
  * For the same reason an overlay opened while that pop is under way takes its
  * entry only once the pop is done; otherwise the pop would remove the new entry
  * and close the new overlay.
+ *
+ * `guarded`: `onClose` may refuse, now or after asking. The spent entry is replaced before it
+ * is called, so Back can never reach the page below while the overlay is up; the unmount
+ * pops the replacement like any other.
  */
-export function useHistoryBackClose(onClose: () => void, enabled = true): void {
+export function useHistoryBackClose(onClose: () => void, enabled = true, guarded = false): void {
   const onCloseRef = useRef(onClose);
   useEffect(() => { onCloseRef.current = onClose; });
   const tokenRef = useRef('');
@@ -214,13 +218,20 @@ export function useHistoryBackClose(onClose: () => void, enabled = true): void {
       window.clearTimeout(pendingPopRef.current);
       pendingPopRef.current = 0;
     }
-    const onPop = () => { if (!ours()) onCloseRef.current(); };
-    const takeEntry = () => {
+    const onPop = () => {
+      if (ours()) return;
+      if (guarded) pushEntry();
+      onCloseRef.current();
+    };
+    const pushEntry = () => {
       if (!ours()) {
         belowRef.current = navigationApi()?.currentEntry?.key;
         const below = (window.history.state as Record<string, unknown> | null) ?? {};
         window.history.pushState({ ...below, [OVERLAY_KEY]: token }, '');
       }
+    };
+    const takeEntry = () => {
+      pushEntry();
       window.addEventListener('popstate', onPop);
     };
     const waiting = waitingForPop;
@@ -233,7 +244,7 @@ export function useHistoryBackClose(onClose: () => void, enabled = true): void {
         if (ours()) popOwnEntry(belowRef.current);
       }, 0);
     };
-  }, [enabled]);
+  }, [enabled, guarded]);
 }
 
 /**

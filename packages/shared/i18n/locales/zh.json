@@ -1233,6 +1233,7 @@
     "languageAuto": "跟随系统",
     "switchDark": "切换暗色",
     "switchLight": "切换亮色",
+    "uiLab": "组件总览（仅开发版）",
     "agentsBundled": "内置",
     "clock": "时钟",
     "clockShow": "在侧栏底部显示时钟",

@@ -67,7 +67,13 @@ export function TocSidebar({ content, containerRef, width = 'w-80', defaultColla
     const container = containerRef.current;
     if (!container) return;
     const headingEl = container.querySelector(HEADING_SELECTOR(sourceLine)) as HTMLElement | null;
-    if (headingEl) {
+    if (!headingEl) return;
+    if (container.scrollHeight > container.clientHeight) {
+      // Only the text moves: scrollIntoView also scrolls everything around it, this sidebar included.
+      const top = headingEl.getBoundingClientRect().top - container.getBoundingClientRect().top - container.clientTop;
+      container.scrollBy({ top, behavior: 'smooth' });
+    } else {
+      // A host without a fixed height (the standalone widget can be one): the page is what scrolls.
       headingEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, [containerRef]);

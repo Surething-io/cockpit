@@ -30,8 +30,9 @@ export function OptionToggle({
 }) {
   const compact = useLayoutMode() === 'compact';
   return (
+    // relative: keeps the hidden input in the row; it would otherwise stretch the page around it.
     <label
-      className="flex shrink-0 items-center gap-2 whitespace-nowrap text-xs cursor-pointer select-none"
+      className="relative flex shrink-0 items-center gap-2 whitespace-nowrap text-xs cursor-pointer select-none"
       data-tooltip={compact ? `${label} · ${description}` : description}
     >
       <input

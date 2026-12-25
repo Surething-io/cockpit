@@ -57,15 +57,15 @@ export function InlineComment({ comment, onEdit, onDelete }: InlineCommentProps)
     : `L${comment.startLine}-${comment.endLine}`;
 
   return (
-    <div className="bg-amber-3/50 dark:bg-amber-3/20 border-l-2 border-amber-9 mx-2 my-1 rounded-r">
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-amber-6/30">
+    <div className="bg-amber-9/10 border-l-2 border-amber-9 mx-2 my-1 rounded-r">
+      <div className="flex items-center justify-between px-3 py-1.5 border-b border-amber-9/30">
         <span className="text-xs text-amber-11 font-mono">{lineRange}</span>
         <div className="flex items-center gap-1">
           {!isEditing && (
             <>
               <button
                 onClick={() => setIsEditing(true)}
-                className="p-1 text-amber-11 hover:text-amber-12 hover:bg-amber-4 rounded transition-colors"
+                className="p-1 text-amber-11 hover:text-foreground hover:bg-amber-9/20 rounded transition-colors"
                 title={t('common.edit')}
               >
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -74,7 +74,7 @@ export function InlineComment({ comment, onEdit, onDelete }: InlineCommentProps)
               </button>
               <button
                 onClick={onDelete}
-                className="p-1 text-amber-11 hover:text-red-11 hover:bg-red-4 rounded transition-colors"
+                className="p-1 text-amber-11 hover:text-red-11 hover:bg-red-9/10 rounded transition-colors"
                 title={t('common.delete')}
               >
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -161,8 +161,8 @@ export function AddCommentForm({ startLine, endLine, onSubmit, onCancel }: AddCo
     : `L${startLine}-${endLine}`;
 
   return (
-    <div className="bg-blue-3/50 dark:bg-blue-3/20 border-l-2 border-blue-9 mx-2 my-1 rounded-r">
-      <div className="flex items-center px-3 py-1.5 border-b border-blue-6/30">
+    <div className="bg-blue-9/10 border-l-2 border-blue-9 mx-2 my-1 rounded-r">
+      <div className="flex items-center px-3 py-1.5 border-b border-blue-9/30">
         <span className="text-xs text-blue-11 font-mono">{t('comments.newComment', { range: lineRange })}</span>
       </div>
       <div className="px-3 py-2 space-y-2">

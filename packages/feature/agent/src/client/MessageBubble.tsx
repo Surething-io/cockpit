@@ -1553,7 +1553,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                 type="button"
                 onClick={handleDeleteTurn}
                 disabled={isLoading || deletingTurn}
-                className="flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-red-3 hover:text-red-11 disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-red-9/10 hover:text-red-11 disabled:cursor-not-allowed disabled:opacity-40"
                 title={isLoading ? t('chat.deleteTurnWhileRunning') : t('chat.deleteTurn')}
               >
                 <Trash2 className="h-3.5 w-3.5" />

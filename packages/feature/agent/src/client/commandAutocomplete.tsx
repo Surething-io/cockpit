@@ -447,7 +447,7 @@ export function CommandAutocompleteMenu({ ac, className = '' }: CommandAutocompl
       case 'builtin':
         return 'bg-brand/15 text-brand dark:bg-brand/25 dark:text-teal-11';
       case 'skill':
-        return 'bg-purple-9/15 text-purple-11 dark:bg-purple-9/25 dark:text-purple-11';
+        return 'bg-violet-9/15 text-violet-11 dark:bg-violet-9/25';
       case 'bot':
         return 'bg-teal-9/15 text-teal-11 dark:bg-teal-9/25 dark:text-teal-11';
       case 'session':

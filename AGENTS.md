@@ -23,6 +23,20 @@
   - z-index levels must be managed consistently
   - Prevent components from overflowing into adjacent panels
 
+## UI Conventions
+
+Read **`docs/UI.md`** (component index, tokens, which control to use) before changing any interface:
+
+- Reuse the base controls in `@cockpit/shared-ui` and the tokens in `globals.css`; never hand-write
+  colours, font sizes or radii (`scripts/check-ui-values.mjs`, run by the tests).
+- Give a control all its states, follow the wording rules for empty and error states, and name the
+  action on the button.
+- Use `confirm()` / `toast()` / `Dialog`, never `window.confirm` or `alert`.
+- No fitting component: prototype it in `/ui-lab` (dev only) first, add it once confirmed, and
+  update the index. Draw only what is new or changed and mark it with `NewMark`.
+- Commit the confirmed design before building it, and compare the result with that commit. Existing
+  features follow the shipped product, new ones the confirmed prototype.
+
 ## React Performance Conventions
 
 All three panels + every open chat tab stay mounted, so one state change (session

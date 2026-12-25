@@ -4,7 +4,7 @@ import { useState, useEffect, useLayoutEffect, useRef, KeyboardEvent, ClipboardE
 import type { ImageInfo, ChatEngine } from './types';
 import { useTranslation } from 'react-i18next';
 import { ListPlus, Square, TextCursorInput } from 'lucide-react';
-import { isImeKey, ImagePreview } from '@cockpit/shared-ui';
+import { isImeKey, ImagePreview, toast } from '@cockpit/shared-ui';
 import { QuickInstructionsPopover } from './QuickInstructionsPopover';
 import { useCommandAutocomplete, CommandAutocompleteMenu, type CommandInfo } from './commandAutocomplete';
 import { CommandTextarea } from './CommandTextarea';
@@ -235,7 +235,7 @@ export const ChatInput = memo(function ChatInput({ onSend, onQueue, onRunGroup, 
 
         // Check file size
         if (file.size > MAX_IMAGE_SIZE) {
-          alert(t('chat.imageSizeLimit', { size: (file.size / 1024 / 1024).toFixed(2) }));
+          toast(t('chat.imageSizeLimit', { size: (file.size / 1024 / 1024).toFixed(2) }), 'error');
           continue;
         }
 

@@ -125,3 +125,7 @@ export { getTaskSummary, type ScheduledTask } from './useScheduledTasks';
 export { GLOBAL_STATE_FEED_URL } from './globalStateFeed';
 export { AssistantFace, AssistantIcon } from './AssistantIcon';
 export { assistantStatus } from '../shared/assistant';
+
+// Form controls, shown in the component overview (/ui-lab)
+export { MenuSelect, type MenuOption } from './MenuSelect';
+export { OptionToggle } from './OptionToggle';

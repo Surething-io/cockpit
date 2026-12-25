@@ -1,0 +1,735 @@
+{
+  "packages/feature/agent/src/client/AgentModelTraitsPicker.tsx": {
+    "font size: 10px": 2,
+    "font size: 11px": 1
+  },
+  "packages/feature/agent/src/client/AskQuestionViewerModal.tsx": {
+    "font size: 10px": 1
+  },
+  "packages/feature/agent/src/client/ChatHeader.tsx": {
+    "bg-green-500": 1
+  },
+  "packages/feature/agent/src/client/ChatInput.tsx": {
+    "bg-red-500": 2
+  },
+  "packages/feature/agent/src/client/CommandTextarea.tsx": {
+    "font size: 0.9em": 1
+  },
+  "packages/feature/agent/src/client/ContextInspectorModal.tsx": {
+    "#2a78d6": 1,
+    "#eb6834": 1,
+    "#1baf7a": 1,
+    "#eda100": 1,
+    "#e87ba4": 1,
+    "#008300": 2,
+    "#4a3aa7": 1,
+    "#e34948": 1,
+    "#3987e5": 1,
+    "#d95926": 1,
+    "#199e70": 1,
+    "#c98500": 1,
+    "#d55181": 1,
+    "#9085e9": 1,
+    "#e66767": 1,
+    "font size: 11px": 5
+  },
+  "packages/feature/agent/src/client/DiffViewerModal.tsx": {
+    "text-white": 1,
+    "bg-amber-500": 7,
+    "text-amber-600": 4,
+    "text-amber-400": 4,
+    "bg-purple-400": 1,
+    "font size: 0.8125rem": 1
+  },
+  "packages/feature/agent/src/client/EngineBadge.tsx": {
+    "font size: 10px": 1
+  },
+  "packages/feature/agent/src/client/EngineConfigPicker.tsx": {
+    "font size: 11px": 10,
+    "bg-red-500": 1,
+    "text-white": 1,
+    "font size: 10px": 2
+  },
+  "packages/feature/agent/src/client/LocalServiceOverlay.tsx": {
+    "text-white": 1,
+    "bg-white": 1
+  },
+  "packages/feature/agent/src/client/MessageBubble.tsx": {
+    "bg-black": 10,
+    "text-white": 10,
+    "bg-white": 1,
+    "font size: 11px": 6,
+    "border-white": 1,
+    "bg-green-500": 1,
+    "font size: 10px": 1
+  },
+  "packages/feature/agent/src/client/OllamaModelPicker.tsx": {
+    "font size: 11px": 9,
+    "font size: 10px": 4,
+    "bg-red-500": 1
+  },
+  "packages/feature/agent/src/client/OptionToggle.tsx": {
+    "bg-white": 1
+  },
+  "packages/feature/agent/src/client/PinnedInstructionsDock.tsx": {
+    "font size: 10px": 1
+  },
+  "packages/feature/agent/src/client/PinnedSessionsPanel.tsx": {
+    "font size: 10px": 1
+  },
+  "packages/feature/agent/src/client/ProjectSessionsModal.tsx": {
+    "font size: 10px": 1,
+    "font size: 11px": 1
+  },
+  "packages/feature/agent/src/client/QuickInstructionsPopover.tsx": {
+    "font size: 10px": 1
+  },
+  "packages/feature/agent/src/client/RecentPullRequestsPane.tsx": {
+    "font size: 11px": 5,
+    "font size: 10px": 1
+  },
+  "packages/feature/agent/src/client/RecentSessionsModal.tsx": {
+    "font size: 10px": 1,
+    "font size: 11px": 1
+  },
+  "packages/feature/agent/src/client/ScheduleTaskPopover.tsx": {
+    "text-white": 3
+  },
+  "packages/feature/agent/src/client/ScheduledTasksPanel.tsx": {
+    "font size: 11px": 3,
+    "text-white": 3
+  },
+  "packages/feature/agent/src/client/SecretRequestCard.tsx": {
+    "font size: 11px": 4,
+    "text-white": 1
+  },
+  "packages/feature/agent/src/client/SessionNumberBadge.tsx": {
+    "font size: 9px": 1,
+    "radius: 4px": 1
+  },
+  "packages/feature/agent/src/client/SessionRowParts.tsx": {
+    "font size: 11px": 1
+  },
+  "packages/feature/agent/src/client/SessionTitle.tsx": {
+    "bg-black": 1,
+    "text-white": 1
+  },
+  "packages/feature/agent/src/client/SessionTranscriptPreview.tsx": {
+    "font size: 11px": 1,
+    "text-white": 1
+  },
+  "packages/feature/agent/src/client/TodoViewerModal.tsx": {
+    "bg-green-500": 1
+  },
+  "packages/feature/agent/src/client/TokenStatsModal.tsx": {
+    "#2a78d6": 2,
+    "#eb6834": 1,
+    "#1baf7a": 2,
+    "#eda100": 1,
+    "#e87ba4": 1,
+    "#008300": 2,
+    "#4a3aa7": 1,
+    "#e34948": 1,
+    "#3987e5": 2,
+    "#d95926": 1,
+    "#199e70": 2,
+    "#c98500": 1,
+    "#d55181": 1,
+    "#9085e9": 1,
+    "#e66767": 1,
+    "#888": 2,
+    "#333": 1,
+    "font size: 10px": 4,
+    "rgba(": 1,
+    "font size: 8px": 1,
+    "font size: 11px": 3
+  },
+  "packages/feature/agent/src/client/UserRequestCard.tsx": {
+    "text-white": 1,
+    "font size: 11px": 4
+  },
+  "packages/feature/agent/src/client/WorkflowRunModal.tsx": {
+    "font size: 10px": 2,
+    "font size: 11px": 1
+  },
+  "packages/feature/agent/src/client/commandAutocomplete.tsx": {
+    "font size: 10px": 3
+  },
+  "packages/feature/agent/src/client/engineAccents.tsx": {
+    "#c6532d": 1,
+    "#d97757": 1,
+    "text-emerald-600": 1,
+    "text-emerald-400": 1,
+    "text-blue-600": 1,
+    "text-blue-400": 1,
+    "text-sky-600": 1,
+    "text-sky-400": 1,
+    "text-purple-600": 1,
+    "text-purple-400": 1,
+    "text-amber-600": 1,
+    "text-amber-400": 1,
+    "text-teal-600": 1,
+    "text-teal-400": 1,
+    "text-indigo-600": 1,
+    "text-indigo-400": 1,
+    "text-violet-600": 1,
+    "text-violet-400": 1,
+    "text-white": 1,
+    "text-rose-600": 1,
+    "text-rose-400": 1,
+    "font size: 11px": 1
+  },
+  "packages/feature/agent/src/client/mobile/MobileChatInput.tsx": {
+    "bg-red-500": 1,
+    "text-white": 2
+  },
+  "packages/feature/agent/src/client/mobile/MobileProjectSessionsSheet.tsx": {
+    "bg-black": 1
+  },
+  "packages/feature/agent/src/client/mobile/MobileQuickInstructionsSheet.tsx": {
+    "bg-black": 1
+  },
+  "packages/feature/comments/src/client/CommentsListModal.tsx": {
+    "text-white": 2
+  },
+  "packages/feature/console/src/client/CommandBubble.tsx": {
+    "bg-yellow-300": 1,
+    "font size: 10px": 2,
+    "bg-green-500": 4,
+    "font size: 11px": 2,
+    "bg-red-500": 1
+  },
+  "packages/feature/console/src/client/ConsoleBubbleRow.tsx": {
+    "bg-green-500": 1
+  },
+  "packages/feature/console/src/client/ConsoleInputBar.tsx": {
+    "text-white": 1,
+    "font size: 10px": 2
+  },
+  "packages/feature/console/src/client/ConsoleView.tsx": {
+    "radius: 8px": 1
+  },
+  "packages/feature/console/src/client/RunningTerminalsPanel.tsx": {
+    "text-white": 1,
+    "font size: 11px": 1
+  },
+  "packages/feature/console/src/client/ShortIdBadge.tsx": {
+    "font size: 10px": 3,
+    "bg-green-500": 1
+  },
+  "packages/feature/console/src/client/TerminalPreview.tsx": {
+    "font size: 11px": 2,
+    "text-white": 1
+  },
+  "packages/feature/console/src/client/TitleEditDialog.tsx": {
+    "text-white": 1
+  },
+  "packages/feature/console/src/client/XtermRenderer.tsx": {
+    "#d4d4d8": 2,
+    "#1a1a2e": 1,
+    "#3b82f680": 1,
+    "#27272a": 1,
+    "#f87171": 1,
+    "#4ade80": 1,
+    "#facc15": 9,
+    "#60a5fa": 1,
+    "#c084fc": 1,
+    "#22d3ee": 1,
+    "#e4e4e7": 1,
+    "#52525b": 1,
+    "#fca5a5": 1,
+    "#86efac": 1,
+    "#fde047": 1,
+    "#93c5fd": 1,
+    "#d8b4fe": 1,
+    "#67e8f9": 1,
+    "#fafafa": 1,
+    "#1d2126": 4,
+    "#ffffff": 2,
+    "#3b82f640": 1,
+    "#ce2c31": 1,
+    "#18774c": 1,
+    "#a13812": 1,
+    "#0d74ce": 1,
+    "#5746af": 1,
+    "#1c5454": 1,
+    "#60636c": 1,
+    "#787b87": 1,
+    "#e5484d": 1,
+    "#2b9c67": 1,
+    "#bd4b00": 1,
+    "#0478d7": 1,
+    "#6d54cf": 1,
+    "#3a7877": 1,
+    "#1b1b1d": 1,
+    "#facc1550": 2,
+    "#facc1590": 2,
+    "font size: 13px": 1
+  },
+  "packages/feature/console/src/client/plugins/browser/BrowserBubble.tsx": {
+    "font size: 10px": 2,
+    "bg-black": 1,
+    "text-white": 2,
+    "bg-white": 1,
+    "bg-yellow-500": 1,
+    "bg-red-500": 1,
+    "bg-green-500": 1,
+    "font size: 11px": 1
+  },
+  "packages/feature/console/src/client/plugins/database/DatabaseBubble.tsx": {
+    "font size: 10px": 28,
+    "text-white": 4,
+    "bg-green-500": 1,
+    "bg-red-500": 1,
+    "bg-yellow-500": 1,
+    "font size: 11px": 1,
+    "font size: 9px": 1,
+    "bg-emerald-500": 1,
+    "bg-blue-500": 1
+  },
+  "packages/feature/console/src/client/plugins/mysql/MySQLBubble.tsx": {
+    "font size: 10px": 28,
+    "text-white": 4,
+    "bg-green-500": 1,
+    "bg-red-500": 1,
+    "bg-yellow-500": 1,
+    "font size: 11px": 1,
+    "font size: 9px": 1,
+    "bg-emerald-500": 1,
+    "bg-blue-500": 1
+  },
+  "packages/feature/console/src/client/plugins/neo4j/Neo4jBubble.tsx": {
+    "#4c8bf5": 1,
+    "#e74c3c": 1,
+    "#2ecc71": 1,
+    "#f39c12": 1,
+    "#9b59b6": 1,
+    "#1abc9c": 1,
+    "#e67e22": 1,
+    "#3498db": 1,
+    "#e91e63": 1,
+    "#00bcd4": 1,
+    "#666": 1,
+    "#999": 1,
+    "#27272a": 1,
+    "#fff": 2,
+    "#6b7280": 1,
+    "font size: 10px": 10,
+    "text-white": 3,
+    "bg-green-500": 1,
+    "bg-red-500": 1,
+    "bg-yellow-500": 1,
+    "font size: 11px": 1
+  },
+  "packages/feature/console/src/client/plugins/redis/RedisBubble.tsx": {
+    "text-emerald-600": 1,
+    "text-emerald-400": 1,
+    "bg-emerald-500": 1,
+    "text-blue-600": 1,
+    "text-blue-400": 1,
+    "bg-blue-500": 1,
+    "text-orange-600": 1,
+    "text-orange-400": 1,
+    "bg-orange-500": 1,
+    "text-teal-600": 1,
+    "text-teal-400": 1,
+    "bg-teal-500": 1,
+    "text-purple-600": 1,
+    "text-purple-400": 1,
+    "bg-purple-500": 1,
+    "text-pink-600": 1,
+    "text-pink-400": 1,
+    "bg-pink-500": 1,
+    "font size: 9px": 1,
+    "font size: 10px": 20,
+    "text-white": 3
+  },
+  "packages/feature/explorer/src/client/CodeComment.tsx": {
+    "text-white": 2
+  },
+  "packages/feature/explorer/src/client/CodeLine.tsx": {
+    "font size: 11px": 1,
+    "rgba(": 8,
+    "rgb(": 8
+  },
+  "packages/feature/explorer/src/client/CodeViewer.tsx": {
+    "bg-amber-500": 2,
+    "border-amber-500": 1,
+    "text-white": 4,
+    "bg-amber-600": 1,
+    "#666": 1
+  },
+  "packages/feature/explorer/src/client/DiffDensityToggle.tsx": {
+    "text-white": 1
+  },
+  "packages/feature/explorer/src/client/DiffView.tsx": {
+    "font size: 11px": 2
+  },
+  "packages/feature/explorer/src/client/DiffViewModeToggle.tsx": {
+    "text-white": 1
+  },
+  "packages/feature/explorer/src/client/FileBrowserModal.tsx": {
+    "text-white": 9,
+    "font size: 0.8125rem": 1
+  },
+  "packages/feature/explorer/src/client/FileEditorModal.tsx": {
+    "bg-amber-500": 2,
+    "border-amber-500": 1,
+    "text-white": 1,
+    "bg-amber-600": 1
+  },
+  "packages/feature/explorer/src/client/FileTree.tsx": {
+    "text-yellow-600": 1,
+    "text-yellow-500": 1
+  },
+  "packages/feature/explorer/src/client/GitWorktreeModal.tsx": {
+    "text-white": 2
+  },
+  "packages/feature/explorer/src/client/HoverTooltip.tsx": {
+    "font size: 11px": 3
+  },
+  "packages/feature/explorer/src/client/HtmlAppFrame.tsx": {
+    "bg-white": 1
+  },
+  "packages/feature/explorer/src/client/InteractiveMarkdownPreview.tsx": {
+    "bg-amber-500": 2,
+    "text-white": 1
+  },
+  "packages/feature/explorer/src/client/PreviewModal.tsx": {
+    "font size: 0.8125rem": 3
+  },
+  "packages/feature/explorer/src/client/QuickFileOpen.tsx": {
+    "font size: 10px": 3
+  },
+  "packages/feature/explorer/src/client/ViewCommentCard.tsx": {
+    "text-white": 1
+  },
+  "packages/feature/explorer/src/client/directory/DirectoryFileTree.tsx": {
+    "font size: 10px": 1
+  },
+  "packages/feature/explorer/src/client/directory/DirectoryPane.tsx": {
+    "text-white": 2
+  },
+  "packages/feature/explorer/src/client/fileBrowser/BlockCommentBubbles.tsx": {
+    "text-white": 2,
+    "font size: 8px": 1
+  },
+  "packages/feature/explorer/src/client/fileBrowser/BlockViewer.tsx": {
+    "font size: 10px": 8,
+    "font size: 11px": 1,
+    "font size: 9px": 1
+  },
+  "packages/feature/explorer/src/client/fileBrowser/FilePdfPreview.tsx": {
+    "font size: 11px": 1,
+    "bg-white": 1
+  },
+  "packages/feature/explorer/src/client/fileBrowser/FileTOCSection.tsx": {
+    "font size: 10px": 5
+  },
+  "packages/feature/explorer/src/client/fileBrowser/FunctionHistoryDrawer.tsx": {
+    "font size: 10px": 2
+  },
+  "packages/feature/explorer/src/client/fileBrowser/GraphBuildProgress.tsx": {
+    "font size: 11px": 1
+  },
+  "packages/feature/explorer/src/client/fileBrowser/JsonPreviewModal.tsx": {
+    "font size: 0.8125rem": 1
+  },
+  "packages/feature/explorer/src/client/fileBrowser/StatusDiffPane.tsx": {
+    "font size: 10px": 1,
+    "font size: 11px": 1,
+    "text-white": 2
+  },
+  "packages/feature/explorer/src/client/htmlApps/HtmlAppsModal.tsx": {
+    "font size: 11px": 1,
+    "text-white": 3,
+    "font size: 10px": 2
+  },
+  "packages/feature/explorer/src/client/htmlApps/HtmlPreviewModal.tsx": {
+    "text-white": 1
+  },
+  "packages/feature/skills/src/client/SkillsModal.tsx": {
+    "font size: 11px": 2,
+    "text-white": 2,
+    "font size: 10px": 1
+  },
+  "packages/feature/workspace/src/client/ActivityModal.tsx": {
+    "font size: 11px": 1
+  },
+  "packages/feature/workspace/src/client/AssistantDock.tsx": {
+    "text-white": 2,
+    "font size: 10px": 1,
+    "bg-orange-500": 1
+  },
+  "packages/feature/workspace/src/client/BotsModal.tsx": {
+    "font size: 11px": 3,
+    "font size: 10px": 3,
+    "text-white": 4
+  },
+  "packages/feature/workspace/src/client/FolderPicker.tsx": {
+    "font size: 10px": 1
+  },
+  "packages/feature/workspace/src/client/GlobalSessionList.tsx": {
+    "font size: 10px": 1
+  },
+  "packages/feature/workspace/src/client/MobileQrButton.tsx": {
+    "bg-white": 1,
+    "text-neutral-500": 1
+  },
+  "packages/feature/workspace/src/client/NoteModal.tsx": {
+    "font size: 10px": 1
+  },
+  "packages/feature/workspace/src/client/NoteToolbar.tsx": {
+    "bg-red-500": 3,
+    "bg-orange-500": 2
+  },
+  "packages/feature/workspace/src/client/ProjectItem.tsx": {
+    "radius: 4px": 1,
+    "bg-red-500": 1
+  },
+  "packages/feature/workspace/src/client/ProjectSidebar.tsx": {
+    "font size: 10px": 2,
+    "bg-red-500": 1
+  },
+  "packages/feature/workspace/src/client/PullRequestSessionList.tsx": {
+    "font size: 10px": 1
+  },
+  "packages/feature/workspace/src/client/RemoteAccessLink.tsx": {
+    "bg-white": 1,
+    "text-neutral-600": 1
+  },
+  "packages/feature/workspace/src/client/ScheduledTaskList.tsx": {
+    "font size: 10px": 1
+  },
+  "packages/feature/workspace/src/client/SettingsModal.tsx": {
+    "bg-green-500": 1,
+    "bg-slate-400": 1,
+    "text-white": 1,
+    "font size: 11px": 1
+  },
+  "packages/feature/workspace/src/client/TabBar.tsx": {
+    "text-black": 1
+  },
+  "packages/feature/workspace/src/client/TabManagerTopBar.tsx": {
+    "#0065a9": 1,
+    "#007acc": 1,
+    "#1f9cf0": 1
+  },
+  "packages/feature/workspace/src/client/UpdateProgressCard.tsx": {
+    "font size: 11px": 8
+  },
+  "packages/shared/ui/src/ChangeClassChip.tsx": {
+    "font size: 10px": 1,
+    "bg-emerald-500": 1,
+    "text-emerald-600": 1,
+    "text-emerald-400": 1,
+    "bg-sky-500": 1,
+    "text-sky-600": 1,
+    "text-sky-400": 1
+  },
+  "packages/shared/ui/src/FileIcon.tsx": {
+    "#3178c6": 3,
+    "#f1e05a": 4,
+    "#61dafb": 5,
+    "#e44d26": 1,
+    "#563d7c": 1,
+    "#cd6799": 2,
+    "#1d365d": 1,
+    "#41b883": 1,
+    "#ff3e00": 1,
+    "#cbcb41": 1,
+    "#cb171e": 2,
+    "#9c4121": 1,
+    "#e37933": 1,
+    "#ecd53f": 5,
+    "#519aba": 3,
+    "#89898a": 2,
+    "#3572a5": 3,
+    "#00add8": 3,
+    "#dea584": 2,
+    "#448aff": 1,
+    "#b07219": 1,
+    "#a97bff": 2,
+    "#555555": 2,
+    "#f34b7d": 2,
+    "#701516": 1,
+    "#4f5d95": 1,
+    "#89e051": 3,
+    "#a074c4": 6,
+    "#ffb13b": 1,
+    "#f14e32": 2,
+    "#2496ed": 2,
+    "#e38c00": 1,
+    "#e535ab": 2,
+    "#8a8a8a": 1,
+    "#cb3837": 2,
+    "#4b32c3": 3,
+    "#56b3b4": 1,
+    "#d4af37": 1,
+    "#6d8086": 1,
+    "#2c8ebb": 1,
+    "#f9ad00": 1,
+    "#646cff": 2,
+    "#000000": 2,
+    "#38bdf8": 2,
+    "white": 9,
+    "#323330": 1,
+    "#ffd43b": 1,
+    "#333": 2,
+    "#1e1e1e": 1,
+    "#555": 1,
+    "#35495e": 1,
+    "#dcb67a": 1
+  },
+  "packages/shared/ui/src/ImagePreview.tsx": {
+    "bg-black": 7,
+    "text-white": 5
+  },
+  "packages/shared/ui/src/MarkdownRenderer.tsx": {
+    "radius: 0.375rem": 1,
+    "font size: 0.92em": 1
+  },
+  "packages/shared/ui/src/ProjectNumberChip.tsx": {
+    "text-black": 1,
+    "radius: 4px": 1,
+    "font size: 10px": 1
+  },
+  "packages/shared/ui/src/SessionLinkChip.tsx": {
+    "font size: 0.9em": 1
+  },
+  "packages/shared/ui/src/SessionNumberChip.tsx": {
+    "font size: 9px": 1
+  },
+  "packages/shared/ui/src/ThemeProvider.tsx": {
+    "#111113": 1,
+    "#f9f9fb": 1
+  },
+  "packages/shared/ui/src/Toast.tsx": {
+    "text-white": 4,
+    "bg-white": 1
+  },
+  "packages/shared/ui/src/themeColor.ts": {
+    "hsl(": 1
+  },
+  "packages/shared/ui/src/useJsonSearch.ts": {
+    "text-white": 1
+  },
+  "packages/shared/utils/src/htmlBashSdk.ts": {
+    "radius: 8px": 1,
+    "rgba(": 12,
+    "font size: 14px": 1,
+    "#e8e8ea": 1,
+    "#e0a648": 1,
+    "#4ea774": 1,
+    "#e0605c": 1,
+    "#8a8a8e": 1,
+    "#1c1c1e": 1,
+    "#9a6510": 1,
+    "#2f7d52": 1,
+    "#c0392b": 1,
+    "#6b6b70": 1,
+    "radius: 6px": 1,
+    "font size: 11px": 2,
+    "font size: 12px": 3,
+    "radius: 10px": 1
+  },
+  "src/app/global-error.tsx": {
+    "#666": 1,
+    "radius: 0.375rem": 1,
+    "#ccc": 1,
+    "#fff": 1
+  },
+  "src/app/layout.tsx": {
+    "#f9f9fb": 1,
+    "#111113": 1
+  },
+  "src/app/manifest.webmanifest/route.ts": {
+    "#f9f9fb": 1,
+    "#111113": 1
+  },
+  "apps/devkit/index.html": {
+    "font size: 13px": 2,
+    "font size: 12px": 6,
+    "font size: 11px": 5,
+    "font size: 12.5px": 5
+  },
+  "apps/file-viewer/index.html": {
+    "font size: 0.8125rem": 2,
+    "radius: 8px": 1,
+    "font size: 12px": 2,
+    "radius: 2px": 1,
+    "radius: 4px": 1
+  },
+  "chrome-extension/background.js": {
+    "#16a34a": 1,
+    "#ea580c": 1,
+    "#ffffff": 2,
+    "#f59e0b": 1,
+    "blue": 1
+  },
+  "chrome-extension/popup.html": {
+    "font size: 13px": 1,
+    "#111": 1,
+    "#e5e5e5": 1,
+    "font size: 12px": 4,
+    "#666": 2,
+    "font size: 15px": 1,
+    "#f3f3f3": 3,
+    "radius: 5px": 1,
+    "radius: 6px": 2,
+    "#ccc": 1,
+    "#fff": 2,
+    "#2563eb": 3,
+    "#999": 1,
+    "font size: 14px": 1,
+    "font size: 11px": 4,
+    "radius: 9px": 1,
+    "#eee": 3,
+    "#dbeafe": 1,
+    "#1d4ed8": 1,
+    "#b45309": 1,
+    "#eff6ff": 1,
+    "radius: 3px": 1,
+    "#ddd": 1,
+    "#888": 1,
+    "#fef3c7": 1,
+    "#92400e": 1,
+    "radius: 4px": 1,
+    "#c2410c": 2,
+    "#ea580c": 1,
+    "#fff7ed": 1,
+    "#fdba74": 3,
+    "#1f1f1f": 1,
+    "#333": 2,
+    "#aaa": 1,
+    "#2c2c2c": 2,
+    "#2a2a2a": 2,
+    "#444": 2,
+    "#1e3a8a": 1,
+    "#bfdbfe": 1,
+    "#fbbf24": 1,
+    "#1e293b": 1,
+    "#422006": 1,
+    "#fcd34d": 1,
+    "#2a1a0e": 1,
+    "#9a3412": 1
+  },
+  "desktop/src/launcher/launcher.css": {
+    "#f6f7f9": 1,
+    "#1d2127": 1,
+    "#5d6673": 1,
+    "#ffffff": 2,
+    "#dde1e6": 1,
+    "#2f6fed": 1,
+    "#0b0d10": 1,
+    "#e6e9ee": 1,
+    "#97a0ad": 1,
+    "#14171c": 1,
+    "#262b33": 1,
+    "#4d86f7": 1,
+    "font size: 14px": 1,
+    "font size: 18px": 1,
+    "radius: 6px": 2,
+    "font size: 12px": 1
+  }
+}

@@ -3,7 +3,7 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { isImeKey, Portal, usePanelPortalTarget } from '@cockpit/shared-ui';
 import { BUBBLE_CONTENT_HEIGHT } from '../../CommandBubble';
-import { useToast } from '@cockpit/shared-ui';
+import { toast, useToast } from '@cockpit/shared-ui';
 import { modKey } from '@cockpit/shared-utils';
 import { useTranslation } from 'react-i18next';
 import {
@@ -473,7 +473,7 @@ export function MySQLBubble({
       setEditingRowIdx(null);
       loadTableData(selectedTable, dataPage, filters, sort);
     } catch (e: unknown) {
-      alert(`Update failed: ${e instanceof Error ? e.message : String(e)}`);
+      toast(`Update failed: ${e instanceof Error ? e.message : String(e)}`, 'error', { duration: 8000 });
     }
   }, [editingRowIdx, dataResult, selectedTable, columns, primaryKeys, editValues, id, connectionString, activeSchema, loadTableData, dataPage, filters, sort]);
 
@@ -501,7 +501,7 @@ export function MySQLBubble({
       setNewRowValues({});
       loadTableData(selectedTable, dataPage, filters, sort);
     } catch (e: unknown) {
-      alert(`Insert failed: ${e instanceof Error ? e.message : String(e)}`);
+      toast(`Insert failed: ${e instanceof Error ? e.message : String(e)}`, 'error', { duration: 8000 });
     }
   }, [selectedTable, columns, newRowValues, id, connectionString, activeSchema, loadTableData, dataPage, filters, sort]);
 
@@ -539,7 +539,7 @@ export function MySQLBubble({
     setSelectedRows(new Set());
     setConfirmingDelete(false);
     loadTableData(selectedTable, dataPage, filters, sort);
-    if (failCount > 0) alert(t('mysql.deleteRowsFailed', { count: failCount }));
+    if (failCount > 0) toast(t('mysql.deleteRowsFailed', { count: failCount }), 'error', { duration: 8000 });
   }, [selectedRows, dataResult, selectedTable, primaryKeys, columns, id, connectionString, activeSchema, loadTableData, dataPage, filters, sort]);
 
   // ---- Export / Copy ----
@@ -586,7 +586,7 @@ export function MySQLBubble({
       a.click();
       URL.revokeObjectURL(url);
     } catch (e: unknown) {
-      alert(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
+      toast(`Export failed: ${e instanceof Error ? e.message : String(e)}`, 'error', { duration: 8000 });
     }
   }, [selectedTable, id, connectionString, activeSchema, selectedRows, dataResult]);
 

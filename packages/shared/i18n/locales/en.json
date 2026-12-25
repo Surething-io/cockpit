@@ -1237,6 +1237,7 @@
     "languageAuto": "System",
     "switchDark": "Switch to dark",
     "switchLight": "Switch to light",
+    "uiLab": "Component overview (dev only)",
     "agentsBundled": "bundled",
     "clock": "Clock",
     "clockShow": "Show a clock at the bottom of the sidebar",

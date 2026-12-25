@@ -26,3 +26,4 @@ lands in the same commit as the code that carries it; dates are UTC. Copy `pdr/_
 | [ADR-0006](adr/ADR-0006-secrets-scrubbed-at-four-exits.md) | Secrets are scrubbed from errors and logs at four exits, against a registry their owners fill | accepted 2026-12-21 |
 | [ADR-0007](adr/ADR-0007-process-wide-state-through-one-helper.md) | In-memory state shared between routes goes through one helper on globalThis | accepted 2026-12-23 |
 | [ADR-0008](adr/ADR-0008-language-servers-start-on-an-explicit-lookup.md) | A language server starts on an explicit lookup, never on opening or hovering | accepted 2026-12-23 |
+| [ADR-0009](adr/ADR-0009-ui-values-from-tokens-and-base-controls.md) | New UI is built from the tokens and one set of base controls, and a test stops new hand-written values | accepted 2026-12-25 |

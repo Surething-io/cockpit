@@ -5,6 +5,7 @@ import { supportsIndependentTask } from '../shared/independentTask';
 import { canPauseOrResume } from '../shared/taskLifecycle';
 import { findPiSession } from "../effect/piSessionLive";
 import { existsSync } from 'fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { carrySessionNoHistory, setSessionNoHistory } from './sessionNoHistory';
 import {
@@ -12,10 +13,12 @@ import {
   getSessionFilePath,
   getClaudeSessionPath, isPiEngine, normalizeCodexSessionId,
 } from '@cockpit/shared-utils';
+import { redactSecrets } from '@cockpit/shared-utils/redactSecrets';
 import { readSessionModel } from './engines/sessionModel';
 import { updateGlobalState } from './state/globalState';
 import { findCodexSession } from '../effect/transcriptIndexLive';
-import { isRunActive, getRunSnapshot, getRunSessionId, requestStop } from './sessionRunHub';
+import { isRunActive, getRunRecoveries, getRunSnapshot, getRunSessionId, requestStop } from './sessionRunHub';
+import { editQueue, enqueue, type QueueDeparture } from './sessionQueue';
 import { dispatchChat } from './engines/orchestrator';
 import { getEngineSpec } from './engines/registry';
 import { DateTime, Effect, Option } from 'effect';
@@ -53,9 +56,12 @@ export interface ScheduledTask {
   completed?: boolean;     // type=once: set when its scheduled run is claimed
   unread?: boolean;
   lastFiredAt?: number;
-  // interrupted: process died mid-run; missed: a once task came due while the server was down
-  lastResult?: 'success' | 'error' | 'interrupted' | 'missed';
-  firingSince?: number;    // set while a run is in flight (claimed on disk before sending)
+  // interrupted: process died mid-run; missed: due (or still queued) when the server was down;
+  // cancelled: its queued message was removed before it ran
+  lastResult?: 'success' | 'error' | 'interrupted' | 'missed' | 'cancelled';
+  lastError?: string;      // why lastResult is 'error'
+  firingSince?: number;    // set while a run is in flight (claimed on disk before sending); names the claim
+  queuedSince?: number;    // set with firingSince while that run still waits in its session's queue
   consecutiveFailures?: number; // resets on success; recurring tasks auto-pause at the threshold
   createdAt: number;
   sortIndex?: number;
@@ -157,6 +163,88 @@ export function getNextCronTime(cronExpr: string, after: Date = new Date(), time
 // Send Chat Message — unified loopback-HTTP execution (#10 ws-converge)
 // ============================================
 
+type RunTrigger = 'due' | 'trigger';
+
+/** How one claimed run ended. */
+export interface TaskRunOutcome {
+  result: 'success' | 'error' | 'cancelled';
+  error?: string;
+}
+
+/** The queue message of a claimed run: derived, so any later request can find it. */
+const queueMessageId = (task: ScheduledTask) => `task:${task.id}:${task.firingSince ?? randomUUID()}`;
+
+/**
+ * The session is taken: wait in its own queue (sessionQueue.ts, contract E), where the user
+ * sees the message and can edit, move or remove it. Resolves once it has left the queue.
+ *
+ * Called after a dispatch was refused as busy, not after a separate check: enqueue itself
+ * starts the message if the session is free by now, so no gap is left in between.
+ */
+async function waitInSessionQueue(
+  task: ScheduledTask,
+  trigger: RunTrigger,
+  message: { text: string; engine: string; params: Record<string, unknown> },
+): Promise<QueueDeparture> {
+  const claim = task.firingSince;
+  // Requested before the message is in the queue: file changes apply in order, so this one
+  // is ahead of the claim() of a message that can start at once.
+  const recorded = scheduledTaskManager.markQueued(task.id, claim, trigger);
+  const departure = new Promise<QueueDeparture>((resolve) => {
+    enqueue({
+      key: task.sessionId,
+      cwd: task.cwd,
+      afterLiveRun: true,
+      messages: [{
+        ...message,
+        id: queueMessageId(task),
+        owner: {
+          claim: async () => {
+            const current = await scheduledTaskManager.startQueuedRun(task.id, claim, trigger);
+            if (current?.taskFile && !existsSync(current.taskFile)) throw new Error(`task file not found: ${current.taskFile}`);
+            return current !== null;
+          },
+          requeued: () => {
+            scheduledTaskManager.markQueued(task.id, claim, trigger).catch((error) => {
+              console.error(`[ScheduledTask] Cannot record that ${task.id} is queued again:`, error);
+            });
+          },
+          left: resolve,
+        },
+      }],
+    });
+  });
+  await recorded;
+  return departure;
+}
+
+/** Why a run failed, in the engine's own words (already scrubbed by the orchestrator). */
+function runError(events: unknown[]): string | undefined {
+  const errors = events.filter((e) => (e as { type?: string } | null)?.type === 'error');
+  const error = (errors.pop() as { error?: unknown } | undefined)?.error;
+  return typeof error === 'string' && error ? error : undefined;
+}
+
+/**
+ * The state of the turn `runId` under `key`. A session's key is reused by its next turn, and
+ * the queue starts that one the moment this one ends, so the key alone would report the
+ * wrong turn. A turn that has a successor is over, and a failed one stays among the
+ * recoveries for a grace window (sessionRunHub) far longer than the poll below.
+ */
+function turnState(key: string, runId: string): { status: 'running' | 'idle' | 'error'; error?: string } {
+  const snap = getRunSnapshot(key);
+  if (snap?.runId && snap.runId !== runId) {
+    const failed = getRunRecoveries(key).find((run) => run.runId === runId);
+    return failed ? { status: 'error', error: runError(failed.events) } : { status: 'idle' };
+  }
+  if (isRunActive(key)) return { status: 'running' };
+  // null = the run isn't in the registry: never started or evicted before we read it
+  // (impossible inside the 60s grace, since the poll exits within 500ms of markRunIdle).
+  // Treat as failure — fail closed, not a silent success.
+  if (!snap || snap.status === 'error') return { status: 'error', error: snap ? runError(snap.events) : undefined };
+  return { status: 'idle' };
+}
+
 /**
  * Bind a task to the session id its run revealed, and persist it immediately.
  *
@@ -198,7 +286,8 @@ const dispatchEngineMessageEff = (
   task: ScheduledTask,
   engine: string,
   startFresh: boolean,
-): Effect.Effect<boolean, AgentError> =>
+  trigger: RunTrigger,
+): Effect.Effect<TaskRunOutcome, AgentError> =>
   Effect.tryPromise({
     try: async () => {
       const spec = getEngineSpec(engine);
@@ -211,22 +300,31 @@ const dispatchEngineMessageEff = (
       // /ws/session-stream exactly like an interactive request.
       const noHistory = await readSessionNoHistory(task, engine);
       const model = await taskRunModel(task, engine);
+      const prompt = buildTaskPrompt(task);
+      const params = { ...(model && { model }), ...(noHistory && { noHistory: true }) };
+      let runId: string = randomUUID();
       const outcome = await dispatchChat(spec, {
-        prompt: buildTaskPrompt(task),
+        prompt,
+        runId,
         // Omit sessionId to start a brand-new session when the resume target is gone;
         // the engine generates a fresh id (captured below via getRunSessionId).
         ...(startFresh ? {} : { sessionId: task.sessionId }),
         cwd: task.cwd,
         engine,
-        ...(model && { model }),
-        ...(noHistory && { noHistory: true }),
+        ...params,
       });
-      if (!outcome.ok) {
-        // 409 = session/run already active (the guard fired). Surface as a task error
-        // (recorded in lastResult) rather than silently skipping.
+      let key: string;
+      if (outcome.ok) {
+        key = outcome.runKey;
+      } else if (outcome.status === 409 && !startFresh) {
+        // 409 = the session is taken (the guard fired): this run waits for its turn.
+        const departure = await waitInSessionQueue(task, trigger, { text: prompt, engine, params });
+        if (departure.type === 'removed') return { result: 'cancelled' as const };
+        if (departure.type === 'refused') throw new Error(`${engine} dispatch rejected: ${departure.error}`);
+        ({ runKey: key, runId } = departure);
+      } else {
         throw new Error(`${engine} dispatch rejected (${outcome.status}): ${outcome.error}`);
       }
-      const key = outcome.runKey;
       // Fresh session: bind as soon as the engine reveals its real id (ctx.rekey →
       // rekeyRun, seconds into the run), not when the turn ends. The end of the run is up
       // to RUN_DEADLINE_MS away, and for that whole window the task points at a session
@@ -240,32 +338,29 @@ const dispatchEngineMessageEff = (
       // Persisting is part of binding (see persistSessionRebind): the run's settle patch
       // does not carry the session id, so without it the new id would never reach disk.
       let rebound = !startFresh; // a plain resume already points at the right session
+      // Counted from the start of the turn: waiting in the queue is not running.
       const deadline = Date.now() + RUN_DEADLINE_MS;
-      while (isRunActive(key) && Date.now() < deadline) {
+      let turn = turnState(key, runId);
+      while (turn.status === 'running' && Date.now() < deadline) {
         if (!rebound) rebound = await rebindTaskSession(task, key);
         await new Promise((r) => setTimeout(r, 500));
+        turn = turnState(key, runId);
       }
       // A run short enough to finish inside the first tick never got polled above; the
       // registry keeps the id readable through the post-run grace window.
       if (!rebound) await rebindTaskSession(task, key);
       // Map the run's TERMINAL state to a result instead of always reporting success — the
-      // poll above only knows "not running", which conflates idle/error/timeout. The run
-      // lingers in the registry for a grace window after markRunIdle, so the status read
-      // right after the loop is reliable.
-      if (isRunActive(key)) {
+      // end of the poll alone would conflate idle/error/timeout.
+      if (turn.status === 'running') {
         // Deadline hit while still running: abort the detached run instead of leaving a
         // zombie that keeps writing the jsonl and tripping the next round's 409 guard.
         requestStop(key);
         throw new Error(`${engine} run timed out after ${RUN_DEADLINE_MS / 60000}m (session ${task.sessionId})`);
       }
-      const snap = getRunSnapshot(key);
-      if (!snap || snap.status === 'error') {
-        // null = the run isn't in the registry: never started (see runKey check) or evicted
-        // before we read it (impossible inside the 60s grace, since the poll exits within
-        // 500ms of markRunIdle). Treat as failure — fail closed, not a silent success.
-        throw new Error(`${engine} run failed (session ${task.sessionId})`);
+      if (turn.status === 'error') {
+        throw new Error(turn.error ?? `${engine} run failed (session ${task.sessionId})`);
       }
-      return true as const;
+      return { result: 'success' as const };
     },
     catch: (cause) =>
       new AgentError({
@@ -342,7 +437,7 @@ async function sessionPathFor(engine: string, task: ScheduledTask): Promise<stri
  * Pre-flight: the resume-target session file must exist, otherwise fail with
  * a semantic 'session-not-found' instead of the engine's opaque error.
  */
-export const sendChatMessageEff = (task: ScheduledTask): Effect.Effect<boolean, never> =>
+export const sendChatMessageEff = (task: ScheduledTask, trigger: RunTrigger = 'trigger'): Effect.Effect<TaskRunOutcome, never> =>
   Effect.gen(function* () {
     const engine = task.engine ?? 'claude';
 
@@ -374,14 +469,15 @@ export const sendChatMessageEff = (task: ScheduledTask): Effect.Effect<boolean, 
     // or a codex glob miss) → don't fail; start a FRESH session running the same
     // message and write the new session id back to the task (see dispatchEngineMessageEff).
     const sessionPath = yield* Effect.promise(() => sessionPathFor(engine, task));
-    const startFresh = !sessionPath || !existsSync(sessionPath);
+    // Not while the session is running: a "No history context" turn has moved the file aside.
+    const startFresh = (!sessionPath || !existsSync(sessionPath)) && !getRunSnapshot(task.sessionId)?.writerActive;
     if (startFresh) {
       console.warn(
         `[ScheduledTask] resume session missing (${sessionPath ?? `no session for ${task.sessionId}`}) for task ${task.id}, engine ${engine}; starting a fresh session`,
       );
     }
 
-    return yield* dispatchEngineMessageEff(task, engine, startFresh);
+    return yield* dispatchEngineMessageEff(task, engine, startFresh, trigger);
   }).pipe(
     Effect.catchAll((err) =>
       Effect.gen(function* () {
@@ -389,21 +485,22 @@ export const sendChatMessageEff = (task: ScheduledTask): Effect.Effect<boolean, 
         // Even on failure, mark the task unread
         yield* Effect.tryPromise(() =>
           // Pass the engine here too: this branch also covers dispatch never
-          // starting (bad engine, 409, missing task file), so the orchestrator
+          // starting (bad engine, missing API key, missing task file), so the orchestrator
           // never got to record it.
           updateGlobalState(task.cwd, task.sessionId, 'unread', undefined, undefined, task.engine),
         ).pipe(Effect.orElse(() => Effect.void));
-        return false as const;
+        const reason = err.cause instanceof Error ? err.cause.message : String(err.cause);
+        return { result: 'error' as const, error: redactSecrets(reason).slice(0, 500) };
       })
     ),
   );
 
 /**
- * Promise<boolean> entry point that delegates to the Effect version internally,
+ * Promise entry point that delegates to the Effect version internally,
  * so the manager's scheduling logic stays Promise/async.
  */
-async function sendChatMessage(task: ScheduledTask): Promise<boolean> {
-  return AppRuntime.runPromise(sendChatMessageEff(task));
+async function sendChatMessage(task: ScheduledTask, trigger: RunTrigger): Promise<TaskRunOutcome> {
+  return AppRuntime.runPromise(sendChatMessageEff(task, trigger));
 }
 
 // ============================================
@@ -413,15 +510,16 @@ async function sendChatMessage(task: ScheduledTask): Promise<boolean> {
 /**
  * Where a task is in its run lifecycle, derived from fields already on disk.
  * `firing` comes first: a run in flight stays in flight even if the user pauses
- * the task meanwhile (the pause applies once the run settles).
+ * the task meanwhile (the pause applies once the run settles). `queued` is a claimed
+ * run that has not started: it waits in its session's queue.
  */
-export type TaskState = 'pending' | 'firing' | 'done' | 'interrupted' | 'paused';
+export type TaskState = 'pending' | 'queued' | 'firing' | 'done' | 'interrupted' | 'paused';
 
 /** Run-lifecycle events. Edits, pause and resume are plain field patches, not events. */
-export type TaskEvent = 'due' | 'trigger' | 'settle' | 'boot';
+export type TaskEvent = 'due' | 'trigger' | 'queue' | 'start' | 'settle' | 'boot';
 
 export function taskState(t: ScheduledTask): TaskState {
-  if (t.firingSince) return 'firing';
+  if (t.firingSince) return t.queuedSince ? 'queued' : 'firing';
   if (t.paused) return 'paused';
   if (t.completed) return 'done';
   if (t.lastResult === 'interrupted') return 'interrupted';
@@ -440,6 +538,10 @@ export const TRANSITIONS: ReadonlyArray<{ from: TaskState; event: TaskEvent; to:
   { from: 'interrupted', event: 'trigger', to: 'firing' },
   { from: 'paused', event: 'trigger', to: 'firing' }, // manual run ignores pause
   { from: 'done', event: 'trigger', to: 'firing' }, // manual re-run of a finished once task
+  { from: 'firing', event: 'queue', to: 'queued' }, // the session is busy
+  { from: 'queued', event: 'start', to: 'firing' }, // its turn has come
+  { from: 'queued', event: 'settle', to: 'settled' }, // removed from the queue
+  { from: 'queued', event: 'boot', to: 'pending' }, // the queue died with the process; nothing was sent
   { from: 'firing', event: 'settle', to: 'settled' },
   { from: 'firing', event: 'boot', to: 'interrupted' }, // the process died mid-run
 ];
@@ -464,7 +566,7 @@ function assertNotFinished(t: ScheduledTask): void {
 type TaskPatch = (task: ScheduledTask) => Partial<ScheduledTask> | null;
 
 /** Fields only the scheduler writes; stripped from add / update input. */
-const SERVER_OWNED: ReadonlyArray<keyof ScheduledTask> = ['firingSince'];
+const SERVER_OWNED: ReadonlyArray<keyof ScheduledTask> = ['firingSince', 'queuedSince', 'lastError'];
 
 function withoutServerOwned<T extends Partial<ScheduledTask>>(fields: T): T {
   const copy = { ...fields };
@@ -512,29 +614,52 @@ function isInActiveRange(task: ScheduledTask, now = new Date()): boolean {
  * completed here, not after the run: if the process dies mid-run the task must
  * not come back as pending (at most once).
  */
-const claimRun = (event: 'due' | 'trigger', now: number): TaskPatch => (t) => ({
+const claimRun = (event: RunTrigger, now: number): TaskPatch => (t) => ({
   firingSince: now,
   ...(event === 'due' && t.type === 'once' ? { completed: true } : {}),
 });
 
 /**
+ * The claimed run waits in its session's queue. Nothing has been sent, so a scheduled
+ * `once` task is not completed yet; startRun completes it again, on disk, before its turn.
+ */
+const queueRun = (event: RunTrigger): TaskPatch => (t) => ({
+  queuedSince: Date.now(),
+  ...(event === 'due' && t.type === 'once' ? { completed: false } : {}),
+});
+
+const startRun = (event: RunTrigger): TaskPatch => (t) => ({
+  queuedSince: undefined,
+  ...(event === 'due' && t.type === 'once' ? { completed: true } : {}),
+});
+
+/** Give up a claim whose message was never sent; the schedule goes on from the record. */
+const RELEASED: Partial<ScheduledTask> = { firingSince: undefined, queuedSince: undefined };
+
+/** A `once` task whose moment has come but whose scheduled run was never sent. */
+const isUnsentOnce = (t: ScheduledTask, now: number) => t.type === 'once' && !t.completed && t.nextFireTime <= now;
+
+/**
  * Record a finished run on the current record. A manual run keeps the schedule
  * and never trips the circuit breaker; a scheduled one completes a once task,
  * auto-pauses a recurring task that keeps failing, or advances it.
+ *
+ * A cancelled run (its queued message was removed) never ran: it consumes the occurrence,
+ * but is neither a success nor a failure, and the user who removed it needs no notice.
  */
-const settleRun = (event: 'due' | 'trigger', success: boolean, now: number, deadline?: number): TaskPatch => (t) => {
-  const consecutiveFailures = success ? 0 : (t.consecutiveFailures ?? 0) + 1;
+const settleRun = (event: RunTrigger, { result, error }: TaskRunOutcome, now: number, deadline?: number): TaskPatch => (t) => {
+  const failures = t.consecutiveFailures ?? 0;
+  const consecutiveFailures = result === 'success' ? 0 : result === 'error' ? failures + 1 : failures;
   const base: Partial<ScheduledTask> = {
-    firingSince: undefined,
-    lastFiredAt: now,
-    lastResult: success ? 'success' : 'error',
-    consecutiveFailures,
-    unread: true,
+    ...RELEASED,
+    lastResult: result,
+    lastError: error,
+    ...(result === 'cancelled' ? {} : { lastFiredAt: now, consecutiveFailures, unread: true }),
   };
   // claimRun consumes a one-shot. An edit during dispatch owns the new deadline.
   if (event === 'trigger' || t.nextFireTime !== deadline) return base;
   if (t.type === 'once') return { ...base, completed: true };
-  if (!success && consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) return { ...base, paused: true };
+  if (result === 'error' && consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) return { ...base, paused: true };
   return { ...base, nextFireTime: nextOccurrence(t, now) };
 };
 
@@ -542,8 +667,26 @@ const settleRun = (event: 'due' | 'trigger', success: boolean, now: number, dead
 const interruptRun: TaskPatch = () => ({
   firingSince: undefined,
   lastResult: 'interrupted',
+  lastError: undefined,
   unread: true,
 });
+
+/**
+ * A queued run found on startup: the queue was process memory, and startRun reaches disk
+ * before anything is sent, so this one never ran. A `once` task is simply still due (arm()
+ * applies its grace window); any other run is over, and says so.
+ */
+const dropQueuedRun: TaskPatch = (t) => ({
+  ...RELEASED,
+  ...(isUnsentOnce(t, Date.now()) ? {} : { lastResult: 'missed' as const, lastError: undefined, unread: true }),
+});
+
+/** Whether an edit leaves a queued run without a reason to happen: it is another run now. */
+function replacesQueuedRun(before: ScheduledTask, after: ScheduledTask): boolean {
+  const schedule = ['sessionId', 'type', 'intervalMinutes', 'activeFrom', 'activeTo', 'startAt', 'cron', 'timeZone'] as const;
+  return schedule.some((key) => (before[key] ?? null) !== (after[key] ?? null))
+    || (after.type === 'once' && before.nextFireTime !== after.nextFireTime);
+}
 
 // ============================================
 // TaskStore — the only reader / writer of scheduled-tasks.json
@@ -597,14 +740,15 @@ class TaskStore {
     return mutateJsonFile<ScheduledTask[]>(this.file, [], (all) => [...all, task]);
   }
 
-  remove(id: string): Promise<boolean> {
+  /** The removed task, or null if absent. */
+  remove(id: string): Promise<ScheduledTask | null> {
     return withFileLock(this.file, async () => {
       const all = await readJsonFileForUpdate<ScheduledTask[]>(this.file, []);
       const i = all.findIndex((t) => t.id === id);
-      if (i === -1) return false;
-      all.splice(i, 1);
+      if (i === -1) return null;
+      const [removed] = all.splice(i, 1);
       await writeJsonFile(this.file, all);
-      return true;
+      return removed;
     });
   }
 }
@@ -663,9 +807,14 @@ class ScheduledTaskManager {
     console.log(`[ScheduledTaskManager] Loaded ${tasks.length} scheduled tasks`);
 
     // A claim on disk at startup means the previous process died mid-run. Record it
-    // as interrupted; never re-send it (at most once).
+    // as interrupted; never re-send it (at most once). One still queued was never sent.
     for (const t of tasks) {
       if (!canTransition(t, 'boot')) continue;
+      if (taskState(t) === 'queued') {
+        console.warn(`[ScheduledTask] task ${t.id} was still queued when the previous process ended; its run was not sent`);
+        await this.store.update(t.id, dropQueuedRun);
+        continue;
+      }
       console.warn(`[ScheduledTask] task ${t.id} was cut off mid-run by the previous process; marking interrupted`);
       await this.store.update(t.id, interruptRun);
     }
@@ -728,12 +877,24 @@ class ScheduledTaskManager {
     if ('engine' in patch && (!patch.engine || !SCHEDULABLE_ENGINES.includes(patch.engine))) {
       throw new ValidationError({ field: 'engine', reason: 'Unknown task engine' });
     }
+    let before: ScheduledTask | undefined;
+    let replaced = false;
+    /** What the edit does to a run that waits in the queue; decided on the locked record. */
+    const withQueuedRun = (current: ScheduledTask, next: Partial<ScheduledTask>): Partial<ScheduledTask> => {
+      before = current;
+      replaced = taskState(current) === 'queued' && replacesQueuedRun(current, { ...current, ...next });
+      if (!replaced) return next;
+      // Moved while due: it is due now, in the new session.
+      const now = Date.now();
+      const dueNow = !('nextFireTime' in next) && isUnsentOnce({ ...current, ...next }, now);
+      return { ...next, ...RELEASED, ...(dueNow ? { nextFireTime: now } : {}) };
+    };
     const task = await this.store.update(id, (current) => {
       const next: Partial<ScheduledTask> = { ...patch };
       // Moved onto another session: the last result and unread mark were about
       // the old one, and the model is the new session's. Its toggle is its own.
       if ('sessionId' in patch && patch.sessionId !== current.sessionId) {
-        Object.assign(next, { lastResult: undefined, unread: false, model: undefined });
+        Object.assign(next, { lastResult: undefined, lastError: undefined, unread: false, model: undefined });
       }
       // Partial edits can change just the expression or just the zone. Resolve
       // both from the same locked record that will hold the new timestamp.
@@ -745,14 +906,21 @@ class ScheduledTaskManager {
           }
           const nextFireTime = getNextCronTime(merged.cron, new Date(), merged.timeZone);
           if (!nextFireTime) throw new ValidationError({ field: 'cron', reason: 'Invalid cron schedule' });
-          return { ...next, nextFireTime };
+          return withQueuedRun(current, { ...next, nextFireTime });
         }
         if (merged.timeZone) {
           throw new ValidationError({ field: 'timeZone', reason: 'only supported for cron tasks' });
         }
       }
-      return next;
+      return withQueuedRun(current, next);
     });
+    if (task && before && taskState(before) === 'queued') {
+      const text = buildTaskPrompt(task);
+      if (replaced) this.withdraw(before);
+      else if (text !== buildTaskPrompt(before)) {
+        editQueue(before.sessionId, { action: 'update', id: queueMessageId(before), text });
+      }
+    }
     if (task && options.noHistory !== undefined) await setSessionNoHistory(task.cwd, task.sessionId, options.noHistory);
     if (task) await this.arm(task);
     return task;
@@ -764,19 +932,25 @@ class ScheduledTaskManager {
   async deleteTask(id: string): Promise<boolean> {
     await this.ensureInit();
     const removed = await this.store.remove(id);
-    if (removed) this.clearTimer(id);
-    return removed;
+    if (!removed) return false;
+    this.clearTimer(id);
+    this.withdraw(removed);
+    return true;
   }
 
   /**
-   * Pause a task.
+   * Pause a task. A run still waiting in the queue does not happen; one that has started
+   * goes on, as ever.
    */
   async pauseTask(id: string): Promise<ScheduledTask | null> {
     await this.ensureInit();
+    let before: ScheduledTask | undefined;
     const task = await this.store.update(id, (t) => {
       assertNotFinished(t);
-      return { paused: true };
+      before = t;
+      return { paused: true, ...(taskState(t) === 'queued' ? RELEASED : {}) };
     });
+    if (task && before) this.withdraw(before);
     if (task) await this.arm(task);
     return task;
   }
@@ -827,6 +1001,31 @@ class ScheduledTaskManager {
     if (task) this.onTaskFired?.(task);
   }
 
+  /** The run claimed as `claim` waits in its session's queue; no-op once the claim is gone. */
+  async markQueued(id: string, claim: number | undefined, trigger: RunTrigger): Promise<void> {
+    const task = await this.store.update(id, (t) =>
+      t.firingSince === claim && canTransition(t, 'queue') ? queueRun(trigger)(t) : null);
+    if (task) this.onTaskFired?.(task);
+  }
+
+  /**
+   * The queue is about to start the run claimed as `claim`: recorded on disk first, so a
+   * crash from here on finds a run in flight and never re-sends it. Null when the run is
+   * no longer wanted (task deleted, paused, rescheduled or moved meanwhile).
+   */
+  async startQueuedRun(id: string, claim: number | undefined, trigger: RunTrigger): Promise<ScheduledTask | null> {
+    let started = false;
+    const task = await this.store.update(id, (t) => {
+      if (t.firingSince !== claim || !canTransition(t, 'start')) return null;
+      // Paused in the instant before the run was recorded as queued.
+      if (trigger === 'due' && t.paused) return RELEASED;
+      started = true;
+      return startRun(trigger)(t);
+    });
+    if (task) this.onTaskFired?.(task);
+    return started ? task : null;
+  }
+
   /**
    * Mark a task as read.
    *
@@ -874,6 +1073,14 @@ class ScheduledTaskManager {
   }
 
   // ---- Internal ----
+
+  /**
+   * Take a queued run's message out of its session's queue. The record has already let the
+   * run go, so if its turn is just being started, startQueuedRun turns it down instead.
+   */
+  private withdraw(task: ScheduledTask): void {
+    if (taskState(task) === 'queued') editQueue(task.sessionId, { action: 'remove', id: queueMessageId(task) });
+  }
 
   /**
    * (Re)arm the timer for a task from its stored state. An expired recurring task gets
@@ -944,7 +1151,7 @@ class ScheduledTaskManager {
    * triggers racing for the same task cannot both start a run, and the claim reaches
    * disk before anything is sent.
    */
-  private async runTask(id: string, event: 'due' | 'trigger', deadline?: number): Promise<void> {
+  private async runTask(id: string, event: RunTrigger, deadline?: number): Promise<void> {
     // Assigned inside the locked patch below; `as` keeps TS from narrowing it to 'rejected'.
     let outcome = 'rejected' as 'claimed' | 'outside-range' | 'rejected';
     const claimed = await this.store.update(id, (t) => {
@@ -970,14 +1177,16 @@ class ScheduledTaskManager {
     }
 
     console.log(`[ScheduledTask] ${event === 'due' ? 'Firing' : 'Manual trigger'} ${id}: "${claimed.message}"`);
-    let success = false;
+    const claim = claimed.firingSince;
+    let result: TaskRunOutcome = { result: 'error' };
     try {
-      success = await sendChatMessage(claimed);
+      result = await sendChatMessage(claimed, event);
     } finally {
       // Settled by id on the CURRENT record: edits made during the run survive, and the
-      // result lands even if the task object changed meanwhile.
+      // result lands even if the task object changed meanwhile. Only on its own claim: a
+      // run withdrawn from the queue may already have been followed by another.
       const settled = await this.store.update(id, (t) =>
-        canTransition(t, 'settle') ? settleRun(event, success, Date.now(), deadline)(t) : null,
+        t.firingSince === claim && canTransition(t, 'settle') ? settleRun(event, result, Date.now(), deadline)(t) : null,
       );
       if (settled) {
         if (settled.paused && !claimed.paused && event === 'due') {

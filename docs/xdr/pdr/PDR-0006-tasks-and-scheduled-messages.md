@@ -52,6 +52,23 @@ for one difference.
   prompt file. A task with a prompt file shows that file's folder on the board.
 - `cockpit task <id> show` prints one task's settings, the toggle and its prompt
   in full. Editing a schedule keeps the pause state.
+- A run that comes due, or is started by hand, while its session is busy waits in that
+  session's queue (PDR-0002) and is sent when its turn comes, with the parameters it was
+  queued with. The task is **queued** until then, and its result is that of its own turn,
+  never of the one before or after. The run's time limit counts from the start of the turn.
+  - The queue's own rules hold: a turn before it that failed or was stopped pauses the
+    queue, and the task waits until the user resumes it.
+  - A task has at most one run queued or running; a recurring task skips the times that
+    pass meanwhile.
+  - Pausing or deleting the task, moving it, or changing its schedule takes the message out
+    of the queue; a new prompt replaces the queued one. Removing the message in the queue
+    cancels that run: neither success nor failure.
+  - The queue does not survive a restart. A queued one-off is then still due and follows the
+    rule for one that came due while the server was down (sent up to an hour late, else
+    missed); a queued recurring run is reported as missed. A run that had started is
+    interrupted and never sent again.
+  - A dispatch that is refused for any other reason is an error, and the reason is kept on
+    the task and shown.
 - A finished task has no schedule to pause or resume, so both are refused
   rather than reported as done; an edit that sets a schedule brings it back.
 
@@ -75,6 +92,7 @@ session. A setting a run needs from before belongs in `CONTEXT.md` or the prompt
 ## Verified by
 
 - [Task session, toggle, engine and model, moving sessions](../../../packages/feature/agent/src/server/scheduledTasks.session.test.ts)
+- [A task whose session is busy: queueing, results, edits, restart](../../../packages/feature/agent/src/server/scheduledTasks.queue.test.ts)
 - [A finished task is not paused or resumed, by one rule on server and board](../../../packages/feature/agent/src/server/scheduledTasks.finished.test.ts)
 - [A task's folder on the board](../../../packages/feature/agent/src/server/scheduledTaskFiles.test.ts)
 - [What "Add from a folder" schedules](../../../packages/feature/agent/src/client/taskFolderOf.test.ts)

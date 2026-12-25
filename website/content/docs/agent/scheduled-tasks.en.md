@@ -43,9 +43,18 @@ Prompt: Summarise yesterday's merged PRs in this repo: title, author,
 - Ideal for "long-running follow-up on the same thing" (daily digests, weekly sweeps, monitoring).
 - Want a clean slate each time? **Delete the task and recreate it** — that gets a fresh sessionId.
 
+## When the session is busy
+
+If the session is still running when a task comes due (or when you press Run now), the task's message joins that session's **queue** and starts once the turns before it are done. The task shows **Queued** meanwhile.
+
+- You see the message in the session's queue, and can edit, move or remove it there. Removing it cancels that run.
+- If the turn before it failed or was stopped, the queue pauses as usual; the task runs when you resume the queue.
+- A repeating task waits at most once: later fires are skipped until the queued run is done.
+- Pausing or deleting the task takes its message out of the queue.
+
 ## After a task runs
 
-Each task displays its **last run status** (✓ success / ✗ error) and a small **red dot** if you haven't read the result yet. Click the task to open the session it ran in — that's where the AI's reply lives. The red dot clears.
+Each task displays its **last run status** (✓ success / ✗ error — hover the label for the reason) and a small **red dot** if you haven't read the result yet. Click the task to open the session it ran in — that's where the AI's reply lives. The red dot clears.
 
 Scheduled tasks also fire the [session-completion toast](/en/docs/agent/sessions/#session-completion-toasts) the same way manual sessions do.
 

@@ -120,7 +120,7 @@ export type { SessionTitleChange } from '../shared/sessionTitle';
 export { buildPullRequestRows, type PullRequestRow, type PullRequestLink } from './RecentPullRequestsPane';
 export { parsePullRequestQuery, matchesPullRequestQuery } from '../shared/pullRequests';
 // Scheduled-task row parts, shared with the session column's task scope (feature-workspace).
-export { orderTasks as orderScheduledTasks, formatNextFire, formatType as formatTaskSchedule, getTaskEngine, getEngineTooltip as getTaskEngineTooltip, isFinished as isTaskFinished, resultText as taskResultText, getStatusText as getTaskStatusText } from './ScheduledTasksPanel';
+export { orderTasks as orderScheduledTasks, formatNextFire, formatType as formatTaskSchedule, getTaskEngine, getEngineTooltip as getTaskEngineTooltip, isFinished as isTaskFinished, inFlightText as taskInFlightText, resultText as taskResultText, getStatusText as getTaskStatusText } from './ScheduledTasksPanel';
 export { getTaskSummary, type ScheduledTask } from './useScheduledTasks';
 export { GLOBAL_STATE_FEED_URL } from './globalStateFeed';
 export { AssistantFace, AssistantIcon } from './AssistantIcon';

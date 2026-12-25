@@ -13,6 +13,7 @@ import {
   getTaskEngineTooltip,
   getTaskSummary,
   isTaskFinished,
+  taskInFlightText,
   taskResultText,
   useScheduledTasks,
   type ScheduledTask,
@@ -43,15 +44,15 @@ function openSession(task: ScheduledTask) {
   publishTopic(Topics.OpenProject, { cwd: task.cwd, sessionId: task.sessionId, switchToAgent: true, keepRecency: true });
 }
 
-/** Run state for the round chip: in flight spins, an unread result is orange. */
+/** Run state for the round chip: a started run spins (a queued one has not), an unread result is orange. */
 function chipStatus(task: ScheduledTask): SessionNumberStatus {
-  if (task.firingSince) return 'loading';
+  if (task.firingSince && !task.queuedSince) return 'loading';
   return task.unread ? 'unread' : 'normal';
 }
 
-/** The "when" label: in flight, last result once finished, paused, or the next fire. */
+/** The "when" label: queued or in flight, last result once finished, paused, or the next fire. */
 function whenLabel(task: ScheduledTask, t: (key: string, opts?: Record<string, unknown>) => string): string {
-  if (task.firingSince) return t('scheduledTasks.inFlight');
+  if (task.firingSince) return taskInFlightText(task, t);
   if (isTaskFinished(task)) return taskResultText(task, t);
   if (task.paused) return t('scheduledTasks.paused');
   return formatNextFire(task.nextFireTime, t, task.timeZone);

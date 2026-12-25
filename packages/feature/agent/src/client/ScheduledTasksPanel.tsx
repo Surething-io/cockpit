@@ -107,11 +107,17 @@ export function resultText(task: ScheduledTask, t: (key: string) => string): str
   if (task.lastResult === 'success') return t('scheduledTasks.success');
   if (task.lastResult === 'missed') return t('scheduledTasks.missed');
   if (task.lastResult === 'interrupted') return t('scheduledTasks.interrupted');
+  if (task.lastResult === 'cancelled') return t('scheduledTasks.cancelled');
   return t('scheduledTasks.failure');
 }
 
+/** Label of a claimed run: waiting in its session's queue, or running. */
+export function inFlightText(task: ScheduledTask, t: (key: string) => string): string {
+  return t(task.queuedSince ? 'scheduledTasks.queued' : 'scheduledTasks.inFlight');
+}
+
 export function getStatusText(task: ScheduledTask, t: (key: string) => string): string {
-  if (task.firingSince) return t('scheduledTasks.inFlight');
+  if (task.firingSince) return inFlightText(task, t);
   if (isFinished(task)) return t('scheduledTasks.completed');
   if (task.paused) return t('scheduledTasks.paused');
   return t('common.running');
@@ -173,9 +179,13 @@ export function groupTasksForBoard(tasks: readonly ScheduledTask[], projectOrder
 /** The first tier of orderTasks — what a group header counts as "to review". */
 const isPendingReview = (task: ScheduledTask) => !!task.unread || isFinished(task);
 
-/** The next-fire / outcome label: in flight, result once finished, paused, or the countdown. */
+/** Why the last run failed, for the tooltip of its label. */
+const failureReason = (task: ScheduledTask) =>
+  task.lastResult === 'error' && !task.firingSince ? task.lastError : undefined;
+
+/** The next-fire / outcome label: queued or in flight, result once finished, paused, or the countdown. */
 function whenText(task: ScheduledTask, t: (key: string, opts?: Record<string, unknown>) => string): string {
-  if (task.firingSince) return t('scheduledTasks.inFlight');
+  if (task.firingSince) return inFlightText(task, t);
   // A completed task keeps a stale `nextFireTime` from its last arming, so it
   // must never be rendered as a countdown.
   if (isFinished(task)) return resultText(task, t);
@@ -370,11 +380,11 @@ export function ScheduledTasksPanel({
         <div className="flex items-center gap-1.5 mt-0.5 pl-[22px] text-[11px] text-muted-foreground">
           <span className="truncate">{formatType(task, t)}</span>
           {showsPaused ? (
-            <span className="ml-auto flex-shrink-0 text-amber-11">{whenText(task, t)}</span>
+            <span className="ml-auto flex-shrink-0 text-amber-11" data-tooltip={failureReason(task)}>{whenText(task, t)}</span>
           ) : (
             <>
               <span>·</span>
-              <span className="flex-shrink-0">{whenText(task, t)}</span>
+              <span className="flex-shrink-0" data-tooltip={failureReason(task)}>{whenText(task, t)}</span>
             </>
           )}
         </div>

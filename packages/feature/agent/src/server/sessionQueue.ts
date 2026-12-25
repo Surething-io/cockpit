@@ -38,6 +38,12 @@
  *    remembered server-wide, not per queue, so a retried request is a no-op whichever key it
  *    names and wherever the message has gone since: each message runs at most once.
  *
+ * E. A message may have an owner (a scheduled task) that must know what became of it. The
+ *    owner is asked right before the turn starts and may decline, and is told exactly once
+ *    how the message left the queue: started, refused, or removed. A refused one is handed
+ *    back to its owner instead of pausing the queue; everything else above applies to it
+ *    unchanged, a pause included.
+ *
  * Each item carries the full dispatch parameters captured when it was queued (engine,
  * model, effort, plan mode, …), so it runs exactly as it would have if sent by hand at
  * that moment.
@@ -60,6 +66,21 @@ export type QueuePauseReason = 'stopped' | 'error' | 'plan' | 'dispatch';
 /** Turn parameters a queued message is dispatched with; never the per-turn identity fields. */
 export type QueuedParams = Omit<DispatchParams, 'prompt' | 'sessionId' | 'runId' | 'inject' | 'images' | 'newSessionId' | 'followUps' | 'shouldStart'>;
 
+/** How an owned message left the queue for good (contract E). */
+export type QueueDeparture =
+  | { type: 'started'; runKey: string; runId: string }
+  | { type: 'refused'; error: string }
+  | { type: 'removed' };
+
+/** In-process follower of one message (contract E); never comes in over HTTP. */
+export interface QueuedMessageOwner {
+  /** Its turn is about to start; false drops the message. A throw refuses it. */
+  claim(): Promise<boolean>;
+  /** Claimed, but the session was taken or stopped first: it waits again. */
+  requeued(): void;
+  left(departure: QueueDeparture): void;
+}
+
 export interface QueuedMessage {
   id: string;
   text: string;
@@ -67,6 +88,7 @@ export interface QueuedMessage {
   /** Engine spec name (`claude`, `codex`, …). */
   engine: string;
   params: QueuedParams;
+  owner?: QueuedMessageOwner;
 }
 
 /** One message as a caller hands it in. `id` makes a retry idempotent; absent → server-made. */
@@ -76,6 +98,8 @@ export interface IncomingMessage {
   images?: ImageData[];
   engine: string;
   params?: Record<string, unknown>;
+  /** In-process callers only: parseIncomingMessages never sets it. */
+  owner?: QueuedMessageOwner;
 }
 
 interface SessionQueue {
@@ -277,6 +301,7 @@ function append(q: SessionQueue, messages: IncomingMessage[]): void {
       ...(message.images?.length ? { images: message.images } : {}),
       engine: message.engine,
       params: templateParams(message.params ?? {}),
+      ...(message.owner ? { owner: message.owner } : {}),
     });
   }
 }
@@ -431,8 +456,15 @@ export async function dispatchNext(key: string): Promise<void> {
   mutate(key, null, (it) => { it.items.shift(); it.dispatching = true; it.starting = head.id; });
   // No session yet (contract D): the head starts a new one instead of resuming `key`.
   const fresh = !!q.sessionless;
+  const runId = randomUUID();
   let outcome: DispatchOutcome;
   try {
+    if (head.owner && !(await head.owner.claim())) {
+      mutate(key, null, (it) => { it.dispatching = false; it.starting = undefined; });
+      head.owner.left({ type: 'removed' });
+      void dispatchNext(key);
+      return;
+    }
     outcome = await dispatcher(spec, {
       ...head.params,
       engine: head.engine,
@@ -440,13 +472,14 @@ export async function dispatchNext(key: string): Promise<void> {
       ...(head.images?.length ? { images: head.images } : {}),
       ...(fresh ? {} : { sessionId: key }),
       cwd: q.cwd,
-      runId: randomUUID(),
+      runId,
       // Contract A': a Stop that landed while this turn was being prepared wins.
       shouldStart: () => !queues.get(key)?.paused,
     });
   } catch (error) {
     outcome = { ok: false, status: 500, error: error instanceof Error ? error.message : String(error) };
   }
+  if (outcome.ok) head.owner?.left({ type: 'started', runKey: outcome.runKey, runId });
   if (outcome.ok && fresh) {
     // The rest follows the new session: under its run key now, its session id once revealed
     // (which may already have happened — follow the alias).
@@ -454,16 +487,24 @@ export async function dispatchNext(key: string): Promise<void> {
     moveQueue(key, resolveKey(outcome.runKey), { sessionless: !outcome.sessionId && resolveKey(outcome.runKey) === outcome.runKey });
     return;
   }
+  // Contract E: a refusal that is not about the session being taken or stopped goes back to
+  // the owner. 409 is always one of those two, even if the session is free again by now.
+  const { owner } = head;
+  const refused = !!owner && !outcome.ok && outcome.status !== 409 && !q.paused;
   mutate(key, null, (it) => {
     it.dispatching = false;
     it.starting = undefined;
-    if (outcome.ok) return;
+    if (outcome.ok || refused) return;
     // Never lose the message. Someone else started a turn in the meantime (a hand-typed
     // send, a scheduled task): keep waiting, that run's lease release retries. Anything
     // else needs the person.
     it.items.unshift(head);
-    if (!it.paused && !isSessionBusy(key)) it.paused = { reason: 'dispatch', error: outcome.error };
+    if (!owner && !it.paused && !isSessionBusy(key)) it.paused = { reason: 'dispatch', error: outcome.error };
   });
+  if (!owner || outcome.ok) return;
+  if (refused) owner.left({ type: 'refused', error: outcome.error });
+  else owner.requeued();
+  void dispatchNext(key);
 }
 
 export type QueueEdit =
@@ -504,6 +545,7 @@ export function editQueue(rawKey: string, edit: QueueEdit): QueueView | null {
   const hasItem = (id: string) => !!q?.items.some((item) => item.id === id);
   if ((edit.action === 'remove' || edit.action === 'update') && !hasItem(edit.id)) return null;
   if (!q) return getQueueView(key);
+  const owned = q.items.filter((item) => item.owner);
   const view = mutate(key, null, (it) => {
     switch (edit.action) {
       case 'remove':
@@ -535,6 +577,8 @@ export function editQueue(rawKey: string, edit: QueueEdit): QueueView | null {
         break;
     }
   });
+  // Contract E: an edit is the only way a waiting message leaves without being dispatched.
+  for (const item of owned) if (!q.items.includes(item)) item.owner!.left({ type: 'removed' });
   if (edit.action === 'resume') void dispatchNext(key);
   return view;
 }

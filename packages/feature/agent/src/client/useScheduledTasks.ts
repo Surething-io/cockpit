@@ -48,13 +48,15 @@ export interface ScheduledTask {
   completed?: boolean;
   unread?: boolean;
   lastFiredAt?: number;
-  lastResult?: 'success' | 'error' | 'interrupted' | 'missed';
+  lastResult?: 'success' | 'error' | 'interrupted' | 'missed' | 'cancelled';
+  lastError?: string; // why lastResult is 'error'
   /**
    * Server-computed: the session's "No history context" toggle as the next run
    * reads it. Not a task field — set it through `updateTask({ noHistory })`.
    */
   noHistory?: boolean;
   firingSince?: number; // a run is in flight
+  queuedSince?: number; // ...and still waits in its session's queue
   createdAt: number;
   sortIndex?: number;
 }

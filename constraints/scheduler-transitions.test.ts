@@ -30,6 +30,7 @@ const task = (over: Partial<ScheduledTask> = {}): ScheduledTask => ({
 
 const pending = task();
 const firing = task({ firingSince: 1 });
+const queued = task({ firingSince: 1, queuedSince: 2 });
 const done = task({ completed: true });
 const paused = task({ paused: true });
 const interrupted = task({ lastResult: 'interrupted' });
@@ -38,6 +39,7 @@ describe('SchedulerTransitions', () => {
   it('derives each state from stored fields', () => {
     expect(taskState(pending)).toBe('pending');
     expect(taskState(firing)).toBe('firing');
+    expect(taskState(queued)).toBe('queued');
     expect(taskState(done)).toBe('done');
     expect(taskState(paused)).toBe('paused');
     expect(taskState(interrupted)).toBe('interrupted');
@@ -48,6 +50,9 @@ describe('SchedulerTransitions', () => {
   it('never starts a second run while one is in flight', () => {
     expect(canTransition(firing, 'due')).toBe(false);
     expect(canTransition(firing, 'trigger')).toBe(false);
+    // a run waiting in its session's queue counts too, so runs never pile up
+    expect(canTransition(queued, 'due')).toBe(false);
+    expect(canTransition(queued, 'trigger')).toBe(false);
   });
 
   it('a finished or paused task is never fired by the schedule', () => {
@@ -65,7 +70,7 @@ describe('SchedulerTransitions', () => {
   });
 
   it('every table row is reachable through canTransition', () => {
-    const byState = { pending, firing, done, paused, interrupted };
+    const byState = { pending, queued, firing, done, paused, interrupted };
     for (const row of TRANSITIONS) {
       expect(canTransition(byState[row.from], row.event), `${row.from} --${row.event}-->`).toBe(true);
     }

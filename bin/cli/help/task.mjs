@@ -20,7 +20,10 @@ const HISTORY = ['--no-history', 'each run is sent without the session\'s earlie
 
 const FINISHED = 'A finished task (state done) has no schedule to pause or resume: refused with exit 2. Give it a new one with `edit --in / --every / --cron`.';
 
-export const notes = ['Task ids are printed by `list` and `add`.'];
+export const notes = [
+  'Task ids are printed by `list` and `add`.',
+  'A run that comes due while its session is busy waits in that session\'s queue (state queued) and starts when the turns before it are done.',
+];
 export const exit = 'Exit: 0 ok · 1 no tasks · 2 usage / rejected · 3 server unreachable';
 
 export const verbs = {
@@ -44,9 +47,9 @@ export const verbs = {
     about: ['Its settings as `list --long` prints them, then the prompt in full as the next run sends it. Past runs are the turns of its session.'],
     output: 'the task and its prompt; exit 1 when no task has this id',
   },
-  pause: { args: '', about: [FINISHED], output: 'one line' },
+  pause: { args: '', about: ['A run still queued is taken out of the queue; one that has started goes on.', FINISHED], output: 'one line' },
   resume: { args: '', about: [FINISHED], output: 'one line' },
-  run: { args: '', about: ['Fires it now; the schedule is unchanged.'], output: 'one line' },
+  run: { args: '', about: ['Fires it now, or queues it when its session is busy; the schedule is unchanged.'], output: 'one line' },
   edit: {
     examples: [
       'task task-1-probe edit --cron "30 16 * * 1-5" --timezone Asia/Shanghai',

@@ -366,6 +366,8 @@
     "failure": "失败",
     "missed": "已错过",
     "inFlight": "正在运行",
+    "queued": "排队中",
+    "cancelled": "已取消",
     "interrupted": "已中断",
     "createTask": "创建定时任务",
     "editTask": "编辑定时任务",

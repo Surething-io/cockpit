@@ -112,7 +112,7 @@ function schedule(t) {
 }
 
 function state(t) {
-  if (t.firingSince) return 'running';
+  if (t.firingSince) return t.queuedSince ? 'queued' : 'running';
   if (t.completed) return 'done';
   if (t.paused) return 'paused';
   return 'scheduled';
@@ -132,7 +132,8 @@ function taskDetail(t) {
     `  what:     ${t.taskFile ? `file ${t.taskFile}` : oneLine(t.message)}`,
     `  project:  ${t.cwd}`,
     `  engine:   ${t.engine ?? 'claude'}${t.model ? ` (${t.model})` : ''}   session ${t.sessionId}${t.noHistory ? ' · no history context' : ''}`,
-    `  next:     ${state(t) === 'scheduled' ? when(t.nextFireTime, t.timeZone) : '-'}   last: ${t.lastFiredAt ? `${when(t.lastFiredAt, t.timeZone)} ${t.lastResult ?? ''}` : 'never'}`,
+    `  next:     ${state(t) === 'scheduled' ? when(t.nextFireTime, t.timeZone) : '-'}   last: ${t.lastFiredAt ? `${when(t.lastFiredAt, t.timeZone)} ${t.lastResult ?? ''}` : t.lastResult ?? 'never'}`,
+    ...(t.lastResult === 'error' && t.lastError ? [`  error:    ${oneLine(t.lastError)}`] : []),
   ].join('\n');
 }
 

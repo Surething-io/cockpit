@@ -94,8 +94,8 @@ describe('scheduled task session rebind', () => {
   it('rebinds the fresh session id when the run FAILS', async () => {
     hub.status = 'error';
     const t = task('task-standalone-error');
-    const ok = await Effect.runPromise(mod.sendChatMessageEff(t));
-    expect(ok).toBe(false); // still reported as a failed round
+    const { result } = await Effect.runPromise(mod.sendChatMessageEff(t));
+    expect(result).toBe('error'); // still reported as a failed round
     expect(t.sessionId).toBe(FRESH_SESSION); // ...but the next round resumes, not restarts
   });
 
@@ -104,7 +104,7 @@ describe('scheduled task session rebind', () => {
     const { readJsonFile, getSessionFilePath } = await import('@cockpit/shared-utils');
     const t = task('task-standalone-toggle');
     await setSessionNoHistory(t.cwd, DEAD_SESSION, true);
-    expect(await Effect.runPromise(mod.sendChatMessageEff(t))).toBe(true);
+    expect((await Effect.runPromise(mod.sendChatMessageEff(t))).result).toBe('success');
     const state = await readJsonFile<{ noHistories?: Record<string, boolean> }>(getSessionFilePath(t.cwd), {});
     expect(state.noHistories?.[FRESH_SESSION]).toBe(true);
     await setSessionNoHistory(t.cwd, DEAD_SESSION, false);
@@ -113,8 +113,8 @@ describe('scheduled task session rebind', () => {
 
   it('rebinds the fresh session id when the run succeeds', async () => {
     const t = task('task-standalone-ok');
-    const ok = await Effect.runPromise(mod.sendChatMessageEff(t));
-    expect(ok).toBe(true);
+    const { result } = await Effect.runPromise(mod.sendChatMessageEff(t));
+    expect(result).toBe('success');
     expect(t.sessionId).toBe(FRESH_SESSION);
   });
 

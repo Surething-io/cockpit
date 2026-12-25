@@ -396,3 +396,69 @@ describe('C — one mutate: unique ids, growing revision, idempotent retries', (
     markRunIdle(sid); releaseRun(sid);
   });
 });
+
+describe('E — an owned message', () => {
+  const owned = (text: string, claim: () => Promise<boolean> = async () => true) => {
+    const log: string[] = [];
+    return {
+      log,
+      message: { ...msg(text), owner: {
+        claim: () => { log.push('claim'); return claim(); },
+        requeued: () => { log.push('requeued'); },
+        left: (d: { type: string }) => { log.push(d.type); },
+      } },
+    };
+  };
+
+  it('is asked before its turn, then told it started', async () => {
+    const { log, message } = owned('A');
+    enqueue({ key: sid, cwd: '/p', messages: [message] });
+    await vi.waitFor(() => expect(log).toEqual(['claim', 'started']));
+    end(sid, 'idle');
+  });
+
+  it('is dropped when its owner declines, and the next message goes', async () => {
+    const { log, message } = owned('A', async () => false);
+    enqueue({ key: sid, cwd: '/p', messages: [message, msg('B')] });
+    await vi.waitFor(() => expect(prompts()).toEqual(['B']));
+    expect(log).toEqual(['claim', 'removed']);
+    end(sid, 'idle');
+  });
+
+  it.each(['dispatch refused', 'claim throws'])('goes back to its owner, not into a pause: %s', async (how) => {
+    if (how === 'dispatch refused') rejectNext = 'no key';
+    const { log, message } = owned('A', async () => { if (how === 'claim throws') throw new Error('gone'); return true; });
+    enqueue({ key: sid, cwd: '/p', messages: [message, msg('B')] });
+    await vi.waitFor(() => expect(prompts()).toEqual(['B']));
+    expect(log).toEqual(['claim', 'refused']);
+    expect(getQueueView(sid).paused).toBeNull();
+    end(sid, 'idle');
+  });
+
+  it('waits again when stopped or beaten to the session, and is told once when removed', async () => {
+    let open!: () => void;
+    gate = new Promise((resolve) => { open = resolve; });
+    const { log, message } = owned('A');
+    enqueue({ key: sid, cwd: '/p', messages: [message] });
+    await flush();
+    stopQueue(sid);
+    open();
+    await vi.waitFor(() => expect(log).toEqual(['claim', 'requeued']));
+    expect(getQueueView(sid)).toMatchObject({ items: [{ text: 'A' }], paused: { reason: 'stopped' } });
+
+    gate = new Promise((resolve) => { open = resolve; });
+    editQueue(sid, { action: 'resume' });
+    await flush();
+    startRun(sid, '/p', 'by hand');
+    open();
+    await vi.waitFor(() => expect(log).toEqual(['claim', 'requeued', 'claim', 'requeued']));
+    expect(getQueueView(sid).paused).toBeNull();
+    editQueue(sid, { action: 'clear' });
+    expect(log.slice(4)).toEqual(['removed']);
+    end(sid, 'idle');
+  });
+
+  it('cannot be claimed over HTTP: the parser drops an owner', () => {
+    expect(parseIncomingMessages([{ text: 'A', engine: 'claude', owner: {} }])).toEqual([{ text: 'A', engine: 'claude' }]);
+  });
+});

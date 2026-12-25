@@ -366,6 +366,8 @@
     "failure": "Failed",
     "missed": "Missed",
     "inFlight": "Running now",
+    "queued": "Queued",
+    "cancelled": "Cancelled",
     "interrupted": "Interrupted",
     "createTask": "Create Scheduled Task",
     "editTask": "Edit Scheduled Task",

@@ -3,7 +3,7 @@
  * queue (server/sessionQueue.ts) and is judged by its own turn: never by the
  * turn before it, never by the one after it.
  *
- * Real orchestrator, run hub and queue; only the engine is fake.
+ * Real orchestrator, run hub and queue; the engine is fake and tool-call snapshots are off.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -32,6 +32,10 @@ vi.mock('./engines/registry', () => {
   };
   return { getEngineSpec: () => spec, ENGINE_IDS: ['claude'] };
 });
+
+// Every run start would launch git in the background to snapshot `home`, and nothing here
+// waits for it: it could still be writing there when afterAll deletes the directory.
+vi.mock('./snapshot/hook', () => ({ snapshotOnRunStart: () => {}, snapshotOnRunEvent: () => {} }));
 
 let home: string;
 let file: string;

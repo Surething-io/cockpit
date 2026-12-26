@@ -4,6 +4,7 @@
  * Mistakes that pass on macOS and fail only in the Windows CI job are reported here:
  * - a permission-bit assertion (`stat.mode & 0o777`) without a win32 guard: Windows has no such bits;
  * - starting a program by a fixed POSIX path (`/bin/sh`) without a win32 guard;
+ * - importing a script that starts with `#!`: checked out with CRLF, Vite fails to parse it;
  * - a file or directory name Windows does not allow (refused while tests run, windowsFileNames.ts).
  * And one that fails on slow runners of any system:
  * - a browser test that deletes its directory without `maxRetries`: Chrome's child processes
@@ -16,7 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import ts from 'typescript';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ROOT } from './cliHarness';
@@ -26,8 +27,13 @@ const SELF = 'constraints/tests-run-on-windows.test.ts';
 const STARTS_A_PROGRAM = /^(spawn|spawnSync|execFile|execFileSync)$/;
 const DELETES = /^(rm|rmSync)$/;
 
+/** The text of a file a test imports by relative path; empty when there is no such file. */
+const importedText = (name: string, specifier: string): string => {
+  try { return readFileSync(join(ROOT, dirname(name), specifier), 'utf8'); } catch { return ''; }
+};
+
 /** `line: problem` for every mistake in one test file. */
-function problems(source: string, name = 'x.test.ts'): string[] {
+function problems(source: string, name = 'x.test.ts', imported = importedText): string[] {
   const file = ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true, name.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const browserTest = /\b(captureBrowserDom\(|findBrowser\(\))/.test(source);
   const found: string[] = [];
@@ -67,6 +73,11 @@ function problems(source: string, name = 'x.test.ts'): string[] {
   };
 
   const visit = (node: ts.Node): void => {
+    const specifier = ts.isImportDeclaration(node) ? node.moduleSpecifier
+      : ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword ? node.arguments[0] : undefined;
+    if (specifier && ts.isStringLiteralLike(specifier) && specifier.text.startsWith('.') && imported(name, specifier.text).startsWith('#!')) {
+      report(node, `${specifier.text} starts with #!, which fails to parse when checked out with CRLF; remove that line or move the code to a module`);
+    }
     if (ts.isCallExpression(node)) {
       const callee = ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : node.expression.getText();
       if (callee === 'expect' && node.arguments[0] && readsMode(node.arguments[0])) {
@@ -119,6 +130,13 @@ describe('TestsRunOnWindows', () => {
     expect(problems("spawnSync(process.execPath, []);")).toEqual([]);
     expect(problems("it.runIf(process.platform === 'darwin')('x', () => { spawnSync('/usr/bin/ditto', []); });")).toEqual([]);
     expect(problems("describe.skipIf(process.platform === 'win32')('x', () => { spawnSync('/bin/sh', []); });")).toEqual([]);
+  });
+
+  it('finds an import of a script that starts with #!', () => {
+    const script = () => '#!/usr/bin/env node\nexport const a = 1;';
+    expect(problems("import { a } from '../scripts/a.mjs';", 'x.test.ts', script)).toHaveLength(1);
+    expect(problems("const { a } = await import('./a.mjs');", 'x.test.ts', script)).toHaveLength(1);
+    expect(problems("import { a } from './a.mjs';", 'x.test.ts', () => 'export const a = 1;')).toEqual([]);
   });
 
   it('finds a browser test that deletes its directory in one attempt', () => {

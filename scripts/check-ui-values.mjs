@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /**
  * Finds colours, font sizes and radii written by hand instead of taken from the tokens in
  * src/app/globals.css. What was there before the check is recorded in ui-values-baseline.json;

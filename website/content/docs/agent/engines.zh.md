@@ -1,4 +1,4 @@
-OpenCockpit 支持 9 个 AI 引擎:Claude、Codex、Grok Build、DeepSeek、GLM、Kimi、Ark(火山方舟)、Bailian(阿里云百炼)和本地 Ollama。每个 Agent tab 选一个,不同 tab 可以随意混用。本页讲每个引擎怎么登录、有哪些模型、有哪些限制。
+OpenCockpit 支持 10 个 AI 引擎，包括 Claude、Codex、Antigravity（Gemini）、Grok Build、DeepSeek、GLM、Kimi、Ark(火山方舟)、Bailian(阿里云百炼)和本地 Ollama。每个 Agent tab 选一个,不同 tab 可以随意混用。本页讲每个引擎怎么登录、有哪些模型、有哪些限制。
 
 之前靠覆盖 `ANTHROPIC_BASE_URL` 或在 Claude Code 前面架网关来换模型?[Claude Code 接 GLM、Kimi、DeepSeek,不用改环境变量](/zh/blog/claude-code-with-glm-kimi-deepseek/) 对比了那种做法和按 tab 选引擎。
 
@@ -8,6 +8,7 @@ OpenCockpit 支持 9 个 AI 引擎:Claude、Codex、Grok Build、DeepSeek、GLM�
 |---|---|---|---|---|
 | [Claude](#claude) | `claude` CLI 登录 | 最新版,固定 | ✅ | Anthropic;每个会话显示 USD |
 | [Codex](#codex) | `codex` CLI 登录 | 你的 CLI 跑什么就是什么 | ✅ | OpenAI 订阅 |
+| [Antigravity](#antigravity) | 运行 `agy` 用 Google 账号登录 | `agy models` 列出的 Gemini 模型 | 视模型而定 | Google 账号套餐 |
 | [Grok Build](#grok-build) | `grok login` | Grok 4.7 / 4.6 / 4.5 | ✅ | xAI 订阅 |
 | [DeepSeek](#deepseek) | API key | 实时列表 | 看模型 | 预充值余额 |
 | [GLM](#glm) | API key | 实时列表 | 看模型 | Coding Plan 额度或按量 |
@@ -53,6 +54,14 @@ Cockpit 自带一份固定版本的 xAI [Grok Build CLI](https://x.ai/cli),通�
 - **会话:** 续聊、fork、删除某一轮都跟 CLI 自己的上下文保持同步。展示用的历史在 `~/.cockpit/grok/sessions`。
 - **成本:** 不显示 —— 去 xAI 账户看。
 - **"Grok subscription authentication failed"** —— 没登录或登录过期,再跑一次 `grok login`。
+
+## Antigravity
+
+在运行 OpenCockpit 的电脑上安装 Google 的 Antigravity CLI。在终端运行 `agy`，用 Google 账号登录。新建 Agent 标签页，选择 **Antigravity**，再选择 Gemini 模型。OpenCockpit 会复用终端的登录状态，无需填写 API Key。
+
+运行 `agy models` 可以查看当前账号可用的模型。如果列表为空，请重新运行 `agy` 确认登录状态。
+
+**请仅在可信项目中使用。** 对话期间，OpenCockpit 会自动批准 Antigravity 的工具调用，包括修改文件和运行终端命令。
 
 ## 纯 Key 引擎
 

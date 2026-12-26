@@ -485,6 +485,7 @@ export async function dispatchNext(key: string): Promise<void> {
     // (which may already have happened — follow the alias).
     mutate(key, null, (it) => { it.dispatching = false; it.starting = undefined; });
     moveQueue(key, resolveKey(outcome.runKey), { sessionless: !outcome.sessionId && resolveKey(outcome.runKey) === outcome.runKey });
+    void dispatchNext(resolveKey(outcome.runKey)); // as below: the turn may already be over
     return;
   }
   // Contract E: a refusal that is not about the session being taken or stopped goes back to
@@ -501,7 +502,13 @@ export async function dispatchNext(key: string): Promise<void> {
     it.items.unshift(head);
     if (!owner && !it.paused && !isSessionBusy(key)) it.paused = { reason: 'dispatch', error: outcome.error };
   });
-  if (!owner || outcome.ok) return;
+  if (outcome.ok) {
+    // Contract B: a turn that ended before `dispatching` was cleared freed the lease while
+    // this queue could not react to it. A no-op when the turn is still running.
+    void dispatchNext(key);
+    return;
+  }
+  if (!owner) return;
   if (refused) owner.left({ type: 'refused', error: outcome.error });
   else owner.requeued();
   void dispatchNext(key);

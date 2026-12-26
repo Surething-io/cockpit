@@ -12,6 +12,9 @@ message — meant watching each turn finish and typing the next one by hand.
 - Both stay. Enter joins the current turn as before; Cmd/Ctrl+Enter, or the queue button shown
   while a run is live, queues the message for the next turn instead. On /m the button is the
   only way.
+- A message sent with Enter that finds the turn already answered but not yet finished starts the
+  next turn. When the finished turn does not free the session within 10 seconds, the message
+  joins the end of this queue instead of being refused with an error (added 2026-12-26).
 - Any number of messages can wait; they run first in, first out, one per finished turn. Each is
   dispatched with the engine and turn options (model, effort, plan mode, independent task) that
   were selected when it was queued.

@@ -23,6 +23,8 @@ import {
  * worse than asking the user to retry.
  */
 const WRITER_RELEASE_TIMEOUT_MS = 10_000;
+/** A session title lookup slower than this is logged: the run holds its session until it is done. */
+const SLOW_TITLE_MS = 3_000;
 /** Run events that are the transcript's own content, passed through unscrubbed (see ctx.emit). */
 const CONTENT_EVENT_TYPES = new Set(['assistant', 'user', 'stream_event']);
 
@@ -74,14 +76,19 @@ export async function dispatchChat(
  */
 function holdUnstarted(spec: EngineSpec, body: DispatchParams, runId: string, followUps: IncomingMessage[], error: string): void {
   if (followUps.length === 0) return;
-  const head: IncomingMessage = {
+  const head = turnAsMessage(spec, body, runId);
+  holdSequence(body.sessionId || runId, body.cwd || '', [head, ...followUps], error, { sessionless: !body.sessionId });
+}
+
+/** A turn that did not start, as the queue message that will start it later. */
+function turnAsMessage(spec: EngineSpec, body: Omit<DispatchParams, 'followUps'>, runId: string): IncomingMessage {
+  return {
     id: runId,
     text: typeof body.prompt === 'string' ? body.prompt : '',
     engine: (typeof body.engine === 'string' && body.engine) || spec.name,
     params: body as unknown as Record<string, unknown>,
     ...(body.images?.length ? { images: body.images } : {}),
   };
-  holdSequence(body.sessionId || runId, body.cwd || '', [head, ...followUps], error, { sessionless: !body.sessionId });
 }
 
 /** One turn: everything from the busy check to the detached run. `followUps` arrive parsed. */
@@ -121,7 +128,8 @@ async function startTurn(
 
   // Mid-run send: hand the message to the live run. Falls through to a normal start only when
   // that run has already closed its input ('closed' — it is winding down, so the message opens
-  // the next run once the writer lease frees) or ended in the meantime ('idle').
+  // the next run once the writer lease frees, or is queued when that takes too long) or ended
+  // in the meantime ('idle').
   let joinsWindingDownRun = false;
   if (sessionId && body.inject) {
     const injected = injectRun(
@@ -171,13 +179,19 @@ async function startTurn(
     return { ok: false, status: 409, error: 'run already active' };
   }
   if (!(await waitForWriter(currentKey, WRITER_RELEASE_TIMEOUT_MS))) {
-    return {
-      ok: false,
-      status: 409,
-      error: joinsWindingDownRun
-        ? 'the current run no longer takes messages; send again once it finishes'
-        : 'previous run is still stopping',
-    };
+    if (joinsWindingDownRun) {
+      // The person sent this to a session that is merely slow to finish: it waits in the
+      // session queue and starts when the lease frees. The raw prompt goes in, as the queue's
+      // dispatch expands commands itself; runId is its id, so a retried request adds nothing.
+      enqueue({
+        key: currentKey,
+        cwd: cwd || '',
+        messages: [turnAsMessage(spec, body, runId), ...(body.followUps ?? [])],
+        afterLiveRun: true,
+      });
+      return { ok: true, runKey: currentKey, sessionId: sessionId ?? null, queued: true };
+    }
+    return { ok: false, status: 409, error: 'previous run is still stopping' };
   }
   // Checked with no await between it and startRun, so a Stop that landed while this turn
   // was being prepared (preflight, writer wait) always wins (sessionQueue, contract A').
@@ -284,9 +298,14 @@ async function startTurn(
     }
     // Success teardown (shared across all engines).
     if (cwd && actualSessionId) {
+      const titleStartedAt = Date.now();
       const title = await (spec.runner.resolveTitle
         ? spec.runner.resolveTitle(cwd, actualSessionId).catch(() => undefined)
         : Promise.resolve(undefined));
+      const titleMs = Date.now() - titleStartedAt;
+      if (titleMs > SLOW_TITLE_MS) {
+        console.error(`[engine:${spec.name}] slow title lookup: session=${actualSessionId} took=${titleMs}ms`);
+      }
       await updateGlobalState(cwd, actualSessionId, 'unread', title, undefined, spec.name).catch(() => {});
     }
     isClosed = true;

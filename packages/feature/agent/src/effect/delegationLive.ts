@@ -741,7 +741,9 @@ export const DelegationServiceLive = Layer.effect(
             catch: (cause) => new AgentError({ provider: request.engine, kind: "unknown", cause }),
           })
           if (!outcome.ok) return yield* Effect.fail(invalid("sessionId", outcome.error))
-          return receipt
+          // The target was slow to finish its turn, so the message went to its queue instead.
+          const waiting = outcome.queued ? queuedPlace(target, inputId) : null
+          return waiting && (waiting.position > 0 || waiting.paused) ? { ...receipt, queued: waiting } : receipt
         }
 
         const presetId = randomUUID()

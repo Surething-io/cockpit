@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { dispatchChat } from './orchestrator';
 import { isRunActive, getRunSnapshot, getRunSessionId, requestStop, getRunRecoveries, waitForWriter } from '../sessionRunHub';
 import type { EngineSpec, InjectedInput, RunCtx, RunEvent } from './types';
@@ -159,6 +159,42 @@ describe('orchestrator dispatch contract', () => {
     if (second.ok) expect(second.injected).toBeUndefined();
     await waitUntil(() => prompts.length === 1);
     expect(prompts).toEqual(['y']);
+  });
+
+  it('inject: a run too slow to finish puts the message and its follow-ups in the queue, and they run once it ends', async () => {
+    const sessionId = freshRunId();
+    const prompts: Array<string | undefined> = [];
+    setQueueDispatcher((_, body) => dispatchChat(spec(async (ctx) => { prompts.push(ctx.prompt); }), body));
+    let finish!: () => void;
+    const winding = (ctx: RunCtx) => {
+      ctx.acceptInput(() => false);
+      return new Promise<void>((resolve) => { finish = resolve; });
+    };
+    const runId = freshRunId();
+    const send = () => dispatchChat(spec(blockingRun), {
+      prompt: 'y', sessionId, runId, inject: true, engine: 'claude', model: 'm',
+      followUps: [{ id: `${runId}-2`, text: 'z', engine: 'claude' }],
+    });
+    try {
+      expect((await dispatchChat(spec(winding), { prompt: 'x', sessionId })).ok).toBe(true);
+      vi.useFakeTimers();
+      // The same request twice: a retry must not add the messages again.
+      for (let i = 0; i < 2; i++) {
+        const pending = send();
+        await vi.advanceTimersByTimeAsync(10_001);
+        expect(await pending).toEqual({ ok: true, runKey: sessionId, sessionId, queued: true });
+      }
+      vi.useRealTimers();
+      expect(getQueueView(sessionId)).toMatchObject({ items: [{ id: runId, text: 'y' }, { text: 'z' }], paused: null });
+      expect(prompts).toEqual([]);
+      finish();
+      await waitUntil(() => prompts.length === 2);
+      expect(prompts).toEqual(['y', 'z']);
+      expect(getQueueView(sessionId).items).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      setQueueDispatcher(dispatchChat);
+    }
   });
 
   it('inject: withdrawing a registered sink closes input while the writer is still held', async () => {

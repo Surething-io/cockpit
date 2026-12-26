@@ -75,7 +75,8 @@ export interface InjectedInput {
  *  registry runKey immediately and observes progress via the run registry — the HTTP route
  *  streams it through /ws/session-stream; the scheduler polls isRunActive/getRunSnapshot. */
 export type DispatchOutcome =
-  | { ok: true; runKey: string; sessionId: string | null; injected?: boolean; startedAt?: number }
+  // `queued`: no turn started; the message waits in the session queue (server/sessionQueue.ts).
+  | { ok: true; runKey: string; sessionId: string | null; injected?: boolean; queued?: boolean; startedAt?: number }
   | { ok: false; status: number; error: string };
 
 /** One event fanned out to the run registry. Must carry a discriminating `type`. */

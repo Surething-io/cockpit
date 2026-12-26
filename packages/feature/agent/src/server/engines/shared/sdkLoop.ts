@@ -12,6 +12,12 @@ type SdkOptions = Record<string, unknown>;
  */
 const CHILD_EXIT_TIMEOUT_MS = 5_000;
 
+/**
+ * A run that takes longer than this between closing its input and the child's exit is logged with
+ * the time each step took: nothing else can start on the session meanwhile.
+ */
+const SLOW_WIND_DOWN_MS = 3_000;
+
 /** The slice of the SDK's ProcessTransport this file relies on. Not public API. */
 interface SdkTransportInternals {
   process?: { exitCode: number | null; signalCode?: string | null };
@@ -177,10 +183,16 @@ export async function runSdkLoop(ctx: RunCtx, buildOptions: BuildSdkOptions): Pr
   try {
     for (let attempt = 0; attempt <= MAX_COMPACTION_RETRIES; attempt++) {
       gateClosed = false;
+      // Wind-down timing, for the slow-exit log below.
+      let answeredAt = 0;
+      let inputClosedAt = 0;
+      let streamEndedAt = 0;
+      let suggestionAt = 0;
       const gateOpen = new Promise<void>((resolve) => {
         closeInput = () => {
           if (!gateClosed) {
             gateClosed = true;
+            inputClosedAt = Date.now();
             resolve();
           }
         };
@@ -331,8 +343,10 @@ export async function runSdkLoop(ctx: RunCtx, buildOptions: BuildSdkOptions): Pr
           if (msg.type === 'system' && msg.subtype === 'task_notification' && msg.task_id) {
             pendingTasks.delete(msg.task_id);
           }
+          if (msg.type === 'prompt_suggestion') suggestionAt = Date.now();
           if (msg.type === 'result') {
             receivedResult = true;
+            answeredAt = Date.now();
             if (msg.is_error) {
               resultError = new Error(msg.errors?.join('\n') || msg.result || msg.subtype || 'Claude turn failed');
               // An error result is terminal even without a user stamp or task notification.
@@ -356,6 +370,7 @@ export async function runSdkLoop(ctx: RunCtx, buildOptions: BuildSdkOptions): Pr
           // turn on this stream.
           if (msg.type === 'result' && pendingTasks.size === 0 && awaitingStart.size === 0) closeInput();
         }
+        streamEndedAt = Date.now();
         closeInput(); // ensure the generator can return even if the stream ended on its own
 
         if (resultError && !ctx.signal.aborted) {
@@ -370,6 +385,17 @@ export async function runSdkLoop(ctx: RunCtx, buildOptions: BuildSdkOptions): Pr
         closeInput();
         // The CLI owns persistence until its child exits, including error paths.
         await waitForSdkChildExit(response);
+        const exitedAt = Date.now();
+        // Counted from the close, not the answer: a run may stay open on background tasks.
+        if (answeredAt && streamEndedAt && !ctx.signal.aborted && exitedAt - inputClosedAt > SLOW_WIND_DOWN_MS) {
+          console.error(
+            `[claude] slow wind-down: session=${ctx.currentKey()}`
+            + ` answer→input closed=${inputClosedAt - answeredAt}ms`
+            + (suggestionAt ? ` input closed→suggestion=${suggestionAt - inputClosedAt}ms` : ' suggestion=none')
+            + ` input closed→stream end=${streamEndedAt - inputClosedAt}ms`
+            + ` stream end→child exit=${exitedAt - streamEndedAt}ms`,
+          );
+        }
       }
     }
   } catch (error) {

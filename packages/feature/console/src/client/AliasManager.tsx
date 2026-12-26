@@ -1,14 +1,11 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { isImeKey } from '@cockpit/shared-ui';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X, Plus, Trash2, Terminal } from 'lucide-react';
-import { BrowserRuntime } from '@cockpit/effect-runtime';
-import {
-  loadAliases as loadAliasesEff,
-  saveAliases,
-} from './effect/consoleClient';
+import { Plus, Trash2, Terminal } from 'lucide-react';
+import { useEffectMutation, useEffectQuery } from '@cockpit/effect-react';
+import { Button, Dialog, EmptyState, ErrorNotice, TextField, confirm } from '@cockpit/shared-ui';
+import { loadAliases, saveAliases } from './effect/consoleClient';
 
 interface AliasManagerProps {
   onClose: () => void;
@@ -17,213 +14,123 @@ interface AliasManagerProps {
 
 export function AliasManager({ onClose, onSave }: AliasManagerProps) {
   const { t } = useTranslation();
-  const [aliases, setAliases] = useState<Record<string, string>>({});
+  const formId = useId();
+  const [retry, setRetry] = useState(0);
+  const loaded = useEffectQuery(loadAliases(), [retry]);
+  const save = useEffectMutation(saveAliases);
+  const saving = save.state.status === 'loading';
+  const [draft, setDraft] = useState<Record<string, string> | null>(null);
   const [newAlias, setNewAlias] = useState('');
   const [newCommand, setNewCommand] = useState('');
-  const [isLoading, setIsLoading] = useState(true);
+  const aliases = draft ?? (loaded.status === 'success' ? loaded.data : {});
 
-  const loadAliases = useCallback(async () => {
-    setIsLoading(true);
-    const exit = await BrowserRuntime.runPromiseExit(loadAliasesEff());
-    if (exit._tag === 'Success') {
-      setAliases(exit.value);
-    } else {
-      console.error('Failed to load aliases:', exit.cause);
-    }
-    setIsLoading(false);
-  }, []);
-
-  // Load global aliases
-  useEffect(() => {
-    loadAliases();
-  }, [loadAliases]);
+  const canClose = () => {
+    const changed = draft && loaded.status === 'success' && (
+      Object.keys(draft).length !== Object.keys(loaded.data).length ||
+      Object.entries(draft).some(([name, command]) => loaded.data[name] !== command)
+    );
+    if (!changed && !newAlias && !newCommand) return true;
+    return confirm(t('aliasManager.discardConfirm'), {
+      danger: true,
+      confirmText: t('fileEditor.discardChanges'),
+      cancelText: t('fileEditor.continueEditing'),
+    });
+  };
 
   const handleAdd = () => {
-    if (!newAlias.trim() || !newCommand.trim()) return;
-
-    setAliases((prev) => ({
-      ...prev,
-      [newAlias.trim()]: newCommand.trim(),
-    }));
+    if (saving || !newAlias.trim() || !newCommand.trim()) return;
+    setDraft({ ...aliases, [newAlias.trim()]: newCommand.trim() });
     setNewAlias('');
     setNewCommand('');
   };
 
-  const handleDelete = (alias: string) => {
-    setAliases((prev) => {
-      const updated = { ...prev };
-      delete updated[alias];
-      return updated;
-    });
-  };
-
-  const handleUpdate = (alias: string, command: string) => {
-    setAliases((prev) => ({
-      ...prev,
-      [alias]: command,
-    }));
+  const handleDelete = (name: string) => {
+    const updated = { ...aliases };
+    delete updated[name];
+    setDraft(updated);
   };
 
   const handleSave = async () => {
-    const exit = await BrowserRuntime.runPromiseExit(saveAliases(aliases));
+    if (saving || loaded.status !== 'success') return;
+    const exit = await save.mutate(aliases);
     if (exit._tag === 'Success') {
       onSave(aliases);
       onClose();
-    } else {
-      console.error('Failed to save aliases:', exit.cause);
     }
   };
 
   return (
-    <div className="absolute inset-0 bg-scrim flex items-center justify-center z-50">
-      <div className="bg-background border border-border rounded-lg shadow-lv3 w-full max-w-2xl max-h-[80dvh] flex flex-col m-4">
-        {/* Title bar */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-          <div>
-            <h2 className="text-lg font-semibold flex items-center gap-2">
-              <Terminal className="w-5 h-5" />
-              {t('aliasManager.title')}
-            </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {t('aliasManager.description')}
+    <Dialog
+      size="lg"
+      title={<span className="flex items-center gap-2"><Terminal aria-hidden className="h-5 w-5" />{t('aliasManager.title')}</span>}
+      onClose={onClose}
+      canClose={canClose}
+      pending={saving}
+      footer={(requestClose) => <>
+        <Button size="lg" onClick={requestClose} disabled={saving}>{t('common.cancel')}</Button>
+        <Button size="lg" variant="primary" type="submit" form={formId} pending={saving} disabled={loaded.status !== 'success'}>
+          {t('common.save')}
+        </Button>
+      </>}
+    >
+      <p className="mb-3 text-caption text-muted-foreground">{t('aliasManager.description')}</p>
+      {loaded.status === 'loading' ? (
+        <div className="flex h-32 items-center justify-center text-muted-foreground">{t('common.loading')}</div>
+      ) : loaded.status === 'error' ? (
+        <ErrorNotice title={t('aliasManager.loadFailed')} onRetry={() => setRetry((n) => n + 1)} />
+      ) : (
+        <div className="space-y-3">
+          <form id={formId} className="space-y-3" onSubmit={(e) => { e.preventDefault(); void handleSave(); }}>
+            {Object.entries(aliases).map(([name, command]) => (
+              <div key={name} className="group flex items-start gap-2">
+                <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
+                  <TextField label={t('aliasManager.aliasPlaceholder')} hideLabel value={name} disabled className="font-mono" />
+                  <TextField label={`${name} · ${t('aliasManager.fullCommandPlaceholder')}`} hideLabel
+                    value={command} readOnly={saving} onChange={(e) => setDraft({ ...aliases, [name]: e.target.value })}
+                    placeholder={t('aliasManager.fullCommandPlaceholder')} className="font-mono" />
+                </div>
+                <Button variant="text" onClick={() => handleDelete(name)} disabled={saving} aria-label={`${t('common.delete')} ${name}`}
+                  className="text-destructive opacity-0 group-hover:opacity-100 focus-visible:opacity-100 touch:opacity-100">
+                  <Trash2 aria-hidden className="h-4 w-4" />
+                </Button>
+              </div>
+            ))}
+          </form>
+          <form className="flex items-start gap-2 border-t border-border pt-2" onSubmit={(e) => { e.preventDefault(); handleAdd(); }}>
+            <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
+              <TextField label={t('aliasManager.aliasPlaceholder')} hideLabel placeholder={t('aliasManager.aliasPlaceholder')}
+                value={newAlias} onChange={(e) => setNewAlias(e.target.value)} readOnly={saving} className="font-mono" />
+              <TextField label={t('aliasManager.commandPlaceholder')} hideLabel placeholder={t('aliasManager.commandPlaceholder')}
+                value={newCommand} onChange={(e) => setNewCommand(e.target.value)} readOnly={saving} className="font-mono" />
+            </div>
+            <Button type="submit" variant="primary" aria-label={t('aliasManager.add')}
+              disabled={saving || !newAlias.trim() || !newCommand.trim()}>
+              <Plus aria-hidden className="h-4 w-4" />
+            </Button>
+          </form>
+          {save.state.status === 'error' && <ErrorNotice title={t('common.saveFailed')} detail={t('aliasManager.saveFailed')} />}
+          {Object.keys(aliases).length === 0 && <EmptyState title={t('aliasManager.noAliases')} />}
+
+          {/* Usage tips */}
+          <div className="mt-4 p-3 bg-accent rounded-lg">
+            <p className="text-sm text-muted-foreground">
+              <strong>{t('aliasManager.usage')}</strong>{t('aliasManager.usageDesc')}
             </p>
+            <div className="mt-2 space-y-1 text-xs text-muted-foreground">
+              <div className="flex items-center gap-2">
+                <code className="px-1.5 py-0.5 bg-background rounded">$ ll</code>
+                <span>→</span>
+                <code className="px-1.5 py-0.5 bg-background rounded">ls -la</code>
+              </div>
+              <div className="flex items-center gap-2">
+                <code className="px-1.5 py-0.5 bg-background rounded">$ gs</code>
+                <span>→</span>
+                <code className="px-1.5 py-0.5 bg-background rounded">git status</code>
+              </div>
+            </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1 rounded hover:bg-hover transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
         </div>
-
-        {/* Content area */}
-        <div className="flex-1 overflow-y-auto p-4">
-          {isLoading ? (
-            <div className="flex items-center justify-center h-32 text-muted-foreground">
-              {t('common.loading')}
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {/* Existing aliases */}
-              {Object.entries(aliases).map(([alias, command]) => (
-                <div key={alias} className="flex items-start gap-2 group">
-                  <div className="flex-1 grid grid-cols-2 gap-2">
-                    <div className="relative">
-                      <div className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">
-                        $
-                      </div>
-                      <input
-                        type="text"
-                        value={alias}
-                        disabled
-                        className="w-full pl-7 pr-3 py-2 rounded-lg border border-input bg-muted text-sm font-mono"
-                      />
-                    </div>
-                    <input
-                      type="text"
-                      value={command}
-                      onChange={(e) => handleUpdate(alias, e.target.value)}
-                      placeholder={t('aliasManager.fullCommandPlaceholder')}
-                      className="w-full px-3 py-2 rounded-lg border border-input bg-background text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent"
-                    />
-                  </div>
-                  <button
-                    onClick={() => handleDelete(alias)}
-                    className="p-2 rounded-lg text-destructive hover:bg-destructive/10 transition-colors opacity-0 group-hover:opacity-100 touch:opacity-100"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))}
-
-              {/* Add new alias */}
-              <div className="flex items-start gap-2 pt-2 border-t border-border">
-                <div className="flex-1 grid grid-cols-2 gap-2">
-                  <div className="relative">
-                    <div className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">
-                      $
-                    </div>
-                    <input
-                      type="text"
-                      value={newAlias}
-                      onChange={(e) => setNewAlias(e.target.value)}
-                      placeholder={t('aliasManager.aliasPlaceholder')}
-                      className="w-full pl-7 pr-3 py-2 rounded-lg border border-input bg-background text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent"
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !isImeKey(e)) {
-                          e.preventDefault();
-                          handleAdd();
-                        }
-                      }}
-                    />
-                  </div>
-                  <input
-                    type="text"
-                    value={newCommand}
-                    onChange={(e) => setNewCommand(e.target.value)}
-                    placeholder={t('aliasManager.commandPlaceholder')}
-                    className="w-full px-3 py-2 rounded-lg border border-input bg-background text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand focus:border-transparent"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !isImeKey(e)) {
-                        e.preventDefault();
-                        handleAdd();
-                      }
-                    }}
-                  />
-                </div>
-                <button
-                  onClick={handleAdd}
-                  disabled={!newAlias.trim() || !newCommand.trim()}
-                  className="p-2 rounded-lg bg-brand text-brand-foreground hover:bg-brand/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Usage tips */}
-              <div className="mt-4 p-3 bg-accent rounded-lg">
-                <p className="text-sm text-muted-foreground">
-                  <strong>{t('aliasManager.usage')}</strong>{t('aliasManager.usageDesc')}
-                </p>
-                <div className="mt-2 space-y-1 text-xs text-muted-foreground">
-                  <div className="flex items-center gap-2">
-                    <code className="px-1.5 py-0.5 bg-background rounded">$ ll</code>
-                    <span>→</span>
-                    <code className="px-1.5 py-0.5 bg-background rounded">ls -la</code>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <code className="px-1.5 py-0.5 bg-background rounded">$ gs</code>
-                    <span>→</span>
-                    <code className="px-1.5 py-0.5 bg-background rounded">git status</code>
-                  </div>
-                </div>
-              </div>
-
-              {Object.keys(aliases).length === 0 && (
-                <div className="text-center py-8 text-muted-foreground text-sm">
-                  {t('aliasManager.noAliases')}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Bottom action bar */}
-        <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-border">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 rounded-lg text-sm hover:bg-hover transition-colors"
-          >
-            {t('common.cancel')}
-          </button>
-          <button
-            onClick={handleSave}
-            className="px-4 py-2 rounded-lg text-sm bg-brand text-brand-foreground hover:bg-brand/90 transition-colors"
-          >
-            {t('common.save')}
-          </button>
-        </div>
-      </div>
-    </div>
+      )}
+    </Dialog>
   );
 }

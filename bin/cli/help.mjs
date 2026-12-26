@@ -23,12 +23,13 @@ import * as html from './help/html.mjs';
 import * as model from './help/model.mjs';
 import * as usage from './help/usage.mjs';
 import * as terminal from './help/terminal.mjs';
+import * as alias from './help/alias.mjs';
 import * as connection from './help/connection.mjs';
 import * as codegraph from './help/codegraph.mjs';
 import * as secret from './help/secret.mjs';
 import * as ask from './help/ask.mjs';
 
-const HELP = { browser, overview, focus, project, session, task, snapshot, comment, activity, bot, skill, html, model, usage, terminal, connection, codegraph, secret, ask };
+const HELP = { browser, overview, focus, project, session, task, snapshot, comment, activity, bot, skill, html, model, usage, terminal, alias, connection, codegraph, secret, ask };
 /** The help data of one domain, for the flag check (./flags.mjs). */
 export const helpData = (domainName) => HELP[domainName];
 

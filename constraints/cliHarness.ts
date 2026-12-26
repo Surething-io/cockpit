@@ -222,6 +222,7 @@ export const GENERIC_BODY = {
  */
 export const SHAPED_BODIES: Record<string, unknown> = {
   '/api/ask': { value: 'yes', outcome: 'submitted' },
+  '/api/terminal/aliases': { aliases: { gs: 'git status' }, success: true, link: PROBE_LINK },
   '/api/browser/health': {
     ok: true,
     data: { found: true, kind: 'tab', ws: 'open', extension: 'connected', pendingCommands: 0, lastSuccessMs: null },

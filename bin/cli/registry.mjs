@@ -451,6 +451,23 @@ export const DOMAINS = [
     ],
   },
   {
+    name: 'alias',
+    summary: 'Manage global Console command aliases shared with the alias manager',
+    idPattern: null,
+    handler: './cock-alias.mjs',
+    collection: [
+      v('list', 'List every global Console alias and its command',
+        { endpoint: ['GET', '/api/terminal/aliases'], list: { key: 'aliases' }, probe: ['list'] }),
+      v('add', 'Add an alias; reject an existing name',
+        { endpoint: ['POST', '/api/terminal/aliases'], writes: true, probe: ['add', 'probe', 'echo probe'] }),
+      v('set', 'Replace the command of an existing alias',
+        { endpoint: ['POST', '/api/terminal/aliases'], writes: true, probe: ['set', 'gs', 'git status -sb'] }),
+      v('rm', 'Remove an existing alias',
+        { endpoint: ['POST', '/api/terminal/aliases'], writes: true, probe: ['rm', 'gs'] }),
+    ],
+    instance: [],
+  },
+  {
     name: 'connection',
     summary: 'Every bubble (terminal and browser) with its user-set title',
     idPattern: null,

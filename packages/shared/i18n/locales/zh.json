@@ -1380,6 +1380,10 @@
   },
   "aliasManager": {
     "title": "命令别名管理",
+    "add": "添加别名",
+    "discardConfirm": "关闭后，未保存的别名修改将丢失。要放弃修改吗？",
+    "loadFailed": "未能加载命令别名，请重试。",
+    "saveFailed": "修改已保留，请重新保存。",
     "description": "为常用命令设置快捷别名（全局生效）",
     "aliasPlaceholder": "别名（如 ll）",
     "commandPlaceholder": "完整命令（如 ls -la）",

@@ -31,6 +31,7 @@ The `cockpit` command, installed by `npm install -g @surething/cockpit`, starts 
 | [`cockpit ask`](#cockpit-ask) | Ask the user a question |
 | [`cockpit secret`](#cockpit-secret) | Ask the user for a password or code |
 | [`cockpit browser`](#cockpit-browser) | Drive Chrome tabs and browser bubbles |
+| [`cockpit alias`](#cockpit-alias) | Global Console command aliases |
 | [`cockpit terminal`](#cockpit-terminal) | Start, read and answer long-running commands |
 | [`cockpit connection`](#cockpit-connection) | List all bubbles with their titles |
 | [`cockpit codegraph`](#cockpit-codegraph) | Query the code index |
@@ -424,6 +425,29 @@ cockpit browser qmmm viewport reset && cockpit browser qmmm emulate reset
 - **Capture starts on first use.** On tabs, `network` and `console` only see activity after the first call; reload to catch the page load.
 - **Test conditions stay on** until reset or `release`. Chrome does not let extensions emulate a time zone or locale.
 - **Not a good fit:** pages that stream or re-render for more than 10 seconds, and assertions on LLM-driven flows. Test the service directly instead.
+
+## cockpit alias
+
+Manage the global Console command aliases, shared with the UI alias manager in the selected `COCKPIT_HOME`:
+
+```bash
+cockpit alias list --json
+cockpit alias add gclone 'bash ~/scripts/gclone.sh'
+cockpit alias set gclone 'bash ~/scripts/gclone.sh --shallow'
+cockpit alias rm gclone
+```
+
+`add` rejects an existing name; `set` and `rm` require an existing name. Names must be one nonempty word without whitespace. Pass the complete command as one quoted argument; shell single quotes preserve `$1`, double quotes and spaces. Commands are stored verbatim and never executed by alias management.
+
+For a script that reads its URL from `$1`, save `bash ~/scripts/gclone.sh`, then enter `gclone https://github.com/owner/repo` in Console. Existing Console expansion appends the URL to the saved command; it does not substitute `$1` inside the alias text.
+
+Writes preserve other entries and use the standard activity ledger, `--as`, `--json` and optional `--confirm`. JSON lists contain `aliases: [{name, command}]` and the standard list metadata; `set` and `rm` results include `previous`. Exit codes: 0 success, 1 empty list or declined, 2 invalid arguments / duplicate / missing name, 3 server or storage failure.
+
+Writes use the existing read-then-replace API, so avoid concurrent CLI/UI edits. Reload an open Console, or open its alias manager and save, to apply changes. A missing file uses the UI defaults; an unreadable or corrupt file reports failure without replacing it.
+
+**Interactive terminals.** Open a new zsh or bash PTY to pick up changes. New PTY, a plain `zsh` or `bash` in Console, and `cockpit terminal open "bash" --pty` load aliases after shell startup. Reconnecting to an existing session keeps its current aliases. Cockpit aliases take precedence over same-name shell aliases inside that session. Your shell configuration files stay untouched.
+
+PTY aliases use shell expansion. Names can contain ASCII letters, digits, underscores, dots, plus signs and non-leading hyphens. Empty commands and unsupported names are skipped. Scripts, `-c` commands and other programs keep their normal startup behavior. For a Bash login request, Cockpit reads `/etc/profile` and the first readable user login profile through an interactive startup file. Bash's `login_shell` flag is off in that case.
 
 ## cockpit terminal
 

@@ -31,6 +31,7 @@
 | [`cockpit ask`](#cockpit-ask) | 向用户提问 |
 | [`cockpit secret`](#cockpit-secret) | 向用户索取密码或验证码 |
 | [`cockpit browser`](#cockpit-browser) | 操作 Chrome 标签页和浏览器气泡 |
+| [`cockpit alias`](#cockpit-alias) | 全局 Console 命令别名 |
 | [`cockpit terminal`](#cockpit-terminal) | 启动、读取和回应长时间运行的命令 |
 | [`cockpit connection`](#cockpit-connection) | 列出所有气泡及标题 |
 | [`cockpit codegraph`](#cockpit-codegraph) | 查询代码索引 |
@@ -423,6 +424,29 @@ cockpit browser qmmm viewport reset && cockpit browser qmmm emulate reset
 - **首次使用时才开始抓取。** 在标签页上，`network` 和 `console` 只能看到第一次调用之后的活动；要抓页面加载过程，请重新加载。
 - **测试环境会一直生效**，直到重置或执行 `release`。Chrome 不允许扩展模拟时区和语言。
 - **不适合的场景：** 持续流式输出或重新渲染超过 10 秒的页面，以及对 LLM 驱动的流程做断言。这类测试请直接针对服务来做。
+
+## cockpit alias
+
+管理全局 Console 命令别名，与 UI 别名管理器共用所选 `COCKPIT_HOME` 的配置：
+
+```bash
+cockpit alias list --json
+cockpit alias add gclone 'bash ~/scripts/gclone.sh'
+cockpit alias set gclone 'bash ~/scripts/gclone.sh --shallow'
+cockpit alias rm gclone
+```
+
+`add` 拒绝重名；`set` 和 `rm` 要求名称已存在。名称必须是无空白的非空单词。完整命令须作为一个参数传入；shell 单引号可保护 `$1`、双引号和空格。别名管理只原样存储命令，不执行内容。
+
+如果脚本通过 `$1` 读取 URL，保存 `bash ~/scripts/gclone.sh`，然后在 Console 输入 `gclone https://github.com/owner/repo`。现有展开规则把 URL 追加在保存的命令之后，不会替换别名文本中的 `$1`。
+
+写操作保留其他条目，并使用标准活动记录、`--as`、`--json` 和可选的 `--confirm`。JSON 列表包含 `aliases: [{name, command}]` 及标准列表元数据；`set`、`rm` 结果含 `previous`。退出码：0 成功，1 空列表或确认被拒绝，2 参数错误、重名或名称不存在，3 服务或存储失败。
+
+沿用现有先读后整体保存的接口，请避免 CLI 与 UI 同时编辑。已打开的 Console 需要刷新页面，或打开别名管理器再保存，才能使用变更。文件不存在时使用 UI 默认值；文件无法读取或损坏时报告失败，不覆盖原文件。
+
+**交互终端**。使用 New PTY 打开 zsh 或 bash、在 Console 输入单独的 `zsh` 或 `bash`，或者运行 `cockpit terminal open "bash" --pty`，都会在 Shell 启动后加载别名。修改后新开一个 PTY 即可。重新连接已有会话会保留原来的别名。当前会话中 Cockpit 的同名别名优先，个人 Shell 配置文件保持不变。
+
+PTY 使用 Shell 自身的别名展开规则。名称可以包含英文字母、数字、下划线、点、加号和非首位的连字符。空命令和不支持的名称会跳过。脚本、`-c` 命令及其他程序按原方式启动。请求 Bash 登录会话时，Cockpit 通过交互启动文件读取 `/etc/profile` 和首个可读的个人登录配置，此时 Bash 的 `login_shell` 标志关闭。
 
 ## cockpit terminal
 

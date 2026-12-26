@@ -43,6 +43,7 @@ const sym = (i: number) => ({ filePath: `src/f${i}.ts`, startLine: i + 1, endLin
 const wrap = (data: unknown) => ({ ok: true, data });
 
 const FIXTURES: Record<string, Fixture> = {
+  'alias list': { routes: { '/api/terminal/aliases': (p) => ({ aliases: Object.fromEntries(range(p).map((i) => [`a${i}`, ML])) }) } },
   'browser tabs': { routes: { '/api/browser/tabs': (p) => wrap(range(p).map((i) => ({ shortId: `t${i}aa`, title: ML, url: `http://x/${i}`, origin: 'opened', active: false }))) } },
   'browser list': { routes: { '/api/browser/list': (p) => wrap(range(p).map((i) => ({ shortId: `b${i}aa`, kind: 'tab', connected: false, origin: 'opened', title: ML, url: `http://x/${i}` }))) } },
   'session list': { routes: { '/api/sessions/recent': (p) => ({ sessions: range(p).map((i) => ({ sessionId: `s-${i}`, status: 'idle', engine: 'claude', title: ML, cwd: '/tmp', lastActive: i, starred: i === 0 })) }) } },

@@ -1384,6 +1384,10 @@
   },
   "aliasManager": {
     "title": "Command Aliases",
+    "add": "Add alias",
+    "discardConfirm": "Closing will discard your unsaved alias changes. Discard changes?",
+    "loadFailed": "Could not load command aliases. Try again.",
+    "saveFailed": "Your edits are still here. Try saving again.",
     "description": "Set shortcut aliases for common commands (global)",
     "aliasPlaceholder": "Alias (e.g. ll)",
     "commandPlaceholder": "Full command (e.g. ls -la)",

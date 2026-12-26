@@ -21,6 +21,8 @@ import { connect, type Socket } from 'net';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { COCKPIT_DIR, isWindows } from '@cockpit/shared-utils';
+import { Effect } from 'effect';
+import { preparePtyAliases } from './ptyAliases';
 
 /** Must match PROTOCOL in bin/pty-host.mjs. Bump both on any incompatible change. */
 export const PTY_HOST_PROTOCOL = 1;
@@ -604,9 +606,10 @@ function sessionIdFor(commandId: string): string {
 
 /** Spawn a PTY inside the host, launching the host if needed. */
 export async function spawnPtyInHost(opts: PtySpawnOptions): Promise<PtyHandle> {
+  const shell = await Effect.runPromise(preparePtyAliases(opts));
   const conn = await requireConnection();
   const sid = sessionIdFor(opts.id);
-  return conn.spawn('pty', new RemotePty(sid, conn, 0), { ...opts, id: sid });
+  return conn.spawn('pty', new RemotePty(sid, conn, 0), { ...opts, ...shell, id: sid });
 }
 
 /** Spawn a pipe-mode command inside the host, launching the host if needed. */

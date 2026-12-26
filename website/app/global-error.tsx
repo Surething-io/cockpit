@@ -9,7 +9,7 @@ export default function GlobalError() {
         style={{
           fontFamily: 'system-ui, sans-serif',
           padding: '2rem',
-          color: '#1e2328',
+          color: '#18181b',
           background: '#fafafa',
         }}
       >
@@ -27,7 +27,7 @@ export default function GlobalError() {
           style={{
             marginTop: '1rem',
             display: 'inline-block',
-            color: '#3a7472',
+            color: 'inherit',
             textDecoration: 'underline',
           }}
         >

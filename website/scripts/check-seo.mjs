@@ -32,8 +32,21 @@ for (const url of urls) {
   if (kind) coverage[locale][kind]++;
   const html = read(`${path}index.html`);
   const markup = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
+  // Both links to the homepage need an accessible name after replacing the text with SVG.
+  const marks = tags(markup, 'img').filter((img) => img.src?.startsWith('/brand/'));
+  assert.deepEqual(marks.map(({ src, alt }) => [src, alt]), [
+    ['/brand/opencockpit-web.svg', 'OpenCockpit'],
+    ['/brand/opencockpit-dark.svg', 'OpenCockpit'],
+  ], `${path}: header and footer wordmarks`);
   const metas = tags(markup, 'meta');
   const links = tags(markup, 'link');
+  const tabIcons = links.filter((link) => link.rel === 'icon');
+  assert.deepEqual(tabIcons.map(({ href }) => new URL(href, site).pathname), [
+    '/favicon.ico', '/brand/favicon.svg',
+  ], `${path}: use the website mark for browser tabs`);
+  for (const { href } of tabIcons) {
+    assert.ok(existsSync(out + new URL(href, site).pathname), `${path}: missing favicon ${href}`);
+  }
   const meta = (key) => {
     const values = metas.filter((m) => m.name === key || m.property === key);
     assert.equal(values.length, 1, `${path}: one ${key}`);
@@ -79,6 +92,49 @@ for (const url of urls) {
       assert.ok(urls.includes(item.item), `${path}: breadcrumb URL must exist`);
       assert.ok(markup.includes(item.name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;')), `${path}: breadcrumb must be visible`);
     });
+  }
+  if (kind === 'home') {
+    // The navigation and initial installation path must work in the static export.
+    const ids = tags(markup, 'section').map((section) => section.id);
+    for (const id of ['home', 'product', 'engines', 'install', 'faq']) {
+      assert.ok(ids.includes(id), path + ' missing #' + id);
+    }
+    const anchors = tags(markup, 'a').map((a) => a.href).filter(Boolean);
+    assert.ok(anchors.includes('#install') && anchors.includes('/try'), path + ' missing entry points');
+    assert.match(decode(markup), /npm i -g @surething\/cockpit && cockpit/);
+    const guide = `/${locale}/docs/agent/engines/`;
+    assert.ok(anchors.includes(guide + '#claude'), path + ' missing the default engine guide');
+    const engineDocs = read(guide + 'index.html');
+    const headings = [...tags(engineDocs, 'h2'), ...tags(engineDocs, 'h3')].map((h) => h.id);
+    for (const { src } of tags(markup, 'img')) {
+      const engine = src?.match(/^\/agent-icons\/([a-z]+)\.svg$/)?.[1];
+      if (!engine) continue;
+      const chapter = engine === 'grok' ? 'grok-build' : engine;
+      assert.ok(headings.includes(chapter), guide + ' missing #' + chapter);
+    }
+    for (const href of anchors.filter((href) => href.startsWith('/' + locale + '/'))) {
+      const { pathname } = new URL(href, site);
+      assert.ok(existsSync(out + pathname + 'index.html'), path + ' missing page ' + pathname);
+    }
+    // A preload for the WebP fallback bypasses picture selection and
+    // downloads the original even when the browser chooses a smaller AVIF.
+    const preloaded = new Set(links.filter((link) => link.rel === 'preload').map((link) => link.href));
+    const pictures = markup.match(/<picture>.*?<\/picture>/gs) ?? [];
+    assert.ok(pictures.length >= 2, path + ' missing responsive hero images');
+    for (const picture of pictures) {
+      const fallback = tags(picture, 'img')[0].src;
+      assert.ok(!preloaded.has(fallback), path + ' preloads fallback ' + fallback);
+      const source = tags(picture, 'source').find((s) => s.type === 'image/avif');
+      assert.ok(source?.sizes && source.srcset, path + ' missing AVIF candidates for ' + fallback);
+      const candidates = source.srcset.split(',').map((part) => part.trim().split(/\s+/)[0]);
+      assert.ok(candidates.length >= 2, path + ' missing responsive sizes for ' + fallback);
+      for (const candidate of candidates) {
+        assert.ok(existsSync(out + candidate), path + ' missing image ' + candidate);
+      }
+    }
+    for (const { src } of tags(markup, 'img')) {
+      assert.ok(src && existsSync(out + src), path + ' missing image ' + src);
+    }
   }
   if (kind === 'post') {
     const article = schemas.find((s) => s['@type'] === 'BlogPosting');

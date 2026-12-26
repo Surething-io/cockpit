@@ -1,8 +1,9 @@
 'use client';
 
 import Image from 'next/image';
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import tour from '@/content/tour-frames.json';
+import { SiteIcon } from './SiteIcon';
 
 /**
  * The homepage hero: a short guided tour over real product frames.
@@ -46,6 +47,8 @@ export type TourCopy = {
   label: string;
   play: string;
   pause: string;
+  previous: string;
+  next: string;
   chapters: { title: string; caption: string; alt: string }[];
 };
 
@@ -61,18 +64,27 @@ function useMedia(query: string, initial: boolean) {
   return matches;
 }
 
-export function HeroTour({ copy }: { copy: TourCopy }) {
+export function HeroTour({ copy, initialIndex, preview }: {
+  copy: TourCopy;
+  initialIndex: number;
+  preview: boolean;
+}) {
   const reduced = useMedia('(prefers-reduced-motion: reduce)', false);
   const narrow = useMedia('(max-width: 767px)', false);
 
-  const [index, setIndex] = useState(0);
+  const [index, setIndex] = useState(initialIndex);
   const [phase, setPhase] = useState<Phase>('enter');
   /** Bumped on every chapter start, so the progress bar restarts even when a
    *  click re-selects the chapter already showing. */
   const [run, setRun] = useState(0);
   /** Where the current chapter's clock started, for the progress bar to match. */
   const [startAt, setStartAt] = useState(0);
-  const [userPaused, setUserPaused] = useState(false);
+  const [inspecting, setInspecting] = useState(preview);
+  const [userPaused, setUserPaused] = useState(preview);
+  const togglePlayback = () => {
+    setInspecting(false);
+    setUserPaused((paused) => !paused);
+  };
   const [focused, setFocused] = useState(false);
   const [onScreen, setOnScreen] = useState(true);
   const [pageVisible, setPageVisible] = useState(true);
@@ -139,89 +151,128 @@ export function HeroTour({ copy }: { copy: TourCopy }) {
   const chapter = copy.chapters[index];
 
   return (
-    <div className="mx-auto mt-12 max-w-5xl text-left">
-      <div
-        ref={rootRef}
-        role="region"
-        aria-roledescription="carousel"
-        aria-label={copy.label}
-        // Keyboard focus on a chapter only: a mouse click focuses its button too,
-        // which must not freeze the tour, and the play/pause toggle says for
-        // itself whether it is playing.
-        onFocus={(e) => setFocused(e.target.matches('[role=tab]:focus-visible'))}
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
-        }}
-        className="overflow-hidden rounded-2xl border border-border bg-slate-1 shadow-2xl ring-1 ring-white/[0.06]"
-      >
-        <div className="group relative aspect-[16/10] overflow-hidden">
-          {FRAMES.map((frame, i) => (
-            <TourFrame
-              key={frame.id}
-              frame={frame}
-              alt={copy.chapters[i]?.alt ?? ''}
-              active={i === index}
-              phase={i === index ? shownPhase : 'enter'}
-              narrow={narrow}
-              // Inactive frames park their cursor where the active one points,
-              // so the next chapter starts from there instead of jumping.
-              cursorFrom={i !== index ? FRAMES[index].cursor : run === 0 ? CURSOR_HOME : prev.cursor}
-              showCursor={!reduced}
-              animate={!reduced}
-              priority={i === 0}
-            />
+    <div
+      ref={rootRef}
+      role="region"
+      aria-roledescription="carousel"
+      aria-label={copy.label}
+      // Keyboard focus on a chapter only: a mouse click focuses its button too,
+      // which must not freeze the tour, and the play/pause toggle says for
+      // itself whether it is playing.
+      onFocus={(e) => setFocused(e.target.matches('[role=tab]:focus-visible'))}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
+      }}
+      className="tour-body text-left"
+    >
+      <div className="tour-stage">
+        {inspecting ? (
+          <WorkspacePreview frame={FRAMES[index]} alt={chapter.alt} />
+        ) : (
+          <div className="tour-film">
+            {FRAMES.map((frame, i) => (
+              <TourFrame
+                key={frame.id}
+                frame={frame}
+                alt={copy.chapters[i]?.alt ?? ''}
+                active={i === index}
+                phase={i === index ? shownPhase : 'enter'}
+                narrow={narrow}
+                // Inactive frames park their cursor where the active one points,
+                // so the next chapter starts from there instead of jumping.
+                cursorFrom={i !== index ? FRAMES[index].cursor : run === 0 ? CURSOR_HOME : prev.cursor}
+                showCursor={!reduced}
+                animate={!reduced}
+                priority={i === initialIndex}
+              />
+            ))}
+            {!reduced && (
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label={userPaused ? copy.play : copy.pause}
+                onClick={togglePlayback}
+                className="absolute inset-0"
+              />
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="tour-controls border-t border-border px-2 py-2 md:px-5">
+        <div role="tablist" aria-label={copy.label} className="flex min-w-0 flex-1 gap-1 md:gap-2">
+          {copy.chapters.map((c, i) => (
+            <button
+              key={c.title}
+              type="button"
+              role="tab"
+              aria-selected={i === index}
+              tabIndex={i === index ? 0 : -1}
+              onClick={() => goTo(i)}
+              className={`group min-h-11 min-w-0 flex-1 rounded-md text-center text-xs font-medium transition-colors md:text-left md:text-sm ${
+                i === index ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <span className="block">{c.title}</span>
+              <span className="mt-1.5 block h-0.5 overflow-hidden rounded-full bg-border">
+                <span
+                  key={i === index ? `run-${run}` : 'off'}
+                  className="block h-full origin-left bg-brand"
+                  style={inspecting
+                    ? { transform: i === index ? 'scaleX(1)' : 'scaleX(0)' }
+                    : progressStyle(i, index, reduced, playing, startAt)}
+                />
+              </span>
+            </button>
           ))}
-          {/* Play / pause like a video: the whole stage is the hit target, and the
-              round button in the middle appears on hover (always while paused,
-              since touch screens have no hover to reveal it). */}
+        </div>
+        <div className="tour-caption flex flex-wrap items-center justify-center gap-x-2">
+          <p className="w-full text-sm leading-relaxed text-muted-foreground md:flex-1">
+            {chapter.caption}
+          </p>
+          <button className="grid size-11 rotate-180 place-items-center" aria-label={copy.previous}
+            onClick={() => goTo((index - 1 + FRAMES.length) % FRAMES.length)}>
+            <SiteIcon name="next" />
+          </button>
           {!reduced && (
             <button
               type="button"
-              onClick={() => setUserPaused((p) => !p)}
+              onClick={togglePlayback}
               aria-label={userPaused ? copy.play : copy.pause}
               title={userPaused ? copy.play : copy.pause}
-              className="group/toggle absolute inset-0 flex cursor-pointer items-center justify-center focus-visible:outline-none"
+              className="grid size-11 place-items-center rounded-full bg-accent/10 text-brand"
             >
-              <span
-                className={`flex h-16 w-16 items-center justify-center rounded-full bg-black/60 text-white shadow-lg ring-1 ring-white/15 backdrop-blur-sm transition-opacity duration-200 group-hover:opacity-100 group-focus-visible/toggle:opacity-100 group-focus-visible/toggle:ring-2 group-focus-visible/toggle:ring-brand ${
-                  userPaused ? 'opacity-100' : 'opacity-0'
-                }`}
-              >
-                {userPaused ? <PlayIcon size={26} /> : <PauseIcon size={24} />}
-              </span>
+              {userPaused ? <PlayIcon size={20} /> : <PauseIcon size={20} />}
             </button>
           )}
-        </div>
-
-        <div className="border-t border-border px-4 py-3 md:px-5">
-          <div className="flex items-center gap-3">
-            <div role="tablist" aria-label={copy.label} className="flex flex-1 gap-1.5 md:gap-2">
-              {copy.chapters.map((c, i) => (
-                <button
-                  key={c.title}
-                  type="button"
-                  role="tab"
-                  aria-selected={i === index}
-                  onClick={() => goTo(i)}
-                  className={`group flex-1 rounded-md py-1.5 text-left text-xs font-medium transition-colors md:text-sm ${
-                    i === index ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  <span className="block truncate px-0.5">{c.title}</span>
-                  <span className="mt-1.5 block h-0.5 overflow-hidden rounded-full bg-border">
-                    <span
-                      key={i === index ? `run-${run}` : 'off'}
-                      className="block h-full origin-left bg-brand"
-                      style={progressStyle(i, index, reduced, playing, startAt)}
-                    />
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-          <p className="mt-2 min-h-[2.5rem] text-sm leading-relaxed text-muted-foreground md:min-h-0">{chapter?.caption}</p>
+          <button className="grid size-11 place-items-center" aria-label={copy.next}
+            onClick={() => goTo((index + 1) % FRAMES.length)}>
+            <SiteIcon name="next" />
+          </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+// A magnifier opens a still image. Native scrolling lets readers pan to any
+// part of the frame, including content outside the guided camera's crop.
+function WorkspacePreview({ frame, alt }: { frame: Frame; alt: string }) {
+  const viewport = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = viewport.current;
+    if (!node) return;
+    const { x, y, w, h } = frame.focus;
+    // Center small targets, but keep the start of long code lines in view.
+    const inset = Math.max(0, (node.clientWidth - w * node.scrollWidth / 100) / 2);
+    node.scrollLeft = x * node.scrollWidth / 100 - inset;
+    node.scrollTop = (y + h / 2) * node.scrollHeight / 100 - node.clientHeight / 2;
+  }, [frame]);
+
+  return (
+    <div ref={viewport} data-pan="" tabIndex={0} className="absolute inset-0 overflow-auto overscroll-contain">
+      <Image src={frame.src} alt={alt} width={tour.width} height={tour.height} priority
+        className="h-auto w-full min-w-[94rem] max-w-none" />
     </div>
   );
 }

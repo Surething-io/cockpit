@@ -101,7 +101,7 @@ export function DocsSidebar({ locale }: DocsSidebarProps) {
         aria-expanded={open}
         aria-controls="docs-nav"
         onClick={() => setOpen(true)}
-        className="lg:hidden sticky top-14 z-30 flex h-11 w-full items-center gap-2 border-b border-border bg-background/80 px-4 text-sm font-medium text-muted-foreground backdrop-blur"
+        className="lg:hidden sticky top-[var(--bar)] z-30 flex h-11 w-full items-center gap-2 border-b border-border bg-background/80 px-4 text-sm font-medium text-muted-foreground backdrop-blur"
       >
         <svg
           viewBox="0 0 24 24"
@@ -122,7 +122,7 @@ export function DocsSidebar({ locale }: DocsSidebarProps) {
         aria-hidden="true"
         onClick={() => setOpen(false)}
         className={
-          'lg:hidden fixed inset-0 top-14 z-40 bg-black/40 transition-opacity ' +
+          'lg:hidden fixed inset-0 top-[var(--bar)] z-40 bg-black/40 transition-opacity ' +
           (open ? 'opacity-100' : 'pointer-events-none opacity-0')
         }
       />
@@ -133,10 +133,10 @@ export function DocsSidebar({ locale }: DocsSidebarProps) {
         className={
           'docs-sidebar scrollbar-hide w-64 shrink-0 overflow-y-auto border-r border-border ' +
           // Mobile: off-canvas drawer sliding in from the left below the header.
-          'fixed bottom-0 left-0 top-14 z-50 bg-background transition-transform duration-200 ' +
+          'fixed bottom-0 left-0 top-[var(--bar)] z-50 bg-background transition-transform duration-200 ' +
           (open ? 'translate-x-0 ' : '-translate-x-full ') +
           // Desktop: revert to the original sticky column (position/offsets/bg).
-          'lg:sticky lg:top-14 lg:bottom-auto lg:z-auto lg:h-[calc(100vh-3.5rem)] lg:translate-x-0 lg:bg-background/40 lg:transition-none'
+          'lg:sticky lg:top-[var(--bar)] lg:bottom-auto lg:z-auto lg:h-[calc(100vh-var(--bar))] lg:translate-x-0 lg:bg-background/40 lg:transition-none'
         }
       >
       <div className="px-6 py-8 space-y-7">

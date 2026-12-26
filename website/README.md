@@ -6,7 +6,7 @@ Marketing site for Cockpit — deployed at [opencockpit.dev](https://opencockpit
 
 - Next.js 16 (App Router, **static export** via `output: 'export'`)
 - React 19 + TypeScript
-- TailwindCSS v4 (reuses the brand color tokens from the main app's `globals.css`)
+- TailwindCSS v4 with website-specific color tokens
 - Deployed on **Cloudflare Pages** + a single Pages Function for root i18n redirect
 
 ## Pages
@@ -14,7 +14,7 @@ Marketing site for Cockpit — deployed at [opencockpit.dev](https://opencockpit
 | Route | Purpose |
 |---|---|
 | `/` | Pages Function reads `Accept-Language` + `lang_pref` cookie → 302 to `/en/` or `/zh/` |
-| `/en/`, `/zh/` | Homepage (Hero, three panel sections, Bubbles, Extras, Built-on, Final CTA) |
+| `/en/`, `/zh/` | Homepage (product tour, workspace, engines, installation and FAQ) |
 | `/en/docs/`, `/zh/docs/` | Quick start / install / first run / CLI reference |
 | `/en/changelog/`, `/zh/changelog/` | GitHub Releases pulled at build time |
 
@@ -42,6 +42,18 @@ so the build never fails.
 
 To raise the GitHub API rate limit, set `GITHUB_TOKEN` in the build environment
 (60 → 5000 requests/hour).
+
+### Homepage assets
+
+Both `npm run dev` and `npm run build` run `scripts/generate-hero.mjs`. It uses Sharp
+to create responsive AVIF files in `public/hero/` from `public/orbit.webp` and
+`public/opencockpit.webp`. Keep the original WebP files for browser fallback.
+The installation section reuses the landscape selected by the hero. Check both
+screen sizes in `components/HeroImage.tsx` if you change the source dimensions.
+
+The workspace screenshot loads as its preview approaches the viewport or a visitor
+selects a panel. PostHog loads after the window load event, so visits that end
+before initialization can be missed.
 
 ## Preview a production build locally
 
@@ -171,9 +183,12 @@ is served directly as a static asset, so Function invocations stay near zero.
 
 ## Brand tokens
 
-The CSS in `app/globals.css` mirrors the design tokens from the main app's
-`src/app/globals.css` (Radix Teal-9 brand color, Slate gray scale). When the
-brand evolves, update both files together.
+The site uses the app icon's charcoal (`#18181b`) and white in `app/globals.css`
+and `app/site.css`. Photography, product screenshots and engine marks retain
+their original colors. `public/brand/` holds the light and dark background
+versions of the web wordmark and the adaptive SVG favicon. The matching
+`public/favicon.ico` contains 16, 32 and 48 pixel fallbacks. Installation icons
+and the application palette remain independent.
 
 ## Adding screenshots
 

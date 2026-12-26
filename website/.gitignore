@@ -20,3 +20,6 @@
 
 # OS
 .DS_Store
+
+# Generated from the original WebPs by scripts/generate-hero.mjs.
+/public/hero/

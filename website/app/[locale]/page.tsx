@@ -4,7 +4,6 @@ import { isLocale, type Locale } from '@/lib/i18n';
 import { getMessages } from '@/content/messages';
 import { Hero } from '@/components/sections/Hero';
 import { SimpleStory } from '@/components/sections/SimpleStory';
-import { Reveal } from '@/components/Reveal';
 
 const SITE_URL = 'https://opencockpit.dev';
 // Injected at build time via `COCKPIT_VERSION=$(node -p ...) next build` (see website/package.json).
@@ -150,10 +149,10 @@ export default async function HomePage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteLd) }}
       />
-      <Hero t={t} />
-      <Reveal>
-        <SimpleStory t={t} />
-      </Reveal>
+      <div className="landing" lang={locale}>
+        <Hero home={t.home} locale={locale} />
+        <SimpleStory home={t.home} locale={locale} faqTitle={t.nav.faq} />
+      </div>
     </>
   );
 }

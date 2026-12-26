@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 758 110" fill="#18181b">
+  <title>OpenCockpit</title>
+  <defs>
+    <path id="p" fill-rule="evenodd" d="M0 33h12v6q5-7 17-7h3q22 0 22 22v9q0 22-22 22h-3q-11 0-16-6v24H0Zm13 22v7q0 12 13 12h3q12 0 12-12v-7q0-12-12-12h-3q-13 0-13 12Z"/>
+  </defs>
+  <!-- Keep the 270-degree sweep and the original stroke-to-radius ratio. -->
+  <g transform="translate(56 56) scale(1.72)">
+    <path d="M-19.799 19.799a28 28 0 1 1 39.598 0" fill="none" stroke="#18181b" stroke-width="6" stroke-linecap="round"/>
+    <circle r="8" opacity=".3"/>
+    <circle r="5"/>
+  </g>
+  <!-- Optical alignment: lower only the lettering by 0.5px at 193px wide. -->
+  <g transform="translate(145 1.96373057) skewX(-9)" fill-rule="evenodd">
+    <path d="M0 42Q0 14 29 14h10q29 0 29 28v14q0 29-29 29H29Q0 85 0 56Zm13 0v14q0 17 16 17h10q16 0 16-17V42q0-16-16-16H29q-16 0-16 16Z"/>
+    <use href="#p" x="76"/>
+    <path transform="translate(136)" d="M52 63H12q0 12 12 12h5q8 0 11-6h12Q49 85 29 85h-5Q0 85 0 63v-8q0-23 24-23h5q23 0 23 22ZM12 54h28q0-12-12-12h-4q-12 0-12 12Z"/>
+    <path transform="translate(195)" d="M0 33h12v6q5-7 17-7h3q20 0 20 21v31H39V55q0-12-11-12h-3q-12 0-12 13v28H0Z"/>
+    <path transform="translate(255)" d="M66 37H52q-1-11-15-11h-7q-16 0-16 16v14q0 17 16 17h7q13 0 15-12h14Q64 85 38 85H29Q0 85 0 56V42Q0 14 29 14h9q26 0 28 23Z"/>
+    <path transform="translate(326)" d="M0 55Q0 32 24 32h7q24 0 24 23v7q0 23-24 23h-7Q0 85 0 62Zm13 0v7q0 12 12 12h5q12 0 12-12v-7q0-12-12-12h-5q-12 0-12 12Z"/>
+    <path transform="translate(387)" d="M52 51H39q-1-8-11-8h-3q-12 0-12 12v7q0 12 12 12h3q10 0 11-8h13Q50 85 29 85h-5Q0 85 0 62v-7q0-23 24-23h5q21 0 23 19Z"/>
+    <path transform="translate(446)" d="M0 15h13v38h6l18-20h16L30 58l23 26H36L19 64h-6v20H0Z"/>
+    <use href="#p" x="503"/>
+    <path d="M565 33h13v51h-13Z"/>
+    <path d="M565 14h14l-3 12h-11Z"/>
+    <path transform="translate(585)" d="M0 33h8V21l13-6v18h17l-4 11H21v21q0 8 8 8h9l-4 11h-9Q8 84 8 67V44H0Z"/>
+  </g>
+</svg>

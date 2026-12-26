@@ -49,9 +49,7 @@ export async function generateMetadata({
       type: 'website',
       locale: locale === 'zh' ? 'zh_CN' : 'en_US',
       alternateLocale: locale === 'zh' ? ['en_US'] : ['zh_CN'],
-      images: [
-        { url: '/og.png', width: 1200, height: 630, alt: `${t.changelog.title} · OpenCockpit` },
-      ],
+      images: [{ url: '/og.png', width: 1200, height: 630, alt: `${t.changelog.title} · OpenCockpit` }],
     },
     twitter: {
       card: 'summary_large_image',
@@ -78,11 +76,7 @@ function formatDate(iso: string, locale: Locale): string {
   }
 }
 
-export default async function ChangelogPage({
-  params,
-}: {
-  params: Promise<{ locale: string }>;
-}) {
+export default async function ChangelogPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const t = getMessages(locale as Locale);
@@ -94,8 +88,9 @@ export default async function ChangelogPage({
     .slice(0, 10);
 
   return (
-    <article className="mx-auto max-w-3xl px-4 py-12 sm:px-6 sm:py-16">
+    <article className="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-16">
       <header className="border-b border-border pb-6">
+        <div className="eyebrow mb-3">CHANGELOG</div>
         <h1 className="text-4xl font-bold tracking-tight">{t.changelog.title}</h1>
         <p className="mt-3 text-muted-foreground">{t.changelog.desc}</p>
       </header>
@@ -107,76 +102,88 @@ export default async function ChangelogPage({
             href={`${GITHUB_URL}/releases`}
             target="_blank"
             rel="noreferrer"
-            className="mt-4 inline-flex items-center gap-2 text-sm text-brand hover:underline"
+            className="my-5 inline-flex items-center gap-2 text-sm text-brand hover:underline"
           >
             {t.changelog.viewOnGithub} ↗
           </a>
         </div>
       ) : (
-        <ol className="mt-12 space-y-12">
-          {list.map((r) => (
-            <li key={r.tag} className="relative pl-6 border-l border-border">
-              <span className="absolute -left-[5px] top-1.5 size-2.5 rounded-full bg-brand ring-4 ring-background" />
-              <div className="flex flex-wrap items-baseline gap-3">
-                <h2 className="text-xl font-semibold tracking-tight">{r.name}</h2>
-                {r.prerelease && (
-                  <span className="rounded-full border border-amber-9/40 bg-amber-9/10 px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider text-amber-11">
-                    pre-release
+        <ol className="divide-y divide-border">
+          {list.map((r, i) => (
+            <li key={r.tag}>
+              <details open={i === 0} className="group">
+                <summary className="flex list-none flex-wrap items-center gap-3 py-6 hover:underline underline-offset-4 [&::-webkit-details-marker]:hidden">
+                  <time dateTime={r.publishedAt} className="text-sm text-muted-foreground md:w-36">
+                    {formatDate(r.publishedAt, locale as Locale)}
+                  </time>
+                  <span className="font-semibold text-xl wrap-anywhere">{r.name}</span>
+                  {r.prerelease && <span className="text-sm text-muted-foreground">pre-release</span>}
+                  <span aria-hidden className="ml-auto text-xl group-open:rotate-45">
+                    +
                   </span>
+                </summary>
+                {r.body && (
+                  <div className="prose prose-sm mt-4 max-w-none break-words text-sm text-foreground">
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm]}
+                      components={{
+                        h1: ({ children }) => <h3 className="mt-4 text-base font-semibold">{children}</h3>,
+                        h2: ({ children }) => <h3 className="mt-4 text-base font-semibold">{children}</h3>,
+                        h3: ({ children }) => <h4 className="mt-3 text-sm font-semibold">{children}</h4>,
+                        ul: ({ children }) => (
+                          <ul className="mt-2 ml-4 list-disc space-y-1 text-muted-foreground">{children}</ul>
+                        ),
+                        ol: ({ children }) => (
+                          <ol className="mt-2 ml-4 list-decimal space-y-1 text-muted-foreground">
+                            {children}
+                          </ol>
+                        ),
+                        li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+                        a: ({ children, href }) => (
+                          <a
+                            href={href}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-brand hover:underline"
+                          >
+                            {children}
+                          </a>
+                        ),
+                        code: ({ children }) => <code className="code-inline">{children}</code>,
+                        // Fenced code blocks: scroll horizontally instead of
+                        // widening the page on mobile (release notes often carry
+                        // long commit lines / commands).
+                        pre: ({ children }) => (
+                          <pre className="changelog-pre mt-3 overflow-x-auto rounded-md border border-border bg-muted/50 p-3 text-xs leading-relaxed">
+                            {children}
+                          </pre>
+                        ),
+                        // GFM tables: wrap in a horizontal scroller so wide tables
+                        // never blow out the viewport width.
+                        table: ({ children }) => (
+                          <div className="mt-3 overflow-x-auto">
+                            <table className="w-full border-collapse text-xs">{children}</table>
+                          </div>
+                        ),
+                        p: ({ children }) => (
+                          <p className="mt-2 text-muted-foreground leading-relaxed">{children}</p>
+                        ),
+                      }}
+                    >
+                      {r.body}
+                    </ReactMarkdown>
+                  </div>
                 )}
-              </div>
-              <div className="mt-1 text-xs text-muted-foreground font-mono">
-                {formatDate(r.publishedAt, locale as Locale)} · {r.tag}
-              </div>
 
-              {r.body && (
-                <div className="prose prose-sm mt-4 max-w-none break-words text-sm text-foreground">
-                  <ReactMarkdown
-                    remarkPlugins={[remarkGfm]}
-                    components={{
-                      h1: ({ children }) => <h3 className="mt-4 text-base font-semibold">{children}</h3>,
-                      h2: ({ children }) => <h3 className="mt-4 text-base font-semibold">{children}</h3>,
-                      h3: ({ children }) => <h4 className="mt-3 text-sm font-semibold">{children}</h4>,
-                      ul: ({ children }) => <ul className="mt-2 ml-4 list-disc space-y-1 text-muted-foreground">{children}</ul>,
-                      ol: ({ children }) => <ol className="mt-2 ml-4 list-decimal space-y-1 text-muted-foreground">{children}</ol>,
-                      li: ({ children }) => <li className="leading-relaxed">{children}</li>,
-                      a: ({ children, href }) => (
-                        <a href={href} target="_blank" rel="noreferrer" className="text-brand hover:underline">
-                          {children}
-                        </a>
-                      ),
-                      code: ({ children }) => <code className="code-inline">{children}</code>,
-                      // Fenced code blocks: scroll horizontally instead of
-                      // widening the page on mobile (release notes often carry
-                      // long commit lines / commands).
-                      pre: ({ children }) => (
-                        <pre className="changelog-pre mt-3 overflow-x-auto rounded-md border border-border bg-muted/50 p-3 text-xs leading-relaxed">
-                          {children}
-                        </pre>
-                      ),
-                      // GFM tables: wrap in a horizontal scroller so wide tables
-                      // never blow out the viewport width.
-                      table: ({ children }) => (
-                        <div className="mt-3 overflow-x-auto">
-                          <table className="w-full border-collapse text-xs">{children}</table>
-                        </div>
-                      ),
-                      p: ({ children }) => <p className="mt-2 text-muted-foreground leading-relaxed">{children}</p>,
-                    }}
-                  >
-                    {r.body}
-                  </ReactMarkdown>
-                </div>
-              )}
-
-              <a
-                href={r.url}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-4 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-brand transition-colors"
-              >
-                {t.changelog.viewOnGithub} ↗
-              </a>
+                <a
+                  href={r.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="my-5 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-brand transition-colors"
+                >
+                  {t.changelog.viewOnGithub} ↗
+                </a>
+              </details>
             </li>
           ))}
         </ol>

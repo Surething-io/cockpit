@@ -163,7 +163,7 @@ export default async function DocsIndex({
                   <li key={page.slug}>
                     <Link
                       href={docsHref(safeLocale, page.slug)}
-                      className="block h-full rounded-lg border border-white/10 bg-white/[0.02] p-4 transition-colors hover:border-brand/50 hover:bg-white/[0.04]"
+                      className="block h-full rounded-lg border border-border bg-background p-4 transition-colors hover:border-brand/50 hover:bg-muted"
                     >
                       <span className="block font-medium">{label(page)}</span>
                       {blurbs.get(page.slug) ? (
@@ -176,7 +176,7 @@ export default async function DocsIndex({
                 ) : (
                   <li
                     key={page.slug}
-                    className="h-full rounded-lg border border-dashed border-white/10 p-4 text-muted-foreground/60"
+                    className="h-full rounded-lg border border-dashed border-border p-4 text-muted-foreground/60"
                   >
                     <span className="block font-medium">{label(page)}</span>
                     <span className="mt-1 block text-sm">{t.docs.comingSoon}</span>

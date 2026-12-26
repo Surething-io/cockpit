@@ -69,9 +69,8 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
-      { url: '/favicon.ico', sizes: '48x48', type: 'image/x-icon' },
-      { url: '/icons/icon-128x128.png', sizes: '128x128', type: 'image/png' },
-      { url: '/icons/icon-512x512.png', sizes: '512x512', type: 'image/png' },
+      { url: '/favicon.ico?v=2', sizes: '16x16 32x32 48x48', type: 'image/x-icon' },
+      { url: '/brand/favicon.svg', sizes: 'any', type: 'image/svg+xml' },
     ],
     apple: [{ url: '/icons/icon-192x192.png', sizes: '192x192', type: 'image/png' }],
   },
@@ -90,10 +89,8 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  // The site ships dark-only, so pin the browser UI + form-control rendering to
-  // dark rather than following the OS.
-  themeColor: '#111113',
-  colorScheme: 'dark',
+  themeColor: '#ffffff',
+  colorScheme: 'light',
   width: 'device-width',
   initialScale: 1,
 };
@@ -115,7 +112,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   // unambiguous — so crawlers and screen readers see a real language tag.
   // (`LocaleSync` still fixes it on hydration for the client-side nav case.)
   return (
-    <html lang="und" className={`dark ${inter.variable}`} suppressHydrationWarning>
+    <html lang="und" className={inter.variable} suppressHydrationWarning>
       <head>
         {PLAUSIBLE_DOMAIN ? (
           <script

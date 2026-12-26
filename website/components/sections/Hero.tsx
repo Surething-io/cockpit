@@ -1,85 +1,176 @@
+'use client';
+
+import Image from 'next/image';
+import Link from 'next/link';
+import { useEffect, useRef, useState } from 'react';
 import type { Messages } from '@/content/messages';
-import { INSTALL_COMMAND } from '@/content/install';
-import { CopyableCommand } from '../CopyableCommand';
+import type { Locale } from '@/lib/i18n';
+import tour from '@/content/tour-frames.json';
+import { HeroImage } from '../HeroImage';
 import { HeroTour } from '../HeroTour';
+import { SiteIcon } from '../SiteIcon';
 
-const TRY_ONLINE_URL = '/try';
-const LICENSE_URL = 'https://github.com/Surething-io/cockpit/blob/main/LICENSE';
+type Props = { home: Messages['home']; locale: Locale };
 
-export function Hero({ t }: { t: Messages }) {
-  return (
-    <section className="hero-bg relative overflow-hidden">
-      {/* Faint tech grid, masked to fade out toward the edges */}
-      <div aria-hidden className="hero-grid pointer-events-none absolute inset-0" />
+export function Hero({ home, locale }: Props) {
+  const preview = useRef<HTMLButtonElement>(null);
+  const [showPreview, setShowPreview] = useState(false);
+  // Native lazy loading reaches well past the fold on a fast connection.
+  // Reserve the screenshot's space but keep its bytes out of the hero load.
+  useEffect(() => {
+    const node = preview.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry.isIntersecting) return;
+        setShowPreview(true);
+        observer.disconnect();
+      },
+      { rootMargin: '48px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
 
-      <div className="relative mx-auto max-w-6xl px-6 pb-16 pt-14 text-center md:pb-20 md:pt-20">
-        <h1 className="mx-auto max-w-4xl text-balance text-4xl font-bold leading-[1.08] tracking-tight md:text-6xl">
-          {t.home.headline}
-        </h1>
-        <p className="mx-auto mt-5 max-w-2xl text-balance text-base leading-relaxed text-muted-foreground md:text-lg">
-          {t.home.lead}
-        </p>
-
-        <div className="mt-8 flex flex-col items-center">
-          <CopyableCommand command={INSTALL_COMMAND} labels={t.home.copy} />
-          <p className="mt-3 text-sm text-muted-foreground">{t.home.installNote}</p>
-          {/* Prerequisite and licence at the point of maximum doubt. Without the
-              Node line a visitor with no Node meets `command not found`; MIT was
-              previously only stated in the footer. */}
-          <p className="mt-1.5 text-xs text-muted-foreground">
-            {t.home.trustNode}
-            <span aria-hidden className="px-1.5 text-border">
-              ·
-            </span>
-            <a
-              href={LICENSE_URL}
-              target="_blank"
-              rel="noopener"
-              className="underline decoration-border underline-offset-4 transition-colors hover:text-brand hover:decoration-brand/60"
-            >
-              {t.home.trustLicense}
-            </a>
-          </p>
-          <a
-            href={TRY_ONLINE_URL}
-            target="_blank"
-            /* `noopener` rather than `noreferrer`: dropping the referrer entirely
-               made demo-conversion attribution impossible in analytics. */
-            rel="noopener"
-            /* `py-3` rather than a bare 20px-tall text link: this is the only
-               zero-install path on the page and the one thing a phone visitor
-               can actually act on, so it needs a real 44px tap target. */
-            className="inline-flex items-center gap-1 py-3 text-sm text-brand hover:underline"
-          >
-            {t.home.tryLink}
-            <ExternalArrow />
-          </a>
-        </div>
-
-        {/* The page's whole proof: real frames of the current UI, captured by
-            `npm run tour`. See HeroTour for playback and the phone layout. */}
-        <HeroTour copy={t.home.tour} />
-      </div>
-    </section>
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [start, setStart] = useState<{ index: number; preview: boolean } | null>(null);
+  const [active, setActive] = useState(0);
+  const [expanded, setExpanded] = useState(true);
+  const frame = tour.frames.findIndex((f) => f.id === home.features[active].frame);
+  const screenshot = (
+    <Image
+      src={tour.frames[frame].src}
+      alt={home.tour.chapters[frame].alt}
+      width={tour.width}
+      height={tour.height}
+    />
   );
-}
+  const openTour = (chapter?: number) => {
+    setStart({ index: chapter ?? 0, preview: chapter !== undefined });
+    dialog.current?.showModal();
+  };
+  const select = (i: number, open: boolean) => {
+    setShowPreview(true);
+    setActive(i);
+    setExpanded(open);
+  };
 
-/** Drawn mark, replacing the ↗ Unicode glyph used as an icon. */
-function ExternalArrow() {
   return (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-      focusable="false"
-    >
-      <path d="M8 16 16 8M9 8h7v7" />
-    </svg>
+    <>
+      <section id="home">
+        <div className="sky">
+          <div className="scene">
+            <HeroImage name="orbit" />
+            <button className="display" aria-label={home.watch} onClick={() => openTour()}>
+              <HeroImage name="opencockpit" />
+            </button>
+          </div>
+          <div className="site-wrap intro">
+            <div className="eyebrow">OPEN SOURCE &nbsp; / &nbsp; SELF-HOSTED</div>
+            <h1>{home.headline}</h1>
+            <p>
+              {home.lead}
+              <br />
+              {home.detail}
+            </p>
+            <div className="actions">
+              <a href="#install" className="site-btn">
+                <SiteIcon name="download" />
+                {home.install}
+              </a>
+              <button id="play" onClick={() => openTour()}>
+                <span className="playIcon" />
+                {home.watch}
+              </button>
+            </div>
+          </div>
+        </div>
+        <div className="shortcuts">
+          <div className="site-wrap">
+            {home.features.map((feature, i) => (
+              <a key={feature.panel} href="#product" onClick={() => select(i, true)}>
+                <SiteIcon name={feature.panel} />
+                <span>
+                  <b>{feature.title}</b>
+                  <small>{feature.panel}</small>
+                </span>
+              </a>
+            ))}
+          </div>
+        </div>
+      </section>
+      <section id="product" className="site-wrap home-section">
+        <div className="heading">
+          <div className="eyebrow">WORKSPACE</div>
+          <h2>{home.workspace}</h2>
+        </div>
+        <div className="showcase">
+          <button
+            ref={preview}
+            id="preview"
+            aria-label={home.zoom}
+            onClick={() => openTour(frame)}
+            style={{ aspectRatio: tour.width / tour.height }}
+          >
+            {showPreview ? screenshot : <noscript>{screenshot}</noscript>}
+            <span>
+              <SiteIcon name="zoom" />
+            </span>
+          </button>
+          <div id="steps">
+            {home.features.map((f, i) => {
+              const open = i === active && expanded;
+              return (
+                <div key={f.panel}>
+                  <button
+                    data-n={String(i + 1).padStart(2, '0')}
+                    aria-expanded={open}
+                    aria-controls={f.panel}
+                    onClick={() => select(i, !open)}
+                  >
+                    {f.title}
+                  </button>
+                  <article id={f.panel} hidden={!open}>
+                    <p>{f.body}</p>
+                    <Link className="guide" href={`/${locale}/docs/${f.doc}/`}>
+                      {home.read}
+                      <SiteIcon name="next" />
+                    </Link>
+                  </article>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+      <dialog
+        ref={dialog}
+        aria-label={home.tour.label}
+        onClose={() => setStart(null)}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          if ((event.target as HTMLElement).closest('[data-pan]')) return;
+          event.preventDefault();
+          const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role=tab]'));
+          const index = tabs.findIndex((tab) => tab.ariaSelected === 'true');
+          if (index < 0) return;
+          const offset = event.key === 'ArrowLeft' ? -1 : 1;
+          const next = tabs[(index + offset + tabs.length) % tabs.length];
+          next.focus();
+          next.click();
+        }}
+        onClick={(e) => {
+          if (e.target === e.currentTarget) e.currentTarget.close();
+        }}
+      >
+        <div className="tour-heading flex items-center justify-between px-4 text-sm">
+          <strong>OpenCockpit　/　{home.tour.label}</strong>
+          <button aria-label={home.close} className="p-3" onClick={() => dialog.current?.close()}>
+            <SiteIcon name="close" />
+          </button>
+        </div>
+        {start !== null && <HeroTour copy={home.tour} initialIndex={start.index} preview={start.preview} />}
+      </dialog>
+    </>
   );
 }

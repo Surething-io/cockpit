@@ -32,19 +32,19 @@ const CONFIRM_HTML = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <style>
-  body { font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #0a0a0a; color: #fff; }
+  body { font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; margin: 0; background: #18181b; color: #fff; }
   .card { text-align: center; max-width: 420px; padding: 0 24px; }
   h1 { font-size: 26px; margin: 0 0 12px; letter-spacing: -0.01em; }
   p { color: #999; margin: 0 0 28px; line-height: 1.5; }
-  button { display: inline-block; padding: 12px 32px; background: #4ab9b3; color: #0a0a0a; border: none; border-radius: 8px; font-size: 15px; font-weight: 600; font-family: inherit; cursor: pointer; transition: background 0.15s; }
-  button:hover:not(:disabled) { background: #5fcdc7; }
-  button:disabled { background: #1f2937; color: #6b7280; cursor: not-allowed; }
-  .footnote { margin-top: 24px; font-size: 12px; color: #555; }
+  button { display: inline-block; padding: 12px 32px; background: #fff; color: #18181b; border: none; border-radius: 8px; font-size: 15px; font-weight: 600; font-family: inherit; cursor: pointer; transition: background 0.15s; }
+  button:hover:not(:disabled) { background: #e8e8e8; }
+  button:disabled { background: #353538; color: #bcbcbf; cursor: not-allowed; }
+  .footnote { margin-top: 24px; font-size: 12px; color: #aaa; }
   /* Toast — fixed-position, slides up from the bottom, auto-dismisses
      after a few seconds. Stays put so the page layout doesn't shift. */
   #toast {
     position: fixed; bottom: 24px; left: 50%; transform: translate(-50%, 100px);
-    background: #1f2937; color: #fff; padding: 12px 20px; border-radius: 8px;
+    background: #353538; color: #fff; padding: 12px 20px; border-radius: 8px;
     font-size: 14px; max-width: 90vw; box-shadow: 0 10px 25px rgba(0,0,0,0.5);
     opacity: 0; transition: opacity 0.2s, transform 0.2s; pointer-events: none;
   }
@@ -57,7 +57,7 @@ const CONFIRM_HTML = `<!DOCTYPE html>
   <button id="start" type="button">Start Demo →</button>
   <noscript>
     <p style="margin-top: 16px; font-size: 13px;">
-      <a href="?confirm=1" style="color: #4ab9b3;">Continue without JavaScript →</a>
+      <a href="?confirm=1" style="color: #fff;">Continue without JavaScript →</a>
     </p>
   </noscript>
   <div class="footnote">Sandbox launches on e2b.dev</div>

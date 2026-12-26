@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect } from 'react';
-import posthog from 'posthog-js';
 
 /**
  * Product analytics (PostHog, US cloud). Initialized only in production
@@ -21,10 +20,27 @@ const POSTHOG_HOST = 'https://us.i.posthog.com';
 export function PostHogAnalytics() {
   useEffect(() => {
     if (process.env.NODE_ENV !== 'production') return;
-    posthog.init(POSTHOG_KEY, {
-      api_host: POSTHOG_HOST,
-      defaults: '2025-05-24',
-    });
+    // Keep the SDK out of the parser's initial script queue. The root layout
+    // stays mounted across client-side navigation, so initialize it only once.
+    let disposed = false;
+    const start = () => {
+      void import('posthog-js')
+        .then(({ default: posthog }) => {
+          if (disposed) return;
+          posthog.init(POSTHOG_KEY, {
+            api_host: POSTHOG_HOST,
+            defaults: '2025-05-24',
+          });
+        })
+        .catch((error) => console.warn('Could not load PostHog', error));
+    };
+
+    if (document.readyState === 'complete') start();
+    else window.addEventListener('load', start, { once: true });
+    return () => {
+      disposed = true;
+      window.removeEventListener('load', start);
+    };
   }, []);
 
   return null;

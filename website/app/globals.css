@@ -1,14 +1,22 @@
 @import "tailwindcss";
-
-/* ============================================
-   Cockpit Website Design System — dark-only.
-   Radix Teal (brand) + Slate (UI gray), dark palette baked straight into
-   :root. <html> also carries a `.dark` class so any `.dark`-scoped CSS in the
-   docs / Shiki output keeps resolving; there is no light theme to toggle to.
-   ============================================ */
+@import './site.css';
+@source not "../prototype";
 
 :root {
-  /* Radix Teal (brand) */
+  --background: 0 0% 100%;
+  --foreground: 240 6% 10%;
+  --card: 0 0% 100%;
+  --muted: 240 4% 97%;
+  --muted-foreground: 240 3% 35%;
+  --border: 240 3% 88%;
+  --accent: 240 4% 93%;
+  --accent-foreground: var(--foreground);
+  --brand: var(--foreground);
+  --brand-foreground: var(--foreground);
+  --radius: 0.5rem;
+
+  /* Legacy palette for secondary pages and illustrations. */
+  /* Radix Teal */
   --teal-1: 183 30% 7%;
   --teal-2: 183 35% 9%;
   --teal-3: 183 38% 12%;
@@ -35,20 +43,6 @@
   --slate-10: 228 5% 58%;
   --slate-11: 220 9% 70%;
   --slate-12: 220 9% 80%;
-
-  /* Semantic */
-  --background: var(--slate-1);
-  --foreground: var(--slate-12);
-  --card: 0 0% 12%;
-  --muted: var(--slate-3);
-  --muted-foreground: var(--slate-11);
-  --border: var(--slate-6);
-  --accent: var(--slate-4);
-  --accent-foreground: var(--slate-12);
-  --brand: var(--teal-9);
-  --brand-foreground: var(--teal-11);
-
-  --radius: 0.5rem;
 }
 
 @theme inline {
@@ -113,12 +107,11 @@ html {
      scrolling for in-page TOC anchors is reintroduced explicitly, per-click,
      in `components/SmoothAnchors.tsx`. */
 
-  /* Sticky Nav is `h-14` (3.5rem). Anything scrolled into view by the browser
-     / Next.js App Router segment-aligner / SmoothAnchors would otherwise be
-     tucked under the Nav — `scroll-padding-top` reserves a buffer so the
-     aligned element's top sits below the Nav. Extra 0.5rem gives the article
-     title a small visual gap instead of sitting flush against the Nav. */
-  scroll-padding-top: 4rem;
+  scroll-padding-top: var(--bar);
+}
+
+@media (width < 64rem) {
+  html:has(.docs-content) { scroll-padding-top: calc(var(--bar) + 2.75rem); }
 }
 
 /* Hide scrollbars while preserving scroll behaviour. Applied only where we
@@ -141,13 +134,10 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Browser surfaces — the parts we did not draw still carry the design.
-   Selection, caret, focus ring, scrollbar and form-control accents all ship
-   with defaults that belong to no design system: Chrome's focus ring is blue,
-   which on a teal-and-slate page is the giveaway that nobody claimed them. */
+/* Selection needs contrast on light pages and dark code samples alike. */
 ::selection {
-  background: hsl(var(--teal-8) / 0.45);
-  color: hsl(var(--teal-12));
+  background: #d4d4d8;
+  color: var(--ink);
 }
 
 html {
@@ -193,12 +183,7 @@ html {
 @media (hover: hover) {
   .lift:hover {
     transform: translateY(-2px);
-    /* Tinted from the brand, not black. The previous `rgb(0 0 0 / 0.22)` was a
-       leftover from the light theme this site no longer has: black at 22% on a
-       #111113 background is mathematically invisible, so the one hover
-       micro-interaction on the site was a bare 2px translate. Keeps a real
-       offset and blur rather than becoming a zero-offset halo. */
-    box-shadow: 0 12px 32px -14px hsl(var(--teal-9) / 0.5);
+    box-shadow: 0 12px 32px -14px hsl(var(--brand) / 0.3);
   }
 }
 

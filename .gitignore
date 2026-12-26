@@ -28,6 +28,10 @@
 .DS_Store
 *.pem
 
+# Design drafts and review notes belong in the separate cockpit-ui directory.
+/website/prototype/
+/docs/ui/
+
 # debug
 npm-debug.log*
 yarn-debug.log*

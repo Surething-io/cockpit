@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { type MouseEvent, useCallback, useEffect, useRef, useState } from 'react';
 import type { Messages } from '@/content/messages';
 import type { Locale } from '@/lib/i18n';
 import tour from '@/content/tour-frames.json';
@@ -45,9 +45,26 @@ export function Hero({ home, locale }: Props) {
       height={tour.height}
     />
   );
-  const openTour = (chapter?: number) => {
+  const openTour = useCallback((chapter?: number) => {
     setStart({ index: chapter ?? 0, preview: chapter !== undefined });
     dialog.current?.showModal();
+  }, []);
+
+  // A click before hydration leaves the tour request in the URL.
+  useEffect(() => {
+    if (location.hash !== '#tour') return;
+    const frameId = requestAnimationFrame(() => {
+      if (location.hash !== '#tour') return;
+      history.replaceState(history.state, '', location.pathname + location.search);
+      if (!dialog.current?.open) openTour();
+    });
+    return () => cancelAnimationFrame(frameId);
+  }, [openTour]);
+
+  const followTour = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    openTour();
   };
   const select = (i: number, open: boolean) => {
     setShowPreview(true);
@@ -61,9 +78,9 @@ export function Hero({ home, locale }: Props) {
         <div className="sky">
           <div className="scene">
             <HeroImage name="orbit" />
-            <button className="display" aria-label={home.watch} onClick={() => openTour()}>
+            <a className="display" href="#tour" aria-label={home.watch} aria-haspopup="dialog" onClick={followTour}>
               <HeroImage name="opencockpit" />
-            </button>
+            </a>
           </div>
           <div className="site-wrap intro">
             <div className="eyebrow">OPEN SOURCE &nbsp; / &nbsp; SELF-HOSTED</div>
@@ -78,10 +95,10 @@ export function Hero({ home, locale }: Props) {
                 <SiteIcon name="download" />
                 {home.install}
               </a>
-              <button id="play" onClick={() => openTour()}>
+              <a id="play" href="#tour" aria-haspopup="dialog" onClick={followTour}>
                 <span className="playIcon" />
                 {home.watch}
-              </button>
+              </a>
             </div>
           </div>
         </div>

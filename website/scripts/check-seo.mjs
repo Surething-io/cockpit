@@ -100,6 +100,7 @@ for (const url of urls) {
       assert.ok(ids.includes(id), path + ' missing #' + id);
     }
     const anchors = tags(markup, 'a').map((a) => a.href).filter(Boolean);
+    assert.equal(anchors.filter((href) => href === '#tour').length, 2, path + ' missing pre-hydration tour links');
     assert.ok(anchors.includes('#install') && anchors.includes('/try'), path + ' missing entry points');
     assert.match(decode(markup), /npm i -g @surething\/cockpit && cockpit/);
     const guide = `/${locale}/docs/agent/engines/`;

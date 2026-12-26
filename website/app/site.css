@@ -1,0 +1,998 @@
+:root {
+  --ink: hsl(var(--foreground));
+  --body-ink: #515154;
+  --on-dark-muted: #c1c1c5;
+  --line: hsl(var(--border));
+  --mist: #f6f6f7;
+  --bar: 72px;
+  --tap: 2.75rem;
+}
+.site-wrap {
+  width: min(84%, 1344px);
+  margin-inline: auto;
+}
+/* Shared masthead */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: white;
+  box-shadow: 0 1px #18181b12;
+}
+.bar,
+.site-brand,
+.desktop-links,
+.tools,
+.site-btn,
+.actions,
+.landing #play,
+.eyebrow,
+.guide,
+.copyright,
+.options {
+  display: flex;
+  align-items: center;
+}
+.bar {
+  height: var(--bar);
+  justify-content: space-between;
+  gap: 24px;
+}
+.site-brand {
+  flex-shrink: 0;
+}
+.site-brand img {
+  width: 193px;
+  height: auto;
+  max-width: none;
+}
+.desktop-links,
+.tools {
+  font-size: 15px;
+  font-weight: 500;
+}
+.desktop-links {
+  white-space: nowrap;
+  height: 100%;
+  gap: clamp(22px, 2.3vw, 42px);
+}
+.desktop-links a {
+  position: relative;
+  display: grid;
+  align-items: center;
+  height: 100%;
+}
+.desktop-links a[aria-current] {
+  color: var(--ink);
+  font-weight: 650;
+}
+.desktop-links a[aria-current]::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  height: 3px;
+  background: currentColor;
+  width: 100%;
+}
+.tools {
+  gap: 12px;
+}
+.site-btn {
+  white-space: nowrap;
+  justify-content: center;
+  gap: 8px;
+  border-radius: var(--radius);
+  font-weight: 600;
+  padding: 9px 18px;
+  color: white;
+  background: var(--ink);
+  font-size: 14px;
+}
+.site-btn:hover {
+  background: #37373a;
+  color: white;
+}
+.site-btn svg {
+  width: 17px;
+}
+/* The display is aligned to the laptop in the 1882 × 836 orbital scene. */
+.landing #home {
+  position: relative;
+  background: var(--ink);
+  color: white;
+}
+.sky {
+  height: 40vw;
+  position: relative;
+  isolation: isolate;
+}
+.scene {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 44.44444vw;
+  z-index: -1;
+}
+.scene:before,
+.scene:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.scene:before {
+  background:
+    radial-gradient(ellipse 22% 17% at 31% 34%, #06080b95, #06080b68 46%, transparent 77%),
+    linear-gradient(90deg, #09090bdd, #09090b8a 32%, #09090b52 44%, transparent 51%);
+}
+.scene:after {
+  background: linear-gradient(transparent 85%, var(--ink) 100%);
+}
+.display {
+  position: absolute;
+  z-index: 2;
+  left: 50.93%;
+  width: 37.53%;
+  top: 23.1%;
+  height: 49.7%;
+  border-radius: 1.6% 1.6% 0 0;
+  overflow: hidden;
+}
+.display img {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  filter: brightness(1.15);
+}
+.intro {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: start;
+  pointer-events: none;
+  position: relative;
+}
+.intro > * {
+  pointer-events: auto;
+}
+.eyebrow {
+  font-size: 12px;
+  line-height: 1.6;
+  font-weight: 650;
+  letter-spacing: 0.16em;
+  gap: 14px;
+  color: var(--ink);
+}
+.eyebrow:before {
+  content: '';
+  width: 36px;
+  height: 2px;
+  background: currentColor;
+}
+.intro .eyebrow,
+.landing #install .eyebrow {
+  color: white;
+}
+.intro h1 {
+  text-shadow: 0 2px 12px #0007;
+  font-size: clamp(40px, 4.25vw, 73px);
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.04em;
+  margin: 1.35vw 0;
+}
+.intro p {
+  font-size: clamp(16px, 1.25vw, 23px);
+  line-height: 1.9;
+  color: #fafafa;
+  text-shadow: 0 1px 8px #000a;
+}
+.actions {
+  gap: 34px;
+  margin-top: 2.5vw;
+}
+.actions .site-btn {
+  background: white;
+  color: var(--ink);
+  font-size: 17px;
+  padding: 13px 30px;
+  gap: 10px;
+}
+.actions .site-btn:hover {
+  background: #e8e8e8;
+}
+.actions svg {
+  width: 20px;
+}
+.landing #play {
+  gap: 11px;
+  font-weight: 550;
+  padding: 8px 0;
+}
+.playIcon {
+  border: 1.5px solid;
+  border-radius: 50%;
+  height: 32px;
+  width: 32px;
+  display: grid;
+  place-items: center;
+}
+.playIcon:before {
+  content: '';
+  border: 5px solid transparent;
+  border-left: 8px solid;
+  margin-left: 8px;
+}
+.landing #play:hover,
+.shortcuts a:hover b,
+.site-footer a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.site-footer a:hover {
+  color: white;
+}
+.shortcuts {
+  position: relative;
+  background: #18181be8;
+  border-top: 1px solid #ffffff30;
+  backdrop-filter: blur(20px);
+}
+.shortcuts .site-wrap {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  padding: clamp(24px, 2vw, 40px) 0;
+}
+.shortcuts a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  line-height: 1.5;
+}
+.shortcuts a + a {
+  border-left: 1px solid #ffffff30;
+}
+.shortcuts svg {
+  width: 34px;
+  height: 34px;
+  color: white;
+  stroke-width: 1.4;
+}
+.shortcuts b,
+.shortcuts small {
+  display: block;
+}
+.shortcuts b {
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.shortcuts small {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--on-dark-muted);
+  margin-top: 4px;
+}
+/* Workspace, engine chooser and installation */
+.home-section {
+  padding-block: clamp(76px, 6.5vw, 122px);
+}
+.heading {
+  text-align: center;
+  margin-bottom: 50px;
+}
+.heading .eyebrow {
+  justify-content: center;
+}
+.heading .eyebrow:after {
+  content: '';
+  width: 36px;
+  height: 2px;
+  background: currentColor;
+}
+.home-section h2 {
+  font-size: clamp(32px, 2.75vw, 50px);
+  line-height: 1.35;
+  letter-spacing: -0.03em;
+  margin-top: 12px;
+  font-weight: 650;
+}
+.home-section p {
+  color: var(--body-ink);
+  line-height: 1.85;
+  margin-top: 15px;
+}
+.showcase {
+  display: grid;
+  grid-template-columns: 1.8fr 1fr;
+  gap: 6%;
+  align-items: center;
+}
+.landing #preview {
+  position: relative;
+  box-shadow: 0 24px 55px -18px #18181b55;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #1c1b1e;
+  cursor: zoom-in;
+}
+.landing #preview img {
+  width: 100%;
+}
+.landing #preview span {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  padding: 9px;
+  background: #000b;
+  color: white;
+  border-radius: 50%;
+  display: flex;
+}
+.landing #steps > div {
+  border-bottom: 1px solid var(--line);
+  padding-block: 22px;
+}
+.landing #steps button {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  font-size: 22px;
+  font-weight: 600;
+}
+.landing #steps button:before {
+  content: attr(data-n);
+  font-size: 14px;
+  color: var(--ink);
+  letter-spacing: 0.06em;
+}
+.landing #steps button:after,
+.landing #faq summary:after {
+  content: '+';
+  font-size: 23px;
+  font-weight: 350;
+  margin-left: auto;
+}
+.landing #steps button[aria-expanded='true']:after,
+.landing #faq details[open] summary:after {
+  content: '−';
+}
+.landing #steps article {
+  padding-left: 40px;
+}
+.guide {
+  color: var(--ink);
+  display: inline-flex;
+  margin-top: 19px;
+  font-size: 15px;
+  font-weight: 600;
+  gap: 4px;
+}
+.guide,
+.prose a,
+.docs-content a {
+  text-decoration: underline;
+  text-underline-offset: 0.28em;
+}
+.guide:hover,
+.prose a:hover,
+.docs-content a:hover {
+  text-decoration-thickness: 2px;
+}
+.guide svg {
+  width: 16px;
+}
+.landing #engines {
+  background: var(--mist);
+}
+.landing #logos {
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  gap: 8px;
+}
+.landing #logos button {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  font-weight: 550;
+  font-size: 15px;
+  padding: 20px 0;
+  border-bottom: 3px solid transparent;
+}
+.landing #logos button[aria-pressed='true'] {
+  border-color: var(--ink);
+}
+.landing #logos button[aria-pressed='true'],
+.landing #logos button:hover {
+  background: white;
+}
+.landing #logos img {
+  height: 39px;
+  width: 39px;
+}
+.landing #access {
+  border-top: 1px solid var(--line);
+  padding-top: 30px;
+  text-align: center;
+  color: var(--body-ink);
+}
+.landing #access a {
+  margin: 0 0 0 20px;
+}
+.landing #install {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--ink);
+  color: white;
+}
+.landing #install picture {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 225%;
+  z-index: -2;
+}
+.landing #install img {
+  object-fit: cover;
+  object-position: left center;
+}
+.landing #install::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(100deg, #111114ec, #111114b8);
+}
+.landing #install .site-wrap,
+.landing #faq {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 7%;
+}
+.landing #install p {
+  color: #e5e5e6;
+}
+.landing #install a {
+  color: white;
+}
+.installBox {
+  align-self: center;
+}
+.options {
+  gap: 28px;
+  border-bottom: 1px solid #ffffff40;
+}
+.options button {
+  padding: 12px 0;
+  font-weight: 550;
+  border-bottom: 3px solid transparent;
+}
+.options [aria-pressed='false'] {
+  color: #bcbcbf;
+}
+.options [aria-pressed='true'] {
+  color: white;
+  border-color: currentColor;
+}
+.installBox p {
+  font-size: 15px;
+}
+.landing #faq details {
+  border-bottom: 1px solid var(--line);
+}
+.landing #faq summary {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  list-style: none;
+  padding: 19px 0;
+  font-size: 18px;
+  font-weight: 550;
+}
+.landing #faq summary::-webkit-details-marker {
+  display: none;
+}
+.landing #faq details p {
+  padding-bottom: 24px;
+  margin: 0;
+}
+.landing #faq details a {
+  color: var(--ink);
+  text-decoration: underline;
+}
+.site-footer {
+  background: var(--ink);
+  color: var(--on-dark-muted);
+  font-size: 14px;
+  padding: 64px 0 30px;
+}
+.footGrid {
+  display: grid;
+  grid-template-columns: 2fr repeat(3, 1fr);
+  gap: 30px;
+  padding-bottom: 46px;
+}
+.footGrid > div {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  justify-items: start;
+}
+.footGrid a,
+.copyright a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.5rem;
+}
+.footGrid b,
+.footGrid .site-brand {
+  color: white;
+  margin-bottom: 6px;
+}
+.copyright {
+  justify-content: space-between;
+  border-top: 1px solid #ffffff24;
+  padding-top: 26px;
+  font-size: 13px;
+}
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+.landing dialog {
+  margin: auto;
+  width: min(94vw, max(42rem, 118dvh), 1150px);
+  max-width: 100%;
+  max-height: 95dvh;
+  overscroll-behavior: contain;
+  background: var(--ink);
+  padding: 0;
+  color: white;
+  border: 1px solid #ffffff30;
+  border-radius: 14px;
+}
+/* Shrink only the stage. The toolbar and captions keep their intrinsic height. */
+.landing dialog[open],
+.tour-body {
+  display: flex;
+  flex-direction: column;
+}
+.tour-heading {
+  flex: none;
+  min-height: 3.5rem;
+}
+.tour-body {
+  min-height: 0;
+}
+.tour-stage {
+  container-type: size;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  min-height: 0;
+  overflow: hidden;
+}
+.tour-film {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(100%, 160cqh);
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+}
+.tour-controls {
+  flex: none;
+}
+.tour-caption p {
+  min-height: 2lh;
+  align-content: center;
+}
+.tour-stage [data-pan]:focus-visible {
+  outline-offset: -3px;
+}
+@media (max-width: 767px) {
+  .tour-caption p {
+    padding-inline: 0.5rem;
+    min-height: 3lh;
+  }
+  .tour-stage:has([data-pan]) {
+    aspect-ratio: 1;
+  }
+}
+@media (max-height: 30rem) and (orientation: landscape) {
+  .tour-heading {
+    min-height: var(--tap);
+  }
+  .tour-body {
+    flex-direction: row;
+    height: calc(94dvh - var(--tap));
+  }
+  .tour-stage {
+    width: auto;
+    flex: 1;
+    min-width: 0;
+  }
+  .tour-controls {
+    padding-inline: 0.5rem;
+    width: min(48%, 22rem);
+    overflow: auto;
+  }
+  .tour-controls [role=tab] {
+    font-size: var(--text-xs);
+  }
+  .tour-caption p {
+    flex: 1 0 100%;
+  }
+}
+.landing dialog::backdrop {
+  background: #09090be3;
+  backdrop-filter: blur(8px);
+}
+
+.site-header,
+.landing,
+.site-footer {
+  line-height: 1.65;
+}
+.desktop-links a:not([aria-current]):hover,
+.landing #steps button:hover,
+.landing #faq summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.landing #home :focus-visible,
+.landing #install :focus-visible,
+.site-footer :focus-visible {
+  outline-color: white;
+}
+button:enabled,
+summary {
+  cursor: pointer;
+}
+.site-header a,
+.landing :is(a, button, summary),
+.site-footer a {
+  transition:
+    color 0.2s,
+    background-color 0.2s;
+}
+.landing dialog {
+  --foreground: 0 0% 100%;
+  --border: 240 3% 28%;
+  --muted-foreground: 240 3% 80%;
+  --brand: 0 0% 100%;
+}
+.landing #install .installBox {
+  min-width: 0;
+  --foreground: 0 0% 100%;
+  --card: 240 5% 8%;
+  --border: 240 3% 37%;
+  --muted-foreground: 240 5% 90%;
+  --brand: 0 0% 100%;
+}
+.installBox p + div {
+  margin-top: 0.5rem;
+  padding-block: 0.75rem;
+}
+.installBox code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  mask-image: none;
+  user-select: all;
+}
+.landing dialog button:hover {
+  color: white;
+}
+.prose,
+.docs-content {
+  overflow-wrap: anywhere;
+}
+:is(.prose, .docs-content) table {
+  overflow-wrap: normal;
+}
+:is(.prose, .docs-content) th {
+  min-width: 7rem;
+}
+.prose pre,
+.docs-content pre {
+  background: var(--ink);
+  color: white;
+}
+@media (max-width: 360px) {
+  .site-header .site-btn {
+    padding-inline: 8px;
+  }
+  .site-header .bar,
+  .site-header .tools {
+    gap: 5px;
+  }
+}
+
+@media (min-width: 801px) {
+  .landing[lang='en'] .intro h1 {
+    font-size: min(3.85vw, 65px);
+  }
+  .landing[lang='en'] .intro p {
+    font-size: clamp(var(--text-sm), 1.43vw, 22px);
+  }
+}
+@media (max-width: 1120px) {
+  .desktop-links {
+    display: none;
+  }
+}
+@media (max-width: 1200px) {
+  .site-wrap {
+    width: 90%;
+  }
+  .desktop-links {
+    gap: 20px;
+    font-size: 14px;
+  }
+  .tools {
+    gap: 16px;
+  }
+  .intro h1 {
+    font-size: 4.6vw;
+  }
+  .intro p {
+    font-size: max(var(--text-sm), 1.48vw);
+  }
+  .showcase {
+    grid-template-columns: 1.55fr 1fr;
+    gap: 5%;
+  }
+  .actions {
+    margin-top: 2vw;
+  }
+  .actions .site-btn {
+    padding: 11px 24px;
+    font-size: 16px;
+  }
+}
+@media (max-width: 1030px) {
+  :root {
+    --bar: 64px;
+  }
+  .shortcuts b {
+    font-size: 16px;
+  }
+  .shortcuts a {
+    gap: 12px;
+  }
+  .showcase {
+    grid-template-columns: 1.25fr 1fr;
+    gap: 4%;
+  }
+  .landing #logos {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .landing #logos button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px 0;
+  }
+  .landing #install .site-wrap,
+  .landing #faq {
+    gap: 4%;
+    grid-template-columns: 1fr 1.6fr;
+  }
+  .landing #steps article {
+    padding-left: 0;
+  }
+  .landing #steps button {
+    font-size: 19px;
+  }
+  .landing #steps > div {
+    padding-block: 14px;
+  }
+  .landing #steps p {
+    font-size: 15px;
+  }
+  .footGrid {
+    grid-template-columns: 1.6fr repeat(3, 1fr);
+  }
+}
+@media (max-width: 1120px), (any-pointer: coarse) {
+  .site-header a,
+  .landing #steps button,
+  .guide,
+  .site-footer a,
+  .installBox button {
+    min-height: var(--tap);
+    min-width: var(--tap);
+  }
+  .guide {
+    margin-top: 0.5rem;
+  }
+  .footGrid > div:not(:first-child) {
+    gap: 0;
+  }
+  .landing #faq details a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+}
+@media (max-width: 800px) {
+  .site-wrap {
+    width: 88%;
+  }
+  .site-brand img {
+    width: 161px;
+  }
+  .tools {
+    gap: 10px;
+  }
+  .bar {
+    gap: 10px;
+  }
+  .tools .site-btn {
+    font-size: 13px;
+    padding: 7px 12px;
+    gap: 4px;
+  }
+  .sky {
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    background: var(--ink);
+    overflow: hidden;
+  }
+  .scene {
+    position: relative;
+    /* Keep the sunrise visible just to the left of the laptop. */
+    width: 170%;
+    height: 75.56vw;
+    margin: -1vw 0 0 -63%;
+    order: 2;
+  }
+  .scene:before {
+    background: linear-gradient(var(--ink), transparent 22%);
+  }
+  .scene:after {
+    background: linear-gradient(transparent 87%, var(--ink));
+  }
+  .intro {
+    padding: 56px 0 0;
+    align-items: center;
+    text-align: center;
+    width: 97%;
+  }
+  .eyebrow {
+    gap: 10px;
+  }
+  .intro .eyebrow:before {
+    display: none;
+  }
+  .intro h1 {
+    text-shadow: none;
+    font-size: clamp(32px, 8.8vw, 54px);
+    margin: 15px 0;
+  }
+  .intro p {
+    font-size: clamp(var(--text-sm), 4.27vw, var(--text-lg));
+    line-height: 1.65;
+    text-wrap: balance;
+  }
+  .actions {
+    margin-top: 25px;
+    gap: 25px;
+  }
+  .actions .site-btn {
+    padding: 11px 21px;
+    font-size: 15px;
+  }
+  .landing #play {
+    font-size: 15px;
+  }
+  .shortcuts .site-wrap {
+    width: 100%;
+    padding-block: 20px;
+  }
+  .shortcuts a {
+    flex-direction: column;
+    gap: 8px;
+    text-align: center;
+  }
+  .shortcuts b {
+    font-size: 14px;
+  }
+  .shortcuts small {
+    margin-top: 2px;
+  }
+  .shortcuts svg {
+    width: 26px;
+    height: 26px;
+  }
+  .heading {
+    margin-bottom: 32px;
+  }
+  .home-section {
+    padding-block: 60px;
+  }
+  .home-section h2 {
+    font-size: 28px;
+    margin-top: 10px;
+  }
+  .showcase,
+  .landing #install .site-wrap,
+  .landing #faq {
+    grid-template-columns: 100%;
+    gap: 28px;
+  }
+  .landing #install picture {
+    inset: -10% 0;
+    width: 100%;
+  }
+  .landing #logos button {
+    font-size: var(--text-sm);
+    display: grid;
+    gap: 10px;
+  }
+  .landing #logos img {
+    height: 30px;
+    width: 30px;
+  }
+  .landing #access a {
+    display: flex;
+    justify-content: center;
+    margin: 14px 0 0;
+  }
+  .home-section p,
+  .landing #access {
+    font-size: 15px;
+  }
+  .footGrid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 30px 15px;
+  }
+  .footGrid > div:first-child {
+    grid-column: 1/-1;
+  }
+  .site-footer {
+    padding-top: 40px;
+  }
+  .copyright {
+    font-size: 12px;
+  }
+  .landing dialog {
+    width: 98vw;
+  }
+}
+@media (max-width: 540px) {
+  .landing[lang='en'] .intro h1 {
+    font-size: 8.4vw;
+  }
+  .landing[lang='en'] .intro p {
+    font-size: clamp(var(--text-sm), 4vw, var(--text-base));
+  }
+  .landing[lang='en'] .actions {
+    gap: 16px;
+  }
+  .landing[lang='en'] .actions .site-btn {
+    padding-inline: 14px;
+  }
+  .landing[lang='en'] .shortcuts b {
+    font-size: max(var(--text-xs), 3.1vw);
+    letter-spacing: 0;
+  }
+  .footGrid {
+    overflow-wrap: anywhere;
+  }
+  .bar {
+    width: 94%;
+  }
+}
+@media (max-width: 360px) {
+  .tools .site-btn svg {
+    display: none;
+  }
+  .site-brand img {
+    width: 144px;
+  }
+}

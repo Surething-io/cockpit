@@ -4,9 +4,9 @@
   "private": true,
   "description": "Marketing site for OpenCockpit (opencockpit.dev)",
   "scripts": {
-    "predev": "node scripts/copy-agent-icons.mjs",
+    "predev": "node scripts/copy-agent-icons.mjs && node scripts/generate-hero.mjs",
     "dev": "env -u TURBOPACK next dev --webpack -p 3458",
-    "prebuild": "node scripts/copy-agent-icons.mjs",
+    "prebuild": "node scripts/copy-agent-icons.mjs && node scripts/generate-hero.mjs",
     "build": "node scripts/fetch-changelog.mjs && node scripts/generate-og.mjs && NODE_ENV=production COCKPIT_VERSION=$(node -p \"require('../package.json').version\") env -u TURBOPACK next build --webpack",
     "postbuild": "node scripts/postbuild-seo.mjs && node scripts/generate-blog-og.mjs && npm run test:seo",
     "start": "next start -p 3458",

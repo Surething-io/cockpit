@@ -31,9 +31,11 @@ export interface CopyLabels {
 export function CopyableCommand({
   command,
   labels,
+  context,
 }: {
   command: string;
   labels: CopyLabels;
+  context?: string;
 }) {
   const [state, setState] = useState<CopyState>('idle');
   const codeRef = useRef<HTMLElement>(null);
@@ -116,7 +118,7 @@ export function CopyableCommand({
       <button
         type="button"
         onClick={copy}
-        aria-label={labels.idle}
+        aria-label={context ? `${labels.idle} · ${context}` : labels.idle}
         data-state={state}
         /* Below `sm` the label is hidden, so the button would collapse to a
            30x22 tap target. `-my-2.5` eats the pill's vertical padding so the
@@ -131,7 +133,7 @@ export function CopyableCommand({
             silent on the devices most likely to reach it. */}
         <span className={state === 'failed' ? 'inline' : 'hidden sm:inline'}>{label}</span>
       </button>
-      {/* The page's only live region. Announces the outcome, while the button
+      {/* Announce the outcome for this command. The button
           itself keeps a stable accessible name for its action. */}
       <span role="status" aria-live="polite" className="sr-only">
         {state === 'idle' ? '' : label}

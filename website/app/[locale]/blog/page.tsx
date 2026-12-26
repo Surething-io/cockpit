@@ -42,9 +42,7 @@ export async function generateMetadata({
       type: 'website',
       locale: locale === 'zh' ? 'zh_CN' : 'en_US',
       alternateLocale: locale === 'zh' ? ['en_US'] : ['zh_CN'],
-      images: [
-        { url: '/og.png', width: 1200, height: 630, alt: `${t.blog.title} · OpenCockpit` },
-      ],
+      images: [{ url: '/og.png', width: 1200, height: 630, alt: `${t.blog.title} · OpenCockpit` }],
     },
     twitter: {
       card: 'summary_large_image',
@@ -70,11 +68,7 @@ function formatDate(iso: string, locale: Locale): string {
   }
 }
 
-export default async function BlogIndexPage({
-  params,
-}: {
-  params: Promise<{ locale: string }>;
-}) {
+export default async function BlogIndexPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
   const t = getMessages(locale as Locale);
@@ -82,8 +76,9 @@ export default async function BlogIndexPage({
   const sorted = [...posts].sort((a, b) => (a.date < b.date ? 1 : -1));
 
   return (
-    <article className="mx-auto max-w-3xl px-6 py-16">
+    <article className="mx-auto max-w-5xl px-6 py-16">
       <header className="border-b border-border pb-6">
+        <div className="eyebrow mb-3">BLOG</div>
         <h1 className="text-4xl font-bold tracking-tight">{t.blog.title}</h1>
         <p className="mt-3 text-muted-foreground">{t.blog.desc}</p>
       </header>
@@ -91,29 +86,27 @@ export default async function BlogIndexPage({
       {sorted.length === 0 ? (
         <p className="mt-12 text-muted-foreground">{t.blog.empty}</p>
       ) : (
-        <ul className="mt-10 space-y-10">
+        <ul className="divide-y divide-border">
           {sorted.map((p) => {
             const c = p.content[locale as Locale];
             return (
-              <li key={p.slug} className="group">
-                <div className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
-                  {formatDate(p.date, locale as Locale)}
-                  {c.readingTime ? ` · ${c.readingTime}` : null}
-                </div>
-                <h2 className="mt-2 text-2xl font-semibold tracking-tight">
-                  <Link
-                    href={`/${locale}/blog/${p.slug}/`}
-                    className="hover:text-brand transition-colors"
-                  >
-                    {c.title}
-                  </Link>
-                </h2>
-                <p className="mt-2 text-muted-foreground leading-relaxed">{c.description}</p>
+              <li key={p.slug}>
                 <Link
                   href={`/${locale}/blog/${p.slug}/`}
-                  className="mt-3 inline-flex items-center text-sm text-brand hover:underline"
+                  className="grid grid-cols-[1fr_auto] items-start gap-3 py-8 [&:hover_h2]:underline [&_h2]:underline-offset-4 md:grid-cols-[9rem_1fr_auto] md:gap-6"
                 >
-                  {t.blog.readMore}
+                  <time
+                    dateTime={p.date}
+                    className="col-span-full text-sm text-muted-foreground md:col-span-1"
+                  >
+                    {formatDate(p.date, locale as Locale)}
+                    {c.readingTime && <span className="ml-2 md:ml-0 md:block">{c.readingTime}</span>}
+                  </time>
+                  <div className="min-w-0 wrap-anywhere">
+                    <h2 className="text-xl font-semibold tracking-tight md:text-2xl">{c.title}</h2>
+                    <p className="mt-2 text-muted-foreground leading-relaxed">{c.description}</p>
+                  </div>
+                  <span aria-hidden>↗</span>
                 </Link>
               </li>
             );

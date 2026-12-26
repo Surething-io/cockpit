@@ -15,6 +15,7 @@ lands in the same commit as the code that carries it; dates are UTC. Copy `pdr/_
 | [PDR-0007](pdr/PDR-0007-the-assistant-is-a-marked-session.md) | The assistant is an ordinary session the user marks, reached from anywhere through a floating bubble | accepted 2026-12-22 |
 | [PDR-0008](pdr/PDR-0008-signed-in-browsers-can-update.md) | Anyone signed in can update Cockpit from the browser, on any install | accepted 2026-12-23 |
 | [PDR-0009](pdr/PDR-0009-open-a-local-port-from-its-link.md) | A localhost link tapped on another device offers to open that one port over Tailscale | accepted 2026-12-25 |
+| [PDR-0011](pdr/PDR-0011-website-workspace-tour.md) | The website opens with a workspace preview and an on-demand product tour | accepted 2026-12-26 |
 
 | ADR | Title | Status |
 |---|---|---|

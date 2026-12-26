@@ -3,6 +3,12 @@ import type { Locale } from '@/lib/i18n';
 export const messages = {
   en: {
     nav: {
+      home: 'Home',
+      product: 'Features',
+      engines: 'Engines',
+      faq: 'FAQ',
+      install: 'Install',
+      back: 'Back home',
       docs: 'Docs',
       blog: 'Blog',
       changelog: 'Changelog',
@@ -32,29 +38,77 @@ export const messages = {
       badge: 'Claude · Codex · DeepSeek · GLM · Kimi · Ollama',
     },
     home: {
-      // Three beats: the first two name what sets the product apart (any model,
-      // an agent that drives the whole dev environment); the last puts the brand
-      // name in the H1. The category phrase lives in the lead below.
-      headline: 'Any model. Your whole dev environment. All in OpenCockpit.',
-      // Two beats, matching zh. The H1 is evocative rather than descriptive, so
-      // this line carries "what is this": the first sentence repeats the page
-      // <title>'s positioning ("open-source AI coding Cockpit") so searchers
-      // see the phrase they clicked, the second keeps the concrete proof.
-      lead: 'The open-source, self-hosted AI coding Cockpit. Run Claude, Codex, Grok, DeepSeek, GLM, Kimi, Ark, Bailian or local Ollama side by side, let the agent drive your browser, databases and code graph, and review every change it makes.',
-      installNote: 'Runs on your machine. Use it in a browser or the desktop app.',
-      // Prerequisite + licence, rendered directly under the install command.
-      // This is the highest-doubt moment on the page: without this line a
-      // visitor with no Node meets `command not found`, and the strongest
-      // argument for the product (you can read every line) was footer-only.
-      trustNode: 'Requires Node 22.19+',
-      trustLicense: 'MIT licensed',
-      tryLink: 'Try the online demo',
-      // Homepage hero tour: real UI frames captured by `npm run tour`, one per
-      // chapter, in the order of content/tour-frames.json.
+      headline: 'Your AI coding cockpit',
+      lead: 'Run Claude, Codex and local models side by side.',
+      detail: 'Review code, test and browse in one window.',
+      install: 'Install now',
+      watch: 'Watch tour',
+      close: 'Close tour',
+      zoom: 'Enlarge workspace preview',
+      workspace: 'From first task to passing tests',
+      read: 'Read the guide',
+      more: 'More troubleshooting tips',
+      features: [
+        {
+          panel: 'Agent' as const,
+          doc: 'agent/sessions',
+          frame: 'engines',
+          title: 'Parallel sessions',
+          body: 'Ask Claude to check a payment endpoint while Codex adds tests. Each session keeps its context when you switch projects.',
+        },
+        {
+          panel: 'Explorer' as const,
+          doc: 'agent/snapshots',
+          frame: 'diff',
+          title: 'Review each change',
+          body: 'Inspect the diff for a single tool call. Select a line to send feedback directly to the agent.',
+        },
+        {
+          panel: 'Console' as const,
+          doc: 'console/terminal',
+          frame: 'console',
+          title: 'Run and verify',
+          body: 'Run tests in a terminal, check the page in an authorized Chrome tab and verify the database writes. Keep each view open as you work.',
+        },
+      ],
+      faq: [
+        {
+          question: 'Is OpenCockpit free?',
+          answer: 'OpenCockpit is free under the MIT license. Online providers charge for subscriptions or API usage. You can also run Ollama locally.',
+          doc: '',
+          link: '',
+        },
+        {
+          question: 'Can I use an existing coding plan?',
+          answer: 'Choose GLM, Kimi, Ark, Bailian or DeepSeek in a new session and enter the API key for your plan.',
+          doc: 'agent/engines',
+          link: 'Engine setup',
+        },
+        {
+          question: 'Does my code leave my machine?',
+          answer: 'The workspace runs locally. Online models receive the code and context needed for the task. Use a local Ollama model for offline work.',
+          doc: '',
+          link: '',
+        },
+        {
+          question: 'How do I give an agent access to Chrome?',
+          answer: 'Install the OpenCockpit Bridge extension and approve the tab you want the agent to use.',
+          doc: 'console/chrome-extension',
+          link: 'Install the extension',
+        },
+        {
+          question: 'Can I follow tasks on my phone?',
+          answer: 'Set up remote access, then open the /m page on your phone to check progress and reply.',
+          doc: 'get-started/remote-access',
+          link: 'Remote access',
+        },
+      ],
       tour: {
         label: 'Product tour',
         play: 'Play tour',
         pause: 'Pause tour',
+        previous: 'Previous chapter',
+        next: 'Next chapter',
         chapters: [
           {
             title: 'Parallel',
@@ -93,45 +147,32 @@ export const messages = {
         failed: 'Copy manually',
       },
       engines: {
-        headline: 'Bring the agent you already pay for',
-        desc: 'Claude works out of the box through the official Agent SDK. Codex, Grok, DeepSeek, GLM, Kimi, Ark, Bailian and local Ollama each open in their own tab, with their own session history and their own key.',
-        // Single source of truth for the chip row. Previously hardcoded in
-        // SimpleStory.tsx — the only content on the page outside messages.ts.
+        headline: 'Keep using your favorite models',
+        desc: 'Choose an engine for each session. Select one below to see how to connect.',
+        guide: 'Setup guide',
         items: [
-          { name: 'Claude', icon: 'claude' },
-          { name: 'Codex', icon: 'codex' },
-          { name: 'Grok', icon: 'grok' },
-          { name: 'DeepSeek', icon: 'deepseek' },
-          { name: 'GLM', icon: 'glm' },
-          { name: 'Kimi', icon: 'kimi' },
-          { name: 'Ark', icon: 'ark' },
-          { name: 'Bailian', icon: 'bailian' },
-          { name: 'Ollama', icon: 'ollama' },
+          { name: 'Claude', hint: 'Run claude in your terminal to sign in with Claude Code.' },
+          { name: 'Codex', hint: 'Sign in to the Codex CLI, then choose Codex in a new session.' },
+          { name: 'Grok', hint: 'Run grok login, then start a Grok session.' },
+          { name: 'DeepSeek', hint: 'Enter your DeepSeek API key in a new session.' },
+          { name: 'GLM', hint: 'Enter the API key for your GLM Coding Plan.' },
+          { name: 'Kimi', hint: 'Enter your Kimi Code API key.' },
+          { name: 'Ark', hint: 'Enter your Ark Coding Plan API key.' },
+          { name: 'Bailian', hint: 'Enter your Bailian API key.' },
+          { name: 'Ollama', hint: 'Start Ollama and choose a downloaded model to run offline.' },
         ],
       },
       local: {
-        headline: 'Use it in its own window',
-        desc: 'A native app on macOS and Windows. Anywhere else, install the page as a web app.',
-        // Shown above the two options. The hero command sits 1,143px above this
-        // section on a 390px viewport, so it is repeated here rather than
-        // referred to as "the command above".
-        prereq: 'Not installed yet? Run:',
-        options: [
-          {
-            title: 'Desktop app',
-            platforms: 'macOS · Windows',
-            command: 'cockpit app install',
-            lines: ['Then open it from the Dock or Start menu.'],
-          },
-          {
-            title: 'Web app',
-            platforms: 'Linux · phones · any browser',
-            command: '',
-            // Named per browser family: the address-bar install icon is
-            // Chrome/Edge only, and does not exist on Safari or iOS.
-            lines: ['Chrome / Edge: the install icon in the address bar', 'Safari: Share → Add to Dock (Home Screen on iPhone)'],
-          },
-        ],
+        headline: 'Run it on your machine',
+        platforms: 'macOS, Windows and Linux',
+        requires: 'Requires Node.js 22.19 or later',
+        guide: 'Installation guide',
+        browser: 'Browser',
+        desktop: 'Desktop app',
+        start: 'Run this in your terminal. Your browser opens after installation.',
+        appPlatforms: 'macOS and Windows only',
+        packageStep: '1. Install OpenCockpit in your terminal.',
+        appStep: '2. Install the desktop app.',
       },
     },
     valueProp: {
@@ -561,6 +602,12 @@ export const messages = {
   },
   zh: {
     nav: {
+      home: '首页',
+      product: '产品功能',
+      engines: '支持引擎',
+      faq: '常见问题',
+      install: '安装方式',
+      back: '返回首页',
       docs: '文档',
       blog: '博客',
       changelog: '更新日志',
@@ -588,28 +635,77 @@ export const messages = {
       videoNotice: '观看 24 秒演示',
     },
     home: {
-      // Chinese on purpose, unlike the English pun it replaces: zh leads with the
-      // domestic coding plans, and the H1 is the heaviest text on the page for
-      // search, so the brand name closes it like the English one. The lead below
-      // carries the category phrase.
-      headline: '国内 Coding Plan 直接用，整个开发环境交给 OpenCockpit。',
-      // Two beats on purpose. The H1 is left in English and is evocative rather
-      // than descriptive, so this line carries "what is this" on its own: the
-      // first sentence repeats the page <title>'s positioning so searchers see
-      // the phrase they clicked, the second keeps the concrete proof — the
-      // domestic coding plans first, then what the agent can drive.
-      lead: '开源、自托管的 AI 编程驾驶舱。GLM、Kimi、火山方舟、阿里云百炼、DeepSeek 的 Coding Plan 粘一个 Key 就能用，Claude、Codex、Grok、本地 Ollama 也都支持；agent 能操作你的浏览器、数据库和代码调用图，每一处改动都能审。',
-      installNote: '在你自己的电脑上运行，用浏览器或桌面 App 打开。',
-      // 前置条件 + 许可证，紧跟在安装命令下方。这是全页疑虑最重的一刻：
-      // 没有这行，未装 Node 的访客第一次接触产品就是 command not found；
-      // 而「每一行都能读」这个最强论据此前只出现在页脚。
-      trustNode: '需要 Node 22.19+',
-      trustLicense: 'MIT 开源',
-      tryLink: '先体验在线 Demo',
+      headline: '你的 AI 编程驾驶舱',
+      lead: '让 Claude、Codex 和国产模型并行开发。',
+      detail: '在同一窗口审阅代码、运行测试、操作浏览器。',
+      install: '立即安装',
+      watch: '观看演示',
+      close: '关闭演示',
+      zoom: '放大查看工作区截图',
+      workspace: '从分配任务到验证结果',
+      read: '查看面板文档',
+      more: '更多问题与排查',
+      features: [
+        {
+          panel: 'Agent' as const,
+          doc: 'agent/sessions',
+          frame: 'engines',
+          title: '多任务并行',
+          body: '让 Claude 排查支付接口，同时让 Codex 补测试。每个会话独立保留上下文，跨项目切换也能接着做。',
+        },
+        {
+          panel: 'Explorer' as const,
+          doc: 'agent/snapshots',
+          frame: 'diff',
+          title: '逐行审阅',
+          body: '展开一次工具调用的前后差异，选中有疑问的代码，直接把批注发回给 Agent。',
+        },
+        {
+          panel: 'Console' as const,
+          doc: 'console/terminal',
+          frame: 'console',
+          title: '运行与验证',
+          body: '在终端跑测试，用已授权的 Chrome 检查页面，再到数据库核对写入结果。各个窗口都能保留现场。',
+        },
+      ],
+      faq: [
+        {
+          question: 'OpenCockpit 收费吗？',
+          answer: 'OpenCockpit 使用 MIT 开源协议，可免费安装和使用。在线模型按各自的订阅或 API 用量计费，也可以选择本地 Ollama。',
+          doc: '',
+          link: '',
+        },
+        {
+          question: '已经订阅了国内 Coding Plan，怎么接入？',
+          answer: '新建会话时选择 GLM、Kimi、火山方舟、阿里云百炼或 DeepSeek，填入对应的 API Key。',
+          doc: 'agent/engines',
+          link: '查看引擎配置',
+        },
+        {
+          question: '代码会离开我的电脑吗？',
+          answer: '工作区在本机运行。使用在线模型时，任务所需的代码和上下文会发送给你选择的服务商。希望离线运行时，可以配置本地 Ollama。',
+          doc: '',
+          link: '',
+        },
+        {
+          question: '如何让 Agent 操作浏览器？',
+          answer: '安装 OpenCockpit Bridge 扩展后，在 Chrome 中授权要操作的标签页。',
+          doc: 'console/chrome-extension',
+          link: '安装扩展',
+        },
+        {
+          question: '手机上也能跟进任务吗？',
+          answer: '配置好远程访问后，用手机打开服务地址的 /m 页面，即可查看进度、回复消息。',
+          doc: 'get-started/remote-access',
+          link: '了解远程访问',
+        },
+      ],
       tour: {
         label: '产品导览',
         play: '播放导览',
         pause: '暂停导览',
+        previous: '上一节',
+        next: '下一节',
         chapters: [
           {
             title: '并行',
@@ -617,7 +713,7 @@ export const messages = {
             alt: '两个项目里六个 Claude 会话同时运行，每个会话编号外都有橙色转圈',
           },
           {
-            title: '收割',
+            title: '结果',
             caption: '跑完的会话编号变成实心橙色。点开就能看结论，以及背后的每一次工具调用。',
             alt: '一个已完成的会话：结论和背后的 Grep、Read 调用，旁边是其他已完成的会话',
           },
@@ -646,43 +742,32 @@ export const messages = {
         failed: '请手动复制',
       },
       engines: {
-        headline: '带上你已经在付费的 Agent',
-        desc: 'Claude 走官方 Agent SDK，开箱即用。Codex、Grok、DeepSeek、GLM、Kimi、火山方舟、阿里云百炼、本地 Ollama 各开各的标签页，会话历史和 API Key 互不干扰。',
-        // chip 行的唯一数据源。此前硬编码在 SimpleStory.tsx 里，
-        // 是全页唯一逃出 messages.ts 的内容。
+        headline: '继续用你熟悉的模型',
+        desc: '每个会话都可以选择不同的引擎。点选下方模型，查看接入方式。',
+        guide: '接入指南',
         items: [
-          { name: 'Claude', icon: 'claude' },
-          { name: 'Codex', icon: 'codex' },
-          { name: 'Grok', icon: 'grok' },
-          { name: 'DeepSeek', icon: 'deepseek' },
-          { name: 'GLM', icon: 'glm' },
-          { name: 'Kimi', icon: 'kimi' },
-          { name: 'Ark', icon: 'ark' },
-          { name: 'Bailian', icon: 'bailian' },
-          { name: 'Ollama', icon: 'ollama' },
+          { name: 'Claude', hint: '在终端运行 claude 登录后，直接复用 Claude Code 的登录状态。' },
+          { name: 'Codex', hint: '登录 Codex CLI 后，在新会话中选择 Codex。' },
+          { name: 'Grok', hint: '运行 grok login 登录，再新建 Grok 会话。' },
+          { name: 'DeepSeek', hint: '在新会话中填入 DeepSeek API Key。' },
+          { name: 'GLM', hint: '填入智谱 Coding Plan 的 API Key。' },
+          { name: 'Kimi', hint: '填入 Kimi Code 的 API Key。' },
+          { name: 'Ark', hint: '填入火山方舟 Coding Plan 的 API Key。' },
+          { name: 'Bailian', hint: '填入阿里云百炼的 API Key。' },
+          { name: 'Ollama', hint: '启动本地 Ollama，选择已下载的模型即可离线运行。' },
         ],
       },
       local: {
-        headline: '在独立窗口里使用',
-        desc: 'macOS、Windows 上有原生桌面 App；其他平台可以把网页装成应用。',
-        // 显示在两个选项上方。390px 视口下 hero 的命令在 1143px 之外，
-        // 所以这里重复写出命令，而不是说“上面那条命令”。
-        prereq: '还没安装的话，先运行：',
-        options: [
-          {
-            title: '桌面 App',
-            platforms: 'macOS · Windows',
-            command: 'cockpit app install',
-            lines: ['装好后从程序坞或开始菜单打开。'],
-          },
-          {
-            title: '网页应用',
-            platforms: 'Linux · 手机 · 任意浏览器',
-            command: '',
-            // 按浏览器分别说明：地址栏安装图标只有 Chrome / Edge 有，Safari 和 iOS 没有。
-            lines: ['Chrome / Edge：地址栏里的安装图标', 'Safari：共享 → 添加到程序坞（iPhone 上是添加到主屏幕）'],
-          },
-        ],
+        headline: '在你的电脑上启动',
+        platforms: '支持 macOS、Windows 和 Linux',
+        requires: '需要 Node.js 22.19 或更高版本',
+        guide: '查看安装指南',
+        browser: '浏览器',
+        desktop: '桌面 App',
+        start: '在终端执行，安装完成后会自动打开浏览器。',
+        appPlatforms: '仅支持 macOS 和 Windows',
+        packageStep: '1. 在终端安装 OpenCockpit',
+        appStep: '2. 安装桌面 App',
       },
     },
     valueProp: {

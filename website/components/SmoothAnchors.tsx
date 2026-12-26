@@ -18,7 +18,7 @@ import { useEffect } from 'react';
  * Behavior details:
  *  - Ignores modified clicks (new tab / new window) and non-primary buttons.
  *  - Only handles same-page hashes that resolve to a real element id.
- *  - `scrollIntoView` honors the `scroll-padding-top: 4rem` set on <html>, so
+ *  - `scrollIntoView` honors the `scroll-padding-top` set on <html>, so
  *    the target heading lands below the sticky Nav, matching native behavior.
  *  - Updates the URL hash via `history.pushState` so the anchor stays
  *    shareable and Back returns to the prior position — but without the native
@@ -39,23 +39,31 @@ export function SmoothAnchors() {
       }
 
       const target = e.target as Element | null;
-      const anchor = target?.closest?.('a[href^="#"]') as HTMLAnchorElement | null;
-      if (!anchor) return;
+      const anchor = target?.closest?.('a[href*="#"]') as HTMLAnchorElement | null;
+      if (!(anchor instanceof HTMLAnchorElement) || anchor.target || anchor.hasAttribute('download')) return;
+      const { origin, pathname, search, hash } = new URL(anchor.href);
+      if (!hash || origin !== location.origin || pathname !== location.pathname) return;
+      // Absolute homepage section links also retain the current engine selection.
+      if (search !== location.search && (search || !document.querySelector('.landing'))) return;
 
-      const href = anchor.getAttribute('href');
-      if (!href || href === '#') return;
-
-      const id = decodeURIComponent(href.slice(1));
+      const id = decodeURIComponent(hash.slice(1));
       const el = document.getElementById(id);
       if (!el) return;
 
       e.preventDefault();
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      history.pushState(null, '', href);
+      // Move the keyboard's starting point too, without adding a permanent tab stop.
+      if (el.tabIndex < 0 && !el.hasAttribute('tabindex')) {
+        el.tabIndex = -1;
+        el.addEventListener('blur', () => el.removeAttribute('tabindex'), { once: true });
+      }
+      el.focus({ preventScroll: true });
+      el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
+      if (location.hash !== hash) history.pushState(null, '', hash);
     };
 
-    document.addEventListener('click', onClick);
-    return () => document.removeEventListener('click', onClick);
+    // Intercept local links before Next handles them at the React root.
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
   }, []);
 
   return null;

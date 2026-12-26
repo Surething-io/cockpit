@@ -197,7 +197,7 @@ export default async function DocsContentPage({ params }: DocsPageProps) {
         { name: pageLabel, href: `/${locale}/docs/${slugStr}/` },
       ]} />
       <div className="mb-8">
-        <div className="text-xs uppercase tracking-wider text-muted-foreground">
+        <div className="eyebrow mb-3">
           {sectionLabel}
         </div>
         <h1 className="mt-1 text-4xl font-bold tracking-tight">{pageLabel}</h1>

@@ -27,7 +27,7 @@ export const messages = {
         'The open-source, self-hosted AI coding Cockpit. Any model, an agent that drives your browser, databases and code graph, and every change reviewable. Runs on your machine; open it from the desktop or your phone.',
       pronounce: '/ˈkɒkpɪt/ — like an aircraft cockpit',
       description:
-        'OpenCockpit is an open-source, self-hosted AI coding Cockpit. Run any model in its own tab — Claude, Codex, Grok, DeepSeek, GLM, Kimi, Ark, Bailian or local Ollama — natively, with an API key or a coding plan instead of a CLI per vendor. The agent can drive your logged-in Chrome, PostgreSQL, MySQL, Redis and Neo4j, and query the code graph; every tool call is snapshotted, so each change, Bash included, can be reviewed as a diff. Built-in commands carry the work from requirements to review. Runs on your machine; open it from the desktop app, a browser or your phone.',
+        'OpenCockpit is an open-source, self-hosted AI coding Cockpit. Run any model in its own tab — Claude, Codex, Antigravity (Gemini), Grok, DeepSeek, GLM, Kimi, Ark, Bailian or local Ollama — natively, with an API key or a coding plan instead of a CLI per vendor. The agent can drive your logged-in Chrome, PostgreSQL, MySQL, Redis and Neo4j, and query the code graph; every tool call is snapshotted, so each change, Bash included, can be reviewed as a diff. Built-in commands carry the work from requirements to review. Runs on your machine; open it from the desktop app, a browser or your phone.',
       // SEO ≤160 chars — used by metadata only, not visible on the page. Don't merge with description.
       metaDescription:
         'Self-hosted AI coding Cockpit: Claude, Codex, DeepSeek or local Ollama per tab, an agent that drives your browser and databases, every change reviewable. MIT.',
@@ -147,12 +147,13 @@ export const messages = {
         failed: 'Copy manually',
       },
       engines: {
-        headline: 'Keep using your favorite models',
+        headline: 'Keep using your favorite engines',
         desc: 'Choose an engine for each session. Select one below to see how to connect.',
         guide: 'Setup guide',
         items: [
           { name: 'Claude', hint: 'Run claude in your terminal to sign in with Claude Code.' },
           { name: 'Codex', hint: 'Sign in to the Codex CLI, then choose Codex in a new session.' },
+          { name: 'Antigravity', id: 'agy', hint: 'Run agy in your terminal to sign in with Google, then choose Antigravity in a new session.' },
           { name: 'Grok', hint: 'Run grok login, then start a Grok session.' },
           { name: 'DeepSeek', hint: 'Enter your DeepSeek API key in a new session.' },
           { name: 'GLM', hint: 'Enter the API key for your GLM Coding Plan.' },
@@ -509,7 +510,7 @@ export const messages = {
         // the page's H1. The problem-shaped title duplicated the intent of the
         // claude-code-with-glm-kimi-deepseek post, and Google dropped this page
         // from the index (crawled, not indexed) in favour of the post.
-        engines: 'AI Engines: Claude/Codex/Grok/DeepSeek/GLM/Kimi/Ollama',
+        engines: 'AI Engines: Claude, Codex, Antigravity, Grok and more',
         workflows: 'Chain Slash Commands into Multi-Step AI Workflows',
         skills: 'Turn Chats into Reusable Claude Code Skills (SKILL.md)',
         snapshots: 'Review and Undo Every AI Agent Change, Per Tool Call',
@@ -624,7 +625,7 @@ export const messages = {
         '开源、自托管的 AI 编程驾驶舱。国内 Coding Plan 粘 Key 即用，agent 能操作浏览器、数据库和代码调用图，每一处改动都能审。跑在你自己的机器上，桌面和手机都能打开。',
       pronounce: '/ˈkɒkpɪt/ —— 像飞机驾驶舱',
       description:
-        'OpenCockpit 是开源、自托管的 AI 编程驾驶舱。GLM、Kimi、火山方舟、阿里云百炼、DeepSeek 的 Coding Plan 粘一个 Key 就能用，原生接入，不用为每家装一个 CLI；Claude、Codex、Grok 和本地 Ollama 也都支持，每个 tab 一个引擎。agent 能操作你已登录的 Chrome、PostgreSQL、MySQL、Redis、Neo4j，能查代码调用图；每次工具调用都有快照，包括 Bash 在内的每一处改动都能按 diff 审查。内置命令覆盖从需求到审查的全流程。跑在你自己的机器上，桌面 App、浏览器、手机都能打开。',
+        'OpenCockpit 是开源、自托管的 AI 编程驾驶舱。GLM、Kimi、火山方舟、阿里云百炼、DeepSeek 的 Coding Plan 粘一个 Key 就能用，原生接入，不用为每家装一个 CLI；Claude、Codex、Antigravity（Gemini）、Grok 和本地 Ollama 也都支持，每个 tab 一个引擎。agent 能操作你已登录的 Chrome、PostgreSQL、MySQL、Redis、Neo4j，能查代码调用图；每次工具调用都有快照，包括 Bash 在内的每一处改动都能按 diff 审查。内置命令覆盖从需求到审查的全流程。跑在你自己的机器上，桌面 App、浏览器、手机都能打开。',
       // SEO ≤160 字符（CJK 计为 1.5×）—— 仅用于 metadata，不在页面展示。勿与 description 合并。
       metaDescription:
         '开源、自托管的 AI 编程驾驶舱：GLM、Kimi、火山方舟、百炼、DeepSeek 粘 Key 即用，也能跑 Claude、Codex、本地 Ollama；agent 能操作浏览器和数据库，每一步改动可审。',
@@ -742,12 +743,13 @@ export const messages = {
         failed: '请手动复制',
       },
       engines: {
-        headline: '继续用你熟悉的模型',
-        desc: '每个会话都可以选择不同的引擎。点选下方模型，查看接入方式。',
+        headline: '继续用你熟悉的引擎',
+        desc: '每个会话都可以选择不同的引擎。点选下方引擎，查看接入方式。',
         guide: '接入指南',
         items: [
           { name: 'Claude', hint: '在终端运行 claude 登录后，直接复用 Claude Code 的登录状态。' },
           { name: 'Codex', hint: '登录 Codex CLI 后，在新会话中选择 Codex。' },
+          { name: 'Antigravity', id: 'agy', hint: '在终端运行 agy，用 Google 账号登录后，在新会话中选择 Antigravity 使用 Gemini。' },
           { name: 'Grok', hint: '运行 grok login 登录，再新建 Grok 会话。' },
           { name: 'DeepSeek', hint: '在新会话中填入 DeepSeek API Key。' },
           { name: 'GLM', hint: '填入智谱 Coding Plan 的 API Key。' },
@@ -1098,7 +1100,7 @@ export const messages = {
       indexStart: '第一次使用？从「介绍」开始 →',
       // Search-facing <title> per page; see the en entry.
       seoTitles: {
-        engines: 'AI 引擎：Claude、Codex、Grok、DeepSeek、GLM、Kimi、Ollama',
+        engines: 'AI 引擎：Claude、Codex、Antigravity、Grok 等',
         workflows: '把斜杠命令串成多步骤 AI 工作流',
         skills: '把对话沉淀成可复用的 Claude Code Skill（SKILL.md）',
         snapshots: '逐个工具调用回看、回滚 AI Agent 的每一处改动',

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Validate the shipped static HTML, not just generateMetadata return values. */
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const out = fileURLToPath(new URL('../out/', import.meta.url));
@@ -107,10 +107,14 @@ for (const url of urls) {
     assert.ok(anchors.includes(guide + '#claude'), path + ' missing the default engine guide');
     const engineDocs = read(guide + 'index.html');
     const headings = [...tags(engineDocs, 'h2'), ...tags(engineDocs, 'h3')].map((h) => h.id);
-    for (const { src } of tags(markup, 'img')) {
-      const engine = src?.match(/^\/agent-icons\/([a-z]+)\.svg$/)?.[1];
-      if (!engine) continue;
-      const chapter = engine === 'grok' ? 'grok-build' : engine;
+    const icons = tags(markup, 'img').map(({ src }) => src).filter((src) => src?.startsWith('/agent-icons/'));
+    const expected = readdirSync(new URL('../../public/agent-icons/', import.meta.url))
+      .filter((file) => file.endsWith('.svg')).map((file) => '/agent-icons/' + file);
+    assert.deepEqual(icons.sort(), expected.sort(), path + ' engine picker must match the app icons');
+    const chapters = { grok: 'grok-build', agy: 'antigravity' };
+    for (const src of icons) {
+      const engine = src.slice('/agent-icons/'.length, -4);
+      const chapter = chapters[engine] ?? engine;
       assert.ok(headings.includes(chapter), guide + ' missing #' + chapter);
     }
     for (const href of anchors.filter((href) => href.startsWith('/' + locale + '/'))) {

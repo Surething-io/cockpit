@@ -115,7 +115,7 @@ export default async function HomePage({
       'local-first AI coding',
     ].join(', '),
     featureList: [
-      'Multi-engine chat: Claude (default) / Codex / DeepSeek / GLM / Kimi / Ollama — each tab a separate session',
+      'Multi-engine chat: Claude (default) / Codex / Antigravity (Gemini) / Grok / DeepSeek / GLM / Kimi / Ark / Bailian / Ollama — each tab a separate session',
       'Multi-project parallel agent sessions',
       'Web client–server architecture: self-host on a shared dev box — every teammate gets a seat, each in their own project / worktree',
       'Built-in xterm.js terminal',

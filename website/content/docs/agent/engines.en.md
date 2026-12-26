@@ -1,4 +1,4 @@
-OpenCockpit supports 9 AI engines: Claude, Codex, Grok Build, DeepSeek, GLM, Kimi, Ark, Bailian and local Ollama. Each Agent tab picks one, and tabs can mix engines freely. This page covers how to sign in to each, its models, and its limits.
+OpenCockpit supports 10 AI engines: Claude, Codex, Antigravity (Gemini), Grok Build, DeepSeek, GLM, Kimi, Ark, Bailian and local Ollama. Each Agent tab picks one, and tabs can mix engines freely. This page covers how to sign in to each, its models, and its limits.
 
 Coming from `ANTHROPIC_BASE_URL` overrides or a gateway in front of Claude Code? [Claude Code with GLM, Kimi and DeepSeek — No Env Vars](/en/blog/claude-code-with-glm-kimi-deepseek/) compares that route with picking an engine per tab.
 
@@ -8,6 +8,7 @@ Coming from `ANTHROPIC_BASE_URL` overrides or a gateway in front of Claude Code?
 |---|---|---|---|---|
 | [Claude](#claude) | `claude` CLI login | Latest, fixed | ✅ | Anthropic; USD shown per session |
 | [Codex](#codex) | `codex` CLI login | Whatever your CLI runs | ✅ | OpenAI subscription |
+| [Antigravity](#antigravity) | Google sign-in via `agy` | Gemini models from `agy models` | Per model | Google account plan |
 | [Grok Build](#grok-build) | `grok login` | Grok 4.7 / 4.6 / 4.5 | ✅ | xAI subscription |
 | [DeepSeek](#deepseek) | API key | Live list | Per model | Prepaid balance |
 | [GLM](#glm) | API key | Live list | Per model | Coding Plan quota or pay-as-you-go |
@@ -53,6 +54,14 @@ Cockpit ships a pinned copy of xAI's [Grok Build CLI](https://x.ai/cli) and driv
 - **Sessions:** resume, fork and turn deletion stay in sync with the CLI's own context. Display history lives under `~/.cockpit/grok/sessions`.
 - **Cost:** not shown — check your xAI account.
 - **"Grok subscription authentication failed"** — the login is missing or expired; run `grok login` again.
+
+## Antigravity
+
+Install Google's Antigravity CLI on the machine running OpenCockpit. Run `agy` in a terminal and sign in with Google. In a new Agent tab, choose **Antigravity** and select a Gemini model. OpenCockpit reuses your CLI sign-in. You do not need an API key.
+
+Run `agy models` to check which models your account can use. If the list is empty, run `agy` again to check your sign-in.
+
+**Use trusted projects only.** During chat turns, OpenCockpit automatically approves Antigravity tool calls, including file edits and shell commands.
 
 ## API-key engines
 

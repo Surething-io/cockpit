@@ -44,7 +44,7 @@ export function SimpleStory({
     () => new URLSearchParams(location.search).get('engine'),
     () => null,
   );
-  const engine = engines.items.find(({ name }) => name === selection) ?? engines.items[0];
+  const engine = engines.items.find(({ name, id }) => name === selection || id === selection) ?? engines.items[0];
   const chapter = engine.name === 'Grok' ? 'grok-build' : engine.name.toLowerCase();
   const [desktop, setDesktop] = useState(false);
   const docs = `/${locale}/docs`;
@@ -58,9 +58,9 @@ export function SimpleStory({
             <p>{engines.desc}</p>
           </div>
           <div id="logos">
-            {engines.items.map(({ name }) => (
-              <button key={name} aria-pressed={engine.name === name} onClick={() => selectEngine(name)}>
-                <Image src={`/agent-icons/${name.toLowerCase()}.svg`} alt="" width={39} height={39} />
+            {engines.items.map(({ name, id }) => (
+              <button key={name} aria-pressed={engine.name === name} onClick={() => selectEngine(id ?? name)}>
+                <Image src={`/agent-icons/${id ?? name.toLowerCase()}.svg`} alt="" width={39} height={39} />
                 {name}
               </button>
             ))}

@@ -391,7 +391,7 @@
 }
 .landing #logos {
   display: grid;
-  grid-template-columns: repeat(9, 1fr);
+  grid-template-columns: repeat(10, 1fr);
   gap: 8px;
 }
 .landing #logos button {
@@ -720,6 +720,12 @@ summary {
   }
 }
 @media (max-width: 1120px) {
+  .landing #logos {
+    grid-template-columns: repeat(5, 1fr);
+  }
+  .landing #logos button {
+    padding: 12px 0;
+  }
   .desktop-links {
     display: none;
   }
@@ -766,15 +772,6 @@ summary {
   .showcase {
     grid-template-columns: 1.25fr 1fr;
     gap: 4%;
-  }
-  .landing #logos {
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .landing #logos button {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 12px 0;
   }
   .landing #install .site-wrap,
   .landing #faq {
@@ -965,6 +962,15 @@ summary {
   }
 }
 @media (max-width: 540px) {
+  .landing #logos {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .landing #logos button {
+    display: flex;
+    align-items: center;
+    padding-inline-start: 3vw;
+    gap: 2vw;
+  }
   .landing[lang='en'] .intro h1 {
     font-size: 8.4vw;
   }

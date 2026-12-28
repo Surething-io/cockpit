@@ -37,7 +37,7 @@ describe('chat file previews', () => {
     expect(getFilePreviewKind({ path: '/tmp/app.html', source: 'tool' })).toBe('html');
   });
 
-  it.each([['guide.md', 'markdown'], ['table.csv', 'csv'], ['table.tsv', 'csv'], ['picture.png', 'image']])('preserves the %s renderer', (path, kind) => {
+  it.each([['guide.md', 'markdown'], ['table.csv', 'csv'], ['table.tsv', 'csv'], ['board.excalidraw', 'excalidraw'], ['picture.png', 'image']])('preserves the %s renderer', (path, kind) => {
     expect(getFilePreviewKind({ path, source: 'link' })).toBe(kind);
   });
 

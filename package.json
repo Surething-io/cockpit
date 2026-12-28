@@ -203,6 +203,7 @@
     "@cockpit/feature-workspace": "*",
     "@cockpit/shared-i18n": "*",
     "@cockpit/shared-ui": "*",
+    "@excalidraw/utils": "0.1.10",
     "@tailwindcss/postcss": "^4.2.2",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^20",

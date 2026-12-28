@@ -59,7 +59,7 @@ export function getLanguageFromPath(filePath: string): string {
     ts: 'typescript', tsx: 'tsx', js: 'javascript', jsx: 'jsx',
     mjs: 'javascript', cjs: 'javascript',
     html: 'html', htm: 'html', css: 'css', scss: 'scss',
-    json: 'json', yaml: 'yaml', yml: 'yaml', xml: 'xml',
+    json: 'json', excalidraw: 'json', yaml: 'yaml', yml: 'yaml', xml: 'xml',
     py: 'python', go: 'go', rs: 'rust', java: 'java',
     kt: 'kotlin', rb: 'ruby', php: 'php',
     cs: 'cpp', cpp: 'cpp', c: 'c', h: 'c',

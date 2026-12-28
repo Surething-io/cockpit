@@ -249,6 +249,10 @@ export function isCsvFile(filePath: string): boolean {
   return lower.endsWith('.csv') || lower.endsWith('.tsv');
 }
 
+export function isExcalidrawFile(filePath: string): boolean {
+  return filePath.toLowerCase().endsWith('.excalidraw');
+}
+
 export function isJsonFile(filePath: string): boolean {
   return filePath.toLowerCase().endsWith('.json');
 }

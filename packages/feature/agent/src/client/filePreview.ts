@@ -1,4 +1,4 @@
-import { isMarkdownFile, isHtmlFile, isImageFile, isCsvFile, resolveRelativePath } from '@cockpit/feature-explorer';
+import { isMarkdownFile, isHtmlFile, isImageFile, isCsvFile, isExcalidrawFile, resolveRelativePath } from '@cockpit/feature-explorer';
 import { relativeToRoot } from '@cockpit/shared-utils/pathWithin';
 import { fileUrlToPath, urlSuffix } from '@cockpit/shared-utils/fileUrl';
 
@@ -18,10 +18,11 @@ export function resolveToolFilePreviewPath(path: string, cwd?: string): string |
 }
 
 /** Only an explicit tool-file gesture may launch executable HTML. */
-export function getFilePreviewKind({ path, source }: FilePreviewRequest): 'image' | 'html' | 'csv' | 'markdown' | 'text' {
+export function getFilePreviewKind({ path, source }: FilePreviewRequest): 'image' | 'html' | 'csv' | 'excalidraw' | 'markdown' | 'text' {
   if (isImageFile(path)) return 'image';
   if (isHtmlFile(path) && source === 'tool') return 'html';
   if (isCsvFile(path)) return 'csv';
+  if (isExcalidrawFile(path)) return 'excalidraw';
   if (isMarkdownFile(path)) return 'markdown';
   return 'text';
 }

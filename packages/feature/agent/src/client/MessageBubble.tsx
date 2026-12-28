@@ -14,7 +14,7 @@ import { isMutatingToolName } from '../shared/toolMutation';
 //   - FileContextMenu: chat-adjacent code that hasn't migrated yet.
 //   - MarkdownRenderer: a generic markdown renderer; candidate for shared-ui.
 // Allowed by MODULES.md as transitional reverse imports.
-import { HtmlPreviewModal, CsvPreviewModal, isHtmlFile, isImageFile, isCsvFile, fetchFileStat } from '@cockpit/feature-explorer';
+import { HtmlPreviewModal, CsvPreviewModal, ExcalidrawPreviewModal, isHtmlFile, isImageFile, isCsvFile, fetchFileStat } from '@cockpit/feature-explorer';
 import { parseSessionLink, splitSessionLinks } from '@cockpit/shared-utils/sessionLink';
 import { shellWord } from '@cockpit/shared-utils/shellWord';
 import { parseLocalServiceLink } from '@cockpit/shared-utils/localService';
@@ -1599,6 +1599,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
 
       {/* File preview — image via raw <img src>, html in a same-origin iframe
           with the bash SDK (i.e. previewing it runs it), csv as a parsed table,
+          excalidraw as a drawing,
           other text as source, md via the rich preview */}
       {previewFile && previewKind === 'image' && (
         <ImageFilePreviewModal key={`${cwd}:${sessionId}:${previewFile}`} filePath={previewFile} cwd={cwd} sessionId={sessionId} onClose={closeFilePreview} />
@@ -1614,6 +1615,12 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
           />
         ) : previewKind === 'csv' ? (
           <CsvPreviewModal
+            filePath={previewFile}
+            content={previewContent}
+            onClose={closeFilePreview}
+          />
+        ) : previewKind === 'excalidraw' ? (
+          <ExcalidrawPreviewModal
             filePath={previewFile}
             content={previewContent}
             onClose={closeFilePreview}

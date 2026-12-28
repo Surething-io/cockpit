@@ -639,6 +639,15 @@
     "noMatch": "No matching rows",
     "sortHint": "Click to sort (asc / desc / off)"
   },
+  "excalidraw": {
+    "fit": "Fit",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "empty": "This drawing is empty",
+    "invalid": "This file is not an Excalidraw drawing",
+    "invalidDetail": "Open the raw content to check it.",
+    "loadFailed": "Could not show this drawing"
+  },
   "codeViewer": {
     "fileModifiedExternally": "File was modified externally. Saving will overwrite external changes.",
     "useDiskVersion": "Use disk version",

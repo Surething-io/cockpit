@@ -636,6 +636,15 @@
     "noMatch": "没有匹配的行",
     "sortHint": "点击排序（升序 / 降序 / 取消）"
   },
+  "excalidraw": {
+    "fit": "适应窗口",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "empty": "这张画布是空的",
+    "invalid": "这个文件不是 Excalidraw 画布",
+    "invalidDetail": "可以打开原始内容检查。",
+    "loadFailed": "无法显示这张画布"
+  },
   "codeViewer": {
     "fileModifiedExternally": "文件已被外部修改，保存将覆盖外部更改",
     "useDiskVersion": "使用磁盘版本",

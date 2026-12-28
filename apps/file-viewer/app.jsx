@@ -1,5 +1,5 @@
 /**
- * file-viewer — preview a local file (markdown / txt / json / csv / image / pdf).
+ * file-viewer — preview a local file (markdown / txt / json / csv / excalidraw / image / pdf).
  *
  * Built-in, but written against the PUBLIC contract only, so it doubles as the
  * reference app (see ~/.cockpit/skills/html/SKILL.md):
@@ -443,6 +443,62 @@ function CsvView({ file }) {
   );
 }
 
+/**
+ * Excalidraw drawing, read-only. Same two-widget dance as CsvView, with the toggle
+ * at the left end of both bars.
+ */
+function ExcalidrawFileView({ file }) {
+  const ref = useRef(null);
+  const t = useLang();
+  const lang = pickLang();
+  const [mode, setMode] = useState('drawing');
+  const [loadedMode, setLoadedMode] = useState(null);
+  const [libError, setLibError] = useState(null);
+  const { loading, data, error } = useAsync(() => readText(file), [file]);
+
+  useEffect(() => {
+    const lib = mode === 'drawing'
+      ? loadLib('/html-lib/excalidraw-viewer.js', '/html-lib/excalidraw-viewer.css')
+      : loadLib('/html-lib/markdown.js', '/html-lib/markdown.css');
+    let alive = true;
+    setLibError(null);
+    lib
+      .then(() => { if (alive) setLoadedMode(mode); })
+      .catch((e) => { if (alive) setLibError(e.message); });
+    return () => { alive = false; };
+  }, [mode]);
+
+  useWidget(
+    ref, loadedMode === mode && !loading && data != null,
+    (el) => {
+      if (mode === 'drawing') {
+        window.CockpitExcalidraw.render(el, data, { actionLabel: t('raw'), onAction: () => setMode('raw') });
+      } else {
+        window.CockpitMarkdown.render(el, jsonToMarkdown(data), { toc: false });
+      }
+    },
+    (el) => {
+      if (mode === 'drawing') window.CockpitExcalidraw.unmount(el);
+      else window.CockpitMarkdown.unmount(el);
+    },
+    [loadedMode, mode, loading, data, lang],
+    setLibError
+  );
+
+  if (loading) return <Status kind="loading">loading…</Status>;
+  if (error) return <Status kind="error">{'file-viewer: ' + file + '\n\n' + error}</Status>;
+  if (libError) return <Status kind="error">{'file-viewer: ' + libError}</Status>;
+  if (mode === 'drawing') return <div key="drawing" className="excalidraw-view" ref={ref} />;
+  return (
+    <div key="raw" className="viewer-stack">
+      <div className="viewer-bar start">
+        <button type="button" onClick={() => setMode('drawing')}>{t('drawing')}</button>
+      </div>
+      <div className="md-view" ref={ref} />
+    </div>
+  );
+}
+
 function ImageView({ file }) {
   const [natural, setNatural] = useState(false);
   const { loading, data, error } = useAsync(() => toDataUrl(file), [file]);
@@ -489,8 +545,8 @@ function PdfView({ file }) {
 // App-local dictionary. The app only PERCEIVES the language, it does not import
 // the host's i18n — same as any user app would.
 const DICT = {
-  zh: { readable: '可读', raw: '原文', table: '表格' },
-  en: { readable: 'Readable', raw: 'Raw', table: 'Table' },
+  zh: { readable: '可读', raw: '原文', table: '表格', drawing: '画布' },
+  en: { readable: 'Readable', raw: 'Raw', table: 'Table', drawing: 'Drawing' },
 };
 
 /**
@@ -536,6 +592,7 @@ function App() {
   if (ext === 'json') return <JsonView file={file} />;
   if (ext === 'pdf') return <PdfView file={file} />;
   if (ext === 'csv' || ext === 'tsv') return <CsvView file={file} />;
+  if (ext === 'excalidraw') return <ExcalidrawFileView file={file} />;
   if (IMAGE_EXTS.indexOf(ext) >= 0) return <ImageView file={file} />;
   return <TextView file={file} />;
 }

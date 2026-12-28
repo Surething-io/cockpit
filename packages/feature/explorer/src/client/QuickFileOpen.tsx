@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useCallback, useMemo, useRef, useEffect, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FileNode } from './fileBrowser/types';
-import { isImeKey, FileIcon } from '@cockpit/shared-ui';
-import { Portal } from '@cockpit/shared-ui';
+import { Dialog, ErrorNotice, FileIcon, isImeKey, Portal } from '@cockpit/shared-ui';
+import { BrowserRuntime } from '@cockpit/effect-runtime';
+import { loadFileIndex } from './effect/filesClient';
 
 // ============================================
 // Types
@@ -12,8 +13,11 @@ import { Portal } from '@cockpit/shared-ui';
 
 interface QuickFileOpenProps {
   files: FileNode[];
-  fileIndex?: string[] | null;
-  recentFiles: string[];
+  fileIndex?: readonly string[] | null;
+  recentFiles: readonly string[];
+  intent?: 'open' | 'insert';
+  loading?: boolean;
+  onRetry?: () => void;
   onSelectFile: (path: string) => void;
   onClose: () => void;
 }
@@ -149,12 +153,13 @@ function HighlightedPath({ path, matchedIndices }: { path: string; matchedIndice
 // QuickFileOpen Component
 // ============================================
 
-export function QuickFileOpen({ files, fileIndex, recentFiles, onSelectFile, onClose }: QuickFileOpenProps) {
+export function QuickFileOpen({ files, fileIndex, recentFiles, intent = 'open', loading, onRetry, onSelectFile, onClose }: QuickFileOpenProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const listId = useId();
 
   // Use fileIndex when available (covers all files), fallback to tree flatten
   const allPaths = useMemo(() => fileIndex ?? flattenFilePaths(files), [fileIndex, files]);
@@ -224,10 +229,16 @@ export function QuickFileOpen({ files, fileIndex, recentFiles, onSelectFile, onC
 
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (isImeKey(e)) return;
+    if (intent === 'insert' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p') {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+      return;
+    }
     switch (e.key) {
       case 'ArrowDown':
         e.preventDefault();
-        setSelectedIndex(prev => Math.min(prev + 1, results.length - 1));
+        setSelectedIndex(prev => Math.max(0, Math.min(prev + 1, results.length - 1)));
         break;
       case 'ArrowUp':
         e.preventDefault();
@@ -241,81 +252,154 @@ export function QuickFileOpen({ files, fileIndex, recentFiles, onSelectFile, onC
         break;
       case 'Escape':
         e.preventDefault();
+        e.stopPropagation();
         onClose();
         break;
     }
-  }, [results, selectedIndex, handleSelect, onClose]);
+  }, [results, selectedIndex, handleSelect, onClose, intent]);
+
+  const searchLabel = intent === 'insert' ? t('quickFileOpen.fileSearch') : t('quickFileOpen.placeholder');
+  const search = (
+    <div className="px-3 py-2 border-b border-border flex items-center gap-2">
+      <svg className="w-4 h-4 text-muted-foreground flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+      </svg>
+      <input
+        ref={inputRef}
+        value={query}
+        onChange={(e) => handleQueryChange(e.target.value)}
+        onKeyDown={handleKeyDown}
+        placeholder={searchLabel}
+        aria-label={searchLabel}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={true}
+        aria-controls={listId}
+        aria-activedescendant={results[selectedIndex] ? `${listId}-${selectedIndex}` : undefined}
+        className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none"
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck="false"
+      />
+      {intent === 'open' && <kbd className="text-[10px] text-muted-foreground px-1.5 py-0.5 rounded border border-border bg-secondary">ESC</kbd>}
+    </div>
+  );
+
+  const matches = (
+    <div ref={listRef} id={listId} role="listbox" aria-label={searchLabel} className="max-h-[50dvh] flex-1 overflow-y-auto py-1">
+      {loading ? (
+        <div role="status" className="px-3 py-8 text-center text-body text-muted-foreground">
+          {t('quickFileOpen.loadingFiles', { defaultValue: 'Loading project files…' })}
+        </div>
+      ) : onRetry ? (
+        <ErrorNotice title={t('quickFileOpen.loadFailed', { defaultValue: 'Could not load project files' })} onRetry={onRetry} />
+      ) : results.length === 0 ? (
+        <div className="px-3 py-8 text-center text-sm text-muted-foreground">
+          {t('quickFileOpen.noMatch')}
+        </div>
+      ) : (
+        results.map((result, index) => (
+          <div
+            key={result.path}
+            id={`${listId}-${index}`}
+            role="option"
+            aria-selected={index === selectedIndex}
+            className={`px-3 py-1.5 flex items-center gap-2 cursor-pointer transition-colors ${
+              index === selectedIndex
+                ? 'bg-brand/15 text-foreground'
+                : 'hover:bg-hover text-foreground'
+            }`}
+            data-tooltip={result.path}
+            onClick={() => handleSelect(result.path)}
+          >
+            <FileIcon name={result.path.split('/').pop() || ''} className="w-4 h-4 flex-shrink-0" />
+            <HighlightedPath path={result.path} matchedIndices={result.matchedIndices} />
+            {!query.trim() && recentFiles.includes(result.path) && (
+              <span className="ml-auto text-[10px] text-muted-foreground px-1.5 py-0.5 rounded bg-secondary flex-shrink-0">
+                {t('quickFileOpen.recent')}
+              </span>
+            )}
+          </div>
+        ))
+      )}
+    </div>
+  );
+
+  const hints = (
+    <div className="px-3 py-1.5 border-t border-border flex items-center gap-3 text-micro text-muted-foreground touch:hidden">
+      <span className="flex items-center gap-1">
+        <kbd className="px-1 py-0.5 rounded border border-border bg-secondary">↑↓</kbd> {t('quickFileOpen.selectHint')}
+      </span>
+      <span className="flex items-center gap-1">
+        <kbd className="px-1 py-0.5 rounded border border-border bg-secondary">Enter</kbd> {intent === 'insert'
+          ? t('quickFileOpen.insertHint', { defaultValue: 'Insert path' }) : t('quickFileOpen.openHint')}
+      </span>
+      <span className="flex items-center gap-1">
+        <kbd className="px-1 py-0.5 rounded border border-border bg-secondary">Esc</kbd> {t('quickFileOpen.closeHint')}
+      </span>
+    </div>
+  );
+
+  if (intent === 'insert') {
+    return (
+      <Dialog title={t('quickFileOpen.insertTitle', { defaultValue: 'Insert file path' })} size="lg" onClose={onClose}>
+        {search}
+        {matches}
+        {hints}
+      </Dialog>
+    );
+  }
 
   return (
     <Portal>
-    <div className="fixed inset-0 z-[300] flex items-start justify-center pt-[15dvh]" onClick={onClose}>
-      <div
-        className="w-[680px] max-h-[60dvh] bg-card border border-border rounded-lg shadow-lv3 overflow-hidden flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Search input */}
-        <div className="px-3 py-2 border-b border-border flex items-center gap-2">
-          <svg className="w-4 h-4 text-muted-foreground flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-          </svg>
-          <input
-            ref={inputRef}
-            value={query}
-            onChange={(e) => handleQueryChange(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={t('quickFileOpen.placeholder')}
-            className="flex-1 bg-transparent text-sm text-foreground outline-none"
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck="false"
-          />
-          <kbd className="text-[10px] text-muted-foreground px-1.5 py-0.5 rounded border border-border bg-secondary">ESC</kbd>
-        </div>
-
-        {/* Results list */}
-        <div ref={listRef} className="flex-1 overflow-y-auto py-1">
-          {results.length === 0 ? (
-            <div className="px-3 py-8 text-center text-sm text-muted-foreground">
-              {t('quickFileOpen.noMatch')}
-            </div>
-          ) : (
-            results.map((result, index) => (
-              <div
-                key={result.path}
-                className={`px-3 py-1.5 flex items-center gap-2 cursor-pointer transition-colors ${
-                  index === selectedIndex
-                    ? 'bg-brand/15 text-foreground'
-                    : 'hover:bg-hover text-foreground'
-                }`}
-                data-tooltip={result.path}
-                onClick={() => handleSelect(result.path)}
-              >
-                <FileIcon name={result.path.split('/').pop() || ''} className="w-4 h-4 flex-shrink-0" />
-                <HighlightedPath path={result.path} matchedIndices={result.matchedIndices} />
-                {!query.trim() && recentFiles.includes(result.path) && (
-                  <span className="ml-auto text-[10px] text-muted-foreground px-1.5 py-0.5 rounded bg-secondary flex-shrink-0">
-                    {t('quickFileOpen.recent')}
-                  </span>
-                )}
-              </div>
-            ))
-          )}
-        </div>
-
-        {/* Footer */}
-        <div className="px-3 py-1.5 border-t border-border flex items-center gap-3 text-[10px] text-muted-foreground">
-          <span className="flex items-center gap-1">
-            <kbd className="px-1 py-0.5 rounded border border-border bg-secondary">↑↓</kbd> {t('quickFileOpen.selectHint')}
-          </span>
-          <span className="flex items-center gap-1">
-            <kbd className="px-1 py-0.5 rounded border border-border bg-secondary">Enter</kbd> {t('quickFileOpen.openHint')}
-          </span>
-          <span className="flex items-center gap-1">
-            <kbd className="px-1 py-0.5 rounded border border-border bg-secondary">Esc</kbd> {t('quickFileOpen.closeHint')}
-          </span>
+      <div className="fixed inset-0 z-[300] flex items-start justify-center pt-[15dvh]" onClick={onClose}>
+        <div
+          className="w-[680px] max-h-[60dvh] bg-card border border-border rounded-lg shadow-lv3 overflow-hidden flex flex-col"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {search}
+          {matches}
+          {hints}
         </div>
       </div>
-    </div>
     </Portal>
+  );
+}
+
+const NO_FILES: FileNode[] = [];
+const NO_RECENT_FILES: string[] = [];
+
+/** On-demand file index for an insertion picker, without mounting Explorer. */
+export function ProjectFilePicker({ cwd, onSelectFile, onClose }: {
+  cwd: string;
+  onSelectFile: (path: string) => void;
+  onClose: () => void;
+}) {
+  const [request, setRequest] = useState(0);
+  const [paths, setPaths] = useState<readonly string[] | null | undefined>();
+  const retry = useCallback(() => {
+    setPaths(undefined);
+    setRequest((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    let current = true;
+    void BrowserRuntime.runPromiseExit(loadFileIndex(cwd)).then((exit) => {
+      if (current) setPaths(exit._tag === 'Success' ? exit.value.paths ?? [] : null);
+    });
+    return () => { current = false; };
+  }, [cwd, request]);
+
+  return (
+    <QuickFileOpen
+      files={NO_FILES}
+      fileIndex={paths}
+      recentFiles={NO_RECENT_FILES}
+      intent="insert"
+      loading={paths === undefined}
+      onRetry={paths === null ? retry : undefined}
+      onSelectFile={onSelectFile}
+      onClose={onClose}
+    />
   );
 }

@@ -354,7 +354,8 @@ export function getClaudeSessionPath(cwd: string, sessionId: string): string {
   return join(getClaudeProjectDir(cwd), `${sessionId}.jsonl`);
 }
 
-export const CODEX_SESSIONS_DIR = join(process.env.CODEX_HOME || join(HOME_DIR, '.codex'), 'sessions');
+export const CODEX_DIR = process.env.CODEX_HOME || join(HOME_DIR, '.codex');
+export const CODEX_SESSIONS_DIR = join(CODEX_DIR, 'sessions');
 
 const CODEX_THREAD_ID_RE = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\.jsonl)?$/i;
 

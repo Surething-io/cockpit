@@ -6,7 +6,7 @@ import type { SessionTitleChange } from '../shared/sessionTitle';
 import { removeMessageTurn, splitTurns } from '../shared/chatTurns';
 import { supportsIndependentTask } from '../shared/independentTask';
 
-import { useState, useCallback, useMemo, useRef, useEffect } from 'react';
+import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { ClipboardList, MessageSquareOff } from 'lucide-react';
 import { isImeKey, toast } from '@cockpit/shared-ui';
 import { useLiveStream } from './useLiveStream';
@@ -46,6 +46,8 @@ import { EngineConfigPicker } from './EngineConfigPicker';
 import { PiThinkingPicker } from './PiThinkingPicker';
 import { OptionToggle } from './OptionToggle';
 import { usePiThinking } from './usePiThinking';
+import { rememberChatModel, resolveChatModel, useNewChatModelDefaults } from './useNewChatModelDefaults';
+import type { DraftNativeModel } from './scheduleTarget';
 import {
   AgentModelTraitsPicker,
   DEFAULT_CLAUDE_MODEL,
@@ -132,6 +134,8 @@ interface ChatProps {
   /** Whether the composer holds unsent text or images. Reported up so the
    *  workspace sidebar can flag projects with a pending draft. */
   onDraftPresenceChange?: (hasDraft: boolean) => void;
+  /** The model shown for a new Claude/Codex chat; undefined when not ready. */
+  onDraftNativeModelChange?: (model: DraftNativeModel | undefined) => void;
   onSessionIdChange?: (sessionId: string) => void;
   onTitleChange?: (title: string) => void;
   /** The Bot that dispatched this session, or null when a human opened it. Reported
@@ -186,7 +190,7 @@ const ENGINE_OPTIONS_ROW = `${COLUMN_HEADER_ROW.replace(' border-b border-border
 const OLLAMA_OPTIONS_ROW = `${ENGINE_OPTIONS_ROW} @max-[420px]/chat:h-auto @max-[420px]/chat:min-h-9 @max-[420px]/chat:flex-wrap @max-[420px]/chat:gap-y-0.5 @max-[420px]/chat:pb-1
   @max-[260px]/chat:pt-7 @max-[260px]/chat:pr-3 @max-[260px]/chat:[&>label>span:last-child]:sr-only [&_button]:min-w-0 [&>div]:max-w-full`;
 
-export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, onEngineChange, ollamaModel, onOllamaModelChange, engineModels, onEngineModelChange, claudeModel, onClaudeModelChange, claudeEffort, onClaudeEffortChange, claudeFastMode, onClaudeFastModeChange, claudeThinking, onClaudeThinkingChange, codexModel, onCodexModelChange, codexReasoningEffort, onCodexReasoningEffortChange, grokModel, onGrokModelChange, grokReasoningEffort, onGrokReasoningEffortChange, agyModel, onAgyModelChange, agyReasoningEffort, onAgyReasoningEffortChange, planMode: planModeProp, onPlanModeChange, noHistory: noHistoryProp, onNoHistoryChange, hideHeader, hideSidebar, isActive = true, isVisible = isActive, isFocused = isActive, peerTabId, peerSide, refreshSignal, onLoadingChange, onDraftPresenceChange, onSessionIdChange, onTitleChange, onBotChange, onShowGitStatus, onOpenNote, onOpenSession, onContentSearch, onShowFileDiff, onOpenFileLink, onOpenSessionBrowser, onOpenSettings }: ChatProps) {
+export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, onEngineChange, ollamaModel, onOllamaModelChange, engineModels, onEngineModelChange, claudeModel, onClaudeModelChange, claudeEffort, onClaudeEffortChange, claudeFastMode, onClaudeFastModeChange, claudeThinking, onClaudeThinkingChange, codexModel, onCodexModelChange, codexReasoningEffort, onCodexReasoningEffortChange, grokModel, onGrokModelChange, grokReasoningEffort, onGrokReasoningEffortChange, agyModel, onAgyModelChange, agyReasoningEffort, onAgyReasoningEffortChange, planMode: planModeProp, onPlanModeChange, noHistory: noHistoryProp, onNoHistoryChange, hideHeader, hideSidebar, isActive = true, isVisible = isActive, isFocused = isActive, peerTabId, peerSide, refreshSignal, onLoadingChange, onDraftPresenceChange, onDraftNativeModelChange, onSessionIdChange, onTitleChange, onBotChange, onShowGitStatus, onOpenNote, onOpenSession, onContentSearch, onShowFileDiff, onOpenFileLink, onOpenSessionBrowser, onOpenSettings }: ChatProps) {
   const { t } = useTranslation();
   const composerSlot = useComposerSlot();
   // Owned here, not in ChatInput: the composer is portalled when this pane is
@@ -303,9 +307,38 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
   // Claude's SDK plan mode, and Antigravity's own `plan` mode (plan artifact → plan card).
   const supportsPlanMode = isClaudeEngine || engine === 'agy';
   const isCodexEngine = engine === 'codex';
-  const effectiveClaudeModel = claudeModel ?? DEFAULT_CLAUDE_MODEL;
+  const isNewChat = !(initialSessionId || loadedSessionId || sessionId);
+  const modelDefaults = useNewChatModelDefaults(isNewChat && (isClaudeEngine || isCodexEngine));
+  const claudeChoice = resolveChatModel(claudeModel, isNewChat, modelDefaults.claude, DEFAULT_CLAUDE_MODEL);
+  const codexChoice = resolveChatModel(codexModel, isNewChat, modelDefaults.codex, DEFAULT_CODEX_MODEL);
+  const effectiveClaudeModel = claudeChoice.model;
+  const effectiveCodexModel = codexChoice.model;
+  const modelStatus = isClaudeEngine ? claudeChoice.status : isCodexEngine ? codexChoice.status : 'ready';
+  const modelStatusMessage = modelStatus === 'loading'
+    ? t('chat.loadingDefaultModel', { defaultValue: 'Loading the default model…' })
+    : modelStatus === 'unavailable'
+      ? t('chat.unavailableDefaultModel', { defaultValue: 'Could not read the default model. Choose a model to continue.' })
+      : null;
+  const draftNativeEngine = isNewChat && modelStatus === 'ready'
+    ? (isClaudeEngine ? 'claude' : isCodexEngine ? 'codex' : undefined)
+    : undefined;
+  const draftNativeModel = draftNativeEngine === 'claude' ? effectiveClaudeModel
+    : draftNativeEngine === 'codex' ? effectiveCodexModel : undefined;
+  useLayoutEffect(() => {
+    if (!draftNativeEngine || !draftNativeModel || !onDraftNativeModelChange) return;
+    onDraftNativeModelChange({ engine: draftNativeEngine, model: draftNativeModel });
+    return () => onDraftNativeModelChange(undefined);
+  }, [draftNativeEngine, draftNativeModel, onDraftNativeModelChange]);
+
+  const pickClaudeModel = useCallback((model: ClaudeModelId) => {
+    rememberChatModel('claude', model);
+    onClaudeModelChange?.(model);
+  }, [onClaudeModelChange]);
+  const pickCodexModel = useCallback((model: CodexModelId) => {
+    rememberChatModel('codex', model);
+    onCodexModelChange?.(model);
+  }, [onCodexModelChange]);
   const effectiveClaudeEffort = resolveClaudeEffortForModel(effectiveClaudeModel, claudeEffort);
-  const effectiveCodexModel = codexModel ?? DEFAULT_CODEX_MODEL;
   const effectiveGrokModel = grokModel ?? (loadedEngine === 'grok' ? loadedModel ?? undefined : undefined);
   const effectiveAgyModel = agyModel ?? (loadedEngine === 'agy' ? loadedModel ?? undefined : undefined);
   const effectiveCodexReasoningEffort = resolveCodexReasoningEffortForModel(effectiveCodexModel, codexReasoningEffort);
@@ -400,6 +433,18 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
    * from under someone who is reading.
    */
   const handleSend = useCallback<typeof streamHandleSend>((content, images, overrides) => {
+    if (modelStatusMessage) {
+      setDraft((prev) => prev || content);
+      if (images?.length) setDraftImages((prev) => prev.length > 0 ? prev : images);
+      toast(modelStatusMessage, 'info');
+      return Promise.resolve();
+    }
+    // Pin the model used by the first turn to the session, without remembering
+    // it for other chats unless the user actually picked it.
+    if (isNewChat) {
+      if (isClaudeEngine && !claudeModel) onClaudeModelChange?.(effectiveClaudeModel);
+      if (isCodexEngine && !codexModel) onCodexModelChange?.(effectiveCodexModel);
+    }
     messageListRef.current?.pinNextUserMessage();
     // A run is live (this tab's, or one it is watching): the message joins it. The claude CLI
     // folds it in at the turn's next tool boundary, or starts a turn at once when the run only
@@ -413,7 +458,9 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
       });
     }
     return streamHandleSend(content, images, overrides);
-  }, [streamHandleSend, injectMessage, acceptsMidRunInput, isLoading, loadedSessionId, sessionId]);
+  }, [streamHandleSend, injectMessage, acceptsMidRunInput, isLoading, loadedSessionId, sessionId,
+    modelStatusMessage, isNewChat, isClaudeEngine, isCodexEngine, claudeModel, codexModel,
+    effectiveClaudeModel, effectiveCodexModel, onClaudeModelChange, onCodexModelChange]);
 
 
   const wrappedHandleSend = useCallback(async (content: string, images?: ImageInfo[]) => {
@@ -923,7 +970,7 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
             <AgentModelTraitsPicker
               engine={isCodexEngine ? 'codex' : 'claude'}
               claudeModel={effectiveClaudeModel}
-              onClaudeModelChange={onClaudeModelChange}
+              onClaudeModelChange={onClaudeModelChange && pickClaudeModel}
               claudeEffort={effectiveClaudeEffort}
               onClaudeEffortChange={onClaudeEffortChange}
               claudeFastMode={claudeFastMode}
@@ -931,10 +978,11 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
               claudeThinking={claudeThinking}
               onClaudeThinkingChange={onClaudeThinkingChange}
               codexModel={effectiveCodexModel}
-              onCodexModelChange={onCodexModelChange}
+              onCodexModelChange={onCodexModelChange && pickCodexModel}
               codexReasoningEffort={effectiveCodexReasoningEffort}
               onCodexReasoningEffortChange={onCodexReasoningEffortChange}
             />
+            {modelStatusMessage && <span role="status" className="text-caption text-muted-foreground">{modelStatusMessage}</span>}
             {isClaudeEngine && planModeToggle}
             {independentTaskToggle}
           </div>
@@ -1068,8 +1116,9 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
               // Enter joins the live turn where the engine allows it and queues otherwise
               // (composerSend); Cmd/Ctrl+Enter always queues for after it.
               onSend={composerSend}
-              onQueue={handleQueue}
-              onRunGroup={handleRunGroup}
+              onQueue={modelStatusMessage ? undefined : handleQueue}
+              onRunGroup={modelStatusMessage ? undefined : handleRunGroup}
+              disabled={!!modelStatusMessage}
               running={isLoading || liveRunning}
               onStop={handleStop}
               cwd={initialCwd}

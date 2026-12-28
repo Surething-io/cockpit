@@ -131,6 +131,7 @@ function MenuRow<T extends string>({
   label,
   description,
   defaultValue,
+  defaultLabel,
   onSelect,
 }: {
   value: T;
@@ -138,6 +139,7 @@ function MenuRow<T extends string>({
   label: string;
   description?: string;
   defaultValue?: boolean;
+  defaultLabel: string;
   onSelect: (value: T) => void;
 }) {
   return (
@@ -160,7 +162,7 @@ function MenuRow<T extends string>({
       <span className="shrink-0">
         {defaultValue && (
           <span className="rounded bg-muted px-1.5 text-[10px] font-medium text-muted-foreground">
-            Default
+            {defaultLabel}
           </span>
         )}
       </span>
@@ -176,6 +178,7 @@ export function TraitSelect<T extends string>({
   onSelect,
   icon,
   testId,
+  defaultLabel = 'Default',
 }: {
   title: string;
   selected: T;
@@ -184,6 +187,7 @@ export function TraitSelect<T extends string>({
   onSelect: (value: T) => void;
   icon?: React.ReactNode;
   testId?: string;
+  defaultLabel?: string;
 }) {
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -253,6 +257,7 @@ export function TraitSelect<T extends string>({
                   label={item.label}
                   description={item.description}
                   defaultValue={item.defaultValue}
+                  defaultLabel={defaultLabel}
                   onSelect={(next) => {
                     onSelect(next);
                     setOpen(false);
@@ -310,6 +315,7 @@ export function AgentModelTraitsPicker(props: AgentModelTraitsPickerProps) {
           onSelect={handleCodexModel}
           icon={<EngineIcon engine="codex" />}
           testId="codex-model-picker"
+          defaultLabel="Built-in fallback"
         />
         <TraitSelect
           title="Reasoning"
@@ -340,6 +346,7 @@ export function AgentModelTraitsPicker(props: AgentModelTraitsPickerProps) {
         onSelect={handleClaudeModel}
         icon={<EngineIcon engine="claude" />}
         testId="claude-model-picker"
+        defaultLabel="Built-in fallback"
       />
       {claudeEffort && claudeSupportedEfforts.length > 0 && (
         <TraitSelect

@@ -24,6 +24,7 @@ interface MobileChatInputProps {
   onStop: () => void;
   // True while a run is active (this session is streaming or running elsewhere).
   isRunning: boolean;
+  sendBlocked?: boolean;
   // Opens the project's git changes — the desktop composer's git button. Usable mid-run.
   onShowGitChanges?: () => void;
   // The engine's predicted next message (see useChatStream's promptSuggestion), or null.
@@ -36,7 +37,7 @@ interface MobileChatInputProps {
   starter?: string;
 }
 
-export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, restoreDraftRef, onStop, isRunning, onShowGitChanges, suggestion, enterSends = false, starter }: MobileChatInputProps) {
+export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, restoreDraftRef, onStop, isRunning, sendBlocked, onShowGitChanges, suggestion, enterSends = false, starter }: MobileChatInputProps) {
   const { t } = useTranslation();
   const [input, setInput] = useState('');
   restoreDraftRef.current = (text: string) => setInput((prev) => prev || text);
@@ -68,7 +69,7 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
 
   const submit = useCallback((mode: 'send' | 'queue' = 'send') => {
     const content = input.trim();
-    if (!content) return;
+    if (!content || sendBlocked) return;
     setInput('');
     const armed = armedSteps;
     setArmedSteps([]);
@@ -77,7 +78,7 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
       // Never overwrite something typed meanwhile.
       setInput((prev) => prev || content);
     });
-  }, [input, armedSteps, onSend, onQueue]);
+  }, [input, armedSteps, onSend, onQueue, sendBlocked]);
 
   const runGroup = useCallback((steps: string[]) => {
     setQuickOpen(false);
@@ -241,7 +242,7 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
           <button
             type="button"
             onClick={() => submit()}
-            disabled={!input.trim()}
+            disabled={sendBlocked || !input.trim()}
             aria-label={t('mobile.send')}
             className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-brand text-white active:scale-95 disabled:opacity-40"
           >

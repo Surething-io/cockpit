@@ -7,12 +7,13 @@ import { FileBrowserModal } from '@cockpit/feature-explorer';
 import { GitWorktreeModal } from '@cockpit/feature-explorer';
 import { ConsoleView, AliasManager } from '@cockpit/feature-console';
 import { ChatProvider, FileDiffViewer } from '@cockpit/feature-agent';
-import type { ToolCallInfo, ScheduleTaskParams } from '@cockpit/feature-agent';
+import type { DraftNativeModel, ToolCallInfo, ScheduleTaskParams } from '@cockpit/feature-agent';
 import { diffFullscreenFor, nextFileDiffRequest, type FileDiffRequest } from './fileDiffRequest';
 import { paneLayout, paneClass, maximizedTabId, isChatSurfaceActive, type PaneLayout } from './paneLayout';
 import {
   SwipeableViewContainer,
   SwipeableContent,
+  toast,
   type ViewType,
   type OverscrollState,
 } from '@cockpit/shared-ui';
@@ -287,13 +288,26 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
     markAssistant(tab.sessionId, tab.cwd || initialCwd || '', tab.sessionId !== assistantSession?.sessionId);
   }, [tabs, initialCwd, assistantSession, markAssistant]);
 
+  // The composer resolves draft models before they are saved to the tab on
+  // its first turn. Keep that snapshot for scheduling without persisting it.
+  const draftNativeModels = useRef(new Map<string, DraftNativeModel>());
+  const reportDraftNativeModel = useCallback((tabId: string, model: DraftNativeModel | undefined) => {
+    if (model) draftNativeModels.current.set(tabId, model);
+    else draftNativeModels.current.delete(tabId);
+  }, []);
+
   // A task created from a tab's row runs on that tab's session, engine and model.
   const handleScheduleTask = useCallback((tabId: string, params: ScheduleTaskParams) => {
     const tab = tabs.find(t => t.id === tabId);
     const cwd = tab?.cwd || initialCwd;
-    if (!tab || !cwd) return;
-    void createScheduledTask({ ...params, ...scheduleTarget({ ...tab, cwd, tabId }) });
-  }, [tabs, initialCwd, createScheduledTask]);
+    if (!tab || !cwd) return false;
+    const target = scheduleTarget({ ...tab, cwd, tabId }, draftNativeModels.current.get(tabId));
+    if (!target) {
+      toast(t('chat.scheduleModelNotReady', { defaultValue: 'The model is not ready. Wait for it to load or choose a model in the chat.' }), 'info');
+      return false;
+    }
+    void createScheduledTask({ ...params, ...target });
+  }, [tabs, initialCwd, createScheduledTask, t]);
 
   // UI state
   const [isProjectSessionsOpen, setIsProjectSessionsOpen] = useState(false);
@@ -955,6 +969,7 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
                           isFocused={tab.id === activeTabId}
                           refreshSignal={sessionRefresh}
                           onDraftChange={handleDraftChange}
+                          onDraftNativeModelChange={reportDraftNativeModel}
                           onStateChange={updateTabState}
                           onShowGitStatus={handleShowGitStatus}
                           onContentSearch={handleContentSearch}
@@ -1133,6 +1148,7 @@ export function TabManager({ initialCwd, initialSessionId, initialBlank, initial
                     isFocused={tab.id === activeTabId}
                     refreshSignal={sessionRefresh}
                     onDraftChange={handleDraftChange}
+                    onDraftNativeModelChange={reportDraftNativeModel}
                     onStateChange={updateTabState}
                     onOpenSession={handleOpenSession}
                   />

@@ -137,6 +137,10 @@ const HASH_BATCH = 100;
  *   this surfaces the cluster — exactly the co-edit signal we want. It has no
  *   `--follow` (merges can rename across many files; we accept that renames
  *   may break a merge's coupling chain), so `--full-diff` works directly.
+ *
+ * `--relative` names files relative to `cwd` (and drops those outside it): the
+ * target is project-relative, which differs from git's repository-root paths when
+ * the project is a subdirectory.
  */
 async function historyLog(
   cwd: string,
@@ -147,7 +151,7 @@ async function historyLog(
   const maxBuffer = 50 * 1024 * 1024;
   if (granularity === 'merge') {
     return gitOutput(cwd,
-      ['log', '-n', String(commits), '--merges', '--first-parent', '--full-diff', '--name-only', PRETTY, '--', filePath],
+      ['log', '-n', String(commits), '--merges', '--first-parent', '--full-diff', '--name-only', '--relative', PRETTY, '--', filePath],
       maxBuffer, true);
   }
   const hashes = (await gitOutput(cwd,
@@ -156,7 +160,7 @@ async function historyLog(
   let stdout = '';
   for (let i = 0; i < hashes.length; i += HASH_BATCH) {
     stdout += await gitOutput(cwd,
-      ['log', '--no-walk=unsorted', '--name-only', PRETTY, ...hashes.slice(i, i + HASH_BATCH)],
+      ['log', '--no-walk=unsorted', '--name-only', '--relative', PRETTY, ...hashes.slice(i, i + HASH_BATCH)],
       maxBuffer);
     stdout += '\n';
   }
@@ -248,7 +252,9 @@ async function collectUncommitted(
   filePath: string,
 ): Promise<string[]> {
   const stdout = await gitOutput(cwd,
-    ['-c', 'core.quotePath=false', 'status', '--porcelain'], 10 * 1024 * 1024);
+    // --short, not --porcelain: only the former honours status.relativePaths.
+    ['-c', 'core.quotePath=false', '-c', 'status.relativePaths=true', '-c', 'color.status=false',
+      'status', '--short', '--no-branch', '--', '.'], 10 * 1024 * 1024);
 
   // Each line: `XY filename` where X = index status, Y = worktree status.
   // We want anything where X or Y is non-space-non-?, i.e. tracked changes

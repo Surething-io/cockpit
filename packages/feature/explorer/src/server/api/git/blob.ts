@@ -26,6 +26,7 @@ import {
   isImagePath,
   MAX_IMAGE_SIZE,
 } from "@cockpit/feature-explorer/server/files/shared"
+import { revPath } from "@cockpit/feature-explorer/server/effect/gitPaths"
 
 /** sha / branch / tag / `HEAD^1` / `main~3` / `@{u}` — no shell metacharacters. */
 const REV_PATTERN = /^[0-9A-Za-z._/^~@{}-]+$/
@@ -53,7 +54,7 @@ const gitShowRaw = (
       new Promise<Buffer>((resolve, reject) => {
         execFile(
           "git",
-          ["show", `${rev}:${file}`],
+          ["show", revPath(rev, file)],
           { cwd, maxBuffer: MAX_IMAGE_SIZE, encoding: "buffer" },
           (err, stdout) => (err ? reject(err) : resolve(stdout as Buffer))
         )

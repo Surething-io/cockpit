@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type Listener = (eventType: string, filename: string | null) => void;
@@ -73,4 +76,23 @@ describe('project watcher', () => {
     vi.advanceTimersByTime(5_000);
     expect(events.sort()).toEqual(['file', 'git']);
   });
+});
+
+it('reports commits when the repository root is above the project', () => {
+  vi.useFakeTimers();
+  const root = mkdtempSync(join(tmpdir(), 'watch-sub-'));
+  const cwd = join(root, 'skills/map');
+  mkdirSync(join(root, '.git'));
+  mkdirSync(cwd, { recursive: true });
+  const events: string[] = [];
+  const stop = fileWatcher.subscribe(cwd, (batch) => events.push(...batch.map((e) => e.type)));
+  try {
+    (watched.get(join(root, '.git/refs')) as Listener)('change', 'heads/main');
+    vi.advanceTimersByTime(5_000);
+    expect(events).toEqual(['git']);
+  } finally {
+    stop();
+    vi.useRealTimers();
+    rmSync(root, { recursive: true, force: true });
+  }
 });

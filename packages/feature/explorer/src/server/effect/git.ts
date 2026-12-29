@@ -10,6 +10,7 @@ import { execFile } from "child_process"
 import { promisify } from "util"
 import { Context, Effect, Layer } from "effect"
 import { AppError, ValidationError } from "@cockpit/effect-core"
+import { fromRepoPath, parsePrefix, SHOW_PREFIX_ARGS } from "./gitPaths"
 import { countNewFileLines, resolveInRepo } from "./untrackedLines"
 
 const execFileAsync = promisify(execFile)
@@ -19,6 +20,7 @@ const execFileAsync = promisify(execFile)
 // ─────────────────────────────────────────────────────────
 
 export interface GitFileStatus {
+  /** Relative to `cwd`, not to the repository root — see gitPaths.ts. */
   path: string
   status: "added" | "modified" | "deleted" | "renamed" | "untracked"
   oldPath?: string
@@ -59,29 +61,29 @@ function getStatusFromCode(code: string): GitFileStatus["status"] {
   }
 }
 
-function parseGitStatus(output: string): {
+/**
+ * Parse `status --porcelain=v1 -z`: `XY <path>` records, where a rename or copy
+ * is followed by one more record holding the old path. `-z` leaves names
+ * unquoted, so spaces, quotes and " -> " in a name need no special care.
+ */
+function parseGitStatus(output: string, prefix: string): {
   staged: GitFileStatus[]
   unstaged: GitFileStatus[]
 } {
   const staged: GitFileStatus[] = []
   const unstaged: GitFileStatus[] = []
-  const lines = output.split("\n").filter((line) => line.trim())
+  const records = output.split("\0")
 
-  for (const line of lines) {
-    if (line.length < 3) continue
-    const indexStatus = line[0]
-    const workTreeStatus = line[1]
-    let filePath = line.slice(3)
-
-    if (filePath.startsWith('"') && filePath.endsWith('"')) {
-      filePath = filePath.slice(1, -1)
-    }
+  for (let i = 0; i < records.length; i++) {
+    const record = records[i]
+    if (record.length < 4) continue
+    const indexStatus = record[0]
+    const workTreeStatus = record[1]
+    const filePath = fromRepoPath(prefix, record.slice(3))
 
     let oldPath: string | undefined
-    if (filePath.includes(" -> ")) {
-      const parts = filePath.split(" -> ")
-      oldPath = parts[0]
-      filePath = parts[1]
+    if (/[RC]/.test(record.slice(0, 2))) {
+      oldPath = fromRepoPath(prefix, records[++i])
     }
 
     if (indexStatus !== " " && indexStatus !== "?") {
@@ -93,7 +95,8 @@ function parseGitStatus(output: string): {
     }
 
     if (workTreeStatus !== " ") {
-      if (filePath.endsWith("/")) continue
+      // A nested repository is reported as a bare directory: nothing to diff.
+      if (record.endsWith("/")) continue
       if (workTreeStatus === "?") {
         unstaged.push({ path: filePath, status: "untracked" })
       } else {
@@ -210,25 +213,30 @@ export const GitServiceLive = Layer.succeed(
         // 1. Verify this is a git repository.
         yield* checkIsRepo(cwd)
 
-        // 2. Read porcelain status output.
-        const stdout = yield* runGit(
-          ["-c", "core.quotePath=false", "status", "--porcelain=v1", "-u"],
-          cwd
+        // 2. Read porcelain status output, limited to the project directory: in
+        //    a repository holding several projects, "discard all" here must not
+        //    reach the others' files.
+        const [prefix, stdout] = yield* Effect.all(
+          [
+            runGit(SHOW_PREFIX_ARGS, cwd).pipe(Effect.map(parsePrefix)),
+            runGit(["status", "--porcelain=v1", "-z", "-u", "--", "."], cwd),
+          ],
+          { concurrency: "unbounded" }
         )
-        const { staged, unstaged } = parseGitStatus(stdout)
+        const { staged, unstaged } = parseGitStatus(stdout, prefix)
 
         // 3. Fetch both numstats and the ignored paths concurrently (EFFECT.md §8:
         //    Effect.all over Promise.all). On failure (e.g. initial-commit edge
         //    case), fall back to empty so the main response is not affected.
         const [stagedNumstat, unstagedNumstat, ignored] = yield* Effect.all(
           [
-            runGit(["-c", "core.quotePath=false", "diff", "--cached", "--numstat"], cwd).pipe(
+            runGit(["-c", "core.quotePath=false", "diff", "--cached", "--numstat", "--relative"], cwd).pipe(
               Effect.map(parseNumstat),
               Effect.orElseSucceed(
                 () => new Map<string, { additions: number; deletions: number }>()
               )
             ),
-            runGit(["-c", "core.quotePath=false", "diff", "--numstat"], cwd).pipe(
+            runGit(["-c", "core.quotePath=false", "diff", "--numstat", "--relative"], cwd).pipe(
               Effect.map(parseNumstat),
               Effect.orElseSucceed(
                 () => new Map<string, { additions: number; deletions: number }>()
@@ -264,18 +272,13 @@ export const GitServiceLive = Layer.succeed(
         }
 
         // 4. Untracked files never appear in `git diff --numstat`; count their
-        //    lines so they show "+N -0" like every other row. Porcelain paths
-        //    are repo-root relative, so resolve against the toplevel, not cwd.
+        //    lines so they show "+N -0" like every other row.
         const untracked = unstaged.filter((f) => f.status === "untracked")
         if (untracked.length > 0) {
-          const root = yield* runGit(["rev-parse", "--show-toplevel"], cwd).pipe(
-            Effect.map((s) => s.trim() || cwd),
-            Effect.orElseSucceed(() => cwd)
-          )
           yield* Effect.forEach(
             untracked,
             (file) => {
-              const abs = resolveInRepo(root, file.path)
+              const abs = resolveInRepo(cwd, file.path)
               if (!abs) return Effect.void
               return countNewFileLines(abs).pipe(
                 Effect.map((lines) => {

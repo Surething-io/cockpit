@@ -16,9 +16,15 @@ export function insertComposerPath(text: string, start: number, end: number, pat
   const after = text.slice(end);
   // A filename must not become an @ mention or a leading ! shell command.
   const relativePath = /^[!@]/.test(path) ? `./${path}` : path;
+  const longestRun = relativePath.match(/`+/g)?.reduce((max, run) => Math.max(max, run.length), 0) ?? 0;
+  const fence = '`'.repeat(longestRun + 1);
+  // CommonMark strips one enclosing space from a padded code span. Use that
+  // to separate edge backticks from the delimiter and preserve edge spaces.
+  const pad = /[ `]$|^[ `]/.test(relativePath) && /[^ ]/.test(relativePath) ? ' ' : '';
+  const codePath = `${fence}${pad}${relativePath}${pad}${fence}`;
   const leading = before && !/\s$/.test(before) ? ' ' : '';
   const trailing = after && !/^\s/.test(after) ? ' ' : '';
-  const inserted = before + leading + relativePath;
+  const inserted = before + leading + codePath;
   return { text: inserted + trailing + after, caret: inserted.length };
 }
 

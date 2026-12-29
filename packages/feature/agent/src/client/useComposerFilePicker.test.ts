@@ -40,19 +40,26 @@ describe('composer file picker shortcut', () => {
 describe('inserting a project-relative path', () => {
   it('replaces the selected range and preserves the rest of the draft', () => {
     const before = 'Check ';
-    const path = 'src/app/api/chat/route.ts';
+    const path = 'src/_cache_/read.ts';
+    const shown = '`src/_cache_/read.ts`';
     expect(insertComposerPath('Check old.ts for errors', 6, 12, path)).toEqual({
-      text: `Check ${path} for errors`, caret: before.length + path.length,
+      text: `Check ${shown} for errors`, caret: before.length + shown.length,
     });
   });
 
   it('inserts at a collapsed caret with enough spacing', () => {
     expect(insertComposerPath('Checkthis', 5, 5, 'README.md')).toEqual({
-      text: 'Check README.md this', caret: 'Check README.md'.length,
+      text: 'Check `README.md` this', caret: 'Check `README.md`'.length,
     });
   });
 
+  it('uses a longer delimiter and preserves spaces at the edges of a filename', () => {
+    const shown = '```  notes``draft` ```';
+    expect(insertComposerPath('', 0, 0, ' notes``draft`')).toEqual({ text: shown, caret: shown.length });
+  });
+
   it.each(['@bot', '!build'])('does not turn a filename into a command (%s)', (path) => {
-    expect(insertComposerPath('', 0, 0, path)).toEqual({ text: `./${path}`, caret: path.length + 2 });
+    const shown = `\`./${path}\``;
+    expect(insertComposerPath('', 0, 0, path)).toEqual({ text: shown, caret: shown.length });
   });
 });

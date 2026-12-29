@@ -13,14 +13,17 @@ export interface ProjectListState<P extends { readonly cwd: string }> {
 }
 
 export type ProjectListChange =
-  | { readonly type: 'open' | 'close' | 'star' | 'unstar' | 'select'; readonly cwd: string }
+  /** `after`: the project it goes right below, when it is new; without one it goes to the end. */
+  | { readonly type: 'open'; readonly cwd: string; readonly after?: string }
+  | { readonly type: 'close' | 'star' | 'unstar' | 'select'; readonly cwd: string }
   | { readonly type: 'reorder'; readonly cwds: ReadonlyArray<string> }
   | { readonly type: 'collapse'; readonly collapsed: boolean }
 
 export function isProjectListChange(value: unknown): value is ProjectListChange {
-  const c = value as { type?: unknown; cwd?: unknown; cwds?: unknown; collapsed?: unknown } | null | undefined
+  const c = value as { type?: unknown; cwd?: unknown; after?: unknown; cwds?: unknown; collapsed?: unknown } | null | undefined
   switch (c?.type) {
-    case 'open': case 'close': case 'star': case 'unstar': case 'select': return typeof c.cwd === 'string' && !!c.cwd
+    case 'open': return typeof c.cwd === 'string' && !!c.cwd && (c.after === undefined || typeof c.after === 'string')
+    case 'close': case 'star': case 'unstar': case 'select': return typeof c.cwd === 'string' && !!c.cwd
     case 'reorder': return Array.isArray(c.cwds) && c.cwds.every((cwd) => typeof cwd === 'string')
     case 'collapse': return typeof c.collapsed === 'boolean'
     default: return false
@@ -41,10 +44,19 @@ export function isProjectListMessage(message: unknown): message is ProjectListMe
   return m?.type === 'project-list-changed' && Array.isArray(m.changes) && m.changes.every(isProjectListChange)
 }
 
-/** `cwd` at the end of the list; what is active stays active. Same object when it is already there. */
-export function withProjectOpened<P extends { readonly cwd: string }, S extends ProjectListState<P>>(state: S, project: P): S {
+/**
+ * `project` right below `after`, or at the end when `after` is not given or not in the list;
+ * what is active stays active. Same object when it is already there.
+ */
+export function withProjectOpened<P extends { readonly cwd: string }, S extends ProjectListState<P>>(state: S, project: P, after?: string): S {
   if (state.projects.some((p) => p.cwd === project.cwd)) return state
-  return { ...state, projects: [...state.projects, project] }
+  const above = after === undefined ? -1 : state.projects.findIndex((p) => p.cwd === after)
+  const index = above < 0 ? state.projects.length : above + 1
+  return {
+    ...state,
+    projects: [...state.projects.slice(0, index), project, ...state.projects.slice(index)],
+    activeIndex: index <= state.activeIndex && state.projects.length ? state.activeIndex + 1 : state.activeIndex,
+  }
 }
 
 /**
@@ -83,7 +95,7 @@ export function withProjectsReordered<P extends { readonly cwd: string }, S exte
 /** One change applied to a list: what the server does to the file and a window to its copy. Same object when it changes nothing. */
 export function withProjectChange<P extends { readonly cwd: string; readonly starred?: boolean }, S extends ProjectListState<P>>(state: S, change: ProjectListChange): S {
   switch (change.type) {
-    case 'open': return withProjectOpened<P, S>(state, { cwd: change.cwd } as P)
+    case 'open': return withProjectOpened<P, S>(state, { cwd: change.cwd } as P, change.after)
     case 'close': return withProjectClosed<P, S>(state, change.cwd)
     case 'star': return withProjectStarred<P, S>(state, change.cwd, true)
     case 'unstar': return withProjectStarred<P, S>(state, change.cwd, false)

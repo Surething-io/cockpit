@@ -87,6 +87,13 @@ describe('/api/projects/open, /close and /star', () => {
     expect(sent).toEqual([{ type: 'project-list-changed', changes: [{ type: 'star', cwd: dirs[1] }] }]);
   });
 
+  it('a window opens a project below the one it shows, and the other windows are told where', async () => {
+    const opened = { type: 'open', cwd: dirs[2], after: dirs[0] };
+    expect((await post(change, { changes: [opened, { type: 'select', cwd: dirs[2] }] })).status).toBe(200);
+    expect(await read()).toMatchObject({ projects: [{ cwd: dirs[0] }, { cwd: dirs[2] }, { cwd: dirs[1] }], activeIndex: 1 });
+    expect(sent).toEqual([{ type: 'project-list-changed', changes: [opened] }]);
+  });
+
   it('refuses a whole list, and changes it does not know', async () => {
     for (const body of [{ projects: [], activeIndex: 0, collapsed: false }, { changes: [] }, { changes: [{ type: 'open', cwd: dirs[3] }, { type: 'clear' }] }, null]) {
       expect((await post(change, body)).status).toBe(400);

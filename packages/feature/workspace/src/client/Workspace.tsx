@@ -121,8 +121,11 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank, initialA
     run: (effect) => { BrowserRuntime.runFork(effect); },
   }), [adoptList]);
   const changeList = useCallback((...changes: ProjectListChange[]) => listSync.change(changes), [listSync]);
-  /** Show a project, adding it to the list when it is not there. */
-  const showProject = useCallback((cwd: string) => changeList({ type: 'open', cwd }, { type: 'select', cwd }), [changeList]);
+  /** Show a project, adding it right below the one this window shows when it is not in the list. */
+  const showProject = useCallback((cwd: string) => {
+    const after = listRef.current.projects[listRef.current.activeIndex]?.cwd;
+    changeList({ type: 'open', cwd, after }, { type: 'select', cwd });
+  }, [changeList]);
 
   // Another window or a `cockpit project` command changed the list. This window's own
   // changes come back too, in the server's order, so every copy ends up the same.

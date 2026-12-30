@@ -30,6 +30,8 @@ export const PUSH_SUBSCRIPTIONS_FILE = join(COCKPIT_DIR, 'push-subscriptions.jso
 // Web Push VAPID key pair. Its own file, NOT settings.json — GET /api/settings ships
 // settings to the browser, and the private key must stay on the server.
 export const PUSH_VAPID_FILE = join(COCKPIT_DIR, 'push-vapid.json');
+/** What led up to scrolling freezing on a phone, latest few (see mobile-scroll-freeze.ts). */
+export const MOBILE_SCROLL_FREEZES_FILE = join(COCKPIT_DIR, 'mobile-scroll-freezes.json');
 export const NOTE_FILE = join(COCKPIT_DIR, 'note.md');
 export const SCHEDULED_TASKS_FILE = join(COCKPIT_DIR, 'scheduled-tasks.json');
 export const SETTINGS_FILE = join(COCKPIT_DIR, 'settings.json');

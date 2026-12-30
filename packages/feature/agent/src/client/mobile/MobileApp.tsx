@@ -9,6 +9,9 @@ import type { GlobalSession } from '../GlobalSessionMonitor';
 import type { ChatEngine } from '../types';
 import type { AssistantState } from '../../shared/assistant';
 import { overlayEntryOnTop } from '@cockpit/shared-ui';
+import { BrowserRuntime } from '@cockpit/effect-runtime';
+import { attachScrollRescue } from './scrollRescue';
+import { reportScrollFreeze } from '../effect/scrollFreezeClient';
 
 // Root of the mobile experience (/m). Two screens — recent-session list and a
 // single chat — laid out SIDE BY SIDE in a 2-page track. We own the horizontal
@@ -255,6 +258,9 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions, initi
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  // Some Android WebView shells lose native scrolling for the whole page.
+  useEffect(() => attachScrollRescue((report) => { void BrowserRuntime.runPromiseExit(reportScrollFreeze(report)); }), []);
 
   // Touch swipe — bound natively (passive:false) so touchmove.preventDefault()
   // actually suppresses the browser's horizontal back-gesture + scroll chaining.

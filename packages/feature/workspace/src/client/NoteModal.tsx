@@ -29,6 +29,7 @@ import { loadNote, loadNoteList, saveNote as saveNoteEff, type NoteListEntry } f
 import { normalizeNoteMarkdown } from './noteMarkdown';
 import { MarkdownTaskListFix } from './markdownTaskListFix';
 import { DropShellCleanup } from './dropShellCleanup';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 // ============================================
 // NoteModal main component
@@ -44,8 +45,6 @@ interface NoteModalProps {
   /** Sidebar project order — numbers each row's chip like the project list. */
   projectOrder: readonly string[];
 }
-
-const projectNameOf = (cwd: string) => cwd.split('/').filter(Boolean).pop() || cwd;
 
 /** "3 minutes ago" — same buckets as the session boards. */
 function formatRelative(t: (key: string, opts?: Record<string, unknown>) => string, ms: number): string {
@@ -426,7 +425,7 @@ export function NoteModal({ isOpen, onClose, projectCwd, currentCwd, projectOrde
   }, [notes, projectCwd, currentCwd, projectOrder]);
 
   const nameOf = useCallback(
-    (cwd: string | null) => (cwd ? projectNameOf(cwd) : t('editor.globalNote')),
+    (cwd: string | null) => (cwd ? pathBaseName(cwd) : t('editor.globalNote')),
     [t],
   );
 
@@ -455,7 +454,7 @@ export function NoteModal({ isOpen, onClose, projectCwd, currentCwd, projectOrde
         <div className="flex items-center justify-between px-4 py-3 border-b border-border flex-shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <h2 className="text-sm font-medium text-foreground truncate">
-              {activeCwd ? t('editor.noteTitle', { name: projectNameOf(activeCwd) }) : t('editor.globalNote')}
+              {activeCwd ? t('editor.noteTitle', { name: pathBaseName(activeCwd) }) : t('editor.globalNote')}
             </h2>
             {isSaving && (
               <span className="text-xs text-muted-foreground flex-shrink-0">{t('editor.saving')}</span>

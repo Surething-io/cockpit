@@ -5,9 +5,10 @@ import { useTranslation } from 'react-i18next';
 import { SessionTitle, EngineBadge, SessionNumberBadge, badgeStatus, formatRelativeTime, statusLabelOf, type GlobalSession } from '@cockpit/feature-agent';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 function projectName(cwd: string): string {
-  return cwd.split(/[\\/]/).filter(Boolean).pop() || cwd;
+  return pathBaseName(cwd);
 }
 
 /** Open a session wherever it lives: the workspace switches project + tab. */

@@ -9,6 +9,8 @@
  *
  * Returning `null` means "we have no grammar; UI should fall back to line-only diff".
  */
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
+
 export type GrammarId =
   | 'typescript'
   | 'tsx'
@@ -30,7 +32,7 @@ export const SUPPORTED_GRAMMARS: ReadonlySet<GrammarId> = new Set([
 ]);
 
 export function grammarForPath(filePath: string): GrammarId | null {
-  const fileName = filePath.split('/').pop()?.toLowerCase() ?? '';
+  const fileName = pathBaseName(filePath).toLowerCase();
   const ext = fileName.includes('.') ? fileName.split('.').pop() : '';
 
   switch (ext) {

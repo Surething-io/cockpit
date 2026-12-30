@@ -30,6 +30,7 @@ import { recentSessionToTouch } from './recentNavigationPolicy';
 import { resetSessionListScope, useGlobalSessionsRelay } from './globalSessionsRelay';
 import { useWindowPresence } from './useWindowPresence';
 import type { WindowPlace } from '../windowPresence';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 interface WorkspaceProps {
   initialCwd?: string;
@@ -328,7 +329,7 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank, initialA
     // Update the browser tab title. Project name only — an installed PWA window
     // already gets the app name from manifest `name`, so prefixing "Cockpit"
     // here would render as "OpenCockpit - Cockpit - <project>".
-    const dirName = cwd.split('/').filter(Boolean).pop();
+    const dirName = pathBaseName(cwd);
     document.title = dirName || 'Cockpit';
   }, []);
 
@@ -392,7 +393,7 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank, initialA
         // Only show toast for projects other than the currently visible one (the user can already see the completion state for the active project)
         const currentProject = projects[activeIndex];
         if (currentProject?.cwd !== cwd) {
-          const projectName = cwd.split('/').pop() || cwd;
+          const projectName = pathBaseName(cwd);
           void resolveSessionNumbers().then((numbers) => {
             const [mappedProjectNumber, sessionNumber] = numbers[`${cwd}\n${sessionId}`]?.split('.') ?? [];
             const projectIndex = projects.findIndex((project) => project.cwd === cwd);

@@ -17,6 +17,7 @@ import { AssistantIcon } from '../AssistantIcon';
 import { useAssistantSession } from '../useAssistantSession';
 import { assistantStatus, type AssistantState } from '../../shared/assistant';
 import { mobileSessionPath } from './mobileRoute';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 // What the list needs to open a session — satisfied by both a recent
 // GlobalSession and a pinned session.
@@ -87,7 +88,7 @@ export function MobileSessionList({ onOpen, onUseDesktop, sessions, now, initial
     return t('common.daysAgo', { count: Math.floor(hours / 24) });
   }, [now, t]);
 
-  const projectName = (cwd: string) => cwd.split('/').pop() || cwd;
+  const projectName = (cwd: string) => pathBaseName(cwd);
   const { session: assistant, asking } = useAssistantSession(initialAssistant);
   const assistantLive = assistant && sessions.find((s) => s.sessionId === assistant.sessionId && s.cwd === assistant.cwd);
   const assistantState = assistantStatus(asking, assistantLive?.status);

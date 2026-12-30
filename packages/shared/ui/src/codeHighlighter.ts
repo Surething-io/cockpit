@@ -1,4 +1,5 @@
 import type { Highlighter, BundledLanguage, ThemedToken } from 'shiki';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 export type { BundledLanguage };
 
@@ -47,7 +48,7 @@ export function getHighlighter(): Promise<Highlighter> {
 }
 
 export function getLanguageFromPath(filePath: string): string {
-  const fileName = filePath.split('/').pop()?.toLowerCase() || '';
+  const fileName = pathBaseName(filePath).toLowerCase();
   const ext = fileName.split('.').pop()?.toLowerCase();
 
   // Special filename matching (takes priority over extension)

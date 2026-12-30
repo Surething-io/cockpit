@@ -1,5 +1,6 @@
 import React from 'react';
 import i18n from '@cockpit/shared-i18n';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 // ============================================
 // JSON utility functions
@@ -356,13 +357,13 @@ export function isJsonFile(filePath: string): boolean {
  * the registry would get a nonsense command name.
  */
 export function isSkillFile(filePath: string): boolean {
-  const base = filePath.slice(filePath.lastIndexOf('/') + 1);
+  const base = pathBaseName(filePath);
   return base.toLowerCase() === 'skill.md';
 }
 
 /** A Bot manifest: registering it adds the containing directory to bot.json. */
 export function isBotFile(filePath: string): boolean {
-  const base = filePath.slice(filePath.lastIndexOf('/') + 1);
+  const base = pathBaseName(filePath);
   return base.toLowerCase() === 'bot.md';
 }
 

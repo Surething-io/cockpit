@@ -36,6 +36,7 @@ import { parseCommandPrompt, typedPromptText, type ParsedCommandPrompt } from '.
 import { formatMessageTime } from './messageTime';
 import { useDisplayTimeZone } from './useDisplayTimeZone';
 import { COMMAND_CHIP_CLASS } from './CommandTextarea';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 // Migrated from src/components/project/MessageBubble.tsx.
 
@@ -239,7 +240,7 @@ function ImageFilePreviewModal({ filePath, cwd, sessionId, toolCallId, onClose }
       ) : <ZoomableImage
         key={`${source}:${attempt}`}
         src={src}
-        alt={filePath.split('/').pop()}
+        alt={pathBaseName(filePath)}
         onError={() => {
           if (source === 'file' && sessionSrc) setSource('session');
           else setFailed(true);
@@ -1310,7 +1311,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                         </svg>
                       )}
                       <span className="text-xs text-muted-foreground group-hover/md:text-foreground truncate">
-                        {fp.split('/').pop()}
+                        {pathBaseName(fp)}
                       </span>
                     </button>
                   );

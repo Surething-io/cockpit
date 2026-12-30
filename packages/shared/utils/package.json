@@ -11,6 +11,7 @@
     "./browserUuid": "./src/browserUuid.ts",
     "./htmlBashSdk": "./src/htmlBashSdk.ts",
     "./homePath": "./src/homePath.ts",
+    "./pathBaseName": "./src/pathBaseName.ts",
     "./pathWithin": "./src/pathWithin.ts",
     "./fileUrl": "./src/fileUrl.ts",
     "./outputProgress": "./src/outputProgress.ts",

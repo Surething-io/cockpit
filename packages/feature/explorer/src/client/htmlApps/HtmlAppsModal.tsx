@@ -12,6 +12,7 @@ import { HtmlAppFrame } from '../HtmlAppFrame';
 import { DirectoryPane } from '../directory/DirectoryPane';
 import { notifyHtmlAppsChanged } from './htmlAppsBus';
 import { loadHtmlApps, addHtmlApp, deleteHtmlApp, type HtmlAppInfo } from '@cockpit/shared-api';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 export type HtmlAppPreview = { path: string; title: string; icon?: string };
 
@@ -388,7 +389,7 @@ export function HtmlAppsModal({
                         key={selected.id}
                         endpoint="/api/html-apps/files"
                         id={selected.id}
-                        entryFile={selected.path.split('/').pop() || 'index.html'}
+                        entryFile={pathBaseName(selected.path) || 'index.html'}
                         title={title}
                         actions={controls}
                       />

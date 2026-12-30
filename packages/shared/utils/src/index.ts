@@ -5,6 +5,7 @@ export type { ImageMediaType, ImageInfo, MessageImage } from './types';
 
 // Utilities
 export * from './homePath';
+export * from './pathBaseName';
 export * from './pathWithin';
 export * from './shortId';
 export * from './cliName';

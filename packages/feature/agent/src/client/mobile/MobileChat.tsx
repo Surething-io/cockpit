@@ -46,6 +46,7 @@ import {
 } from './mobileRunConfig';
 import type { ChatEngine, LiveOutputTokens, BackgroundTaskInfo, ImageInfo } from '../types';
 import { isApiKeyEngine } from '../apiKeyEngines';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 // Loaded on first open, not with /m: the git tree, status hook and git client
 // are only needed once someone asks to see the changes.
@@ -406,7 +407,7 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
             {titleNode}
           </div>
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="min-w-0 truncate">{cwd.split('/').pop()}</span>
+            <span className="min-w-0 truncate">{pathBaseName(cwd)}</span>
             {gitHead && (
               <span className="flex min-w-0 items-center gap-0.5" data-testid="mobile-git-head">
                 <GitBranch className="h-3 w-3 flex-shrink-0" />

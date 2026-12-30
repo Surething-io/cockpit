@@ -14,9 +14,10 @@ import {
 } from '@cockpit/feature-agent';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 const keyOf = (cwd: string, sessionId: string) => `${cwd}\n${sessionId}`;
-const projectName = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).pop() || cwd;
+const projectName = (cwd: string) => pathBaseName(cwd);
 const repoName = (repo: string) => repo.split('/').pop() || repo;
 
 function openSession(session: RecentSessionInfo) {

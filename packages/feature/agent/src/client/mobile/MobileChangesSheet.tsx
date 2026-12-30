@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { ChevronLeft, RefreshCw, X } from 'lucide-react';
 import { ChangeClassChip, useEdgeSwipeBack, useHistoryBackClose } from '@cockpit/shared-ui';
 import { DiffUnifiedView, GitFileTree, GitImageDiffView, formatDateTime, useGitHistory, useGitStatus, type Commit, type FileChange, type GitFileNode } from '@cockpit/feature-explorer';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 // The hook records opened files for the desktop "recent" tab; /m has none.
 const noRecentFiles = async () => {};
@@ -137,7 +138,7 @@ export function MobileChangesSheet({ cwd, onClose }: { cwd: string; onClose: () 
         <div className="min-w-0 flex-1 pl-2">
           <div className="text-sm font-medium">{t('fileBrowser.changesTab')}</div>
           <div className="truncate text-xs text-muted-foreground">
-            {cwd.split('/').pop()}
+            {pathBaseName(cwd)}
             {compareMode
               ? ` · ${t('fileBrowser.changesSummary', { count: history.compareFiles.length })}`
               : view === 'local' && git.status ? ` · ${t('fileBrowser.changesSummary', { count: staged + unstaged })}` : ''}

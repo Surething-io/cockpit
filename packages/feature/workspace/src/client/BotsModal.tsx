@@ -28,6 +28,7 @@ import {
 } from '@cockpit/feature-agent'
 // Deep subpath, not the barrel — the barrel pulls in paths.ts (node fs/os/path).
 import { encodePath } from '@cockpit/shared-utils/encodePath'
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName'
 
 interface BotsModalProps {
   readonly isOpen: boolean
@@ -597,7 +598,7 @@ function useBotSessions(bot: BotInfo, recent: ReadonlyArray<RecentSessionInfo>) 
     const recentByKey = new Map(recent.map((s) => [rowKey(s.cwd, s.sessionId), s]))
     const out = new Map<string, BotSessionRow>()
     for (const item of dirSessions ?? []) {
-      const sessionId = item.sessionId || (item.path.split('/').pop() || '').replace(/\.jsonl$/, '')
+      const sessionId = item.sessionId || pathBaseName(item.path).replace(/\.jsonl$/, '')
       const key = rowKey(bot.path, sessionId)
       const live = recentByKey.get(key)
       out.set(key, {

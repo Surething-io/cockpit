@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { ProjectNumberChip } from '@cockpit/shared-ui';
 import { byProjectOrder } from '@cockpit/shared-utils/projectOrder';
 import type { RecentSessionInfo } from './effect/agentClient';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 /**
  * SessionRowParts — the pieces every cross-project session list row is made of.
@@ -29,7 +30,7 @@ import type { RecentSessionInfo } from './effect/agentClient';
 export type SessionRowInfo = Partial<RecentSessionInfo> & Pick<RecentSessionInfo, 'cwd' | 'sessionId'>;
 
 /** Last path segment — the name a project is actually known by. */
-export const projectNameOf = (cwd: string) => cwd.split('/').pop() || cwd;
+export const projectNameOf = (cwd: string) => pathBaseName(cwd);
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 

@@ -88,5 +88,5 @@ it.skipIf(!browser)('opens actual Read file buttons in an isolated browser', asy
   const result = html.match(/<pre id="result">([\s\S]*?)<\/pre>/)?.[1];
   expect(result).toBeTruthy();
   expect(result).not.toContain('error');
-  expect(JSON.parse(result!.replace(/&quot;/g, '"')).passed).toHaveLength(10);
+  expect(JSON.parse(result!.replace(/&quot;/g, '"')).passed).toHaveLength(12);
 }, 60_000);

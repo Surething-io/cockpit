@@ -15,6 +15,9 @@ describe('local html paths in a reply', () => {
     ['C:\\work\\a.html', 'file:///C:/work/a.html'],
     ['docs/a.html', 'docs/a.html'],
     ['../map/index.html', '../map/index.html'],
+    ['/work/map/index.html#t/structure', 'file:///work/map/index.html#t/structure'],
+    ['~/a#1.html#t', '~/a%231.html#t'],
+    ['docs/a.html#x.html', 'docs/a.html#x.html'],
   ])('links the code span %s', (path, href) => {
     expect(htmlPathHref(path)).toBe(href);
     expect(hrefs(`see: \`${path}\``)).toEqual([href]);
@@ -29,6 +32,7 @@ describe('local html paths in a reply', () => {
 
   it('links a bare rooted path, up to the punctuation or CJK text around it', () => {
     expect(hrefs('打开/work/a.html看看，或（~/b.html）。 Then /work/c.html.')).toEqual(['file:///work/a.html', '~/b.html', 'file:///work/c.html']);
+    expect(hrefs('/work/a.html#t/structure看看 /work/b.html#x. /work/c.html#')).toEqual(['file:///work/a.html#t/structure', 'file:///work/b.html#x', 'file:///work/c.html']);
     expect(hrefs('**/work/a.html**')).toEqual(['file:///work/a.html']);
   });
 

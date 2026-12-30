@@ -7,6 +7,8 @@ export interface FilePreviewRequest {
   path: string;
   /** `reply`: an HTML page named in the reply itself. `link`: any other link, including one inside a previewed document. */
   source: 'reply' | 'link' | 'tool';
+  /** Anchor an HTML preview opens at, with its `#`. */
+  hash?: string;
   /** The Read this row stands for, so a deleted image can be restored as that call saw it. */
   toolCallId?: string;
 }
@@ -124,4 +126,10 @@ export function resolveHtmlLinkPath(href: string, cwd?: string): string | null {
   try { path = decodeURIComponent(href); } catch { /* keep raw */ }
   path = path.replace(/[?#][^]*$/, '').trim();
   return isHomeRelativePath(path) ? path : resolveToolFilePreviewPath(path, cwd);
+}
+
+/** The anchor of a link as written, with its `#` ('' when it has none). */
+export function linkHash(href: string): string {
+  const { hash } = urlSuffix(href);
+  return hash ? `#${hash}` : '';
 }

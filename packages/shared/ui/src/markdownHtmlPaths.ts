@@ -12,8 +12,10 @@ type MdNode = {
 // either side. A path with spaces is only recognised inside a code span.
 const PATH_CHAR = String.raw`[^\s"'\`<>|*?{}()（）“”‘’「」『』《》【】，。；：、！？]`;
 const HTML_END = String.raw`\.html?(?![\w\-/\\]|\.\w)`;
+// The page's own anchor. ASCII only, so CJK prose touching it is not swallowed.
+const HASH_IN_TEXT = String.raw`#[\w\-.~%!$&+,;=:@/]*[\w\-%=/]`;
 const PATH_IN_TEXT = new RegExp(
-  String.raw`(?<![\w./~\\\-<>{})\]*$@%+#=&?])(?<!\w:)(?:\/(?!\/)|~\/|[A-Za-z]:[\\/])${PATH_CHAR}*?${HTML_END}`,
+  String.raw`(?<![\w./~\\\-<>{})\]*$@%+#=&?])(?<!\w:)((?:\/(?!\/)|~\/|[A-Za-z]:[\\/])${PATH_CHAR}*?${HTML_END})(${HASH_IN_TEXT})?`,
   'gi',
 );
 
@@ -22,15 +24,16 @@ const ROOTED = /^(?:\/(?!\/)|~\/|[A-Za-z]:[\\/])/;
 
 /** The link target for an `.html` path that is the whole of a code span, or null. */
 export function htmlPathHref(code: string): string | null {
-  const path = code.trim();
-  if (!/[^/\\]\.html?$/i.test(path) || PATTERN_CHAR.test(path)) return null;
+  // `#` may also be part of a file name; it starts an anchor only after `.html`.
+  const [, path, hash = ''] = /^(.*?[^/\\]\.html?)(#\S*)?$/i.exec(code.trim()) ?? [];
+  if (!path || PATTERN_CHAR.test(path)) return null;
   if (!ROOTED.test(path)) {
     // Relative: needs a directory, since a bare `index.html` is usually just a name.
-    return /^[^\s:#%/\\]+\/[^\s:#%\\]+$/.test(path) ? path : null;
+    return /^[^\s:#%/\\]+\/[^\s:#%\\]+$/.test(path) ? path + hash : null;
   }
   // `/skill docs/a.html` and `/bin/x /a.html` are commands, not paths with a space.
   if (/^\/[^/]*\s/.test(path) || /\s[/~-]/.test(path)) return null;
-  return rootedHref(path);
+  return rootedHref(path) + hash;
 }
 
 function rootedHref(path: string): string {
@@ -63,7 +66,7 @@ export function remarkHtmlPaths() {
       let end = 0;
       for (const match of node.value.matchAll(PATH_IN_TEXT)) {
         if (match.index > end) parts.push({ type: 'text', value: node.value.slice(end, match.index) });
-        parts.push({ type: 'link', url: rootedHref(match[0]), children: [{ type: 'text', value: match[0] }] });
+        parts.push({ type: 'link', url: rootedHref(match[1]) + (match[2] ?? ''), children: [{ type: 'text', value: match[0] }] });
         end = match.index + match[0].length;
       }
       if (!parts.length) return;

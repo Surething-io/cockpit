@@ -53,7 +53,7 @@ async function previewReplyHtml(path: string, cwd: string, desktop: boolean) {
   link.click();
   await waitFor(() => !!document.querySelector('iframe'));
   const src = decodeURIComponent(document.querySelector('iframe')!.src);
-  if (!src.endsWith(`${__PROJECTS__[0]}/page.html`)) throw new Error(`Wrong page: ${src}`);
+  if (!src.endsWith(`${__PROJECTS__[0]}/page.html${path.match(/#.*/)?.[0] ?? ''}`)) throw new Error(`Wrong page: ${src}`);
   if (sentToExplorer) throw new Error('HTML went to the Explorer');
   results.push(`reply html: ${path}`);
 }
@@ -67,6 +67,7 @@ async function previewReplyHtml(path: string, cwd: string, desktop: boolean) {
   await preview('assets/image.png', undefined, 'disabled');
   for (const desktop of [false, true]) {
     await previewReplyHtml(`${__PROJECTS__[0]}/page.html`, __PROJECTS__[0], desktop);
+    await previewReplyHtml(`${__PROJECTS__[0]}/page.html#t/structure`, __PROJECTS__[0], desktop);
     await previewReplyHtml('../owner/page.html', __PROJECTS__[1], desktop);
   }
   document.getElementById('result')!.textContent = JSON.stringify({ passed: results });

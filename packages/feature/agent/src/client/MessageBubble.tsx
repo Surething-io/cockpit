@@ -28,7 +28,7 @@ import { MdPreviewModal } from './MdPreviewModal';
 import { TextPreviewModal } from './TextPreviewModal';
 import { readFileForPreview } from './effect/agentClient';
 import { useTranslation } from 'react-i18next';
-import { parseLocalFileLink, resolveHtmlLinkPath, getFilePreviewKind, resolveToolFilePreviewPath, type FilePreviewRequest } from './filePreview';
+import { parseLocalFileLink, resolveHtmlLinkPath, linkHash, getFilePreviewKind, resolveToolFilePreviewPath, type FilePreviewRequest } from './filePreview';
 import { splitDecisionContext } from '../shared/decisionContext';
 import { parseMessageOrigin } from '../shared/messageOrigin';
 import { parseCommandPrompt, typedPromptText, type ParsedCommandPrompt } from '../shared/commandPrompt';
@@ -325,7 +325,7 @@ const TextPartRow = memo(function TextPartRow({
   isStreaming: boolean;
   onOpenFileLink?: (target: { path: string; lineNumber?: number }) => void;
   /** Absolute path → this message's own preview modal (the tool-call doc chips' target). */
-  onPreviewFile?: (path: string, source: 'reply' | 'link') => void;
+  onPreviewFile?: (path: string, source: 'reply' | 'link', hash?: string) => void;
   cwd?: string;
 }) {
   const { t } = useTranslation();
@@ -345,12 +345,12 @@ const TextPartRow = memo(function TextPartRow({
      * files. HTML is previewed (which runs it), unless the link names a line:
      * that asks for the source.
      */
-    const openOutsideProject = (abs: string, lineNumber?: number) => {
+    const openOutsideProject = (abs: string, { lineNumber, hash }: { lineNumber?: number; hash: string }) => {
       if (!onPreviewFile) {
         toast(t('toast.fileOutsideProject'), 'error');
         return;
       }
-      onPreviewFile(abs, isHtmlFile(abs) && !lineNumber ? 'reply' : 'link');
+      onPreviewFile(abs, isHtmlFile(abs) && !lineNumber ? 'reply' : 'link', hash);
     };
 
     /**
@@ -358,28 +358,29 @@ const TextPartRow = memo(function TextPartRow({
      * it (the /m phone UI) previews it in this message's modal instead — never
      * returns unconsumed, or the anchor navigates the whole page away.
      */
-    const openInProject = (target: { rel: string; lineNumber?: number }) => {
+    const openInProject = (target: { rel: string; lineNumber?: number; hash: string }) => {
       const htmlPath = onPreviewFile && !target.lineNumber && isHtmlFile(target.rel)
         ? resolveToolFilePreviewPath(target.rel, cwd)
         : null;
       if (htmlPath) {
-        openOutsideProject(htmlPath);
+        openOutsideProject(htmlPath, target);
       } else if (onOpenFileLink) {
         onOpenFileLink({ path: target.rel, ...(target.lineNumber ? { lineNumber: target.lineNumber } : {}) });
       } else if (cwd) {
-        openOutsideProject(`${cwd.replace(/[\\/]+$/, '')}/${target.rel}`, target.lineNumber);
+        openOutsideProject(`${cwd.replace(/[\\/]+$/, '')}/${target.rel}`, target);
       } else {
         toast(t('toast.fileOutsideProject'), 'error');
       }
     };
 
     return (href: string) => {
-      const target = parseLocalFileLink(href, cwd);
-      if (!target) return false;
+      const link = parseLocalFileLink(href, cwd);
+      if (!link) return false;
+      const target = { ...link, hash: linkHash(href) };
 
       const htmlPath = onPreviewFile && resolveHtmlLinkPath(href, cwd);
       if (htmlPath) {
-        onPreviewFile(htmlPath, 'reply');
+        onPreviewFile(htmlPath, 'reply', target.hash);
         return true;
       }
       if (!target.abs) {
@@ -387,7 +388,7 @@ const TextPartRow = memo(function TextPartRow({
         return true;
       }
       if (!cwd) {
-        openOutsideProject(target.abs, target.lineNumber);
+        openOutsideProject(target.abs, target);
         return true;
       }
 
@@ -401,10 +402,10 @@ const TextPartRow = memo(function TextPartRow({
           if (res.ok && res.data?.exists) {
             openInProject(target);
           } else {
-            openOutsideProject(target.abs!, target.lineNumber);
+            openOutsideProject(target.abs!, target);
           }
         })
-        .catch(() => openOutsideProject(target.abs!, target.lineNumber));
+        .catch(() => openOutsideProject(target.abs!, target));
       return true;
     };
   }, [cwd, isUser, onOpenFileLink, onPreviewFile, t]);
@@ -888,8 +889,8 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
   const previewKind = previewRequest ? getFilePreviewKind(previewRequest) : null;
   const [loadedPreview, setLoadedPreview] = useState<{ path: string; resolvedPath: string; content: string } | null>(null);
   const previewContent = loadedPreview?.path === previewFile ? loadedPreview.content : null;
-  const openReplyFilePreview = useCallback((path: string, source: 'reply' | 'link') => {
-    setPreviewRequest({ path, source });
+  const openReplyFilePreview = useCallback((path: string, source: 'reply' | 'link', hash?: string) => {
+    setPreviewRequest({ path, source, hash });
   }, []);
   // A link inside a previewed document: HTML there opens as source.
   const openLinkedFilePreview = useCallback((path: string) => {
@@ -1600,6 +1601,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
           <HtmlPreviewModal
             // `~` and `..` expanded by the server.
             filePath={loadedPreview?.resolvedPath ?? previewFile}
+            hash={previewRequest?.hash}
             content={previewContent}
             cwd={cwd}
             onClose={closeFilePreview}

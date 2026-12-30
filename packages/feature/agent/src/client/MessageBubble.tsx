@@ -32,6 +32,8 @@ import { parseLocalFileLink, resolveHtmlLinkPath, linkHash, getFilePreviewKind, 
 import { splitDecisionContext } from '../shared/decisionContext';
 import { parseMessageOrigin } from '../shared/messageOrigin';
 import { parseCommandPrompt, typedPromptText, type ParsedCommandPrompt } from '../shared/commandPrompt';
+import { formatMessageTime } from './messageTime';
+import { useDisplayTimeZone } from './useDisplayTimeZone';
 import { COMMAND_CHIP_CLASS } from './CommandTextarea';
 
 // Migrated from src/components/project/MessageBubble.tsx.
@@ -683,33 +685,6 @@ function MaybeCollapsible({ collapsible, children }: { collapsible: boolean; chi
   return <CollapsibleText>{children}</CollapsibleText>;
 }
 
-// Message timestamps read "8月12日 23:48" in Chinese and "Aug 12, 23:48" in
-// English. Both come out of the SAME option set — the locale supplies its own
-// date convention, which is why this is Intl rather than a hand-assembled
-// `MM-DD HH:mm` that was Chinese and English at once by being neither.
-//
-// h23 is pinned on purpose: en-US would otherwise render "11:48 PM", and these
-// stamps are read as a log of when turns happened, where a 24h clock sorts and
-// scans without the reader parsing an AM/PM suffix.
-//
-// Cached per locale because constructing a DateTimeFormat is the expensive half
-// of formatting, and a long transcript formats one per bubble.
-const messageTimeFormatters = new Map<string, Intl.DateTimeFormat>();
-function messageTimeFormatter(locale: string): Intl.DateTimeFormat {
-  let fmt = messageTimeFormatters.get(locale);
-  if (!fmt) {
-    fmt = new Intl.DateTimeFormat(locale, {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    });
-    messageTimeFormatters.set(locale, fmt);
-  }
-  return fmt;
-}
-
 // Use memo optimization — only re-render when message or cwd changes
 export const MessageBubble = memo(function MessageBubble({ message, cwd, sessionId, snapshotsEnabled = true, onFork, onDeleteTurn, forkSupported = true, onSendToPeer, peerSide, onApprovePlan, isLoading, onContentSearch, onShowFileDiff, onOpenFileLink, disableOverlays = false }: MessageBubbleProps) {
   const { t, i18n } = useTranslation();
@@ -985,12 +960,11 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
     }
   };
 
-  const timeStr = useMemo(() => {
-    if (!message.timestamp) return '';
-    const d = new Date(message.timestamp);
-    if (isNaN(d.getTime())) return '';
-    return messageTimeFormatter(i18n.language).format(d);
-  }, [message.timestamp, i18n.language]);
+  const timeZone = useDisplayTimeZone();
+  const timeStr = useMemo(
+    () => (message.timestamp ? formatMessageTime(message.timestamp, i18n.language, timeZone) : ''),
+    [message.timestamp, i18n.language, timeZone],
+  );
 
   // System-event row (task-notification / meta): a muted one-line bar, not a
   // conversation bubble. Kept after all hooks so hook order stays stable.

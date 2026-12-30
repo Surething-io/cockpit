@@ -5,6 +5,8 @@ import { useTranslation } from 'react-i18next';
 import { Portal, useEscToClose, MODAL_SHELL_CLASS_IN_PROJECT } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { loadUserMessageIndex, type UserMessageIndexEntry } from './effect/agentClient';
+import { formatMessageRowTime } from './messageTime';
+import { useDisplayTimeZone } from './useDisplayTimeZone';
 
 // Migrated from src/components/project/UserMessagesModal.tsx.
 //
@@ -31,26 +33,6 @@ interface UserMessagesModalProps {
   onSelectMessage: (entry: UserMessageIndexEntry) => Promise<NavigationResult>;
 }
 
-// Format an ISO timestamp to a human-readable label.
-function formatTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  const now = new Date();
-  const isToday = date.toDateString() === now.toDateString();
-
-  if (isToday) {
-    return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-  }
-
-  // If not today, show date and time
-  return date.toLocaleDateString('zh-CN', {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit'
-  });
-}
-
 // Collapse whitespace/newlines so the summary stays on a single line;
 // CSS handles the actual truncation dynamically based on available width.
 function cleanContent(content: string): string {
@@ -71,6 +53,7 @@ function tooltipContent(content: string): string {
 
 export function UserMessagesModal({ isOpen, onClose, cwd, sessionId, onSelectMessage }: UserMessagesModalProps) {
   const { t } = useTranslation();
+  const timeZone = useDisplayTimeZone();
   const [entries, setEntries] = useState<UserMessageIndexEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState('');
@@ -235,7 +218,7 @@ export function UserMessagesModal({ isOpen, onClose, cwd, sessionId, onSelectMes
           ) : (
             <div className="divide-y divide-border">
               {rows.map(({ entry, ordinal }) => {
-                const timeStr = entry.timestamp ? formatTime(entry.timestamp) : '';
+                const timeStr = entry.timestamp ? formatMessageRowTime(entry.timestamp, timeZone) : '';
 
                 return (
                   <button

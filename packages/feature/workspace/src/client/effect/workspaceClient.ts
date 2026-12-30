@@ -58,7 +58,7 @@ export interface SettingsResponse {
   codexPromptSuggestions?: boolean
   /** The clock at the bottom of the sidebar; absent means off. */
   sidebarClock?: boolean
-  /** Its IANA zone; '' or absent means the zone of the device showing it. */
+  /** IANA zone for that clock and, while it is on, for message times; '' or absent means the zone of the device showing it. */
   sidebarClockTimeZone?: string
   [key: string]: unknown
 }

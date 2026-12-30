@@ -197,7 +197,7 @@ export const GET = handler((req) =>
 
     const text = yield* readTextPreview(absolutePath)
     if (text.kind !== "text") {
-      const error = text.kind === "too-large" ? "File too large (over 10MB)"
+      const error = text.kind === "too-large" ? `File too large (over ${Math.floor(MAX_TEXT_SIZE / 1024 / 1024)}MB)`
         : text.kind === "binary" ? "File appears to be binary" : "Not a regular file"
       return jsonResp({ error, category: text.kind, size: text.size }, text.kind === "too-large" ? 413 : 409)
     }

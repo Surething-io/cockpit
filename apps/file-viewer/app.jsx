@@ -47,7 +47,8 @@ async function bash(command) {
 }
 
 // Use only the public bash SDK. Bound the read itself as well as the initial
-// stat, so a growing file cannot bypass the text preview's 10 MiB limit.
+// stat, so a growing file cannot bypass the limit. It is lower than the Explorer's
+// because nothing here is virtualized.
 const READ_TEXT_NODE = String.raw`
 const fs = require('node:fs');
 let fd;

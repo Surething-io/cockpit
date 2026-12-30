@@ -136,7 +136,7 @@ export const CodeViewer = forwardRef<FileEditorHandle, CodeViewerProps>(function
   const [isDirty, setIsDirty] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [editLineCount, setEditLineCount] = useState(() => content.split('\n').length);
-  const editLineCountRef = useRef(content.split('\n').length);
+  const editLineCountRef = useRef(editLineCount);
   const [conflictState, setConflictState] = useState<{ show: boolean; diskContent?: string }>({ show: false });
   const editableRef = useRef<HTMLDivElement>(null);
   const editScrollRef = useRef<HTMLDivElement>(null);

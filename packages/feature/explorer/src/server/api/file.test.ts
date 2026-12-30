@@ -20,6 +20,7 @@ import { GET } from './file';
 import { GET as getText } from './files/text';
 import { GET as getStat } from './files/stat';
 import { GET as getRaw } from './files/read';
+import { MAX_TEXT_SIZE } from '../files/shared';
 
 const directory = mkdtempSync(join(tmpdir(), 'cockpit-file-route-'));
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
@@ -78,7 +79,7 @@ describe('generic file preview reads', () => {
       const originalClose = descriptor.close.bind(descriptor);
       vi.spyOn(descriptor, 'stat').mockImplementationOnce(async () => {
         const before = await originalStat();
-        truncateSync(file, 10 * 1024 * 1024 + 1);
+        truncateSync(file, MAX_TEXT_SIZE + 1);
         return before;
       });
       vi.spyOn(descriptor, 'close').mockImplementation(async () => {
@@ -123,7 +124,7 @@ describe('generic file preview reads', () => {
     expect((await read(directory)).status).toBe(409);
     const file = join(directory, 'large');
     writeFileSync(file, '');
-    truncateSync(file, 10 * 1024 * 1024 + 1);
+    truncateSync(file, MAX_TEXT_SIZE + 1);
     expect((await read(file)).status).toBe(413);
   });
 });

@@ -4,6 +4,13 @@ import { useState, useEffect, useMemo } from 'react';
 import { type BundledLanguage, getHighlighter, getLanguageFromPath, escapeHtml, tokensToHtml } from '@cockpit/shared-ui';
 
 /**
+ * Documents above this stay plain text. `codeToTokens` is one synchronous call
+ * over the whole document: 2M characters of dense JSON already block the main
+ * thread for ~0.3s, and time and token memory grow linearly from there.
+ */
+const MAX_HIGHLIGHT_CHARS = 2_000_000;
+
+/**
  * Per-line syntax-highlighted HTML, returned synchronously in alignment
  * with the current `lines` array.
  *
@@ -111,7 +118,7 @@ export function useLineHighlight(lines: string[], filePath: string, enabled = tr
   // The cancelled flag guards against out-of-order resolutions when
   // `currentKey` changes again before the async work completes.
   useEffect(() => {
-    if (!enabled || lines.length === 0) return;
+    if (!enabled || lines.length === 0 || linesKey.length > MAX_HIGHLIGHT_CHARS) return;
 
     let cancelled = false;
 

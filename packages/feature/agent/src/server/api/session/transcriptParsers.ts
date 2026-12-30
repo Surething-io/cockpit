@@ -113,6 +113,10 @@ export interface MessageImage {
   type: 'base64';
   media_type: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
   data: string;
+  /** On a history page or a live run only: where to load the image from. `data` is then empty and
+   *  `dataLength` is the length it had (server compactImages). */
+  url?: string;
+  dataLength?: number;
 }
 
 /** One entry of ChatMessage.toolCalls, named so the codex parser can hold references. */

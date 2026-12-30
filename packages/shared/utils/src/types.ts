@@ -24,4 +24,8 @@ export interface MessageImage {
   type: 'base64';
   media_type: ImageMediaType;
   data: string;
+  /** On a history page or a live run only: where to load the image from. `data` is then empty and
+   *  `dataLength` is the length it had (server compactImages). */
+  url?: string;
+  dataLength?: number;
 }

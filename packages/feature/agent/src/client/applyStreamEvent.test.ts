@@ -450,3 +450,13 @@ describe('secret request cards', () => {
     expect(applyStreamEvent(rows, { type: 'system', subtype: 'secret_resolved', secretId: 'other', outcome: 'cancelled' }, { assistantId: ID })).toBe(rows);
   });
 });
+
+it('keeps the bytes of an undelivered image that was shown by its run URL', () => {
+  const image = { type: 'base64' as const, media_type: 'image/png' as const, data: 'image' };
+  const rows: ChatMessage[] = [
+    { id: 'q', role: 'user', content: 'look', liveInputId: 'q', images: [{ ...image, data: '', dataLength: 5, url: '/api/session/image?hash=1' }] },
+  ];
+  const out = reduce(rows, [{ type: 'error', error: 'Not delivered', undeliveredInputs: [{ inputId: 'q', images: [image] }] }]);
+  expect(out[0].images).toEqual([image]);
+  expect(out[1].streamError).toBe('Not delivered');
+});

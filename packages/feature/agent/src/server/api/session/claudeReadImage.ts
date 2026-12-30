@@ -1,8 +1,6 @@
 import path from 'node:path';
 import type { MessageImage } from '@cockpit/shared-utils';
-
-// The bytes are served from our own origin, so the recorded type is never trusted beyond raster images.
-const RASTER_TYPES = new Set<string>(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+import { RASTER_TYPES } from './compactImages';
 
 /**
  * The image a Claude session's Read returned for `target`, from the transcript itself.

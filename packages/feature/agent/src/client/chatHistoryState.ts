@@ -1,3 +1,4 @@
+import { sameImages } from './messageImage';
 import { removeRecoveryTurns, type RecoveryDeletion } from '../shared/recoveryCopy';
 import type { HistoryCoordinates, HistoryReference } from '../shared/historyReference';
 import type { SetStateAction } from 'react';
@@ -124,7 +125,7 @@ export function locateHistoryRun(run: HistoryRun, disk: DiskTurn[]): number | un
     turns.forEach((turn, offset) => {
       const live = turn.filter((row) => row.role === 'user');
       if (inputs.length && live.length && live[0].content === inputs[0].content
-        && JSON.stringify(live[0].images) === JSON.stringify(inputs[0].images)) candidates.add(cell.index - offset);
+        && sameImages(live[0].images, inputs[0].images)) candidates.add(cell.index - offset);
     });
   }
   return candidates.size === 1 ? Math.max(0, [...candidates][0]) : undefined;

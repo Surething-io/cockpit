@@ -9,6 +9,7 @@ import { AskQuestionViewerModal } from './AskQuestionViewerModal';
 import { DiffViewerModal, resolveDiffCalls } from './DiffViewerModal';
 import { useMessageSnapshotChanges } from './useMessageSnapshotChanges';
 import type { ChatMessage, MessageImage, ToolCallInfo } from './types';
+import { messageImageSrc } from './messageImage';
 import { isMutatingToolName } from '../shared/toolMutation';
 // Tech debt: cross-package imports into the main shell.
 //   - FileContextMenu: chat-adjacent code that hasn't migrated yet.
@@ -117,12 +118,22 @@ function DismissibleScrim({ className, onClose, children }: { className: string;
 
 function ImageModal({ image, onClose }: ImageModalProps) {
   const { t } = useTranslation();
-  const src = `data:${image.media_type};base64,${image.data}`;
+  const src = messageImageSrc(image);
 
   const handleCopyImage = async (e: MouseEvent) => {
     e.stopPropagation();
     try {
-      await writeImageToClipboard(base64ToBlob(image.data, image.media_type), src);
+      let blob: Blob;
+      if (image.url) {
+        // Raw image bytes for the clipboard, as in ImageFilePreviewModal below.
+        // eslint-disable-next-line no-restricted-syntax
+        const res = await fetch(image.url);
+        if (!res.ok) throw new Error('Could not read image');
+        blob = await res.blob();
+      } else {
+        blob = base64ToBlob(image.data, image.media_type);
+      }
+      await writeImageToClipboard(blob, src);
       toast(t('chat.copiedImage'), 'success');
     } catch {
       toast(t('common.copyFailed'), 'error');
@@ -1116,7 +1127,9 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                   onClick={disableOverlays ? undefined : () => setPreviewImage(image)}
                 >
                   <img
-                    src={`data:${image.media_type};base64,${image.data}`}
+                    src={messageImageSrc(image)}
+                    loading="lazy"
+                    decoding="async"
                     alt={t('chat.imageN', { index: index + 1 })}
                     className="w-full h-full object-cover"
                   />

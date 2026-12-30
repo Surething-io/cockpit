@@ -7,6 +7,8 @@ export interface FilePreviewRequest {
   path: string;
   /** `reply`: an HTML page named in the reply itself. `link`: any other link, including one inside a previewed document. */
   source: 'reply' | 'link' | 'tool';
+  /** The Read this row stands for, so a deleted image can be restored as that call saw it. */
+  toolCallId?: string;
 }
 
 /** Tool arguments are filesystem paths, not links: keep literal %, # and ? intact. */

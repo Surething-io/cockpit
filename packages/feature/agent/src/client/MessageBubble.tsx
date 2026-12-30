@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback, useContext, useRef, memo } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
-import { isImeKey, Portal, copyTextToClipboard, toast, confirm as confirmDialog, useOverlayDismiss } from '@cockpit/shared-ui';
+import { isImeKey, Portal, copyTextToClipboard, toast, confirm as confirmDialog, useOverlayDismiss, ImageOverlay, ZoomableImage } from '@cockpit/shared-ui';
 import { Copy, SquareTerminal, FileDiff, MessageCircleQuestion, Circle, Loader, CheckCircle2, MessageSquareDashed, CornerDownRight, GitBranch, MessageSquareQuote, Trash2, ArrowRightToLine, ArrowLeftToLine, ChevronDown, ChevronUp } from 'lucide-react';
 import { ToolCallModal } from './ToolCallModal';
 import { AskQuestionViewerModal } from './AskQuestionViewerModal';
@@ -115,9 +115,6 @@ function DismissibleScrim({ className, onClose, children }: { className: string;
 
 function ImageModal({ image, onClose }: ImageModalProps) {
   const { t } = useTranslation();
-  // Phone: swipe right from the left edge / system Back = the ✕.
-  const overlayRef = useRef<HTMLDivElement>(null);
-  useOverlayDismiss(overlayRef, onClose);
   const src = `data:${image.media_type};base64,${image.data}`;
 
   const handleCopyImage = async (e: MouseEvent) => {
@@ -130,13 +127,9 @@ function ImageModal({ image, onClose }: ImageModalProps) {
     }
   };
 
-  const modalContent = (
-    <div
-      ref={overlayRef}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80"
-      onClick={onClose}
-    >
-      <div className="absolute top-4 right-4 flex items-center gap-2">
+  return (
+    <ImageOverlay onClose={onClose}>
+      <div className="absolute z-10 top-4 right-4 flex items-center gap-2">
         <button
           type="button"
           onClick={handleCopyImage}
@@ -159,31 +152,21 @@ function ImageModal({ image, onClose }: ImageModalProps) {
       </div>
 
       {/* Image */}
-      <img
-        src={src}
-        alt={t('chat.imagePreview')}
-        className="max-w-[90vw] max-h-[90dvh] object-contain"
-        onClick={(e) => e.stopPropagation()}
-      />
-    </div>
+      <ZoomableImage src={src} alt={t('chat.imagePreview')} />
+    </ImageOverlay>
   );
-
-  return <Portal>{modalContent}</Portal>;
 }
 
 // Image file preview modal — serves raw bytes via <img src> pointing at
 // /api/file?raw=true (absolute path). No content is pulled into the JS heap.
-function ImageFilePreviewModal({ filePath, cwd, sessionId, onClose }: { filePath: string; cwd?: string; sessionId?: string | null; onClose: () => void }) {
+function ImageFilePreviewModal({ filePath, cwd, sessionId, toolCallId, onClose }: { filePath: string; cwd?: string; sessionId?: string | null; toolCallId?: string; onClose: () => void }) {
   const { t } = useTranslation();
-  // Phone: swipe right from the left edge / system Back = the ✕.
-  const overlayRef = useRef<HTMLDivElement>(null);
-  useOverlayDismiss(overlayRef, onClose);
   const [source, setSource] = useState<'file' | 'session'>('file');
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const fileSrc = `/api/file?path=${encodeURIComponent(filePath)}&raw=true`;
   const sessionSrc = cwd && sessionId
-    ? `/api/session/image?${new URLSearchParams({ cwd, sessionId, path: filePath })}`
+    ? `/api/session/image?${new URLSearchParams({ cwd, sessionId, path: filePath, ...(toolCallId ? { toolCallId } : {}) })}`
     : null;
   const src = source === 'session' && sessionSrc ? sessionSrc : fileSrc;
 
@@ -209,51 +192,47 @@ function ImageFilePreviewModal({ filePath, cwd, sessionId, onClose }: { filePath
   };
 
   return (
-    <Portal>
-      <div ref={overlayRef} className="fixed inset-0 z-50 flex items-center justify-center bg-black/80" onClick={onClose}>
-        <div className="absolute top-4 right-4 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleCopyImage}
-            disabled={failed}
-            className="w-10 h-10 flex items-center justify-center text-white/80 hover:text-white bg-black/40 hover:bg-black/60 rounded-full transition-colors"
-            title={t('chat.copyImage')}
-          >
-            <Copy className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-10 h-10 flex items-center justify-center text-white/80 hover:text-white bg-black/40 hover:bg-black/60 rounded-full transition-colors"
-            title={t('common.close')}
-          >
-            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-        {failed ? (
-          <div role="alert" className="flex flex-col items-center gap-3 text-white" onClick={(e) => e.stopPropagation()}>
-            <p>{t('chat.imageLoadFailed')}</p>
-            <button type="button" className="rounded bg-white/15 px-4 py-2" onClick={() => {
-              setSource('file');
-              setFailed(false);
-              setAttempt((value) => value + 1);
-            }}>{t('common.retry')}</button>
-          </div>
-        ) : <img
-          key={`${source}:${attempt}`}
-          src={src}
-          alt={filePath.split('/').pop()}
-          className="max-w-[90vw] max-h-[90dvh] object-contain"
-          onClick={(e) => e.stopPropagation()}
-          onError={() => {
-            if (source === 'file' && sessionSrc) setSource('session');
-            else setFailed(true);
-          }}
-        />}
+    <ImageOverlay onClose={onClose}>
+      <div className="absolute z-10 top-4 right-4 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={handleCopyImage}
+          disabled={failed}
+          className="w-10 h-10 flex items-center justify-center text-white/80 hover:text-white bg-black/40 hover:bg-black/60 rounded-full transition-colors"
+          title={t('chat.copyImage')}
+        >
+          <Copy className="w-5 h-5" />
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-10 h-10 flex items-center justify-center text-white/80 hover:text-white bg-black/40 hover:bg-black/60 rounded-full transition-colors"
+          title={t('common.close')}
+        >
+          <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
       </div>
-    </Portal>
+      {failed ? (
+        <div role="alert" className="flex flex-col items-center gap-3 text-white" onClick={(e) => e.stopPropagation()}>
+          <p>{t('chat.imageLoadFailed')}</p>
+          <button type="button" className="rounded bg-white/15 px-4 py-2" onClick={() => {
+            setSource('file');
+            setFailed(false);
+            setAttempt((value) => value + 1);
+          }}>{t('common.retry')}</button>
+        </div>
+      ) : <ZoomableImage
+        key={`${source}:${attempt}`}
+        src={src}
+        alt={filePath.split('/').pop()}
+        onError={() => {
+          if (source === 'file' && sessionSrc) setSource('session');
+          else setFailed(true);
+        }}
+      />}
+    </ImageOverlay>
   );
 }
 
@@ -873,18 +852,16 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
   // suffix allowlist, decides whether a file can be displayed.
   const docFiles = useMemo(() => {
     if (!message.toolCalls) return [];
-    const seen = new Set<string>();
-    const result: string[] = [];
+    // Path → its last successful Read, the version of the file this message ended on.
+    const files = new Map<string, string | undefined>();
     for (const tc of message.toolCalls) {
       if (tc.name === 'Read' || tc.name === 'Edit' || tc.name === 'Write') {
         const fp = (tc.input as { file_path?: string }).file_path;
-        if (fp && !seen.has(fp)) {
-          seen.add(fp);
-          result.push(fp);
-        }
+        if (!fp) continue;
+        files.set(fp, tc.name === 'Read' && !tc.isError ? tc.id : files.get(fp));
       }
     }
-    return result;
+    return Array.from(files, ([path, readCallId]) => ({ path, readCallId }));
   }, [message.toolCalls]);
 
   // Extract and parse thoughts from tool call inputs
@@ -1310,7 +1287,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
           {docFiles.length > 0 && (
             <div className={`${message.content || hasImages || lastTodoWrite ? 'mt-2' : ''}`}>
               <div className="border border-border rounded-lg overflow-hidden px-3 py-2 space-y-0.5">
-                {docFiles.map((fp) => {
+                {docFiles.map(({ path: fp, readCallId }) => {
                   const previewPath = resolveToolFilePreviewPath(fp, cwd);
                   return (
                     <button
@@ -1318,7 +1295,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                       // Disabled rather than hidden: the file name is half the
                       // information in this row, only the preview is an overlay.
                       disabled={disableOverlays || !previewPath}
-                      onClick={() => previewPath && setPreviewRequest({ path: previewPath, source: 'tool' })}
+                      onClick={() => previewPath && setPreviewRequest({ path: previewPath, source: 'tool', toolCallId: readCallId })}
                       className="flex items-center gap-1.5 w-full text-left rounded px-1 py-0.5 group/md transition-colors enabled:hover:bg-hover disabled:cursor-default"
                     >
                       {isImageFile(fp) ? (
@@ -1616,7 +1593,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
           excalidraw as a drawing,
           other text as source, md via the rich preview */}
       {previewFile && previewKind === 'image' && (
-        <ImageFilePreviewModal key={`${cwd}:${sessionId}:${previewFile}`} filePath={previewFile} cwd={cwd} sessionId={sessionId} onClose={closeFilePreview} />
+        <ImageFilePreviewModal key={`${cwd}:${sessionId}:${previewFile}`} filePath={previewFile} cwd={cwd} sessionId={sessionId} toolCallId={previewRequest?.toolCallId} onClose={closeFilePreview} />
       )}
       {previewFile && previewKind !== 'image' && previewContent !== null && (
         previewKind === 'html' ? (

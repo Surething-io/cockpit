@@ -5,7 +5,7 @@ import { Inbox, ListChecks, Plus, Search } from 'lucide-react';
 import { MenuSelect, OptionToggle } from '@cockpit/feature-agent';
 import {
   BoardSearch, Button, Card, CardButton, ChangeClassChip, Dialog, EmptyState, ErrorNotice, FileIcon, FolderIcon,
-  ProjectNumberChip, SessionNumberChip, TextArea, TextField, Tooltip, confirm, sessionNumberRing, sessionNumberWash, toast,
+  ProjectNumberChip, SessionNumberChip, TextArea, TextField, Tooltip, ZoomableImage, confirm, sessionNumberRing, sessionNumberWash, toast,
 } from '@cockpit/shared-ui';
 import { BoardDemo, FileMenuDemo, ImageDemo, MarkdownDemo, SessionLinkDemo, ToolbarDemo } from './demos';
 import { PROTOTYPES } from './prototypes';
@@ -94,6 +94,9 @@ export function Overview({ zh }: { zh: boolean }) {
         <OptionToggle testId="overview-toggle" icon={ListChecks} label={l('计划模式', 'Plan mode')} description={l('先出计划，不改文件', 'Plan first, change nothing')} checked={plan} onChange={setPlan} />
       </Cell>
       <Cell name="BoardSearch" file="shared/ui/src/BoardSearch.tsx" note={l('列表上方的搜索框', 'The search box above a list')}><BoardSearch value={query} onChange={setQuery} placeholder={l('搜索会话', 'Search sessions')} /></Cell>
+      <Cell name="ZoomableImage" file="shared/ui/src/ZoomableImage.tsx" note={l('全屏看图：双指或滚轮缩放，放大后单指或鼠标拖动', 'Full-screen image: pinch or wheel to zoom, then drag with a finger or the mouse')}>
+        <div className="relative h-40 rounded-lg bg-muted"><ZoomableImage src="/icons/icon-72x72.png" alt="Cockpit" /></div>
+      </Cell>
       <Cell name="CardButton" file="shared/ui/src/Card.tsx" note={l('整张卡片可点，可作单选', 'A card that is one button, or one choice')}>
         {['one', 'two'].map((id) => <CardButton key={id} selected={chosen === id} onClick={() => setChosen(id)}><span className="text-body">{id === 'one' ? l('方案一', 'Choice one') : l('方案二', 'Choice two')}</span></CardButton>)}
       </Cell>

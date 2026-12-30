@@ -3,8 +3,8 @@
 import { useState } from 'react';
 import type { MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Portal } from './Portal';
 import { toast } from './Toast';
+import { ImageOverlay, ZoomableImage } from './ZoomableImage';
 import type { ImageInfo } from '@cockpit/shared-utils';
 
 // Migrated from src/components/shared/ImagePreview.tsx.
@@ -38,7 +38,6 @@ function imageSrcToPngBlob(src: string): Promise<Blob> {
   });
 }
 
-// Image preview modal - rendered into body via Portal to avoid fixed positioning issues inside transform containers
 function ImageModal({ image, onClose }: { image: ImageInfo; onClose: () => void }) {
   const { t } = useTranslation();
 
@@ -56,12 +55,9 @@ function ImageModal({ image, onClose }: { image: ImageInfo; onClose: () => void 
     }
   };
 
-  const modalContent = (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80"
-      onClick={onClose}
-    >
-      <div className="absolute top-4 right-4 flex items-center gap-2">
+  return (
+    <ImageOverlay onClose={onClose}>
+      <div className="absolute z-10 top-4 right-4 flex items-center gap-2">
         <button
           type="button"
           onClick={handleCopyImage}
@@ -83,16 +79,9 @@ function ImageModal({ image, onClose }: { image: ImageInfo; onClose: () => void 
           </svg>
         </button>
       </div>
-      <img
-        src={image.preview}
-        alt={t('imagePreview.previewImage')}
-        className="max-w-[90vw] max-h-[90dvh] object-contain"
-        onClick={(e) => e.stopPropagation()}
-      />
-    </div>
+      <ZoomableImage src={image.preview} alt={t('imagePreview.previewImage')} />
+    </ImageOverlay>
   );
-
-  return <Portal>{modalContent}</Portal>;
 }
 
 export function ImagePreview({ images, onRemove, disabled: _disabled }: ImagePreviewProps) {

@@ -29,6 +29,7 @@ All from `@cockpit/shared-ui` (`packages/shared/ui/src/`), for the desktop UI an
 | `confirm()` | A yes/no question | `Toast.tsx` | 2026-12-25 |
 | `toast()` | A short result. Pass a longer `duration` for text that takes reading | `Toast.tsx` | 2026-12-25 |
 | `MODAL_SHELL_CLASS` and variants | Full-height boards: session lists, skills, scheduled tasks | `modalShell.ts` | in use before |
+| `ImageOverlay`, `ZoomableImage` | A full-screen image: pinch or wheel to zoom, one finger or a mouse drag to pan. On a phone a swipe in from either edge closes it, a tap beside it does not | `ZoomableImage.tsx` | not yet |
 | `Tooltip` | An extra explanation that is also available elsewhere | `Tooltip.tsx` | in use before |
 | `MenuSelect` | One value out of a fixed list; `searchable` for a long one. Agent feature only so far | `packages/feature/agent/src/client/MenuSelect.tsx` | in use before |
 

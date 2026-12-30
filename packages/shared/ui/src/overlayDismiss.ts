@@ -18,6 +18,65 @@ import { useLayoutMode } from './layoutMode';
 /** A drag must start this close to the overlay's left edge: elsewhere a sideways
  *  drag belongs to the content (a diff scrolls horizontally). */
 const EDGE_PX = 40;
+/** Finger travel that settles which way a drag goes. */
+const SLOP_PX = 8;
+export type SwipeEdge = 'left' | 'right';
+
+/** The edge of `rect` a touch at `x` begins on, if any. */
+export function swipeEdgeAt(x: number, rect: { left: number; right: number }): SwipeEdge | null {
+  if (x - rect.left <= EDGE_PX) return 'left';
+  return rect.right - x <= EDGE_PX ? 'right' : null;
+}
+
+/** Whose drag it is once it has moved by (dx, dy) from `edge`: a sideways one inward dismisses. */
+export function edgeDragOwner(edge: SwipeEdge, dx: number, dy: number): 'overlay' | 'content' | null {
+  if (Math.abs(dx) < SLOP_PX && Math.abs(dy) < SLOP_PX) return null;
+  return Math.abs(dx) > Math.abs(dy) && (edge === 'left') === (dx > 0) ? 'overlay' : 'content';
+}
+
+export interface EdgeDrag {
+  readonly edge: SwipeEdge;
+  /** Travel of the finger since it landed. */
+  readonly dx: number;
+  /** Feed every touchmove. Null until it is clear whose drag it is. */
+  move(e: TouchEvent): 'overlay' | 'content' | null;
+  /** Whether a touchend / touchcancel lifted this finger. */
+  endedBy(e: TouchEvent): boolean;
+}
+
+/**
+ * Follow the finger that just landed, if it did so on an edge. Others already on the glass do not
+ * matter while they rest: a thumb holding the phone, or one whose touchend the browser never got
+ * (some Android shells drop it, and it then counts as down for good). Once one moves it is a pinch.
+ */
+export function beginEdgeDrag(e: TouchEvent, rect: { left: number; right: number }): EdgeDrag | null {
+  if (e.changedTouches.length !== 1) return null;
+  const { identifier, clientX, clientY } = e.changedTouches[0];
+  const edge = swipeEdgeAt(clientX, rect);
+  if (!edge) return null;
+  const others = Array.from(e.touches).filter((touch) => touch.identifier !== identifier);
+  let owner: 'overlay' | 'content' | null = null;
+  let dx = 0;
+  return {
+    edge,
+    get dx() { return dx; },
+    move(event) {
+      const touches = Array.from(event.touches);
+      const finger = touches.find((touch) => touch.identifier === identifier);
+      const pinching = touches.some((now) => {
+        if (now.identifier === identifier) return false;
+        const was = others.find((other) => other.identifier === now.identifier);
+        // One that was not there before is a finger whose touchdown the browser never got.
+        return !was || Math.hypot(now.clientX - was.clientX, now.clientY - was.clientY) > SLOP_PX;
+      });
+      if (!finger || pinching) return (owner = 'content');
+      dx = finger.clientX - clientX;
+      return (owner ??= edgeDragOwner(edge, dx, finger.clientY - clientY));
+    },
+    endedBy: (event) => !Array.from(event.touches).some((touch) => touch.identifier === identifier),
+  };
+}
+
 /** Release past this share of the width, or faster than FLICK, closes. */
 const COMMIT_FRACTION = 0.3;
 const FLICK_PX_PER_MS = 0.5;
@@ -37,63 +96,66 @@ const SLIDE = 'transform 200ms ease-out';
  * Touches inside the overlay are kept from bubbling further: on /m the overlay
  * sits inside the page track, whose own swipe would otherwise slide the whole
  * chat back to the list underneath it.
+ *
+ * `edges: 'both'` also takes a leftward drag from the right edge: for content that never
+ * scrolls sideways itself.
  */
-export function useEdgeSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => void): void {
+export function useEdgeSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () => void, edges: 'left' | 'both' = 'left'): void {
   const onBackRef = useRef(onBack);
   useEffect(() => { onBackRef.current = onBack; });
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    let tracking = false;
-    let axis: '?' | 'h' | 'v' = '?';
-    let startX = 0;
-    let startY = 0;
+    let drag: EdgeDrag | null = null;
+    /** The overlay is following the finger. */
+    let sliding = false;
     let startT = 0;
     let dx = 0;
 
+    const springBack = () => {
+      if (sliding) {
+        el.style.transition = SLIDE;
+        el.style.transform = 'translateX(0)';
+      }
+      sliding = false;
+      drag = null;
+    };
     const onStart = (e: TouchEvent) => {
       e.stopPropagation();
-      tracking = false;
-      if (e.touches.length !== 1) return;
-      const touch = e.touches[0];
-      if (touch.clientX - el.getBoundingClientRect().left > EDGE_PX) return;
-      tracking = true;
-      axis = '?';
-      startX = touch.clientX;
-      startY = touch.clientY;
+      // Another finger ends a drag under way, or the overlay would stay where it was dragged to.
+      springBack();
+      const next = beginEdgeDrag(e, el.getBoundingClientRect());
+      if (!next || (next.edge === 'right' && edges === 'left')) return;
+      drag = next;
       startT = e.timeStamp;
       dx = 0;
     };
     const onMove = (e: TouchEvent) => {
       e.stopPropagation();
-      if (!tracking || axis === 'v' || e.touches.length !== 1) return;
-      const x = e.touches[0].clientX - startX;
-      const y = e.touches[0].clientY - startY;
-      if (axis === '?') {
-        if (Math.abs(x) < 8 && Math.abs(y) < 8) return;
-        axis = Math.abs(x) > Math.abs(y) ? 'h' : 'v';
-        if (axis === 'v') return;
-        el.style.transition = 'none';
-      }
+      if (!drag) return;
+      const owner = drag.move(e);
+      if (owner === 'content') springBack();
+      if (owner !== 'overlay') return;
+      if (!sliding) el.style.transition = 'none';
+      sliding = true;
       e.preventDefault();
-      dx = Math.max(0, x);
+      dx = drag.edge === 'left' ? Math.max(0, drag.dx) : Math.min(0, drag.dx);
       el.style.transform = `translateX(${dx}px)`;
     };
     const onEnd = (e: TouchEvent) => {
       e.stopPropagation();
-      if (!tracking || axis !== 'h') { tracking = false; return; }
-      tracking = false;
+      if (!drag?.endedBy(e)) return;
+      const { edge } = drag;
       const width = el.getBoundingClientRect().width;
-      const speed = dx / Math.max(1, e.timeStamp - startT);
+      const speed = Math.abs(dx) / Math.max(1, e.timeStamp - startT);
+      if (!sliding || (Math.abs(dx) <= width * COMMIT_FRACTION && speed <= FLICK_PX_PER_MS)) return springBack();
+      drag = null;
+      sliding = false;
       el.style.transition = SLIDE;
-      if (dx > width * COMMIT_FRACTION || speed > FLICK_PX_PER_MS) {
-        el.style.transform = `translateX(${width}px)`;
-        // Close once it is off screen; the overlay unmounts with its transform.
-        window.setTimeout(() => onBackRef.current(), 200);
-      } else {
-        el.style.transform = 'translateX(0)';
-      }
+      el.style.transform = `translateX(${edge === 'left' ? width : -width}px)`;
+      // Close once it is off screen; the overlay unmounts with its transform.
+      window.setTimeout(() => onBackRef.current(), 200);
     };
 
     el.addEventListener('touchstart', onStart, { passive: true });
@@ -106,7 +168,7 @@ export function useEdgeSwipeBack(ref: RefObject<HTMLElement | null>, onBack: () 
       el.removeEventListener('touchend', onEnd);
       el.removeEventListener('touchcancel', onEnd);
     };
-  }, [ref]);
+  }, [ref, edges]);
 }
 
 /**
@@ -251,7 +313,7 @@ export function useHistoryBackClose(onClose: () => void, enabled = true, guarded
  * Edge swipe + (on a compact layout) system Back, both = the overlay's ✕.
  * `ref` is the overlay's outermost full-screen element (the scrim).
  */
-export function useOverlayDismiss(ref: RefObject<HTMLElement | null>, onClose: () => void): void {
-  useEdgeSwipeBack(ref, onClose);
+export function useOverlayDismiss(ref: RefObject<HTMLElement | null>, onClose: () => void, edges: 'left' | 'both' = 'left'): void {
+  useEdgeSwipeBack(ref, onClose, edges);
   useHistoryBackClose(onClose, useLayoutMode() === 'compact');
 }

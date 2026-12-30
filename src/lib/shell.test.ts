@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
-import { resolveInteractiveShell } from "./shell"
+import { resolveInteractiveShell, windowsTerminalEnv } from "./shell"
 
 // POSIX only: Windows terminals never reach this function.
 describe.skipIf(process.platform === "win32")("resolveInteractiveShell", () => {
@@ -42,5 +42,18 @@ describe.skipIf(process.platform === "win32")("resolveInteractiveShell", () => {
       const file = make(name)
       expect(find()).toBe(file)
     }
+  })
+})
+
+describe("windowsTerminalEnv", () => {
+  it("keeps what Windows programs need and drops what belongs to the server", () => {
+    const base = { SystemRoot: "C:\\Windows", APPDATA: "C:\\a", NODE_ENV: "production", PORT: "3457" } as NodeJS.ProcessEnv
+    expect(windowsTerminalEnv({ TERM: "xterm-256color", HOME: undefined }, base))
+      .toEqual({ SystemRoot: "C:\\Windows", APPDATA: "C:\\a", TERM: "xterm-256color" })
+  })
+
+  it("replaces a variable whatever its spelling, so PATH is never set twice", () => {
+    const base = { Path: "C:\\old" } as unknown as NodeJS.ProcessEnv
+    expect(windowsTerminalEnv({ PATH: "C:\\new" }, base)).toEqual({ PATH: "C:\\new" })
   })
 })

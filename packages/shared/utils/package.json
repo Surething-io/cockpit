@@ -10,6 +10,7 @@
     ".": "./src/index.ts",
     "./browserUuid": "./src/browserUuid.ts",
     "./htmlBashSdk": "./src/htmlBashSdk.ts",
+    "./commandShell": "./src/commandShell.ts",
     "./homePath": "./src/homePath.ts",
     "./pathBaseName": "./src/pathBaseName.ts",
     "./pathWithin": "./src/pathWithin.ts",

@@ -29,6 +29,7 @@ Console 面板底部有一个**命令输入框**。每次你回车,OpenCockpit �
 
 ```
 zsh  bash  sh  fish  nu
+cmd  powershell  pwsh
 python  python3  node  irb  lua
 vim  nvim  vi  nano  emacs
 top  htop  less  man

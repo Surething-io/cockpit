@@ -44,6 +44,7 @@ const TOOL_ICONS: Record<string, string> = {
   Edit: '📝',
   ApplyPatch: '🧩',
   Bash: '💻',
+  PowerShell: '💻',
   Glob: '🔍',
   Grep: '🔎',
   WebFetch: '🌐',
@@ -80,7 +81,7 @@ function describeToolCall(toolCall: ToolCallInfo, cwd?: string) {
   const isSkill = name === 'Skill';
 
   const getDisplayInfo = (): string | null => {
-    if (name === 'Bash' && input.command && typeof input.command === 'string') {
+    if ((name === 'Bash' || name === 'PowerShell') && input.command && typeof input.command === 'string') {
       return input.command;
     }
     if (name === 'ApplyPatch' && Array.isArray(input.changes)) {
@@ -132,7 +133,7 @@ function describeToolCall(toolCall: ToolCallInfo, cwd?: string) {
   };
 
   const displayInfo = getDisplayInfo();
-  const skipRelativePath = name === 'Glob' || name === 'Grep' || name === 'Bash' || name === 'ApplyPatch' || isAgentTool || isWorkflow || isSkill;
+  const skipRelativePath = name === 'Glob' || name === 'Grep' || name === 'Bash' || name === 'PowerShell' || name === 'ApplyPatch' || isAgentTool || isWorkflow || isSkill;
   const displayPath = displayInfo ? (skipRelativePath ? displayInfo : shortenPath(displayInfo, cwd)) : null;
   return { icon: TOOL_ICONS[name] || '🔧', displayInfo, displayPath };
 }

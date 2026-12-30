@@ -89,7 +89,7 @@ export function shellWritePaths(command: string, cwd?: string): string[] {
 
 export function writeTargets(toolId: string, tool: string, input: Fields, cwd?: string): TranscriptWrite[] {
   const paths: string[] = [];
-  if (tool === 'Bash' && typeof input.command === 'string') {
+  if ((tool === 'Bash' || tool === 'PowerShell') && typeof input.command === 'string') {
     return shellWritePaths(input.command, cwd).map(path => ({ toolId, tool, path, inferred: true }));
   }
   if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'edit', 'write'].includes(tool)) {

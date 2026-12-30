@@ -2,7 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { environmentBlock, gitBranch, pythonCommand, type ScriptProbe, scriptingLanguages, SYSTEM_PROMPT_SECTIONS, systemPrompt } from './piWorkingRules';
+import { environmentBlock, gitBranch, pythonCommand, type ScriptProbe, scriptingLanguages, SYSTEM_PROMPT_SECTIONS, systemPrompt, WINDOWS_COMMANDS } from './piWorkingRules';
 
 describe('Cockpit system prompt', () => {
   it('names date, platform and branch, and nothing that changes within a session', () => {
@@ -25,6 +25,16 @@ describe('Cockpit system prompt', () => {
     }
     expect(prompt.startsWith(SYSTEM_PROMPT_SECTIONS.identity)).toBe(true);
     expect(prompt.endsWith('# Environment\n- x')).toBe(true);
+  });
+
+  it('prefers PowerShell and the Windows temp folder on Windows only', () => {
+    const windows = systemPrompt('# Environment', true);
+    expect(windows).toContain(WINDOWS_COMMANDS);
+    expect(windows).toContain('$env:TEMP');
+    expect(windows).not.toContain('/tmp');
+    const posix = systemPrompt('# Environment', false);
+    expect(posix).toContain('/tmp');
+    expect(posix).not.toMatch(/powershell|\$env:/i);
   });
 });
 

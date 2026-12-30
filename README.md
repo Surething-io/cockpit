@@ -115,7 +115,7 @@ Other engines are set up per tab — see [Engines](https://opencockpit.dev/en/do
 
 ### Windows
 
-Experimental: tested in CI, with far less real-world use than macOS and Linux. The Console uses Git Bash when [Git for Windows](https://git-scm.com/download/win) is installed and PowerShell otherwise. Or run everything inside WSL2 as an ordinary Linux install — but keep Cockpit and your code on the same side, since Windows and WSL paths don't resolve across.
+Experimental: tested in CI, with far less real-world use than macOS and Linux. The Console runs commands in PowerShell. Skills and HTML apps use bash, so install [Git for Windows](https://git-scm.com/download/win) for those. Or run everything inside WSL2 as an ordinary Linux install — but keep Cockpit and your code on the same side, since Windows and WSL paths don't resolve across.
 
 ### From source
 

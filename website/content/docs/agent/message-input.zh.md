@@ -50,7 +50,7 @@
 
 AI 收到目录列表 + 你的备注。从聊天里给 AI 提供系统事实最快的路径,不用离开窗口 —— `git log -5`、`npm outdated`、`cat .env.example`、`gh pr view 42`,什么都行。
 
-> `!` 只在**第一行第一个字符**触发。`Use !important here` 在句子中间不会跑 shell 命令。多行 shell 脚本也**不支持** —— 只跑第一行。要多行命令请用 `sh -c "..."` 之类塞进一行。
+> `!` 只在**第一行第一个字符**触发。`Use !important here` 在句子中间不会跑 shell 命令。多行 shell 脚本也**不支持** —— 只跑第一行。要多行命令请用 `sh -c "..."` 之类塞进一行。在 Windows 上命令由 PowerShell 执行，见[用哪个 shell](/zh/docs/console/terminal/#用哪个-shell)。
 
 ## 斜杠菜单 —— `/`
 

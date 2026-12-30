@@ -6,14 +6,16 @@ import { dirname, join, resolve } from 'node:path';
 import { Effect } from 'effect';
 import type { ExtensionFactory, ModelRuntime, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import { AgentError } from '@cockpit/effect-core';
-import { BUILTIN_SKILLS_SRC_DIR, PI_AGENT_DIR, sanitizedSpawnEnv } from '@cockpit/shared-utils';
+import { BUILTIN_SKILLS_SRC_DIR, isWindows, PI_AGENT_DIR, sanitizedSpawnEnv } from '@cockpit/shared-utils';
 import type { PiAgentConfig } from './piAgentLive';
 import { piChildSelection, resolvePiModel, type PiResolvedModel } from './piModelLive';
 import { createPiChildSession, finishPiChildSession, retainPiChildPartial, retainPiChildStop } from './piSubagentSessionLive';
+import { piToolNames } from './piShellTools';
+import { WINDOWS_COMMANDS } from './piWorkingRules';
 import { runPiChildProcess } from './piSubagentProcessLive';
 import { startPiChild, type PiChildResult } from '../server/engines/shared/piSubagentProcess';
 
-const TOOLS = ['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls'];
+const TOOLS = piToolNames();
 interface Task { task: string; instructions?: string; model?: string; tools?: string[]; cwd?: string; name?: string }
 interface Params extends Partial<Task> { tasks?: Task[]; chain?: Task[] }
 interface Result extends PiChildResult { id: string; name: string; task: string; model: string; status: 'running' | 'done' | 'failed' | 'truncated'; sessionPath?: string }
@@ -69,10 +71,11 @@ export const makePiSubagentExtension = (
               return mkdtemp(join(dir, 'subagent-'));
             }), (dir) => io(() => rm(dir, { recursive: true, force: true })).pipe(Effect.catchAll((error) => Effect.logWarning('Cannot remove Pi subagent temporary files', error))));
             const prompt = join(temp, 'instructions.md');
-            yield* io(() => writeFile(prompt, task.instructions || 'Complete the delegated task and return a concise result. Do not spawn further agents.', { mode: 0o600 }));
+            const instructions = task.instructions || 'Complete the delegated task and return a concise result. Do not spawn further agents.';
+            yield* io(() => writeFile(prompt, isWindows ? `${instructions}\n\n${WINDOWS_COMMANDS}` : instructions, { mode: 0o600 }));
             const history = yield* createPiChildSession(parentSessionPath, parentRunId, cwd, {
               id: result.id, index, toolUseId: callId, name: result.name, task: result.task, model: result.model,
-            }, task.instructions || 'Complete the delegated task and return a concise result. Do not spawn further agents.').pipe(Effect.mapError(problem));
+            }, instructions).pipe(Effect.mapError(problem));
             result.sessionPath = history.sessionPath;
             const childPath = resolve(dirname(parentSessionPath), parentRunId, history.sessionPath);
             yield* Effect.addFinalizer(() => finishPiChildSession(parentSessionPath, parentRunId, history,

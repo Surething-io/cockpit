@@ -33,10 +33,10 @@ import {
 } from "@cockpit/feature-console/server"
 import {
   isWindows,
-  getDefaultShell,
   getDefaultPath,
 } from "@cockpit/shared-utils"
-import { resolveGitBash, resolveInteractiveShell, resolveWindowsPowerShell, resolveBashShell } from "../shell"
+import { commandLaunch, windowsInteractiveShell } from "@cockpit/shared-utils/commandShell"
+import { resolveInteractiveShell, windowsTerminalEnv } from "../shell"
 
 const HEARTBEAT = Schedule.spaced("30 seconds")
 
@@ -75,8 +75,8 @@ function loginShellArgs(shell: string): string[] {
 
 function resolvePreferredPtyShell(cwd: string): PtySpawnTarget {
   if (isWindows) {
-    // Git Bash first, then PowerShell — the same order Claude Code applies on
-    // Windows.
+    // PowerShell, as Windows' own terminal opens (PDR-0013). Git Bash is one
+    // `bash` away.
     //
     // Explicitly NOT wsl.exe, which is what this used to launch. Proxying the
     // terminal into WSL while the rest of Cockpit runs in the Windows namespace
@@ -86,38 +86,13 @@ function resolvePreferredPtyShell(cwd: string): PtySpawnTarget {
     // `cwd: process.cwd()` rather than the project directory. Users who want a
     // Linux namespace should run all of Cockpit inside WSL, where it is an
     // ordinary Linux install and this branch never runs.
-    const gitBash = resolveGitBash()
-    if (gitBash) {
-      return { file: gitBash, args: ["--login", "-i"], cwd, name: "bash" }
-    }
-    const pwsh = resolveWindowsPowerShell()
-    const pwshName =
-      pwsh.split(/[\\/]/).pop()?.replace(/\.exe$/i, "") || "powershell"
-    return { file: pwsh, args: ["-NoLogo"], cwd, name: pwshName }
+    const shell = windowsInteractiveShell()
+    return { ...shell, cwd, name: basename(shell.file).replace(/\.exe$/i, "") }
   }
 
   const file = resolveInteractiveShell()
   const name = basename(file)
   return { file, args: loginShellArgs(name), cwd, name }
-}
-
-/**
- * Shell used to run a single command string with `["--login", "-c", cmd]`.
- *
- * On Windows this must be a bash — `getDefaultShell()` there resolves to
- * COMSPEC (cmd.exe), which treats `--login` as the command name and silently
- * does the wrong thing. Throws when no bash is installed; the caller's catch
- * turns it into a terminal error message. Call this lazily: opening a plain
- * shell goes through resolvePreferredPtyShell() and can fall back to
- * PowerShell, so it must not be blocked by a missing bash.
- */
-export function resolveCommandShell(): string {
-  if (!isWindows) return getDefaultShell()
-  const bash = resolveBashShell()
-  if (bash) return bash
-  throw new Error(
-    "bash not found — install Git Bash or WSL on Windows to run commands"
-  )
 }
 
 /**
@@ -171,6 +146,8 @@ export function buildChildEnv(env?: Record<string, string>): Record<string, stri
     ...Object.fromEntries(AGENT_STORE_ENV_KEYS.map((key) => [key, process.env[key] || undefined])),
     ...env,
   }
+
+  if (isWindows) return windowsTerminalEnv(childEnv)
 
   // node-pty's env type rejects undefined values (child_process just skips
   // them), and JSON to the pty-host would drop them anyway — so drop the
@@ -369,7 +346,7 @@ const dispatchMessage = (
             const ptyTarget =
               command === OPEN_PREFERRED_SHELL_COMMAND
                 ? resolvePreferredPtyShell(cwd)
-                : { file: resolveCommandShell(), args: ["--login", "-c", command], cwd, name: command }
+                : { ...commandLaunch(command), cwd, name: command }
             // The PTY lives in the pty-host process, not here, so it survives a
             // cockpit update/restart. `meta` is what the next server needs to
             // re-register it (see adoptPtySessions in RunningCommandRegistry).
@@ -423,7 +400,7 @@ const dispatchMessage = (
               )
             )
           } else {
-            const shell = resolveCommandShell()
+            const launch = commandLaunch(command)
             const meta = {
               commandId,
               command,
@@ -462,8 +439,7 @@ const dispatchMessage = (
               Effect.tryPromise(() =>
                 spawnPipeInHost({
                   id: commandId,
-                  file: shell,
-                  args: ["--login", "-c", command],
+                  ...launch,
                   cwd,
                   env: definedEnv,
                   meta,

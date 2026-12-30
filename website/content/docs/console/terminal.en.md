@@ -29,7 +29,7 @@ What it isn't:
 
 ## Interactive terminal
 
-Type a known interactive program: `zsh`, `bash`, `sh`, `fish`, `nu`, `python`, `python3`, `node`, `irb`, `lua`, `vim`, `nvim`, `vi`, `nano`, `emacs`, `top`, `htop`, `less`, `man`.
+Type a known interactive program: `zsh`, `bash`, `sh`, `fish`, `nu`, `cmd`, `powershell`, `pwsh`, `python`, `python3`, `node`, `irb`, `lua`, `vim`, `nvim`, `vi`, `nano`, `emacs`, `top`, `htop`, `less`, `man`.
 
 A real terminal bubble opens with a proper PTY behind it (`nodePty.spawn`). `vim` works. `top` works. `Ctrl+C` works. Mouse selection, copy, paste — all work.
 
@@ -48,9 +48,14 @@ Closing an interactive bubble sends the process a `SIGTERM` (with the same SIGKI
 
 **On macOS and Linux, Cockpit uses your own default shell**, as your system terminal does. It reads the `SHELL` env var first. If that shell can't be used, an interactive terminal falls back to your account's login shell, then to `zsh`, `bash` and `sh` in that order.
 
-**On Windows, Cockpit prefers Git Bash**, which comes with [Git for Windows](https://git-scm.com/download/win). Without it, an interactive terminal opens PowerShell. One-shot commands need bash: they use a `bash` on your `PATH`, and report an error if there is none.
+**On Windows, interactive terminals and one-shot commands both use PowerShell**: PowerShell 7 if you have it, otherwise the Windows PowerShell that comes with the system. To open another shell, type `cmd` or `bash`.
 
-One-shot commands run as `<shell> --login -c <command>`, so quoting, globbing, `~` expansion and the rest follow that shell's semantics.
+- Windows blocks scripts by default, and that includes `npm`. The PowerShell that Cockpit opens allows scripts on your machine to run. This applies to that terminal or command only; your system setting doesn't change.
+- Interactive PowerShell terminals don't load the global aliases set in Cockpit; only `zsh` and `bash` do.
+- The built-in Windows PowerShell has no `&&`. Separate commands with `;`, or install PowerShell 7.
+- A command that starts with `bash` or `sh` runs in bash, such as `bash build.sh` or `bash -c "make && make test"`. This needs [Git for Windows](https://git-scm.com/download/win).
+
+In a one-shot command, quoting, globbing, `~` expansion and the rest follow the shell that runs it. On macOS and Linux it runs as `<shell> --login -c <command>`.
 
 If you want a different shell ad-hoc, **the interactive bubble is yours to drive** — type `zsh`, `bash`, `fish`, whatever. Cockpit won't override your choice.
 

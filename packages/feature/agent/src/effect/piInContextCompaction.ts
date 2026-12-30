@@ -83,12 +83,15 @@ const RESTORE_WINDOW_SHARE = 0.1;
 type ToolCallLike = { type: string; name?: string; arguments?: unknown };
 type MessageLike = { role: string; content?: unknown; timestamp?: number };
 
-/** File paths a tool call worked with: read's `path`, and path-like words in a bash command. */
+/** File paths a tool call worked with: read's `path`, and path-like words in a bash or PowerShell command. */
 export function toolCallPaths(call: ToolCallLike): string[] {
   const args = (call.arguments ?? {}) as Record<string, unknown>;
   if (call.name === 'read' && typeof args.path === 'string') return [args.path];
   if (call.name === 'bash' && typeof args.command === 'string') {
     return args.command.match(/(?:~|\.{1,2})?\/?[\w@.+-]+(?:\/[\w@.+-]+)*\.[A-Za-z0-9]+\b/g) ?? [];
+  }
+  if (call.name === 'powershell' && typeof args.command === 'string') {
+    return args.command.replaceAll('\\', '/').match(/(?:[A-Za-z]:|~|\.{1,2})?\/?[\w@.+-]+(?:\/[\w@.+-]+)*\.[A-Za-z0-9]+\b/g) ?? [];
   }
   return [];
 }

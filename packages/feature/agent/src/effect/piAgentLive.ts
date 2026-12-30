@@ -2,7 +2,7 @@
 import { Effect, Option } from 'effect';
 import { join } from 'node:path';
 import { existsSync, writeFileSync } from 'node:fs';
-import type { AgentSession, SessionManager, ToolDefinition } from '@earendil-works/pi-coding-agent';
+import type { AgentSession, SessionManager } from '@earendil-works/pi-coding-agent';
 import { AgentError } from '@cockpit/effect-core';
 import type { ImageContent } from '@earendil-works/pi-ai';
 import { getPiSessionsDir, PI_AGENT_DIR, sanitizedSpawnEnv, type PiEngine } from '@cockpit/shared-utils';
@@ -17,6 +17,7 @@ import { makePiSubagentExtension } from './piSubagentLive';
 import { compactionReserveTokens, summarizeInContext } from './piInContextCompaction';
 import { makeFailureLoopGuard } from './piFailureLoopGuard';
 import { makeTodoExtension, TODO_TOOL } from './piTodo';
+import { piShellTools, piToolNames } from './piShellTools';
 import { currentEnvironment, systemPrompt } from './piWorkingRules';
 import { ENVIRONMENT_BASELINE_ENTRY, ENVIRONMENT_UPDATE_MESSAGE, planEnvironment } from './piEnvironmentSnapshot';
 import { piThinkingOptions, resolvePiThinking } from './piThinkingLive';
@@ -70,7 +71,7 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
     // One per run: a failure repeated across turns is still the same loop.
     const loopGuard = makeFailureLoopGuard();
     const { session, ollamaContext } = yield* Effect.acquireRelease(sdk(async () => {
-      const { createAgentSession, createBashToolDefinition, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } = await import('@earendil-works/pi-coding-agent');
+      const { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } = await import('@earendil-works/pi-coding-agent');
       const manager = existing ? await Effect.runPromise(openPiSessionForWrite(existing.path)) : SessionManager.create(cwd, getPiSessionsDir(cwd), { id: ctx.params.newSessionId ?? ctx.currentKey() });
       sessionManager = manager;
       const runtime = await ModelRuntime.create({ authPath: join(PI_AGENT_DIR, 'auth.json'), modelsPath: null, refreshOnCreate: false });
@@ -161,9 +162,8 @@ export const runPiAgent = (ctx: RunCtx, config: PiAgentConfig): Effect.Effect<vo
       const created = await createAgentSession({ cwd, agentDir: PI_AGENT_DIR, modelRuntime: runtime, model,
         sessionManager: manager, settingsManager: settings, resourceLoader: resources,
         thinkingLevel,
-        tools: ['read', 'write', 'edit', 'bash', 'grep', 'find', 'ls', 'subagent', TODO_TOOL],
-        // The SDK erases tool schema generics at its registry boundary.
-        customTools: [createBashToolDefinition(cwd, { spawnHook: (spawn) => ({ ...spawn, env: sanitizedSpawnEnv({ COCKPIT_RUN_ID: manager.getSessionId(), COCKPIT_CWD: cwd }, spawn.env) }) }) as unknown as ToolDefinition],
+        tools: [...piToolNames(), 'subagent', TODO_TOOL],
+        customTools: await piShellTools(cwd, (spawn) => ({ ...spawn, env: sanitizedSpawnEnv({ COCKPIT_RUN_ID: manager.getSessionId(), COCKPIT_CWD: cwd }, spawn.env) })),
       });
       if (selection && (selection.provider !== model.provider || selection.modelId !== model.id)) await created.session.setModel(model);
       live.session = created.session;

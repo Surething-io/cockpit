@@ -59,6 +59,8 @@ describe('in-context compaction helpers', () => {
 
   it('takes file paths from read calls and from bash commands', () => {
     expect(toolCallPaths({ type: 'toolCall', name: 'read', arguments: { path: 'src/a.ts' } })).toEqual(['src/a.ts']);
+    expect(toolCallPaths({ type: 'toolCall', name: 'powershell', arguments: { command: String.raw`Get-Content packages\x\b.ts; type C:\etc\c.json` } }))
+      .toEqual(['packages/x/b.ts', 'C:/etc/c.json']);
     expect(toolCallPaths({ type: 'toolCall', name: 'bash', arguments: { command: "sed -n '1,40p' packages/x/b.ts && cat /etc/c.json" } }))
       .toEqual(['packages/x/b.ts', '/etc/c.json']);
     expect(toolCallPaths({ type: 'toolCall', name: 'grep', arguments: { pattern: 'x' } })).toEqual([]);

@@ -11,7 +11,8 @@ import {
   spawnPtyInHost,
   spawnPipeInHost,
 } from "@cockpit/feature-console/server"
-import { buildChildEnv, resolveCommandShell } from "./terminalHandler"
+import { commandLaunch } from "@cockpit/shared-utils/commandShell"
+import { buildChildEnv } from "./terminalHandler"
 
 /**
  * Start a console command with no page attached — `cockpit terminal open`.
@@ -38,8 +39,7 @@ export async function spawnDetachedCommand(opts: {
   const { commandId, command, cwd, projectCwd, tabId, usePty } = opts
   const env = buildChildEnv(opts.env)
   const timestamp = new Date().toISOString()
-  const file = resolveCommandShell()
-  const args = ["--login", "-c", command]
+  const { file, args } = commandLaunch(command)
   // aiAuthorized: an agent started it, so the agent may drive it.
   const meta = { commandId, command, cwd, projectCwd, tabId, timestamp, aiAuthorized: true }
   if (usePty) {

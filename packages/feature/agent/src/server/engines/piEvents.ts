@@ -25,7 +25,7 @@ export function piToolPath(input: string, cwd: string): string {
 
 /** Normalize presentation only; Pi retains its native tool names and arguments. */
 export function piTool(name: string, args: Record<string, unknown>, cwd?: string): { name: string; input: Record<string, unknown> } {
-  const names: Record<string, string> = { read: 'Read', write: 'Write', edit: 'Edit', bash: 'Bash', grep: 'Grep', find: 'Glob', ls: 'LS' };
+  const names: Record<string, string> = { read: 'Read', write: 'Write', edit: 'Edit', bash: 'Bash', powershell: 'PowerShell', grep: 'Grep', find: 'Glob', ls: 'LS' };
   return { name: names[name] ?? name, input: {
     ...args,
     ...(typeof args.path === 'string' ? { file_path: cwd ? piToolPath(args.path, cwd) : args.path } : {}),

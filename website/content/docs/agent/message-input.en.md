@@ -50,7 +50,7 @@ also check what helpers are in utils/
 
 The AI gets the directory listing plus your note. Fastest way to give the AI ground truth from your system without leaving the chat — `git log -5`, `npm outdated`, `cat .env.example`, `gh pr view 42`, anything.
 
-> `!` only triggers when it's the **very first character of the very first line**. `Use !important here` in the middle of a sentence won't run a shell command. Multi-line scripts are **not supported** — only the first line runs. For multi-command scripts, pack them with `sh -c "..."`.
+> `!` only triggers when it's the **very first character of the very first line**. `Use !important here` in the middle of a sentence won't run a shell command. Multi-line scripts are **not supported** — only the first line runs. For multi-command scripts, pack them with `sh -c "..."`. On Windows the command runs in PowerShell; see [which shell](/en/docs/console/terminal/#which-shell-does-it-use).
 
 ## Slash menu — `/`
 

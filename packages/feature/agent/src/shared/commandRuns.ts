@@ -30,7 +30,7 @@ export type RunOutcome =
   | { kind: 'unknown' };
 
 /** Shell-like tools across engines (Claude / Codex map to `Bash`; Pi and Grok use lowercase). */
-const SHELL_TOOLS = new Set(['bash', 'shell', 'exec_command', 'run_terminal_cmd', 'execute_command']);
+const SHELL_TOOLS = new Set(['bash', 'powershell', 'shell', 'exec_command', 'run_terminal_cmd', 'execute_command']);
 
 export function isShellTool(name: string): boolean {
   return SHELL_TOOLS.has(name.toLowerCase());

@@ -201,16 +201,19 @@ Cockpit 真正发挥威力的地方是**并行工作流** —— 同时开多个
 ## 升级
 
 ```bash
-npm install -g @surething/cockpit@latest
-```
-
-或者用内置帮手：
-
-```bash
 cockpit update
 ```
 
-两者等价。设置、会话、Skills 和 API key 都存在 `~/.cockpit/` 下，升级时保留。
+它会安装最新版本；服务正在运行时会自动重启，正在运行的终端和 agent 会中断。
+
+也可以直接用 npm，但它不会重启服务，所以要先停止：
+
+```bash
+cockpit stop
+npm install -g @surething/cockpit@latest
+```
+
+设置、会话、Skills 和 API key 都存在 `~/.cockpit/` 下，升级时保留。
 
 ## 卸载
 

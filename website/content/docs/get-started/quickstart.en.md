@@ -207,16 +207,19 @@ Switch to another worktree's tab to chase a bug. The loop mirrors feature work, 
 ## Upgrading
 
 ```bash
-npm install -g @surething/cockpit@latest
-```
-
-Or use the bundled helper:
-
-```bash
 cockpit update
 ```
 
-Both do the same thing. Settings, sessions, skills, and API keys live under `~/.cockpit/` and are preserved across upgrades.
+This installs the latest version. If the server is running, it restarts on the new version, which interrupts running terminals and agents.
+
+You can also use npm directly. It doesn't restart the server, so stop it first:
+
+```bash
+cockpit stop
+npm install -g @surething/cockpit@latest
+```
+
+Settings, sessions, skills, and API keys live under `~/.cockpit/` and are preserved across upgrades.
 
 ## Uninstall
 

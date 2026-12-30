@@ -46,7 +46,11 @@ make build
 
 ## 用哪个 shell?
 
-**Cockpit 用你自己的默认 shell**(读 `SHELL` 环境变量,Windows 上读 `COMSPEC`),以 `<shell> --login -c <命令>` 的形式执行 —— 一次性命令和 PTY 气泡都一样。也就是说引号、通配、shell 别名、`~` 展开、`set -e` 之类的行为,全按你 shell 自己的语义。
+**在 macOS 和 Linux 上，Cockpit 用你自己的默认 shell**，和系统终端一致。它先看 `SHELL` 环境变量；交互式终端在 `SHELL` 不可用时，会改用系统账号登记的登录 shell，再依次尝试 `zsh`、`bash`、`sh`。
+
+**在 Windows 上，Cockpit 优先用 Git Bash**，需要安装 [Git for Windows](https://git-scm.com/download/win)。没装时，交互式终端用 PowerShell；一次性命令需要 bash，会使用 `PATH` 里的 `bash`，找不到就报错。
+
+一次性命令以 `<shell> --login -c <命令>` 的形式执行，所以引号、通配、`~` 展开等行为都按这个 shell 的语义。
 
 如果你想临时用别的 shell,**交互式气泡里你自己说了算** —— 打 `zsh`、`bash`、`fish` 都行,Cockpit 不会强行替换。
 

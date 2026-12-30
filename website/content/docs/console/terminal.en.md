@@ -46,7 +46,11 @@ Closing an interactive bubble sends the process a `SIGTERM` (with the same SIGKI
 
 ## Which shell does it use?
 
-**Cockpit uses your own default shell** (reads the `SHELL` env var; on Windows it reads `COMSPEC`) and invokes it as `<shell> --login -c <command>` — for both one-shot commands and PTY bubbles. So quoting, globbing, shell aliases, `~` expansion, `set -e` and the rest all follow your shell's semantics.
+**On macOS and Linux, Cockpit uses your own default shell**, as your system terminal does. It reads the `SHELL` env var first. If that shell can't be used, an interactive terminal falls back to your account's login shell, then to `zsh`, `bash` and `sh` in that order.
+
+**On Windows, Cockpit prefers Git Bash**, which comes with [Git for Windows](https://git-scm.com/download/win). Without it, an interactive terminal opens PowerShell. One-shot commands need bash: they use a `bash` on your `PATH`, and report an error if there is none.
+
+One-shot commands run as `<shell> --login -c <command>`, so quoting, globbing, `~` expansion and the rest follow that shell's semantics.
 
 If you want a different shell ad-hoc, **the interactive bubble is yours to drive** — type `zsh`, `bash`, `fish`, whatever. Cockpit won't override your choice.
 

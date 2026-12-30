@@ -7,7 +7,7 @@
  *   - Heartbeat is driven by Schedule.spaced and cancels automatically.
  *   - Spawn / attach / signal / resize semantics match the original handler.
  */
-import { execFileSync } from "child_process"
+import { basename } from "path"
 import { Effect, Scope, Schedule, Stream } from "effect"
 import type { WebSocket } from "ws"
 import { ValidationError, WSError } from "@cockpit/effect-core"
@@ -36,7 +36,7 @@ import {
   getDefaultShell,
   getDefaultPath,
 } from "@cockpit/shared-utils"
-import { resolveGitBash, resolveWindowsPowerShell, resolveBashShell } from "../shell"
+import { resolveGitBash, resolveInteractiveShell, resolveWindowsPowerShell, resolveBashShell } from "../shell"
 
 const HEARTBEAT = Schedule.spaced("30 seconds")
 
@@ -68,21 +68,6 @@ type PtySpawnTarget = {
   name: string
 }
 
-function commandPath(command: string): string | null {
-  try {
-    // `command -v` is a shell builtin; the name travels as $1, never as code.
-    const found = execFileSync("sh", ["-c", 'command -v "$1"', "sh", command], {
-      encoding: "utf-8",
-      timeout: 3000,
-    })
-      .trim()
-      .split(/\r?\n/)[0]
-    return found || null
-  } catch {
-    return null
-  }
-}
-
 function loginShellArgs(shell: string): string[] {
   if (shell === "bash") return ["--login"]
   return ["-l"]
@@ -111,19 +96,9 @@ function resolvePreferredPtyShell(cwd: string): PtySpawnTarget {
     return { file: pwsh, args: ["-NoLogo"], cwd, name: pwshName }
   }
 
-  for (const shell of ["zsh", "bash", "sh"]) {
-    const file = commandPath(shell)
-    if (file) return { file, args: loginShellArgs(shell), cwd, name: shell }
-  }
-
-  const fallback = getDefaultShell()
-  const fallbackName = fallback.split(/[\\/]/).pop() || fallback
-  return {
-    file: fallback,
-    args: loginShellArgs(fallbackName),
-    cwd,
-    name: fallbackName,
-  }
+  const file = resolveInteractiveShell()
+  const name = basename(file)
+  return { file, args: loginShellArgs(name), cwd, name }
 }
 
 /**

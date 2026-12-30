@@ -6,9 +6,58 @@
  * must not import node `fs`/`child_process`. This module is only imported from
  * server code (src/lib/effect/*), so it can.
  */
-import { existsSync } from "fs"
+import { accessSync, constants, existsSync, statSync } from "fs"
+import { userInfo } from "os"
+import { basename, delimiter, isAbsolute, join } from "path"
 import { execSync, spawn, type ChildProcess } from "child_process"
-import { isWindows, getDefaultShell } from "@cockpit/shared-utils"
+import { isWindows, getDefaultPath, getDefaultShell } from "@cockpit/shared-utils"
+
+function isExecutableFile(path: string): boolean {
+  try {
+    accessSync(path, constants.X_OK)
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
+/** The shell on the user's account record; null when the uid has no record. */
+function accountShell(): string | null {
+  try {
+    return userInfo().shell
+  } catch {
+    return null
+  }
+}
+
+/** Shells that end the session at once; service accounts are often given one. */
+const NO_LOGIN = new Set(["nologin", "false", "true"])
+
+/**
+ * The shell a new interactive terminal opens on macOS / Linux: the user's own,
+ * as their system terminal does — `$SHELL`, then the account's login shell —
+ * so prompt, aliases and PATH match. zsh, bash and sh are only fallbacks, so a
+ * stale `$SHELL` or a no-login account still gets a working terminal.
+ */
+export function resolveInteractiveShell({
+  shell = process.env.SHELL,
+  account = accountShell,
+  path = getDefaultPath(),
+}: { shell?: string; account?: () => string | null; path?: string } = {}): string {
+  const usable = (file: string | null | undefined): file is string =>
+    !!file && isAbsolute(file) && !NO_LOGIN.has(basename(file)) && isExecutableFile(file)
+
+  if (usable(shell)) return shell
+  const login = account()
+  if (usable(login)) return login
+  for (const name of ["zsh", "bash", "sh"]) {
+    for (const dir of path.split(delimiter)) {
+      const file = join(dir, name)
+      if (usable(file)) return file
+    }
+  }
+  return "/bin/sh"
+}
 
 let bashCache: string | null | undefined
 let gitBashCache: string | null | undefined

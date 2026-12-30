@@ -1,6 +1,6 @@
 /**
- * Which shell runs what the user typed: the Console's command input, `cockpit
- * terminal open`, and `!` in chat. Server-only (fs, child_process), so it is a
+ * Which shell runs what the user typed: the Console's command input and
+ * `cockpit terminal open`. Server-only (fs, child_process), so it is a
  * subpath and not part of the package index.
  */
 import { execSync } from "child_process"

@@ -2,7 +2,7 @@
  * Constraint: OriginGateProperties (relationship / permission, L2 — property-based).
  *
  * checkOriginGate (src/lib/auth.ts) is the boundary for every request the
- * server accepts, including the shell channels (/ws/bash, POST /api/bash) and
+ * server accepts, including the shell channels (/ws/bash, /ws/terminal) and
  * the credential endpoints. Its rules are checked here over generated inputs —
  * random hosts, ports, origins, peer addresses, methods and forwarding headers —
  * instead of a handful of examples:

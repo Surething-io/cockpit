@@ -19,6 +19,7 @@ lands in the same commit as the code that carries it; dates are UTC. Copy `pdr/_
 | [PDR-0011](pdr/PDR-0011-website-workspace-tour.md) | The website opens with a workspace preview and an on-demand product tour | accepted 2026-12-26 |
 | [PDR-0012](pdr/PDR-0012-changes-list-stays-inside-the-project.md) | The changes list of a project stays inside its directory; a commit or branch is shown whole | accepted 2026-12-29 |
 | [PDR-0013](pdr/PDR-0013-interactive-terminal-follows-the-users-shell.md) | A new interactive terminal opens the user's own shell | accepted 2026-12-30 |
+| [PDR-0014](pdr/PDR-0014-chat-does-not-run-shell-commands.md) | The chat input does not run shell commands | accepted 2026-12-30 |
 
 | ADR | Title | Status |
 |---|---|---|

@@ -1,4 +1,4 @@
-The text box at the bottom of every Agent tab is the message input. It looks like a single line but it does a few interesting things — a toolbar of buttons on the side, image paste, a shell-command prefix, slash menus.
+The text box at the bottom of every Agent tab is the message input. It looks like a single line but it does a few interesting things — a toolbar of buttons on the side, image paste, slash menus.
 
 ## Sending and editing
 
@@ -39,19 +39,6 @@ Each attachment shows as a small thumbnail above the input. Click the `×` on a 
 
 **Claude**, **Codex** and **Grok Build** always accept images. On the API-key engines and Ollama it depends on the model: sending an image to a text-only model fails the turn with *"Model … does not support images"*. See [Engines](/en/docs/agent/engines/) for which models accept them.
 
-## Running shell commands from chat — the `!` prefix
-
-If the **first line** of your message starts with `!`, Cockpit treats the rest of that line as a shell command, runs it, and feeds the output back into the conversation. Any following lines are sent along as your own note on top of the command output.
-
-```text
-!ls -la src/
-also check what helpers are in utils/
-```
-
-The AI gets the directory listing plus your note. Fastest way to give the AI ground truth from your system without leaving the chat — `git log -5`, `npm outdated`, `cat .env.example`, `gh pr view 42`, anything.
-
-> `!` only triggers when it's the **very first character of the very first line**. `Use !important here` in the middle of a sentence won't run a shell command. Multi-line scripts are **not supported** — only the first line runs. For multi-command scripts, pack them with `sh -c "..."`. On Windows the command runs in PowerShell; see [which shell](/en/docs/console/terminal/#which-shell-does-it-use).
-
 ## Slash menu — `/`
 
 Type `/` at the start of the input and a menu pops up, split into two sections:
@@ -62,8 +49,6 @@ Type `/` at the start of the input and a menu pops up, split into two sections:
 Type to filter. `Tab` or `Enter` inserts the selected command into the input — then type your actual message after it and press `Enter` to send.
 
 > **Chaining commands.** A message can hold more than one command. Use `/skill` in the main session, `/@skill` in a subagent, or `@name` for a registered [Bot](/en/docs/agent/bots/). Cockpit annotates each command line in place; the AI decides the order. See [Workflows](/en/docs/agent/workflows/).
-
-`!` and `/` don't conflict — `!` only fires when first-line-first-character, slash commands only fire when you typed `/` first.
 
 If you want to reference specific code with the AI, the supported path is via [Comments](/en/docs/explorer/file-tree/#comments) — select code in Explorer, add a comment, paste the formatted comment block into chat.
 

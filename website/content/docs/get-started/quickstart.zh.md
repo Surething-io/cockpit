@@ -83,7 +83,6 @@ UI 加载完会落在 **Agent** 面板，默认是 Claude tab。
 1. 在底部输入框打字，`Enter` 发送。
 2. `Shift+Enter` 换行。
 3. 粘贴图片自动作为附件。
-4. 行首加 `!` 直接执行 shell 命令 —— 输出作为上下文回传给 AI。
 
 每个 tab 独立 —— 点 tab 旁边的 `+` 按钮新开一个，点侧栏里的 sessions 图标打开跨项目的 Session Browser。
 

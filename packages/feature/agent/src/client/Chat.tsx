@@ -12,7 +12,6 @@ import { isImeKey, toast } from '@cockpit/shared-ui';
 import { useLiveStream } from './useLiveStream';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import {
-  runBashCommand,
   forkSession,
   deleteSessionTurn,
   loadSessionContextSummary,
@@ -439,22 +438,6 @@ export function Chat({ tabId, initialCwd, initialSessionId, engine: engineProp, 
         // closure this tick (React state is async), so force plan mode for this send.
         await handleSend(command.task, images, { permissionMode: 'plan' });
         return;
-      case 'bash': {
-        const exit = await BrowserRuntime.runPromiseExit(
-          runBashCommand({ command: command.command, cwd: initialCwd })
-        );
-        if (exit._tag === 'Success') {
-          const data = exit.value;
-          const output = [data.stdout, data.stderr].filter(Boolean).join('\n') || '(no output)';
-          const exitInfo = data.exitCode ? ` (exit code: ${data.exitCode})` : '';
-          let message = t('chat.executedCommand', { command: command.command, exitInfo, output });
-          if (command.note) message += `\n\n${command.note}`;
-          await handleSend(message, images);
-        } else {
-          await handleSend(t('chat.executedCommandFailed', { command: command.command, error: exit.cause }), images);
-        }
-        return;
-      }
       case 'text':
         // Awaited so a caller knows the run has started.
         await handleSend(content, images);

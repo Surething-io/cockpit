@@ -83,7 +83,6 @@ The UI loads on the **Agent** panel with a default Claude tab.
 1. Type a message in the input at the bottom and press `Enter` to send.
 2. `Shift+Enter` inserts a newline.
 3. Paste an image and it attaches automatically.
-4. Prefix a line with `!` to run a shell command — its output is sent back as context.
 
 Each tab is independent. Use the `+` button to open a new one, and the sessions icon in the sidebar to open the Session Browser across all projects.
 

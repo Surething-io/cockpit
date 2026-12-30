@@ -64,7 +64,6 @@ If you want a different shell ad-hoc, **the interactive bubble is yours to drive
 - Need to see the output of one specific command? **One-shot.**
 - Need a session where you'll run several commands and keep state (env vars, current directory, history)? **Interactive.**
 - Running a tool that draws to the whole screen (`vim`, `top`, full-screen TUI)? **Interactive — it'll only work there.**
-- Running something for the AI to capture (`!command` from chat)? **One-shot, the output goes back into the chat.**
 
 ## Next
 

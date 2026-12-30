@@ -8,7 +8,6 @@ const SAMPLES: Record<ComposerCommand['kind'], string> = {
   'plan-on': '/plan',
   'plan-off': '/plan off',
   'plan-task': '/plan refactor the parser',
-  bash: '!git status\nwhat changed?',
   text: 'just a message',
 };
 
@@ -24,8 +23,8 @@ describe('composer commands, sent now or queued', () => {
       const command = parseComposerCommand(sample, true);
       const queued = toQueuedForm(command);
       if (!queued.ok) {
-        // Refused only for what has side effects or no message of its own.
-        expect(['bash', 'plan-on', 'plan-off']).toContain(command.kind);
+        // Refused only for what has no message of its own.
+        expect(['plan-on', 'plan-off']).toContain(command.kind);
         continue;
       }
       // Sending now: plan-task sends its task in plan mode; text sends itself.
@@ -38,8 +37,9 @@ describe('composer commands, sent now or queued', () => {
     expect(parseComposerCommand('/plan x', false)).toEqual({ kind: 'text', text: '/plan x' });
   });
 
-  it('a lone ! or "! " is text, not a command', () => {
-    expect(parseComposerCommand('!', true).kind).toBe('text');
-    expect(parseComposerCommand('!  ', true).kind).toBe('text');
+  it('sends a line starting with ! as text and never runs it', () => {
+    for (const text of ['!git status', '![chart](https://example.com/a.png)\nwhat is this?']) {
+      expect(parseComposerCommand(text, true)).toEqual({ kind: 'text', text });
+    }
   });
 });

@@ -32,7 +32,6 @@ const TEST = /\.test\.[jt]sx?$/;
 
 // Entry points that exist to run a user- / agent-typed shell command.
 const ALLOWED = new Set([
-  'packages/feature/console/src/server/api/bash.ts', // POST /api/bash — window.cockpit.bash
   'packages/feature/agent/src/server/engines/builtinAgent/tools.ts', // built-in agent Bash tool
 ]);
 

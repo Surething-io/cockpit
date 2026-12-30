@@ -47,7 +47,6 @@ The Console input bar:
 | `Shift+Enter` | New line within the message |
 | `Cmd+V` | Paste — text or image attachments |
 | `/` (at start) | Open the AI mode / Skills slash menu |
-| `!` (at start of first line) | Treat the first line as a shell command, run it, attach output |
 
 ## Notes editor
 

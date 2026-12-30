@@ -8,7 +8,7 @@ import { captureBrowserDom } from '../__tests__/browserDom';
 
 const browser = findBrowser();
 
-it.skipIf(!browser)('sends a question about selected text to the chat it is shown in', async ({ signal }) => {
+it.skipIf(!browser)('sends questions about selected text, and attached images, to the chat it is shown in', async ({ signal }) => {
   const directory = await mkdtemp(join(tmpdir(), 'cockpit-mobile-send-to-ai-'));
   try {
     const client = resolve('packages/feature/agent/src/client');

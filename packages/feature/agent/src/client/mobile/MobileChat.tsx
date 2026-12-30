@@ -44,7 +44,7 @@ import {
   runConfigToState,
   type MobileRunConfig,
 } from './mobileRunConfig';
-import type { ChatEngine, LiveOutputTokens, BackgroundTaskInfo } from '../types';
+import type { ChatEngine, LiveOutputTokens, BackgroundTaskInfo, ImageInfo } from '../types';
 import { isApiKeyEngine } from '../apiKeyEngines';
 
 // Loaded on first open, not with /m: the git tree, status hook and git client
@@ -59,7 +59,7 @@ const MobileChangesSheet = lazy(() => import('./MobileChangesSheet').then((m) =>
 // Per-session engine + model choices live in the project's session.json — the same
 // maps the desktop tab system persists — so the phone sends on what the desk chose
 // and vice versa. Deliberately omitted vs desktop Chat: sidebar, PTY mode + floating
-// window, plan-mode / independent-task toggles, image paste, and the
+// window, plan-mode / independent-task toggles, and the
 // git/comments/note/scheduled-task buttons.
 interface MobileChatProps {
   promptSuggestions?: PromptSuggestions;
@@ -335,17 +335,17 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
   const isRunningRef = useRef(isRunning);
   isRunningRef.current = isRunning;
   const isBusy = useCallback(() => isRunningRef.current, []);
-  const plainSend = useCallback(async (content: string) => {
+  const plainSend = useCallback(async (content: string, images?: ImageInfo[]) => {
     messageListRef.current?.pinNextUserMessage();
-    await handleSend(content);
+    await handleSend(content, images);
   }, [handleSend]);
-  const restoreDraftRef = useRef<(text: string) => void>(() => {});
-  const restoreDraft = useCallback((text: string) => restoreDraftRef.current(text), []);
+  const restoreDraftRef = useRef<(text: string, images?: ImageInfo[]) => void>(() => {});
+  const restoreDraft = useCallback((text: string, images?: ImageInfo[]) => restoreDraftRef.current(text, images), []);
   // No `toQueued`: /m has no composer commands — a message is sent as typed, now or queued.
   const sendWithFollowUps = useCallback(
-    async (text: string, _images: unknown, extra: { followUps: ChatQueueMessage[] }) => {
+    async (text: string, images: ImageInfo[] | undefined, extra: { followUps: ChatQueueMessage[] }) => {
       messageListRef.current?.pinNextUserMessage();
-      await handleSend(text, undefined, { followUps: extra.followUps });
+      await handleSend(text, images, { followUps: extra.followUps });
     },
     [handleSend],
   );
@@ -360,17 +360,20 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
     lastLaunchKey,
     restoreDraft,
   });
-  const onQueue = useCallback((steps: string[]) => queueMessages(steps.map((text) => ({ text }))), [queueMessages]);
+  const onQueue = useCallback(
+    (steps: string[], images?: ImageInfo[]) => queueMessages(steps.map((text, i) => (i === 0 ? { text, images } : { text }))),
+    [queueMessages],
+  );
 
-  const onSend = useCallback(async (content: string) => {
+  const onSend = useCallback(async (content: string, images?: ImageInfo[]) => {
     if (isRunning && acceptsMidRunInput && liveSessionId) {
       messageListRef.current?.pinNextUserMessage();
-      await injectMessage(content, undefined, liveSessionId);
+      await injectMessage(content, images, liveSessionId);
       return;
     }
     // A run that cannot take input (a new chat whose id is not known yet): wait for the next turn.
-    if (isRunning) return queueMessages([{ text: content }]);
-    await plainSend(content);
+    if (isRunning) return queueMessages([{ text: content, images }]);
+    await plainSend(content, images);
   }, [plainSend, injectMessage, queueMessages, isRunning, acceptsMidRunInput, liveSessionId]);
 
   // What the message list's "ask AI" actions send. A refused message goes back to the

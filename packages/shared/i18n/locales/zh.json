@@ -248,6 +248,8 @@
     "useDesktop": "桌面版",
     "messagePlaceholder": "发消息…",
     "useSuggestion": "填入推荐的消息",
+    "addImage": "添加图片",
+    "imageUnreadable": "无法读取这张图片，请换成 JPEG 或 PNG，GIF 需小于 5MB",
     "send": "发送",
     "stop": "停止",
     "enableNotifications": "开启通知",

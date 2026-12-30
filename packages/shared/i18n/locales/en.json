@@ -248,6 +248,8 @@
     "useDesktop": "Desktop",
     "messagePlaceholder": "Message…",
     "useSuggestion": "Fill in the suggested message",
+    "addImage": "Add images",
+    "imageUnreadable": "This image could not be read. Try a JPEG or PNG, or a GIF under 5MB.",
     "send": "Send",
     "stop": "Stop",
     "enableNotifications": "Enable notifications",

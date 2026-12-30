@@ -28,7 +28,7 @@ import { MdPreviewModal } from './MdPreviewModal';
 import { TextPreviewModal } from './TextPreviewModal';
 import { readFileForPreview } from './effect/agentClient';
 import { useTranslation } from 'react-i18next';
-import { parseLocalFileLink, getFilePreviewKind, resolveToolFilePreviewPath, type FilePreviewRequest } from './filePreview';
+import { parseLocalFileLink, resolveHtmlLinkPath, getFilePreviewKind, resolveToolFilePreviewPath, type FilePreviewRequest } from './filePreview';
 import { splitDecisionContext } from '../shared/decisionContext';
 import { parseMessageOrigin } from '../shared/messageOrigin';
 import { parseCommandPrompt, typedPromptText, type ParsedCommandPrompt } from '../shared/commandPrompt';
@@ -346,7 +346,7 @@ const TextPartRow = memo(function TextPartRow({
   isStreaming: boolean;
   onOpenFileLink?: (target: { path: string; lineNumber?: number }) => void;
   /** Absolute path → this message's own preview modal (the tool-call doc chips' target). */
-  onPreviewFile?: (path: string) => void;
+  onPreviewFile?: (path: string, source: 'reply' | 'link') => void;
   cwd?: string;
 }) {
   const { t } = useTranslation();
@@ -363,15 +363,15 @@ const TextPartRow = memo(function TextPartRow({
      * a linked file and a touched file preview identically.
      *
      * Any extension can be tried: the reader rejects binary and oversized
-     * files. Linked HTML uses the source viewer; executing an HTML page is a
-     * separate gesture on the tool-call file button.
+     * files. HTML is previewed (which runs it), unless the link names a line:
+     * that asks for the source.
      */
-    const openOutsideProject = (abs: string) => {
+    const openOutsideProject = (abs: string, lineNumber?: number) => {
       if (!onPreviewFile) {
         toast(t('toast.fileOutsideProject'), 'error');
         return;
       }
-      onPreviewFile(abs);
+      onPreviewFile(abs, isHtmlFile(abs) && !lineNumber ? 'reply' : 'link');
     };
 
     /**
@@ -380,10 +380,15 @@ const TextPartRow = memo(function TextPartRow({
      * returns unconsumed, or the anchor navigates the whole page away.
      */
     const openInProject = (target: { rel: string; lineNumber?: number }) => {
-      if (onOpenFileLink) {
+      const htmlPath = onPreviewFile && !target.lineNumber && isHtmlFile(target.rel)
+        ? resolveToolFilePreviewPath(target.rel, cwd)
+        : null;
+      if (htmlPath) {
+        openOutsideProject(htmlPath);
+      } else if (onOpenFileLink) {
         onOpenFileLink({ path: target.rel, ...(target.lineNumber ? { lineNumber: target.lineNumber } : {}) });
       } else if (cwd) {
-        openOutsideProject(`${cwd.replace(/[\\/]+$/, '')}/${target.rel}`);
+        openOutsideProject(`${cwd.replace(/[\\/]+$/, '')}/${target.rel}`, target.lineNumber);
       } else {
         toast(t('toast.fileOutsideProject'), 'error');
       }
@@ -393,12 +398,17 @@ const TextPartRow = memo(function TextPartRow({
       const target = parseLocalFileLink(href, cwd);
       if (!target) return false;
 
+      const htmlPath = onPreviewFile && resolveHtmlLinkPath(href, cwd);
+      if (htmlPath) {
+        onPreviewFile(htmlPath, 'reply');
+        return true;
+      }
       if (!target.abs) {
         openInProject(target);
         return true;
       }
       if (!cwd) {
-        openOutsideProject(target.abs);
+        openOutsideProject(target.abs, target.lineNumber);
         return true;
       }
 
@@ -412,10 +422,10 @@ const TextPartRow = memo(function TextPartRow({
           if (res.ok && res.data?.exists) {
             openInProject(target);
           } else {
-            openOutsideProject(target.abs!);
+            openOutsideProject(target.abs!, target.lineNumber);
           }
         })
-        .catch(() => openOutsideProject(target.abs!));
+        .catch(() => openOutsideProject(target.abs!, target.lineNumber));
       return true;
     };
   }, [cwd, isUser, onOpenFileLink, onPreviewFile, t]);
@@ -505,7 +515,7 @@ const TextPartRow = memo(function TextPartRow({
           )}
         </div>
       ) : (
-        <MarkdownRenderer content={shownText} isUser={isUser} isStreaming={isStreaming} onLinkClick={handleLinkClick} />
+        <MarkdownRenderer content={shownText} isUser={isUser} isStreaming={isStreaming} onLinkClick={handleLinkClick} linkHtmlPaths={!!onPreviewFile} />
       )}
       {isStreaming && <span className="inline-block w-2 h-4 ml-1 bg-current animate-pulse" />}
     </>
@@ -899,8 +909,12 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
   const [previewRequest, setPreviewRequest] = useState<FilePreviewRequest | null>(null);
   const previewFile = previewRequest?.path ?? null;
   const previewKind = previewRequest ? getFilePreviewKind(previewRequest) : null;
-  const [loadedPreview, setLoadedPreview] = useState<{ path: string; content: string } | null>(null);
+  const [loadedPreview, setLoadedPreview] = useState<{ path: string; resolvedPath: string; content: string } | null>(null);
   const previewContent = loadedPreview?.path === previewFile ? loadedPreview.content : null;
+  const openReplyFilePreview = useCallback((path: string, source: 'reply' | 'link') => {
+    setPreviewRequest({ path, source });
+  }, []);
+  // A link inside a previewed document: HTML there opens as source.
   const openLinkedFilePreview = useCallback((path: string) => {
     setPreviewRequest({ path, source: 'link' });
   }, []);
@@ -914,7 +928,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
     BrowserRuntime.runPromiseExit(readFileForPreview(previewFile)).then((exit) => {
       if (cancelled) return;
       if (exit._tag === 'Success' && exit.value.content !== undefined) {
-        setLoadedPreview({ path: previewFile, content: exit.value.content });
+        setLoadedPreview({ path: previewFile, resolvedPath: exit.value.path ?? previewFile, content: exit.value.content });
       } else {
         const failure = exit._tag === 'Failure' ? Cause.failureOption(exit.cause) : Option.none();
         const detail = Option.isSome(failure) ? failure.value.message : '';
@@ -1195,7 +1209,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                     onOpenFileLink={onOpenFileLink}
                     // Stable callback, so TextPartRow's memo holds. Withheld
                     // under disableOverlays: the modal would open behind the host.
-                    onPreviewFile={disableOverlays ? undefined : openLinkedFilePreview}
+                    onPreviewFile={disableOverlays ? undefined : openReplyFilePreview}
                     cwd={cwd}
                   />
                 ))}
@@ -1607,7 +1621,8 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
       {previewFile && previewKind !== 'image' && previewContent !== null && (
         previewKind === 'html' ? (
           <HtmlPreviewModal
-            filePath={previewFile}
+            // `~` and `..` expanded by the server.
+            filePath={loadedPreview?.resolvedPath ?? previewFile}
             content={previewContent}
             cwd={cwd}
             onClose={closeFilePreview}

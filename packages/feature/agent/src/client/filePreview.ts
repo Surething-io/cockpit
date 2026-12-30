@@ -1,10 +1,12 @@
 import { isMarkdownFile, isHtmlFile, isImageFile, isCsvFile, isExcalidrawFile, resolveRelativePath } from '@cockpit/feature-explorer';
 import { relativeToRoot } from '@cockpit/shared-utils/pathWithin';
+import { isHomeRelativePath } from '@cockpit/shared-utils/homePath';
 import { fileUrlToPath, urlSuffix } from '@cockpit/shared-utils/fileUrl';
 
 export interface FilePreviewRequest {
   path: string;
-  source: 'link' | 'tool';
+  /** `reply`: an HTML page named in the reply itself. `link`: any other link, including one inside a previewed document. */
+  source: 'reply' | 'link' | 'tool';
 }
 
 /** Tool arguments are filesystem paths, not links: keep literal %, # and ? intact. */
@@ -17,10 +19,10 @@ export function resolveToolFilePreviewPath(path: string, cwd?: string): string |
   return `${cwd.replace(/[/\\]+$/, '')}/${path}`;
 }
 
-/** Only an explicit tool-file gesture may launch executable HTML. */
+/** Previewing HTML runs it, so only a file the reply or its tool calls name does; a link inside a document shows source. */
 export function getFilePreviewKind({ path, source }: FilePreviewRequest): 'image' | 'html' | 'csv' | 'excalidraw' | 'markdown' | 'text' {
   if (isImageFile(path)) return 'image';
-  if (isHtmlFile(path) && source === 'tool') return 'html';
+  if (isHtmlFile(path) && source !== 'link') return 'html';
   if (isCsvFile(path)) return 'csv';
   if (isExcalidrawFile(path)) return 'excalidraw';
   if (isMarkdownFile(path)) return 'markdown';
@@ -103,4 +105,21 @@ export function parseLocalFileLink(href: string, cwd?: string): LocalFileLink | 
   }
 
   return { rel: resolveRelativePath('', pathPart), abs: null, ...line };
+}
+
+/**
+ * The file an HTML link in a reply previews, when the link alone settles it: `~/…` (the
+ * server expands it), a relative path, or an absolute one inside cwd. Null for anything
+ * else: not HTML, a line reference (that asks for the source), or an absolute path
+ * outside cwd, which the click handler has to stat first.
+ */
+export function resolveHtmlLinkPath(href: string, cwd?: string): string | null {
+  const target = parseLocalFileLink(href, cwd);
+  if (!target || target.abs || target.lineNumber || !isHtmlFile(target.rel)) return null;
+  if (/^(?:file:|[/\\]|[a-z]:)/i.test(href)) return resolveToolFilePreviewPath(target.rel, cwd);
+  // Not `rel`: that is clamped to the project, and `../other/x.html` is a real sibling.
+  let path = href;
+  try { path = decodeURIComponent(href); } catch { /* keep raw */ }
+  path = path.replace(/[?#][^]*$/, '').trim();
+  return isHomeRelativePath(path) ? path : resolveToolFilePreviewPath(path, cwd);
 }

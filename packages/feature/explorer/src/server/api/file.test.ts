@@ -40,6 +40,12 @@ describe('generic file preview reads', () => {
     expect((await projectResponse.json()).content).toBe(content);
   });
 
+  it('expands a leading ~ on the server', async () => {
+    // Reaching the lookup (not the "requires absolute path" rejection) is the expansion.
+    const error = await read(`~/cockpit-missing-${process.pid}.html`).then(() => null, (cause) => cause);
+    expect(JSON.stringify(error)).toContain('NotFoundError');
+  });
+
   it('returns an empty string for an empty document', async () => {
     const file = join(directory, 'empty');
     writeFileSync(file, '');

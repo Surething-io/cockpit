@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getFilePreviewKind, parseLocalFileLink, resolveToolFilePreviewPath } from './filePreview';
+import { getFilePreviewKind, parseLocalFileLink, resolveHtmlLinkPath, resolveToolFilePreviewPath } from './filePreview';
 
 describe('tool file preview paths', () => {
   it.each(['assets/picture.png', './assets/picture.png', '../picture.png', 'README', 'a #1%20?.png'])('resolves literal %s using the owning session cwd', (path) => {
@@ -32,9 +32,24 @@ describe('chat file previews', () => {
     expect(getFilePreviewKind({ path, source: 'tool' })).toBe('text');
   });
 
-  it('requires an explicit tool-file gesture to execute HTML', () => {
+  it('runs HTML named by the reply or a tool call, not HTML linked from a document', () => {
     expect(getFilePreviewKind({ path: '/tmp/unreviewed.html', source: 'link' })).toBe('text');
     expect(getFilePreviewKind({ path: '/tmp/app.html', source: 'tool' })).toBe('html');
+    expect(getFilePreviewKind({ path: '/tmp/app.html', source: 'reply' })).toBe('html');
+  });
+
+  it.each([
+    ['file:///project/docs/a%231.html', '/project/docs/a#1.html'],
+    ['/project/a.html#section', '/project/a.html'],
+    ['docs/a%20b.html', '/project/docs/a b.html'],
+    ['../map/index.html', '/project/../map/index.html'],
+    ['~/map/index.html', '~/map/index.html'],
+    ['/other/a.html', null],
+    ['docs/a.html#L12', null],
+    ['docs/a.md', null],
+    ['https://example.com/a.html', null],
+  ])('resolves the HTML link %s to %s', (href, path) => {
+    expect(resolveHtmlLinkPath(href, '/project')).toBe(path);
   });
 
   it.each([['guide.md', 'markdown'], ['table.csv', 'csv'], ['table.tsv', 'csv'], ['board.excalidraw', 'excalidraw'], ['picture.png', 'image']])('preserves the %s renderer', (path, kind) => {

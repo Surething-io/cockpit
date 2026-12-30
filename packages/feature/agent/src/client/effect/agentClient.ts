@@ -645,6 +645,8 @@ export const loadOllamaModelsWithAutoStart = (
 
 export interface FileReadResponse {
   content?: string
+  /** The absolute path that was read, with `~` and `..` resolved. */
+  path?: string
   error?: string
 }
 

@@ -25,6 +25,7 @@ import {
   MAX_IMAGE_SIZE,
 } from "@cockpit/feature-explorer/server/files/shared"
 
+import { HOME_DIR, expandHomePath } from "@cockpit/shared-utils"
 import { readTextPreview } from '../files/textPreview'
 
 const jsonResp = (body: unknown, status: number, extra?: HeadersInit): Response =>
@@ -39,7 +40,9 @@ const jsonResp = (body: unknown, status: number, extra?: HeadersInit): Response 
 export const GET = handler((req) =>
   Effect.gen(function* () {
     const sp = new URL(req.url).searchParams
-    const filePath = sp.get("path")
+    const requestedPath = sp.get("path")
+    // A browser cannot expand `~` itself (see homePath.ts).
+    const filePath = requestedPath && expandHomePath(requestedPath, HOME_DIR)
     const raw = sp.get("raw") === "true"
 
     if (!filePath) {

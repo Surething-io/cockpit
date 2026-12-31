@@ -39,6 +39,220 @@ export interface Post {
 
 export const posts: Post[] = [
   {
+    slug: 'opencockpit-2026-roadmap',
+    date: '2026-12-31',
+    keywords: [
+      'OpenCockpit roadmap',
+      'OpenCockpit 2026',
+      'AI coding cockpit',
+      'AI coding agent year in review',
+      'open-source AI coding tool changelog',
+      'OpenCockpit 路线图',
+      'AI 编程 年度回顾',
+      'OpenCockpit',
+    ],
+    content: {
+      en: {
+        title: 'The OpenCockpit Roadmap, as 2026 Drew It',
+        description:
+          'The roadmap that 139 OpenCockpit releases add up to in 2026: ten engines, checkable changes, every device, and a CLI for agents.',
+        readingTime: '6 min read',
+        body: `OpenCockpit's public changelog starts on March 25, 2026 with v1.0.175. It ends the year at v1.1.25, 139 releases later. We never published a roadmap in advance, so this post draws one from the other end: we went back through the release notes and marked where the project actually went.
+
+In March, Cockpit was a browser window for chatting with Claude, with files and a terminal beside it. In December it runs ten engines, follows you to your phone, and can be operated by the agents themselves. Five lines lead from one to the other.
+
+## The year on one page
+
+| Month | What changed the direction |
+|---|---|
+| March | First public release. Codex, Kimi and Ollama join Claude |
+| April | \`/qa\` and \`/fx\`, the Skills sidebar, DeepSeek |
+| May | Code Map and CodeGraph. The project takes the name OpenCockpit |
+| June | The phone UI, push notifications, runs that survive a disconnect, access tokens |
+| July | A snapshot after every tool call that changes files. HTML apps that can run bash |
+| August | API-key engines on a built-in agent loop, the task board, \`cockpit start\` and \`cockpit update\`, first native Windows support |
+| September | \`/ss\`, \`/dl\`, Bots, side-by-side chats, terminals that survive a restart |
+| October | Messages to a running agent. v1.1.0 replaces the tab strip with a session list |
+| November | Subagents, Grok Build, control of real Chrome tabs, the desktop app |
+| December | Ark, Bailian and Antigravity, a message queue, the full CLI, several computers in one window |
+
+## 1. From one model to ten engines
+
+The first step came within a week: [v1.0.184](https://github.com/Surething-io/cockpit/releases/tag/v1.0.184) added Codex, Kimi and Ollama on March 31. For a while, "supports many models" mostly meant starting different programs from the same menu.
+
+August changed that. DeepSeek got a built-in agent loop, and Kimi and GLM followed as API-key engines. By November these sessions ran on the embedded Pi runtime and could start subagents. In December they got their own system prompt, task checklists and a guard against repeating a failing tool call.
+
+Today the [engine list](/en/docs/agent/engines/) has Claude, Codex, Antigravity, Grok Build, DeepSeek, GLM, Kimi, Ark, Bailian and Ollama. You can use a subscription, a Coding Plan, an API key or a model on your own machine.
+
+## 2. From reading replies to checking changes
+
+An agent that says "done" has told you very little. Much of the year went into making its work easier to check.
+
+- **See the structure.** Code Map (May) draws a file as functions with their callers and callees. CodeGraph gives agents the same graph to query.
+- **See each step.** [Snapshots](/en/docs/agent/snapshots/) (July) record the project after every tool call that changes it, Bash included. By September you could read a whole turn as one diff.
+- **Get a second opinion.** \`/cr\` reviews a change for bugs. \`/rf\` looks for what makes code harder to change, \`/ar\` reviews architecture, and \`/tr\` checks what your tests really prove.
+
+The same period moved more thinking to before the code: \`/qa\` clarifies a request, \`/spec\` writes down what was agreed, and \`/xdr\` keeps the decision next to the code it explains.
+
+## 3. From a tab you watch to work that carries on
+
+In spring, a refresh could end a run. Since [v1.0.223](https://github.com/Surething-io/cockpit/releases/tag/v1.0.223) in June, runs belong to the server, and other tabs and devices can follow them live.
+
+That made the rest possible. Scheduled tasks grew into a board. Terminals learned to outlive a restart. You can write to an agent while it works, or queue messages for its next turn and close the window.
+
+Sessions also began to work with each other. \`/ss\` finds an old conversation from half a memory, \`/dl\` hands a job to another session, and a Bot is a folder of long-term context you address as \`@name\`.
+
+## 4. From one screen to every device
+
+The [phone UI](/en/blog/cockpit-on-your-phone/) arrived in June as a session list with a small composer. By December it had model pickers, Git changes, commits and the Console, and Settings could set up private access through Tailscale.
+
+The [desktop app](/en/blog/desktop-app-not-a-second-server/) followed in November as a window onto the local server. The last release of the year took it further: [v1.1.25](https://github.com/Surething-io/cockpit/releases/tag/v1.1.25) puts the Cockpit of several computers in one window, and a chat session can work on another one after you allow it.
+
+## 5. From a tool for you to a tool for agents too
+
+Cockpit always had a terminal, a browser and database clients. Over the year, agents gained access to them.
+
+In June the browser commands learned to find, wait and assert. In November they moved from embedded pages to [real Chrome tabs](/en/docs/console/chrome-extension/), with your logins and a permission for each tab you already had open. In December agents could open and answer terminals, and ask you for a password without it entering the transcript.
+
+Then v1.1.21 brought these together. Sessions, tasks, terminals, the browser, databases, the code graph and more are all reachable through [one CLI](/en/docs/reference/cli/), and an agent doesn't have to run inside Cockpit to use it:
+
+\`\`\`bash
+cockpit overview          # what waits for you, what finished, what is running
+cockpit guide --install   # tell the other agents on this machine about it
+\`\`\`
+
+## What we took out
+
+Some roads were dead ends, and the changelog records those too.
+
+- **Tech plan review and LAN sharing** were removed in October. Cockpit no longer opens a second port.
+- **Output styles and decision mode** were gone by v1.1.3 in November.
+- **Embedded web pages in the Console** gave way to real Chrome tabs.
+- **\`!\` commands in chat** were removed in December. Pasted text could run as a command without asking.
+
+The same goes for quality. In May, v1.0.198 didn't install, and it took three more releases that day to put right. Releases are now packed, installed and started on a clean setup before they go out.
+
+## Where the edges are today
+
+This is not a list of promises for 2027. It is what the current version does not do:
+
+- There is no desktop app for Linux. Use the browser or install the page as a web app.
+- The macOS and Windows apps are not code-signed.
+- On another computer, a chat session can use only the \`overview\` and \`session\` commands. It has no direct access to that computer's terminals, files or browser.
+- Only the desktop app can allow that access, not a browser or a phone.
+
+If one of these is in your way, [open an issue](https://github.com/Surething-io/cockpit/issues) and tell us what you were trying to do. The full history is in the [changelog](/en/changelog/).
+
+To try where the road has led so far:
+
+\`\`\`bash
+npm i -g @surething/cockpit
+cockpit
+\`\`\`
+`,
+      },
+      zh: {
+        title: 'OpenCockpit 的 2026 路线图：139 个版本走出来的路',
+        description:
+          '回顾 2026 年的 139 个版本，画出 OpenCockpit 实际走过的路线：十种引擎、看得清的改动、多设备接力，以及 Agent 也能用的命令行。',
+        readingTime: '阅读约 6 分钟',
+        body: `OpenCockpit 的公开更新日志从 2026 年 3 月 25 日的 v1.0.175 开始，到年底停在 v1.1.25，一共 139 个版本。我们没有提前公布过路线图，所以这篇文章反过来画：回顾这些版本的发布说明，标出这个项目实际走过的路。
+
+3 月的 Cockpit，是一个在浏览器里和 Claude 聊天的窗口，旁边放着文件和终端。到了 12 月，它能运行十种引擎，能在手机上接着用，Agent 自己也能操作它。从起点到现在，有五条线。
+
+## 一页看完这一年
+
+| 月份 | 改变方向的事 |
+|---|---|
+| 3 月 | 首个公开版本；在 Claude 之外接入 Codex、Kimi、Ollama |
+| 4 月 | \`/qa\` 和 \`/fx\`、Skills 侧栏、DeepSeek |
+| 5 月 | 代码地图和 CodeGraph；项目改名 OpenCockpit |
+| 6 月 | 手机界面、推送通知、断线后继续运行、访问令牌 |
+| 7 月 | 每次改动文件的工具调用都留快照；能运行 bash 的 HTML 应用 |
+| 8 月 | API key 引擎用上内置 Agent 循环、任务看板、\`cockpit start\` 和 \`cockpit update\`、首次原生支持 Windows |
+| 9 月 | \`/ss\`、\`/dl\`、Bot、并排聊天、重启后终端不中断 |
+| 10 月 | 可以给运行中的 Agent 发消息；v1.1.0 用会话列表取代标签栏 |
+| 11 月 | 子 Agent、Grok Build、操作真实的 Chrome 标签页、桌面 App |
+| 12 月 | 方舟、百炼和 Antigravity、消息排队、完整的命令行、一个窗口管理多台电脑 |
+
+## 一、从一个模型到十种引擎
+
+第一步来得很快：3 月 31 日的 [v1.0.184](https://github.com/Surething-io/cockpit/releases/tag/v1.0.184) 就接入了 Codex、Kimi 和 Ollama。不过有一段时间，“支持多种模型”基本等于从同一个菜单启动不同的程序。
+
+转折在 8 月。DeepSeek 有了内置的 Agent 循环，Kimi 和 GLM 也成为直接填 API key 就能用的引擎。到 11 月，这些会话运行在内嵌的 Pi 上，还能启动子 Agent。12 月，它们有了自己的系统提示词和任务清单，工具反复失败时也会及时停下。
+
+现在的[引擎列表](/zh/docs/agent/engines/)里有 Claude、Codex、Antigravity、Grok Build、DeepSeek、GLM、Kimi、方舟、百炼和 Ollama。订阅、Coding Plan、API key、本机模型，都可以用。
+
+## 二、从看回复到查改动
+
+Agent 说一句“完成了”，其实没告诉你多少。这一年有很多工作，是为了让它做的事更容易检查。
+
+- **看清结构**：5 月的代码地图把文件画成函数，并标出谁调用谁；CodeGraph 让 Agent 也能查询同一张图。
+- **看清每一步**：7 月的[快照](/zh/docs/agent/snapshots/)会在每次改动项目的工具调用后留一份记录，Bash 的改动也算。到 9 月，可以把一整轮的改动合成一份 diff 来读。
+- **再找人看一遍**：\`/cr\` 审查改动里的 bug，\`/rf\` 找出让代码越来越难改的地方，\`/ar\` 审查架构，\`/tr\` 检查测试到底证明了什么。
+
+同时，更多思考被提到了写代码之前：\`/qa\` 先把需求问清楚，\`/spec\` 把谈好的内容写成规格，\`/xdr\` 把决策和对应的代码放在一起。
+
+## 三、从盯着标签页到放手让它跑
+
+春天的时候，刷新一下页面就可能中断一次运行。从 6 月的 [v1.0.223](https://github.com/Surething-io/cockpit/releases/tag/v1.0.223) 起，运行归服务端管，其他标签页和设备都能实时跟着看。
+
+后面的功能都建立在这之上：定时任务长成了看板，终端在重启后继续运行；Agent 干活时你可以插话，也可以把消息排到下一轮，然后关掉窗口。
+
+会话之间也开始配合。\`/ss\` 凭一点模糊的印象找回旧对话，\`/dl\` 把活交给另一个会话，Bot 则是一个存放长期上下文的文件夹，用 \`@名字\` 就能叫到。
+
+## 四、从一块屏幕到每台设备
+
+[手机界面](/zh/blog/cockpit-on-your-phone/)在 6 月上线时，只有会话列表和一个简单的输入框。到 12 月，它已经能选模型、看 Git 改动和提交、打开 Console，设置里也能直接配好 Tailscale 私有访问。
+
+[桌面 App](/zh/blog/desktop-app-not-a-second-server/) 在 11 月推出，当时只是本机服务的一个窗口。今年最后一版 [v1.1.25](https://github.com/Surething-io/cockpit/releases/tag/v1.1.25) 又往前走了一步：一个窗口可以放下多台电脑的 Cockpit，聊天会话经你允许后，还能到另一台电脑上干活。
+
+## 五、从给人用到 Agent 也能用
+
+Cockpit 一直有终端、浏览器和数据库客户端。这一年，Agent 也逐步用上了它们。
+
+6 月，浏览器命令学会了查找、等待和断言。11 月，它从内嵌页面换成了[真实的 Chrome 标签页](/zh/docs/console/chrome-extension/)，带着你的登录状态；你自己打开的标签页，要逐个允许才能操作。12 月，Agent 可以打开终端并回应提示，需要密码时会请你输入，密码不会进入对话记录。
+
+随后 v1.1.21 把这些收到了一起。会话、任务、终端、浏览器、数据库、代码图谱等，都能通过[同一个命令行](/zh/docs/reference/cli/)使用，而且 Agent 不必运行在 Cockpit 里：
+
+\`\`\`bash
+cockpit overview          # 什么在等你、什么已完成、什么在运行
+cockpit guide --install   # 让这台电脑上的其他 Agent 知道它
+\`\`\`
+
+## 我们拿掉了什么
+
+有些路走不通，更新日志里也留着记录。
+
+- **技术方案评审和局域网分享**：10 月移除，Cockpit 不再打开第二个端口。
+- **输出风格和决策模式**：到 11 月的 v1.1.3 都已移除。
+- **Console 里的内嵌网页**：换成了真实的 Chrome 标签页。
+- **聊天里的 \`!\` 命令**：12 月移除，因为粘贴进来的文字可能不经询问就被当成命令执行。
+
+质量上也有教训。5 月的 v1.0.198 装不上，当天又连发三版才修好。现在每个版本发布前，都要先打包，在干净的环境里装好并启动一遍。
+
+## 今天的边界在哪里
+
+下面不是对 2027 年的承诺，而是当前版本还做不到的事：
+
+- 没有 Linux 桌面 App，可以用浏览器，或把页面安装成网页应用。
+- macOS 和 Windows 的 App 没有代码签名。
+- 聊天会话在另一台电脑上只能用 \`overview\` 和 \`session\` 两类命令，不能直接操作那台电脑的终端、文件和浏览器。
+- 这种访问只能在桌面 App 里允许，浏览器和手机上不行。
+
+如果其中哪一条挡住了你，欢迎[提个 issue](https://github.com/Surething-io/cockpit/issues)，说说你当时想做什么。完整的历史在[更新日志](/zh/changelog/)里。
+
+想看看这条路现在走到了哪里：
+
+\`\`\`bash
+npm i -g @surething/cockpit
+cockpit
+\`\`\`
+`,
+      },
+    },
+  },
+  {
     slug: 'coding-plan-models-review-one-commit',
     date: '2026-12-11',
     keywords: [

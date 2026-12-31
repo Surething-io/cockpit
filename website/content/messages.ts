@@ -960,8 +960,8 @@ export const messages = {
         desc: '一次性、间隔、Cron 三种调度。暂停、恢复、拖拽排序，跨项目追踪执行结果。',
       },
       skills: {
-        title: '技能 Skills',
-        desc: '任意一个 SKILL.md 都能教会 Agent 新技能 —— 在对话中用 /skill-name 直接调用，所有技能在统一面板集中管理。',
+        title: 'Skill',
+        desc: '任意一个 SKILL.md 都能教会 Agent 新本领 —— 在对话中用 /skill-name 直接调用，所有 Skill 在统一面板集中管理。',
         tag: '🧩 可扩展性',
       },
     },

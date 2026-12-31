@@ -15,6 +15,7 @@ import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { toast } from '@cockpit/shared-ui';
 import { CONFIRMED } from '../shared/userQuestion';
 import { answerSecretRequest } from './effect/agentClient';
+import { MachineRequestCard } from './MachineRequestCard';
 import { SecretRequestCard } from './SecretRequestCard';
 import type { SecretRequest } from './types';
 
@@ -114,6 +115,8 @@ export const UserRequestCard = memo(function UserRequestCard({ request, caller }
   /** Board cards only: who asked from outside Cockpit (ExternalSecretCards). */
   caller?: string;
 }) {
+  const machine = request.question?.machine;
+  if (machine) return <MachineRequestCard request={request} machine={machine} />;
   return request.question
     ? <QuestionCard request={request} caller={caller} />
     : <SecretRequestCard request={request} caller={caller} />;

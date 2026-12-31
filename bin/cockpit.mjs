@@ -21,6 +21,21 @@ import { heapArgs } from './heapLimit.mjs';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = resolve(__dirname, '..');
 
+// --on <computer>: run the command there (PDR-0016). Read first, so that it may stand
+// before the command as well as after it.
+const onInline = process.argv.findIndex((a) => a.startsWith('--on='));
+if (onInline !== -1) process.argv.splice(onInline, 1, '--on', process.argv[onInline].slice(5));
+const onIdx = process.argv.indexOf('--on');
+let on = null;
+if (onIdx !== -1) {
+  on = process.argv[onIdx + 1];
+  if (!on || on.startsWith('-')) {
+    console.error('cockpit: --on needs the name of a computer (cockpit machine list); nothing was run');
+    process.exit(2);
+  }
+  process.argv.splice(onIdx, 2);
+}
+
 // --help / -h (`--json` for the machine-readable form)
 if (process.argv[2] === '--help' || process.argv[2] === '-h' || process.argv[2] === 'help') {
   const { readFileSync } = await import('fs');
@@ -129,6 +144,11 @@ if (domain) {
     process.stderr.write(refusal(domain, command));
     await flushAndExit(2);
   }
+  if (on && !domain.remote) {
+    const able = registry.DOMAINS.filter((d) => d.remote).map((d) => d.name).join(' and ');
+    process.stderr.write(`cockpit ${domain.name}: --on works with ${able} only; nothing was run\n`);
+    await flushAndExit(2);
+  }
   shapeOutput({ json: ('json' in command.flags), writes: registry.recorded(verb) });
   // A list that stops short names the command for the rest (bin/cli/list.mjs).
   (await import('./cli/list.mjs')).setListDomain(domain.name);
@@ -141,7 +161,7 @@ if (domain) {
     const { confirmCommand } = await import('./cli/ask.mjs');
     const { failWith, logicalCwd } = await import('./cli/client.mjs');
     const answer = await confirmCommand({
-      argv: [domain.name, ...command.args], summary: verb.summary, tier: registry.tierOf(verb), cwd: logicalCwd(),
+      argv: [...(on ? ['--on', on] : []), domain.name, ...command.args], summary: verb.summary, tier: registry.tierOf(verb), cwd: logicalCwd(),
     }).catch((err) => failWith('cockpit --confirm', err));
     if (!answer.ok) {
       process.stderr.write(`cockpit --confirm: not approved (${answer.outcome}); nothing was run.\n`);
@@ -151,10 +171,18 @@ if (domain) {
   }
   // A recorded write goes on the activity ledger under its registry name; a
   // page action (a click, a script) changes nothing Cockpit keeps.
-  if (registry.recorded(verb)) (await import('./cli/client.mjs')).setWriteCommand(`${domain.name} ${verb.verb}`);
+  if (registry.recorded(verb)) (await import('./cli/client.mjs')).setWriteCommand(`${domain.name} ${verb.verb}${on ? ` (on ${on})` : ''}`);
+  // After --confirm, which asks here.
+  if (on) (await import('./cli/client.mjs')).setOn(on);
   const mod = await import(domain.handler);
   if (mod.done) await mod.done;
   await flushAndExit(process.exitCode ?? 0);
+}
+
+if (on) {
+  // Said, not ignored: it would act on this computer instead.
+  console.error('cockpit --on: only for overview and session commands; nothing was run.');
+  process.exit(2);
 }
 
 if (confirmIdx !== -1) {

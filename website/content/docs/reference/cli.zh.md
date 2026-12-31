@@ -19,6 +19,7 @@
 | [`cockpit focus`](#cockpit-focus) | 你当前所在的项目、会话和面板 |
 | [`cockpit project`](#cockpit-project) | 侧边栏里的项目 |
 | [`cockpit session`](#cockpit-session) | 启动、跟踪、继续和搜索 agent 会话 |
+| [`cockpit machine`](#cockpit-machine) | 你的其他电脑，配合 `--on` 使用 |
 | [`cockpit task`](#cockpit-task) | 定时任务 |
 | [`cockpit snapshot`](#cockpit-snapshot) | 给项目做标记、对比、恢复 |
 | [`cockpit comment`](#cockpit-comment) | 代码行上的评论 |
@@ -221,6 +222,7 @@ cockpit session delegate --help     # 一个动词
 - **`--json`**：所有命令都支持，输出一个带 `version` 字段的 JSON 文档。
 - **列表**在 stdout 上每行一项。总数会先写到 stderr；还有下一页时，会附上取下一页的命令。
 - **`--as <名字>`**（或 `COCKPIT_CALLER`）标明调用者，改动会记在这个名字下，见 [`cockpit activity`](#cockpit-activity)。
+- **`--on <电脑>`** 在你的另一台电脑上执行 `overview` 或 `session` 命令，见 [`cockpit machine`](#cockpit-machine)。
 - **`--confirm`** 会在 Cockpit 里把这条命令原样展示给你，你同意后才执行。
 
 | 退出码 | 含义 |
@@ -293,6 +295,18 @@ cockpit session search --changed-file src/a.ts --changed-file src/b.ts --long
 点击已保存的提问或回复下方的终端图标，即可复制只输出这条消息正文的命令。也可以从 `read --json` 的结果中获取 `messageRef`。
 
 `wait` 默认最多等 540 秒，到时间即使会话还在运行也会返回。可以再执行一次，或调大 `--budget`。
+
+## cockpit machine
+
+你的其他电脑，在[桌面 App](/zh/docs/get-started/desktop-app/#多台电脑)里添加。`list` 列出 `--on` 使用的名字、地址，以及当前会话是否已获允许。
+
+```bash
+cockpit machine list
+cockpit --on studio overview
+cockpit --on studio session delegate --engine codex --cwd /srv/app --prompt "跑一遍测试"
+```
+
+`--on` 要在 Cockpit 的聊天会话里使用，支持 `overview` 和 `session` 命令。会话第一次操作某台电脑时，会请你允许。路径是那台电脑上的路径，所以 `--cwd` 要写完整。见[让会话操作其他电脑](/zh/docs/get-started/desktop-app/#让会话操作其他电脑)。
 
 ## cockpit task
 

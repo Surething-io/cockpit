@@ -19,6 +19,7 @@ The `cockpit` command, installed by `npm install -g @surething/cockpit`, starts 
 | [`cockpit focus`](#cockpit-focus) | The project, session and panel you are on |
 | [`cockpit project`](#cockpit-project) | The projects in the sidebar |
 | [`cockpit session`](#cockpit-session) | Start, follow, continue and search agent sessions |
+| [`cockpit machine`](#cockpit-machine) | Your other computers, for `--on` |
 | [`cockpit task`](#cockpit-task) | Scheduled tasks |
 | [`cockpit snapshot`](#cockpit-snapshot) | Mark a project, compare, restore |
 | [`cockpit comment`](#cockpit-comment) | Comments on lines of code |
@@ -222,6 +223,7 @@ cockpit session delegate --help     # one verb
 - **`--json`** prints one JSON document with a `version` field, on every command.
 - **Lists** print one item per line on stdout. Their count goes to stderr first, with the command for the next page when there is one.
 - **`--as <name>`** (or `COCKPIT_CALLER`) names the caller. Changes are recorded under that name; see [`cockpit activity`](#cockpit-activity).
+- **`--on <computer>`** runs an `overview` or `session` command on another of your computers; see [`cockpit machine`](#cockpit-machine).
 - **`--confirm`** shows you the exact command in Cockpit and runs it only if you approve.
 
 | Exit code | Meaning |
@@ -294,6 +296,18 @@ Use `--changed-file` once per path, relative to the current project or the root 
 Click the terminal icon below a saved prompt or reply to copy the command that prints just its text. You can also get the `messageRef` from `read --json`.
 
 `wait` returns after 540 seconds by default even if the session is still running; run it again, or raise `--budget`.
+
+## cockpit machine
+
+Your other computers, as added in the [desktop app](/en/docs/get-started/desktop-app/#several-computers). `list` prints the name `--on` takes, the address, and whether this session may use it.
+
+```bash
+cockpit machine list
+cockpit --on studio overview
+cockpit --on studio session delegate --engine codex --cwd /srv/app --prompt "Run the tests"
+```
+
+`--on` works from a chat session in Cockpit, with the `overview` and `session` commands. The first time a session uses a computer, you are asked to allow it. Paths are paths on that computer, so give `--cwd` in full. See [Let a session use another computer](/en/docs/get-started/desktop-app/#let-a-session-use-another-computer).
 
 ## cockpit task
 

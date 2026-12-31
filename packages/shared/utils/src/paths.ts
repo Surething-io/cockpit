@@ -110,6 +110,11 @@ export const BAILIAN_CREDENTIALS_FILE = join(BAILIAN_DIR, 'credentials.json');
 export const OLLAMA_DIR = join(COCKPIT_DIR, 'ollama');
 export const OLLAMA_CONFIG_FILE = join(OLLAMA_DIR, 'config.json');
 
+// Other computers a chat session may use (PDR-0016): their names as the desktop app gives
+// them, and the credentials sessions of this Cockpit were given for them.
+export const MACHINES_FILE = join(COCKPIT_DIR, 'machines.json');
+export const MACHINE_GRANTS_CREDENTIALS_FILE = join(COCKPIT_DIR, 'machine-grants.json');
+
 /**
  * Files that hold credentials. writeJsonFile writes these owner-only (0600) and
  * tightenSecretFiles fixes ones an older version left world-readable. Register every
@@ -125,6 +130,7 @@ export const SECRET_FILES: readonly string[] = [
   OLLAMA_CONFIG_FILE,
   PUSH_VAPID_FILE,
   REMOTE_ACCESS_CREDENTIALS_FILE,
+  MACHINE_GRANTS_CREDENTIALS_FILE,
 ];
 const SECRET_FILE_SET = new Set(SECRET_FILES);
 const OWNER_ONLY = 0o600;

@@ -11,6 +11,7 @@ import { DOMAINS, EXIT_CODES, GLOBAL_OPTIONS, LOCAL_COMMANDS, OUTPUT_VERSION, TI
 import { tierVerbs } from './manual.mjs';
 import * as browser from './help/browser.mjs';
 import * as focus from './help/focus.mjs';
+import * as machine from './help/machine.mjs';
 import * as overview from './help/overview.mjs';
 import * as project from './help/project.mjs';
 import * as session from './help/session.mjs';
@@ -30,7 +31,7 @@ import * as codegraph from './help/codegraph.mjs';
 import * as secret from './help/secret.mjs';
 import * as ask from './help/ask.mjs';
 
-const HELP = { browser, overview, focus, project, session, task, snapshot, comment, activity, bot, skill, html, model, usage, terminal, alias, connection, codegraph, secret, ask };
+const HELP = { browser, overview, focus, project, session, machine, task, snapshot, comment, activity, bot, skill, html, model, usage, terminal, alias, connection, codegraph, secret, ask };
 /** The help data of one domain, for the flag check (./flags.mjs). */
 export const helpData = (domainName) => HELP[domainName];
 

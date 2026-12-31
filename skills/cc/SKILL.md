@@ -58,6 +58,7 @@ Across the panels:
 | a project you are not in | `project list` for its path, then pass it as `--cwd` |
 | "my comments", "what I marked" | `comment list` |
 | "what's going on", "anything for me?" | `overview` |
+| "on Studio", "on my other computer" | `machine list`: match the name, then put `--on <name>` on the command. No match: say so and list what there is |
 
 ## Working with it
 
@@ -88,6 +89,15 @@ Shell variables may not survive to your next call: keep the printed hash. Restor
 **Run something long.** A dev server or watcher the user should see belongs in a bubble: `terminal open`, then `terminal <id> wait --pattern …` instead of sleeping, `output` to read. A short command belongs in your own shell. A command the user keeps retyping can become an `alias`, if they want one.
 
 **Hand work to another session.** `session delegate` starts one (`model list` for its `--model`), `session <id> wait` follows it (`status` looks once), `session <id> send` adds a message: it joins the running turn, or with `--queue` waits for it to finish. `session <id> fork` tries another direction without touching the original; `session <id> context` says how full its window is, worth a look before sending more to a long one. `comment send <session-id>` hands over the user's comments. Give the user the link that is printed.
+
+**Work on another computer.** Your shell reaches this one only. For one in `machine list`, `--on <name>` runs an `overview` or `session` command there; to get other work done there, delegate it to a session there, with a full path of that computer:
+
+```bash
+{{COCKPIT_CLI}} --on studio session delegate --engine codex --cwd /srv/app --prompt "Run the tests and list the failures"
+{{COCKPIT_CLI}} --on studio session <id> wait
+```
+
+The first `--on` in a session waits up to 10 minutes for the user to allow it: give the shell call a longer timeout. "Did not allow" means go on without that computer.
 
 **Do it later.** `task add` with `--in`, `--every` or `--cron`. Write the prompt so that it stands alone: nobody is there to explain it when it fires.
 

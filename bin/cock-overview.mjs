@@ -8,7 +8,7 @@
  * user, what failed, what finished unseen, what runs, which tasks fire next. `wait` blocks
  * until something there is news to the caller (server/overviewNews.ts).
  */
-import { EXIT, callJson, exitCodeOf, failWith } from './cli/client.mjs';
+import { EXIT, callJson, exitCodeOf, failWith, onWords } from './cli/client.mjs';
 import { cliName, countBy, emitList, oneLine } from './cli/list.mjs';
 import { given } from './cli/flags.mjs';
 
@@ -99,7 +99,7 @@ async function wait() {
   if (forgotten) process.stderr.write('note: Cockpit restarted or no longer knows this --since; what stands now is listed again\n');
   const listed = emitList({ key: 'items', items, noun: ['new item', 'new items'], json, breakdown: countBy(items, (i) => i.kind), line, doc: { cursor } });
   if (!json && cursor) {
-    process.stderr.write(`next  ${[cliName(), 'overview', 'wait', '--since', cursor, ...(kind ? ['--kind', kind.join(',')] : [])].join(' ')}\n`);
+    process.stderr.write(`next  ${[cliName(), ...onWords(), 'overview', 'wait', '--since', cursor, ...(kind ? ['--kind', kind.join(',')] : [])].join(' ')}\n`);
   }
   if (!listed) process.exit(EXIT.EMPTY);
 }

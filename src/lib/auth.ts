@@ -15,6 +15,8 @@ import type { IncomingMessage } from 'node:http';
 import { BlockList, isIP, SocketAddress } from 'node:net';
 import { hostname as osHostname } from 'os';
 import { activeAccessToken } from '../../packages/shared/utils/src/remoteAccess.mjs';
+import { SESSION_ACCESS_PREFIX, matchSessionAccess } from '../../packages/shared/utils/src/sessionAccess.mjs';
+import { remoteEndpoints } from '../../bin/cli/registry.mjs';
 
 export const COOKIE_NAME = 'cockpit_token';
 const QUERY_KEY = 'token';
@@ -404,6 +406,36 @@ export function checkOriginGate(
   return { action: 'pass' };
 }
 
+// ============================================================================
+// Session access (PDR-0016): the credential of one chat session on another
+// computer. It opens the endpoints behind `cockpit --on` and nothing else, is
+// checked before the token gate, and is never treated as local: presenting it
+// through a tunnel that ends at loopback must not widen it.
+// ============================================================================
+
+/** Its own path segments only: no `%`, no `..`, nothing the app could read as another route. */
+const SESSION_ENDPOINTS = [
+  { method: 'GET', pattern: /^\/api\/(?:health|version)$/ },
+  ...remoteEndpoints().map(({ method, path }) => ({
+    method,
+    pattern: new RegExp(`^${path.replace(/\[[^\]]+\]/g, '[A-Za-z0-9_-]+')}$`),
+  })),
+];
+
+function sessionAccess(input: { method?: string; url: string; authHeader?: string; isWs: boolean }) {
+  const credential = input.authHeader?.startsWith('Bearer ') ? input.authHeader.slice(7).trim() : '';
+  if (!credential.startsWith(SESSION_ACCESS_PREFIX)) return null;
+  const entry = matchSessionAccess(credential);
+  // Not a guess at the access token (256 random bits): counting it would lock out the
+  // user's own browser on that computer once access was taken back.
+  if (!entry) return { action: 'deny' as const };
+  const path = input.url.split('?')[0];
+  if (input.isWs || !SESSION_ENDPOINTS.some((e) => e.method === input.method && e.pattern.test(path))) {
+    return { action: 'forbidden' as const, reason: 'a session of another computer can use overview and session commands only' };
+  }
+  return { action: 'pass' as const, local: false, authenticatedUpdate: false, remotePeer: undefined, sessionOf: entry.label };
+}
+
 const FORWARDING_HEADERS = [
   'x-forwarded-for', 'x-real-ip', 'forwarded', 'x-forwarded-proto', 'x-forwarded-host', 'x-forwarded-port',
 ];
@@ -441,6 +473,9 @@ export function createRequestGate(trustedProxyConfig = '', audit?: (event: AuthA
     }
     const origin = checkOriginGate(input, { identity, requireToken: Boolean(token), allowedHosts });
     if (origin.action === 'deny') return { action: 'forbidden' as const, reason: origin.reason };
+
+    const session = sessionAccess(input);
+    if (session) return session;
 
     const peer = normalizeAddress(input.remoteAddr);
     const trustedProxy = !identity.direct && !!peer && (identity.loopback || isTrusted(peer));

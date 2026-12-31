@@ -86,6 +86,7 @@ const FIXTURES: Record<string, Fixture> = {
   'bot list': { routes: { '/api/bots': (p) => range(p).map((i) => ({ name: `bot${i}`, valid: true, description: ML, path: '/tmp' })) } },
   'session prs': { routes: { '/api/session-pull-requests': (p) => ({ pullRequests: range(p).map((i) => ({ url: `https://example.com/o/r/pull/${i}`, repo: 'o/r', number: i, title: ML })) }) } },
   'html list': { routes: { '/api/html-apps': (p) => range(p).map((i) => ({ name: `app${i}`, title: ML, description: ML, path: '/tmp/a.html', valid: true })) } },
+  'machine list': { routes: { '/api/machines': (p) => ({ machines: range(p).map((i) => ({ id: `m${i}`, on: `m-${i}`, name: ML, address: 'x', online: true, allowed: false })) }) } },
   'model list': { routes: { '/api/models': (p) => ({ engines: [{ engine: 'claude', models: range(p).map((i) => ({ id: `m${i}`, label: ML })) }] }) } },
   // Two endpoints, one list.
   'skill list': {

@@ -21,6 +21,7 @@ lands in the same commit as the code that carries it; dates are UTC. Copy `pdr/_
 | [PDR-0013](pdr/PDR-0013-interactive-terminal-follows-the-users-shell.md) | A new interactive terminal opens the user's own shell | accepted 2026-12-30 |
 | [PDR-0014](pdr/PDR-0014-chat-does-not-run-shell-commands.md) | The chat input does not run shell commands | accepted 2026-12-30 |
 | [PDR-0015](pdr/PDR-0015-desktop-app-shows-several-computers.md) | The desktop app shows the Cockpit of several computers, and this one is optional | accepted 2026-12-31 |
+| [PDR-0016](pdr/PDR-0016-a-session-may-use-another-computer.md) | A chat session can use another computer once the user allows that session | accepted 2026-12-31 |
 
 | ADR | Title | Status |
 |---|---|---|

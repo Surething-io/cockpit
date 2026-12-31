@@ -142,6 +142,12 @@ export function listRunSecrets(): { id: string; runKey: string; prompt: string; 
   return [...pending].flatMap(([id, p]) => (p.runKey ? [{ id, runKey: p.runKey, prompt: p.prompt ?? '', question: !!p.question }] : []));
 }
 
+/** An open request to use another computer (server/machines.ts), or null. */
+export function machineRequest(id: string): { id: string; runKey: string; machineId: string } | null {
+  const p = pending.get(id);
+  return p?.runKey && p.question?.machine ? { id, runKey: p.runKey, machineId: p.question.machine.id } : null;
+}
+
 /** The board cards waiting for an answer, oldest first. */
 export function listExternalSecrets(): ExternalSecret[] {
   return [...pending.values()]

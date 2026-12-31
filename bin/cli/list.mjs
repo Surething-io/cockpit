@@ -21,7 +21,7 @@
  */
 import { dirname, resolve } from 'node:path';
 import { COCKPIT_HOME_DIR } from '../cockpitHome.mjs';
-import { printJsonDoc } from './client.mjs';
+import { onWords, printJsonDoc } from './client.mjs';
 import { shellWord } from '../../packages/shared/utils/src/shellWord.mjs';
 import { given } from './flags.mjs';
 
@@ -53,7 +53,7 @@ export function nextCommand(offset, { json = false } = {}) {
     if (a === '--json') continue;
     args.push(a);
   }
-  const words = [cliName(), ...(domainName ? [domainName] : []), ...args, '--offset', String(offset)];
+  const words = [cliName(), ...onWords(), ...(domainName ? [domainName] : []), ...args, '--offset', String(offset)];
   if (json) words.push('--json');
   return words.map(shellWord).join(' ');
 }

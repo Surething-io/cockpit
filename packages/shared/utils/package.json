@@ -19,6 +19,7 @@
     "./encodePath": "./src/encodePath.ts",
     "./dirFiles": "./src/dirFiles.ts",
     "./remoteAccess": "./src/remoteAccess.mjs",
+    "./sessionAccess": "./src/sessionAccess.mjs",
     "./activityLedger": "./src/activityLedger.mjs",
     "./redactSecrets": "./src/redactSecrets.mjs",
     "./redactConsole": "./src/redactConsole.mjs",

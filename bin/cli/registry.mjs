@@ -14,11 +14,12 @@
  * ids (packages/shared/utils/src/shortId.ts RESERVED_SHORT_IDS).
  *
  * Shape:
- *   Domain = { name, summary, idPattern: RegExp|null, handler?, bareVerb?, runsBare?, collection: Verb[], instance: Verb[] }
+ *   Domain = { name, summary, idPattern: RegExp|null, handler?, bareVerb?, runsBare?, remote?, collection: Verb[], instance: Verb[] }
  *   Verb   = { verb, summary, endpoint?: { method, path }, writes: boolean, probe: string[] }
  * `handler` is the module that runs the domain (relative to bin/). `bareVerb`
  * is the verb a bare argument means (`cockpit secret "<prompt>"`); with `runsBare`, no argument at all
- * means it too (`cockpit overview`) instead of asking for help. `probe` is the
+ * means it too (`cockpit overview`) instead of asking for help. `remote`: works on another
+ * computer with `--on` (PDR-0016). `probe` is the
  * argv after the domain name that the constraints run against a stub (stub ids,
  * localhost:1) — never shown as advice; help examples live in help/<domain>.mjs.
  */
@@ -203,6 +204,7 @@ export const DOMAINS = [
     summary: 'What is going on and what needs the user, across every project (no verb needed)',
     idPattern: null,
     handler: './cock-overview.mjs',
+    remote: true,
     bareVerb: 'list',
     runsBare: true,
     collection: [
@@ -254,6 +256,7 @@ export const DOMAINS = [
     // digit or a dash keeps every collection verb out of the id space.
     idPattern: /^(?=.*[\d-])[A-Za-z0-9_-]{8,}$/,
     handler: './cock-session.mjs',
+    remote: true,
     collection: [
       v('delegate', 'Start a new session on an engine, in a project; prints its receipt',
         { endpoint: ['POST', '/api/sessions/delegate'], writes: true, tier: 'work',
@@ -291,6 +294,17 @@ export const DOMAINS = [
       v('prs', 'The pull requests it opened',
         { endpoint: ['POST', '/api/session-pull-requests'], list: { key: 'pullRequests' }, probe: [PROBE_SESSION, 'prs'] }),
     ],
+  },
+  {
+    name: 'machine',
+    summary: "The user's other computers a session can work on with --on NAME",
+    idPattern: null,
+    handler: './cock-machine.mjs',
+    collection: [
+      v('list', 'Name, address, online or not, and whether this session may use it',
+        { endpoint: ['GET', '/api/machines'], list: { key: 'machines' }, probe: ['list'] }),
+    ],
+    instance: [],
   },
   {
     name: 'task',
@@ -555,6 +569,7 @@ export const LOCAL_COMMANDS = [
 export const GLOBAL_OPTIONS = [
   { flag: '--json', summary: `One JSON document on stdout (output version ${OUTPUT_VERSION})` },
   { flag: '--as <name>', summary: 'Name the caller on the board (default: COCKPIT_CALLER, the agent run, or the parent process)' },
+  { flag: '--on <computer>', summary: 'Run an overview or session command on another computer (`machine list`); the user allows each session once' },
   { flag: '--confirm', summary: 'Show the user this command and run it only if they approve; exit 1 if not' },
   { flag: '--port <port>', summary: 'Server port for start / foreground (default 3457)' },
   { flag: '--token <token>', summary: 'Require this token for remote access (local stays open)' },
@@ -575,6 +590,15 @@ export function commandNames() {
 
 export function findDomain(name) {
   return DOMAINS.find((d) => d.name === name) ?? null;
+}
+
+/**
+ * Every request a `--on` command makes there, as { method, path }: all a session's credential
+ * opens on the target (src/lib/auth.ts). `overview` also lists the running terminals.
+ */
+export function remoteEndpoints() {
+  const named = DOMAINS.filter((d) => d.remote).flatMap((d) => [...d.collection, ...d.instance]).flatMap((x) => (x.endpoint ? [x.endpoint] : []));
+  return [...named, { method: 'POST', path: '/api/terminal/list' }];
 }
 
 /**

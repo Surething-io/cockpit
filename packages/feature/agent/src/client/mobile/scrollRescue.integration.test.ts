@@ -1,5 +1,6 @@
 // Whether the browser scrolls a drag by itself is what the rescue turns on, so a real one gets real
-// touches. `touch-action: pan-x` stands in for the freeze: touches arrive, nothing scrolls vertically.
+// touches. `touch-action` stands in for the freeze: touches arrive, nothing scrolls vertically (pan-x)
+// or sideways (pan-y).
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findBrowser } from '../../../../../../constraints/findBrowser';
@@ -13,13 +14,16 @@ document.getElementById('root').innerHTML = '<div id="list"><p>secret words</p><
 attachScrollRescue((report) => window.reports.push(report));`;
 const CSS = `body { margin: 0 } #list { height: 600px; overflow-y: auto } #tall { height: 5000px }
   #code { height: 100px; margin: 0; overflow-x: auto } #code div { width: 3000px; height: 50px }
-  .frozen, .frozen * { touch-action: pan-x }`;
+  .frozen, .frozen * { touch-action: pan-x }
+  .stuck, .stuck * { touch-action: pan-y }`;
 
 describe.skipIf(!browser)('scroll rescue', () => {
   let page: TouchPage;
   const freeze = (on: boolean) => page.evaluate(`void document.getElementById('list').classList.toggle('frozen', ${on})`);
   const top = async () => await page.evaluate('document.getElementById("list").scrollTop') as number;
   const reports = async () => JSON.parse(await page.evaluate('JSON.stringify(window.reports)') as string) as Array<{ trail: unknown[] }>;
+  const stick = (on: boolean) => page.evaluate(`void document.getElementById('list').classList.toggle('stuck', ${on})`);
+  const left = async () => await page.evaluate('document.getElementById("code").scrollLeft') as number;
   const drag = (from: Fingers, to: Fingers) => page.gesture(from, to, 20);
 
   beforeAll(async () => { page = await startTouchPage(browser!, { script: APP, css: CSS, resolveDir: fileURLToPath(new URL('.', import.meta.url)) }); }, 60_000);
@@ -75,5 +79,36 @@ describe.skipIf(!browser)('scroll rescue', () => {
     await page.touch('touchEnd', []);
     expect(await top()).toBe(0);
     expect(await reports()).toEqual([]);
+  }, 30_000);
+
+  it('scrolls a code block that stopped moving sideways, both ways, and reports it once', async () => {
+    await page.open('!!window.reports');
+    await stick(true);
+    await drag([[350, 80]], [[50, 85]]);
+    const moved = await left();
+    expect(moved).toBeGreaterThan(100);
+    await sleep(1500);
+    const settled = await left();
+    expect(settled).toBeGreaterThan(moved);
+    await drag([[50, 80]], [[250, 85]]);
+    expect(await left()).toBeLessThan(settled - 100);
+    expect(await top()).toBe(0);
+    expect(await reports()).toMatchObject([{ axis: 'x', list: { tag: 'PRE' } }]);
+  }, 30_000);
+
+  it('leaves a code block to the browser while that scrolls it, and again once it does', async () => {
+    await page.open('!!window.reports');
+    await drag([[350, 80]], [[50, 85]]);
+    expect(await left()).toBeGreaterThan(200);
+    expect(await reports()).toEqual([]);
+    await stick(true);
+    await drag([[350, 80]], [[150, 85]]);
+    await sleep(1500);
+    await stick(false);
+    const before = await left();
+    await drag([[350, 80]], [[150, 85]]);
+    expect(await left() - before).toBeGreaterThan(150);
+    expect(await left() - before).toBeLessThan(260);
+    expect(await reports()).toHaveLength(1);
   }, 30_000);
 });

@@ -1,11 +1,12 @@
 /**
- * Keeps the phone UI scrolling when the browser's own vertical scrolling has stopped working.
+ * Keeps the phone UI scrolling when the browser's own scrolling has stopped working.
  *
  * Seen in Native Alpha (an Android WebView shell): its touch listener swallows a second finger's
  * touchdown, after which taps and touch events still arrive but no list scrolls until a reload.
- * A finger that clearly drags up or down over a list with room to move, while the list stays put,
- * means that state: from then on the list follows the finger from here. The browser scrolling
- * anything by itself ends it. `onFreeze` gets the touches that led up to it, without any content.
+ * A finger that clearly drags over a list with room to move that way, while the list stays put,
+ * means that state: from then on the list follows the finger from here. The same goes sideways for
+ * a wide code block or table. Each axis is judged on its own; the browser scrolling along it by
+ * itself ends it. `onFreeze` gets the touches that led up to it, without any content.
  */
 
 const SLOP_PX = 8;
@@ -21,11 +22,14 @@ const GLIDE_MIN_PX_PER_MS = 0.03;
 export interface FreezeReport {
   userAgent: string;
   view: { width: number; height: number; scale: number };
+  axis: Axis;
+  /** `top` and `max` are along `axis`. */
   list: { tag: string; top: number; max: number };
   /** `[ms before the freeze, what happened]`, oldest first. */
   trail: Array<[number, string]>;
 }
 
+type Axis = 'x' | 'y';
 interface Point { x: number; y: number }
 interface Drag {
   id: number;
@@ -36,37 +40,43 @@ interface Drag {
   others: Map<number, Point>;
   event: TouchEvent;
   list: HTMLElement | null;
-  /** Direction `scrollTop` should take: 1 when the finger moves up. */
+  axis: Axis;
+  /** Direction the scroll offset should take: 1 when the finger moves up or left. */
   direction: 1 | -1;
-  listTop: number;
+  listOffset: number;
   decidedAt: number;
   frames: number;
   driving: boolean;
-  drivenY: number;
-  samples: Array<{ y: number; t: number }>;
+  drivenAt: number;
+  samples: Array<Point & { t: number }>;
 }
 
 const pointOf = (touch: Touch): Point => ({ x: touch.clientX, y: touch.clientY });
-const maxTop = (el: HTMLElement) => el.scrollHeight - el.clientHeight;
+const offsetOf = (el: HTMLElement, axis: Axis) => axis === 'x' ? el.scrollLeft : el.scrollTop;
+const maxOffset = (el: HTMLElement, axis: Axis) => axis === 'x' ? el.scrollWidth - el.clientWidth : el.scrollHeight - el.clientHeight;
+const scrollTo = (el: HTMLElement, axis: Axis, offset: number) =>
+  el.scrollTo({ [axis === 'x' ? 'left' : 'top']: offset, behavior: 'instant' });
 
 /** The nearest list that can still move that way; null when scrolling here is switched off on purpose. */
-function listFor(target: Element, direction: 1 | -1): HTMLElement | null {
+function listFor(target: Element, axis: Axis, direction: 1 | -1): HTMLElement | null {
   for (let el: Element | null = target; el; el = el.parentElement) {
     if (!(el instanceof HTMLElement)) continue;
     const style = getComputedStyle(el);
     if (style.touchAction === 'none') return null;
-    if (style.overflowY !== 'auto' && style.overflowY !== 'scroll') continue;
-    const max = maxTop(el);
+    const overflow = axis === 'x' ? style.overflowX : style.overflowY;
+    if (overflow !== 'auto' && overflow !== 'scroll') continue;
+    const max = maxOffset(el, axis);
     if (max <= 1) continue;
-    if (direction === 1 ? el.scrollTop < max - 1 : el.scrollTop > 1) return el;
-    if (style.overscrollBehaviorY !== 'auto') return null;
+    const offset = offsetOf(el, axis);
+    if (direction === 1 ? offset < max - 1 : offset > 1) return el;
+    if ((axis === 'x' ? style.overscrollBehaviorX : style.overscrollBehaviorY) !== 'auto') return null;
   }
   return null;
 }
 
 export function attachScrollRescue(onFreeze: (report: FreezeReport) => void): () => void {
   let drag: Drag | null = null;
-  let frozen = false;
+  const frozen: Record<Axis, boolean> = { x: false, y: false };
   let frame = 0;
   let glide = 0;
   let trail: Array<{ t: number; what: string }> = [];
@@ -82,19 +92,19 @@ export function attachScrollRescue(onFreeze: (report: FreezeReport) => void): ()
     const place = target?.closest('[data-image-overlay]') ? ' image' : target?.closest('[data-edge-swipe]') ? ' edge-strip' : '';
     note(`${e.type} [${points}] ${target?.tagName ?? '?'}${place}`);
   };
-  const report = (list: HTMLElement): FreezeReport => {
+  const report = (list: HTMLElement, axis: Axis): FreezeReport => {
     const now = performance.now();
     return {
       userAgent: navigator.userAgent,
       view: { width: window.innerWidth, height: window.innerHeight, scale: window.visualViewport?.scale ?? 1 },
-      list: { tag: list.tagName, top: Math.round(list.scrollTop), max: maxTop(list) },
+      axis,
+      list: { tag: list.tagName, top: Math.round(offsetOf(list, axis)), max: maxOffset(list, axis) },
       trail: trail.map(({ t, what }) => [Math.round(now - t), what]),
     };
   };
-  const scrollTo = (list: HTMLElement, top: number) => list.scrollTo({ top, behavior: 'instant' });
   /** The browser scrolled by itself, or something else owns this drag. */
   const leave = (alive: boolean) => {
-    if (alive) frozen = false;
+    if (alive && drag) frozen[drag.axis] = false;
     drag = null;
   };
 
@@ -113,48 +123,50 @@ export function attachScrollRescue(onFreeze: (report: FreezeReport) => void): ()
       const dx = d.at.x - d.start.x;
       const dy = d.at.y - d.start.y;
       if (Math.abs(dx) < SLOP_PX && Math.abs(dy) < SLOP_PX) return;
-      if (Math.abs(dx) >= Math.abs(dy) || now - d.startedAt > LONG_PRESS_MS) return leave(false);
-      d.direction = dy < 0 ? 1 : -1;
-      d.list = listFor(d.target, d.direction);
+      if (now - d.startedAt > LONG_PRESS_MS) return leave(false);
+      d.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+      d.direction = (d.axis === 'x' ? dx : dy) < 0 ? 1 : -1;
+      d.list = listFor(d.target, d.axis, d.direction);
       if (!d.list) return leave(false);
-      d.listTop = d.list.scrollTop;
+      d.listOffset = offsetOf(d.list, d.axis);
       d.decidedAt = now;
       return;
     }
-    const top = d.list.scrollTop;
+    const { axis } = d;
+    const offset = offsetOf(d.list, axis);
     if (d.driving) {
-      if (Math.abs(top - d.listTop) > 2) return leave(true);
-      scrollTo(d.list, top - (d.at.y - d.drivenY));
-      d.drivenY = d.at.y;
-      d.listTop = d.list.scrollTop;
+      if (Math.abs(offset - d.listOffset) > 2) return leave(true);
+      scrollTo(d.list, axis, offset - (d.at[axis] - d.drivenAt));
+      d.drivenAt = d.at[axis];
+      d.listOffset = offsetOf(d.list, axis);
       return;
     }
-    if ((top - d.listTop) * d.direction > 1) return leave(true);
+    if ((offset - d.listOffset) * d.direction > 1) return leave(true);
     // Moved the other way: that was a script, such as a reply being followed.
-    d.listTop = top;
+    d.listOffset = offset;
     d.frames++;
-    const need = frozen ? AGAIN : FIRST;
-    if ((d.start.y - d.at.y) * d.direction < need.px || now - d.decidedAt < need.ms || d.frames < need.frames) return;
-    if (!frozen) {
-      frozen = true;
-      onFreeze(report(d.list));
+    const need = frozen[axis] ? AGAIN : FIRST;
+    if ((d.start[axis] - d.at[axis]) * d.direction < need.px || now - d.decidedAt < need.ms || d.frames < need.frames) return;
+    if (!frozen[axis]) {
+      frozen[axis] = true;
+      onFreeze(report(d.list, axis));
     }
     d.driving = true;
-    d.drivenY = d.at.y;
+    d.drivenAt = d.at[axis];
   };
 
-  const startGlide = (list: HTMLElement, velocity: number) => {
+  const startGlide = (list: HTMLElement, axis: Axis, velocity: number) => {
     let v = velocity;
     let last = performance.now();
-    let top = list.scrollTop;
+    let offset = offsetOf(list, axis);
     const tick = (now: number) => {
       const dt = Math.max(0, now - last);
       last = now;
-      top += v * dt;
+      offset += v * dt;
       v *= GLIDE_DECAY_PER_MS ** dt;
-      const before = list.scrollTop;
-      scrollTo(list, top);
-      const stuck = dt > 0 && list.scrollTop === before && Math.abs(top - before) > 1;
+      const before = offsetOf(list, axis);
+      scrollTo(list, axis, offset);
+      const stuck = dt > 0 && offsetOf(list, axis) === before && Math.abs(offset - before) > 1;
       glide = stuck || Math.abs(v) < GLIDE_MIN_PX_PER_MS ? 0 : requestAnimationFrame(tick);
     };
     glide = requestAnimationFrame(tick);
@@ -174,7 +186,7 @@ export function attachScrollRescue(onFreeze: (report: FreezeReport) => void): ()
       id: finger.identifier, target, start: at, at, startedAt: now, event: e,
       // Fingers already down, including ones the browser never saw lift, matter only if they move.
       others: new Map(Array.from(e.touches).filter((t) => t.identifier !== finger.identifier).map((t) => [t.identifier, pointOf(t)])),
-      list: null, direction: 1, listTop: 0, decidedAt: 0, frames: 0, driving: false, drivenY: 0, samples: [{ y: at.y, t: now }],
+      list: null, axis: 'y', direction: 1, listOffset: 0, decidedAt: 0, frames: 0, driving: false, drivenAt: 0, samples: [{ ...at, t: now }],
     };
   };
   const onMove = (e: TouchEvent) => {
@@ -185,7 +197,7 @@ export function attachScrollRescue(onFreeze: (report: FreezeReport) => void): ()
     if (!finger) return leave(false);
     drag.at = pointOf(finger);
     const now = performance.now();
-    drag.samples = [...drag.samples.filter((s) => now - s.t < 100), { y: drag.at.y, t: now }];
+    drag.samples = [...drag.samples.filter((s) => now - s.t < 100), { ...drag.at, t: now }];
     // After this event's other listeners, and after the frame's own scrolling.
     if (!frame) frame = requestAnimationFrame(step);
   };
@@ -198,11 +210,17 @@ export function attachScrollRescue(onFreeze: (report: FreezeReport) => void): ()
     const now = performance.now();
     const recent = d.samples.filter((s) => now - s.t < 100);
     const [first, last] = [recent[0], recent.at(-1)];
-    if (first && last && last.t > first.t) startGlide(d.list, (first.y - last.y) / (last.t - first.t));
+    if (first && last && last.t > first.t) startGlide(d.list, d.axis, (first[d.axis] - last[d.axis]) / (last.t - first.t));
   };
-  // A sideways scroll under the finger (a code block): the browser is scrolling, and this drag is its.
+  // Something else under the finger scrolls: the browser took this drag along the other axis, or
+  // took a code block sideways before the drag was judged.
   const onScroll = (e: Event) => {
-    if (drag && !drag.driving && e.target instanceof Element && e.target !== drag.list && e.target.contains(drag.target) && e.target.scrollLeft !== 0) leave(false);
+    const d = drag;
+    if (!d || d.driving || !(e.target instanceof Element) || e.target === d.list || !e.target.contains(d.target)) return;
+    if (e.target.scrollLeft !== 0) {
+      frozen.x = false;
+      leave(false);
+    } else if (d.list && d.axis === 'x') leave(false);
   };
   const onPop = () => note('popstate');
 

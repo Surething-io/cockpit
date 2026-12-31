@@ -14,7 +14,7 @@ const inter = Inter({
 });
 
 const SITE_URL = 'https://opencockpit.dev';
-const DEFAULT_TITLE = 'OpenCockpit — Open-Source AI Coding Cockpit for Any Model';
+const DEFAULT_TITLE = 'OpenCockpit — Open-Source AI Coding Cockpit for Claude & Any Model';
 // Kept under 160 chars so Google SERP doesn't truncate before the closing keywords.
 const DEFAULT_DESCRIPTION =
   "Self-hosted AI coding Cockpit: Claude, Codex, DeepSeek or local Ollama per tab, an agent that drives your browser and databases, every change reviewable. MIT.";

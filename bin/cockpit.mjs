@@ -4,7 +4,7 @@
  *
  * Global flag parsing, then routing. What the commands are lives in
  * ./cli/registry.mjs (ADR-0005): domains are routed to their module from it,
- * and `--help`, `--help --json` and `guide` are rendered from it
+ * and `--help`, `--help --json` and `guide --full` are rendered from it
  * (./cli/help.mjs). `cockpit-dev` re-imports this file with the dev
  * environment pre-set.
  *
@@ -171,10 +171,23 @@ if (process.argv[2] === 'guide' && (process.argv.includes('--install') || proces
 }
 
 if (process.argv[2] === 'guide') {
+  // The manual, the same text as the /cc skill; --full: every verb — see cli/manual.mjs.
+  const unknown = process.argv.slice(3).find((a) => !['--full', '--help', '-h'].includes(a));
+  if (unknown) {
+    process.stderr.write(`cockpit guide: unknown option ${unknown}\n`);
+    await flushAndExit(2);
+  }
   const { readFileSync } = await import('fs');
-  const pkg = JSON.parse(readFileSync(resolve(PROJECT_ROOT, 'package.json'), 'utf8'));
-  const { guideText } = await import('./cli/help.mjs');
-  process.stdout.write(guideText(pkg.version));
+  const { version } = JSON.parse(readFileSync(resolve(PROJECT_ROOT, 'package.json'), 'utf8'));
+  if (process.argv.includes('--full')) {
+    process.stdout.write((await import('./cli/help.mjs')).referenceText(version));
+  } else {
+    const { guideText } = await import('./cli/manual.mjs');
+    const { cliName } = await import('./cli/list.mjs');
+    const { shellWord } = await import('../packages/shared/utils/src/shellWord.mjs');
+    const source = readFileSync(resolve(PROJECT_ROOT, 'skills/cc/SKILL.md'), 'utf8');
+    process.stdout.write(guideText(source, { version, cli: shellWord(cliName()) }));
+  }
   await flushAndExit(0);
 }
 

@@ -239,7 +239,7 @@ cockpit guide --install                 # 装给所有找到的 agent；只装�
 cockpit guide --uninstall
 ```
 
-`cockpit guide` 输出的就是 agent 读到的内容：语法、全部命令，以及哪些操作要先问你。最后这部分只是对 agent 的提示，不是强制限制；必须等你同意的命令，请加 `--confirm`。
+`cockpit guide` 输出的就是 agent 读到的说明书，和 Cockpit 里的 [`/cc`](/zh/docs/agent/skills/) 是同一份：Cockpit 由哪些部分组成、常见的事怎么做，以及哪些操作要先问你。`cockpit guide --full` 列出全部命令和参数。哪些操作要先问你，只是对 agent 的提示，不是强制限制；必须等你同意的命令，请加 `--confirm`。
 
 ## cockpit overview
 

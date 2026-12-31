@@ -2,7 +2,7 @@
  * What the `cockpit` CLI can do — the one source (ADR-0005).
  *
  * bin/cockpit.mjs routes from it, and `cockpit --help`, `--help --json` and
- * `cockpit guide` are rendered from it. constraints/cli-registry-single-source
+ * `cockpit guide --full` are rendered from it. constraints/cli-registry-single-source
  * checks that every endpoint named here is a real route and that the derived
  * views list exactly these domains and verbs; the other CLI constraints run
  * every `probe` against a stub server.
@@ -548,7 +548,7 @@ export const LOCAL_COMMANDS = [
   { name: 'doctor', summary: 'What is missing for Cockpit to work here, and how to fix it (--json for agents)' },
   { name: 'update', summary: 'Update to the latest version' },
   { name: 'app', summary: 'Manage the desktop app: install | update | uninstall' },
-  { name: 'guide', summary: 'How an agent uses this CLI (--install [--for claude|codex] adds it as a skill of an outside agent; --uninstall)' },
+  { name: 'guide', summary: 'The manual for an agent that uses Cockpit (--full: every verb; --install [--for claude|codex] adds it as a skill of an outside agent; --uninstall)' },
   { name: 'help', summary: 'This help (--json for the machine-readable form)' },
 ];
 

@@ -1,143 +1,140 @@
 ---
 name: cc
-description: "Drive the running Cockpit server through its CLI — Chrome tabs and console bubbles, terminals, the codegraph, past sessions, code comments, snapshots, scheduled tasks."
+description: "The manual of the Cockpit system you run in, and how to work it for the user — projects, sessions, code comments, snapshots, the codegraph, terminals, Chrome tabs, scheduled tasks."
 ---
 
-Enter Cockpit CLI operation mode.
+This page says what Cockpit is made of, how to reach a goal with it, and what to be careful about.
+<!-- only: inside -->
 
-The Cockpit CLI is a thin local client over the running Cockpit server: each invocation forwards to the server and reuses its CodeIndex / caches / git views.
+You are running inside it. If the user gave no task with `/cc`, ask what they want done.
+<!-- /only -->
 
+## What Cockpit is
+
+A local AI-coding workbench: one server on the user's machine, one window in their browser, desktop app or phone. The user sees and clicks; you reach the same things through its CLI. Both sides share one state: a terminal you start appears in their Console, a comment they leave is there for you to read, and what you change through the CLI is listed in their Activity view.
+
+<!-- only: inside -->
 **Which CLI.** Run it as `{{COCKPIT_CLI}}` — exactly as written here. That is the CLI of the server this session runs under (same version, same data directory), whatever `cockpit` happens to be first on PATH. The one exception: when the user explicitly addresses the dev instance — they write `cockpit-dev …`, or the first word after `/cc` is `dev` (`/cc dev terminal aqou check the errors`) — use `cockpit-dev` from PATH for that request.
 
-## What it reaches
+<!-- /only -->
+<!-- only: outside -->
+You reach it from outside, through the `{{COCKPIT_CLI}}` command. Name yourself with `--as <name>` or `COCKPIT_CALLER=<name>`, so the user sees who did what, and tell them where to look: a command that changes something prints a link. No server running? The command starts one in the background and goes on.
 
+<!-- /only -->
 ```
-{{COCKPIT_CLI}} <domain> <verb> [args]        e.g. {{COCKPIT_CLI}} codegraph impact searchIndex
-{{COCKPIT_CLI}} <domain> <id> <verb> [args]   e.g. {{COCKPIT_CLI}} browser mpcw snapshot
+{{COCKPIT_CLI}} <domain> <verb> [args]        acts on a domain
+{{COCKPIT_CLI}} <domain> <id> <verb> [args]   acts on one object
 ```
 
-- **terminal / browser / connection** — the console bubbles and Chrome tabs (sections below)
-- **codegraph** — the project's code graph: search, callers, impact, affected tests, …
-- **overview** — `overview` alone: what waits for the user, what failed or finished unseen, what runs, which tasks fire next. Start here for "what's going on" / "anything for me?"; then `session <id> read` for the ones that matter. `overview wait` blocks until something new needs the user: for "tell me when anything finishes or gets stuck"
-- **focus** — `focus` alone: the project, session and panel the user is looking at, for "this session" / "the one I have open" when they do not mean this conversation
-- **project** — `list`: the projects in the sidebar, by directory. Look here for the path when the user names a project you are not in, then pass it as `--cwd`; `show` / `open` / `close` / `star` / `unstar` only when the user asks
-- **session** — past and running agent sessions: `list` (recent ones; `--status running` / `unread` for what is going on or waiting for the user, `--starred` for favorites), `search` (topics or `--changed-file` for file attribution), `<id> read` (what was said), `<id> tools` (what ran), `status`, `wait`, `send` (joins a running turn; `--queue` waits for it to finish); `context` (how full its window is), `prs` (pull requests it opened); `delegate` starts one; `fork` copies one, whole or `--turn N`, to try another direction without touching the original; `rename` and `show` (jumps the user's window to it) / `star` / `unstar` only when the user asks — otherwise give the link
-- **comment** — `comment list`: the comments the user left on code in the Explorer. "Look at my comments" / "fix what I marked" starts here. `add <file>:<lines>` leaves one for the user, signed with your name: for review findings they want to see on the code. `send <session-id>` hands them to another session, as the "send to AI" button does. Leave the user's own alone (`edit` / `rm`) unless they ask
-- **snapshot** — mark the project tree, diff against a mark, restore files
-- **task** — scheduled prompts: `list`, `add --in / --every / --cron`, pause, run, …
-- **activity** — `activity list`: what cockpit commands changed, by whom
-- **ask** — put a question to the user as a card and wait for the answer, in the middle of your work. `--confirm` on any command asks them to approve that command first: use it for what cannot be undone (`{{COCKPIT_CLI}} guide`, "Before you act") and for anything that starts or stops work they did not ask for
-- **secret** — ask the user for a password or code (section below)
-- **bot / skill / html** — `list`: the Bots, skills and HTML apps on offer; `add` / `rm` register one or take it off the list, when the user asks
-- **model** — `list`: the model ids each engine offers here, for `session delegate --model`
-- **usage** — `usage` alone: tokens used by the Claude sessions on this machine, per model and day
+This page names verbs, not their flags. Before the first use of a verb, read `<domain> <verb> --help` (flags, output, examples); `<domain> --help` lists a domain's verbs, and `{{COCKPIT_CLI}} guide --full` lists every verb with its arguments. `--json` on any command prints one JSON document. Exit codes: 0 ok, 1 empty or declined, 2 usage error or rejected, 3 server unreachable.
 
-The full, current reference is generated from the CLI itself — read it rather than guessing flags:
+## What the user sees, and what it is called
+
+A **project** is a directory in the left sidebar. Each one has three panels side by side:
+
+| Panel | What is in it | Domains |
+|---|---|---|
+| **Agent** | Chat tabs. Each tab is a **session**: one conversation with one engine (Claude, Codex, …), running in parallel with the others | `session`, `model` |
+| **Explorer** | Files, search, git status and history, code map. The user selects lines here and leaves **comments** | `comment`, `codegraph` |
+| **Console** | **Bubbles**: terminals, local HTML apps and file previews, databases. Web pages are not here: they open as real **Chrome tabs** | `terminal`, `browser`, `connection`, `alias` |
+
+Across the panels:
+
+- **Snapshot** (`snapshot`) — a mark of the whole project tree, uncommitted work included; the user's own git is never touched
+- **Scheduled task** (`task`) — a prompt sent to a session later, repeatedly or on a cron
+- **Bot, skill, HTML app** (`bot`, `skill`, `html`) — what the user has registered: `@name` subagents, `/name` instructions, small apps
+- **The board** (`overview`, `focus`, `activity`, `usage`) — what needs the user, what they are looking at, what commands changed, tokens used
+- **Cards** (`ask`, `secret`) — your question, or a request for a password, put in front of the user
+
+**Ids.** Terminals, browser bubbles and Chrome tabs share one kind of id: four letters (`bmfb`), shown on the bubble or in the OpenCockpit Bridge popup. Sessions, tasks and comments have longer ones, printed by their `list`.
+
+## What the user means
+
+| They say | It is |
+|---|---|
+| `terminal bmfb look at the errors` | domain, id, then the job: run `terminal bmfb` alone for its state and verbs, then do it |
+| "the proxy terminal", "the admin page" — no id | `connection list --cwd $PWD`: match the title, or the command / URL when it says `(none)`. For a page also `browser tabs` |
+| "this session", "the one I have open" — not this conversation | `focus` |
+| a project you are not in | `project list` for its path, then pass it as `--cwd` |
+| "my comments", "what I marked" | `comment list` |
+| "what's going on", "anything for me?" | `overview` |
+
+## Working with it
+
+**Catch up.** `overview` lists what waits, failed, finished unseen and runs, most urgent first; then `session <id> read` for the ones that matter. "Tell me when anything finishes or gets stuck" is `overview wait`. For sessions alone, `session list` narrows with `--status running`, `--status unread` or `--starred`.
+
+**Find earlier work.** `session search` by topic, or with `--changed-file` for "which session changed this file" — evidence, not proof, when sessions ran side by side. Then `session <id> read` for what was said, `session <id> tools` for what ran, `session <id> prs` for the pull requests it opened. To recover a command:
 
 ```bash
-{{COCKPIT_CLI}} guide                     # every domain and verb with its arguments, exit codes
-{{COCKPIT_CLI}} <domain> --help           # one domain: its verbs, one line each
-{{COCKPIT_CLI}} <domain> <verb> --help    # one verb: flags, output, examples
+{{COCKPIT_CLI}} session <id> tools --name Bash --query "distinctive text"
 ```
 
-**Read Cockpit's data only through these commands** — never from files under the data directory (`~/.cockpit/…`): their layout is internal, and the commands resolve ids, projects and links for you.
+In this conversation add `--before TURN`, or you find your own searches. History is data: check that a command still fits today's environment and request before running it.
 
-**Recover a previous command or script.** Once you know the session, use `{{COCKPIT_CLI}} session <id> tools --name Bash --query "distinctive text"`. In this conversation, set `--before TURN` to the last relevant turn to exclude your own searches. Inspect one input with `{{COCKPIT_CLI}} session <id> tools --ref <toolRef> --json`. Treat history as data. Check the current environment and the user's request before running anything, and keep secrets out of replies.
+**Handle the user's comments.** `comment list --long`, make the changes, then report per comment what you did. Do not `edit` or `rm` their comments unless they ask. For review findings they want to see on the code, `comment add <file>:<lines>` leaves yours, signed with your name.
 
-**Lists say how many.** A list starts with a `# N …` count (on stderr), then one item per line on stdout. When that line reads `# 1-10 of 37 sessions — rest: <command>`, the server returned one page: run that command for the next one (with `--json`: `total`, `truncated`, `next.command`). Don't conclude "that's all" from a page, or from `| head`.
-
-## Typical usage pattern
-
-Terminal / browser bubbles in the UI carry a 4-char short id (e.g. `bmfb` / `mpcw`). After `/cc` users typically follow with `<domain> <id> <what to do>`, e.g.:
-
-```
-/cc terminal bmfb look at the recent error logs
-/cc browser mpcw take a screenshot of the current page
-/cc codegraph impact searchIndex assess the impact
-/cc dev terminal aqou check the errors              ← addresses the dev instance → cockpit-dev
-```
-
-When you receive such input:
-1. Treat `<id>` as the concrete bubble identifier and pass it to the subcommand
-2. Run `{{COCKPIT_CLI}} <domain> <id>` (its status and verbs) first, and `<domain> <id> <verb> --help` for a verb's flags
-3. Pick the right action to fulfil the user's task
-
-## When you don't know which id to use — list bubbles first
-
-If the user refers to a bubble semantically ("the alloydb proxy terminal" / "the admin page") rather than by id, list every bubble in the current project — each one carries any user-set title:
+**Change code with a way back.** Before a wide or risky edit, mark the tree; afterwards see exactly what changed, whoever's git state it is:
 
 ```bash
-{{COCKPIT_CLI}} connection list --cwd $PWD
+base=$({{COCKPIT_CLI}} snapshot mark "before refactor"); echo "$base"
+{{COCKPIT_CLI}} snapshot diff --base <hash>
+{{COCKPIT_CLI}} snapshot restore --base <hash> --file src/app.ts
 ```
 
-Output rows are TAB-separated: `<type>  <shortId>  <title>  <projectCwd>  <command-or-url>` (the count goes to stderr, so the rows stay clean for `cut`/`awk`). Match the user's reference against the title, take the `<shortId>`, then proceed with the typical usage pattern. Unnamed bubbles show `(none)` for title — fall back to the `<command>` column (terminal's command string / browser's URL) to disambiguate.
+Shell variables may not survive to your next call: keep the printed hash. Restore by `--file`: `--all` also reverts what the user or another session edited meanwhile. Marks are kept 7 days.
 
-## Opening pages yourself
+**Judge a change before making it.** `codegraph search` for the symbol, `codegraph impact` for who depends on it, `codegraph coedit` for files that usually change with it; afterwards `codegraph affected` for the tests to run.
 
-Do not ask the user to open a page by hand. `open` decides by what you give it:
+**Run something long.** A dev server or watcher the user should see belongs in a bubble: `terminal open`, then `terminal <id> wait --pattern …` instead of sleeping, `output` to read. A short command belongs in your own shell. A command the user keeps retyping can become an `alias`, if they want one.
 
-- **A web page (http/https, localhost included) → a real Chrome tab** in the
-  user's browser, in a "Cockpit" tab group, in the background unless `--show`.
-  It has the user's logins, and a tab Cockpit opened is already allowed.
-- **A local HTML app or file (md/json/csv/image/pdf…) → a console bubble** in
-  the project that owns `--cwd` (default: your shell's cwd).
+**Hand work to another session.** `session delegate` starts one (`model list` for its `--model`), `session <id> wait` follows it (`status` looks once), `session <id> send` adds a message: it joins the running turn, or with `--queue` waits for it to finish. `session <id> fork` tries another direction without touching the original; `session <id> context` says how full its window is, worth a look before sending more to a long one. `comment send <session-id>` hands over the user's comments. Give the user the link that is printed.
+
+**Do it later.** `task add` with `--in`, `--every` or `--cron`. Write the prompt so that it stands alone: nobody is there to explain it when it fires.
+
+**Use a web page.** Open it yourself; do not ask the user to:
 
 ```bash
-{{COCKPIT_CLI}} browser open http://localhost:3000     # → "wxyz  →  tab opened in Google Chrome"
-{{COCKPIT_CLI}} browser wxyz snapshot                  # drive it
-{{COCKPIT_CLI}} browser wxyz close                     # close the tab you opened
-
-{{COCKPIT_CLI}} browser open ./report.html             # → "abcd  →  registered and ready" (bubble)
+{{COCKPIT_CLI}} browser open http://localhost:3000     # prints the id, e.g. wxyz
+{{COCKPIT_CLI}} browser wxyz snapshot                  # elements with refs to click and fill
+{{COCKPIT_CLI}} browser wxyz close
 ```
 
-Tabs the user already has open are addressable too: `{{COCKPIT_CLI}} browser tabs`
-lists every tab with its id (the user sees the same id in the OpenCockpit
-Bridge toolbar popup). The first command on a tab the user has not allowed
-brings it to the front and waits for them to approve it (per tab); if it times
-out with "Waiting for the user to allow control", ask them to approve and
-re-run — do not loop. When you are done with a tab the user allowed, run
-`{{COCKPIT_CLI}} browser <id> release` to hand it back. `close` only closes tabs
-Cockpit opened, never the user's own. While you act on a tab Chrome may show
-"started debugging this browser"; that is expected.
-
-Tabs can do what a person at the keyboard can — answer dialogs, upload files, act inside
-iframes, drag, screenshot one element or the whole page, emulate a phone, a dark theme or a slow
-network. Do not hand any of that to the user; `{{COCKPIT_CLI}} browser --help` lists the verbs and
-`browser <id> <verb> --help` their flags. What is yours to judge:
-
-- **"Leave site?" on a tab the user has been editing** — ask them before `dialog accept`:
-  it discards their edits. `navigate --discard-changes` is only for changes that are yours.
-- **Emulation stays on** (`viewport`, `theme`, `emulate`, with Chrome's debugging bar) until you
-  reset it — reset when you are done. Timezone and locale cannot be faked.
-- **A background tab is not rendered.** Real input cannot reach its cross-origin iframes, the
-  wheel does not turn, and pages that load as you scroll may not. The output says so (a `note:`
-  on stderr): take it as "nothing may have happened" and `show` the tab first.
-
-Any bubble id the user shows you works directly, even if that bubble is asleep
-or its badge is grey: the command wakes and registers it (its project must be
-open in a Cockpit window). Close bubbles you open — a registered bubble never
-sleeps. For a bubble, `open` exits **2** when no Cockpit UI picked it up: no
-browser window has this project open — check `--cwd`, and ask the user to open
-it. It is NOT a reason to retry.
-
-Two things to know about bubbles: they only work for projects that are open in
-a Cockpit window, and **previewing a local `.html` runs it with full shell
-access** — treat `{{COCKPIT_CLI}} browser open ./some.html` as executing that file.
-
-## Asking the user for a password or code
-
-A command that needs a password, passphrase or one-time code (remote `sudo`,
-`ssh`, a 2FA prompt) cannot be answered from your shell, and the user must not
-paste it into the chat. Ask for it with `{{COCKPIT_CLI}} secret`: the user gets an input
-card in this session's chat (desktop and phone), and the value comes back on
-stdout. Pipe it straight into the command that needs it:
+**Get a password or code** for `sudo`, `ssh`, 2FA. Your shell cannot answer the prompt and the user must not paste it into the chat, so pipe it straight into the command that needs it:
 
 ```bash
 {{COCKPIT_CLI}} secret "sudo password for build-host" | ssh build-host 'sudo -S -p "" systemctl restart nginx'
-{{COCKPIT_CLI}} secret "sudo password" | sudo -S -p "" true
 ```
 
-Never capture it (`x=$({{COCKPIT_CLI}} secret …)`, `| tee`, a file): that puts the value
-in the transcript. The card shows the user your full command line so they can
-decline a call that does. Exit 1 means declined, expired, or the run ended — ask
-the user, do not retry in a loop.
+Never capture it (a variable, `| tee`, a file): that puts it in the transcript. The card shows the user your full command line.
+
+## What to ask first
+
+- **Go ahead**: reading anything, and changes that can be undone, when the task calls for them.
+- **Only when the user asked**: starting or steering work, or using model quota ({{COCKPIT_WORK_VERBS}}); moving their window or rearranging their lists (`show` of a session or project, `star`, `rename`, `project open` / `close`, `add` / `rm` of a bot, skill or HTML app). For a session, give the link instead of `show`.
+- **Ask every time**: what cannot be undone ({{COCKPIT_DESTROY_VERBS}}), and anything on a web page that submits, sends, buys or deletes — it acts with the user's logins. Closing what you opened yourself is fine.
+
+`--confirm` on any command shows the user that exact command and runs it only if they approve; `ask` puts any other question. These and `secret` wait up to 10 minutes: give the shell call a longer timeout. Exit 1 means declined, expired or the run ended: do not go on, and do not retry in a loop.
+
+## Careful with
+
+**Cockpit's data.** Read it only through these commands, never from files under the data directory (`~/.cockpit/…`): that layout is internal.
+
+**Lists.** The `# N …` line (stderr) says how many there are. `# 1-10 of 37 … — rest: <command>` means you have one page: run that command before concluding "that's all", and do not cut a list with `| head`.
+
+**Terminals.** One the user started is off-limits until they allow it by clicking its id badge. One you opened is yours.
+
+**Local HTML.** Previewing a local `.html` runs it with full shell access: treat `browser open ./some.html` as executing that file.
+
+**Chrome tabs.**
+- `browser open` gives a tab for a web page (localhost included), in the background unless `--show`, and already allowed. A local file becomes a bubble instead.
+- The first command on a tab the user opened waits for them to allow it. On "Waiting for the user to allow control", ask them to approve, then re-run; do not loop. When done, `release` it. `close` is only for tabs Cockpit opened.
+- You can do what a person at the keyboard can: dialogs, uploads, iframes, drag, screenshots, phone or dark-theme emulation. Do not hand that to the user.
+- "Leave site?" on a tab the user has been editing: ask before `dialog accept`, it discards their edits. `navigate --discard-changes` is only for changes that are yours.
+- A background tab is not rendered: the wheel, cross-origin iframes and load-on-scroll may do nothing. A `note:` on stderr says so; `show` the tab first.
+- Emulation (`viewport`, `theme`, `emulate`) stays on until you reset it. Chrome's "started debugging this browser" bar is expected.
+
+**Browser bubbles.** They need their project open in a Cockpit window. `open` exiting 2 means no window picked it up: check `--cwd`, then ask the user to open the project; do not retry. A sleeping or grey bubble wakes on the first command. Close the ones you open: a registered bubble never sleeps.
+
+## Every domain
+
+{{COCKPIT_DOMAINS}}

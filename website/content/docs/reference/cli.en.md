@@ -240,7 +240,7 @@ cockpit guide --install                 # every agent found; --for claude or --f
 cockpit guide --uninstall
 ```
 
-`cockpit guide` prints what that agent reads: the grammar, every command, and which ones to ask you about first. That last part is guidance for the agent, not a lock: use `--confirm` when a command must wait for you.
+`cockpit guide` prints what that agent reads, the same manual as [`/cc`](/en/docs/agent/skills/) inside Cockpit: what Cockpit is made of, how to get common jobs done with it, and which commands to ask you about first. `cockpit guide --full` lists every command with its arguments. What to ask first is guidance for the agent, not a lock: use `--confirm` when a command must wait for you.
 
 ## cockpit overview
 

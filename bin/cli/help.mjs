@@ -1,6 +1,6 @@
 /**
  * Views of the command registry: `cockpit --help`, `cockpit <domain> --help`,
- * `cockpit <domain> [<id>] <verb> --help`, `--help --json` and `cockpit guide`.
+ * `cockpit <domain> [<id>] <verb> --help`, `--help --json` and `cockpit guide --full`.
  * Nothing here lists a command of its own — every name comes from
  * ./registry.mjs (constraints/cli-registry-single-source.test.ts); what a verb
  * takes and prints comes from ./help/<domain>.mjs, one entry per verb, and is
@@ -8,6 +8,7 @@
  * modules never write help of their own: they call verbHelp / domainHelp.
  */
 import { DOMAINS, EXIT_CODES, GLOBAL_OPTIONS, LOCAL_COMMANDS, OUTPUT_VERSION, TIERS, findDomain, recorded, tierOf } from './registry.mjs';
+import { tierVerbs } from './manual.mjs';
 import * as browser from './help/browser.mjs';
 import * as focus from './help/focus.mjs';
 import * as overview from './help/overview.mjs';
@@ -196,16 +197,12 @@ export function helpText(version) {
 }
 
 /** The verbs of the tiers that are few enough to name. */
-function tierVerbs(tier) {
-  if (tier !== 'work' && tier !== 'destroy') return '';
-  const names = DOMAINS.flatMap((d) => [...d.collection, ...d.instance].filter((x) => tierOf(x) === tier).map((x) => `${d.name} ${x.verb}`));
-  return `: ${names.join(', ')}`;
-}
+const named = (tier) => (tier === 'work' || tier === 'destroy' ? `: ${tierVerbs(tier).join(', ')}` : '');
 
-/** `cockpit guide`: how an agent — any agent — uses Cockpit through this CLI. */
-export function guideText(version) {
+/** `cockpit guide --full`: every verb with its arguments. The manual itself is ./manual.mjs. */
+export function referenceText(version) {
   const out = [
-    `# Using Cockpit from an agent (cockpit v${version})`,
+    `# Every Cockpit command (cockpit v${version})`,
     '',
     'Cockpit is a local resource hub and board: a code graph of your projects, past agent',
     'sessions, project snapshots, a real Chrome with your logins, long-running terminals and',
@@ -236,7 +233,7 @@ export function guideText(version) {
     'that exact command and runs it only if they approve (exit 1: they did not, nothing ran).',
     '`cockpit ask "<question>"` asks anything else. Both wait up to 10 minutes.',
     '',
-    ...TIERS.map(([tier, rule]) => `- **${tier}** — ${rule}${tierVerbs(tier)}`),
+    ...TIERS.map(([tier, rule]) => `- **${tier}** — ${rule}${named(tier)}`),
     '',
     '## Domains',
     '',

@@ -12,6 +12,8 @@ import { matchSessionMention, type MentionableSession } from '../../shared/sessi
 import { footerHeader } from '../../shared/commandPrompt';
 // Shared with the composer, which marks the same lines this file dispatches on.
 import { COMMAND_LINE_RE } from '../../shared/commandLine';
+// Plain data and string work, shared with `cockpit guide`: /cc and the guide are one text.
+import { renderManual } from '../../../../../../bin/cli/manual.mjs';
 import { listBuiltinBots, realpathOr } from './builtinBots';
 import {
   listBuiltinSkillExtras,
@@ -595,8 +597,7 @@ function writeBuiltinSkill(cmd: string, content: string, baseUrl: string): strin
 
 /** Placeholder substitution, identical for a SKILL.md and its reference files. */
 function substitute(text: string, baseUrl: string): string {
-  return text
+  return renderManual(text, { cli: cockpitCliCommand(), inside: true })
     .replaceAll('{{BASE_URL}}', baseUrl)
-    .replaceAll('{{COCKPIT_DIR}}', COCKPIT_DIR)
-    .replaceAll('{{COCKPIT_CLI}}', cockpitCliCommand());
+    .replaceAll('{{COCKPIT_DIR}}', COCKPIT_DIR);
 }

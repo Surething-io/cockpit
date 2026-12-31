@@ -1,0 +1,43 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' file:; style-src 'self' file:"
+    />
+    <title>OpenCockpit</title>
+    <link rel="stylesheet" href="./theme.css" />
+    <link rel="stylesheet" href="./dialog.css" />
+  </head>
+  <body>
+    <form id="form" novalidate>
+      <h1 id="title"></h1>
+      <div id="local" class="local" hidden>
+        <div>
+          <p id="local-name"></p>
+          <p id="local-state" class="caption"></p>
+        </div>
+        <button id="add-local" type="button" class="button"></button>
+      </div>
+      <div id="failure" class="failure" role="alert" hidden></div>
+      <div id="link-field" class="field" hidden>
+        <label for="link"></label>
+        <input id="link" type="text" autocomplete="off" spellcheck="false" aria-describedby="link-error link-hint" />
+        <p id="link-error" class="error" hidden></p>
+        <p id="link-hint" class="caption"></p>
+      </div>
+      <div id="name-field" class="field" hidden>
+        <label for="name"></label>
+        <input id="name" type="text" autocomplete="off" maxlength="60" aria-describedby="name-error name-hint" />
+        <p id="name-error" class="error" hidden></p>
+        <p id="name-hint" class="caption"></p>
+      </div>
+      <div class="actions">
+        <button id="cancel" type="button" class="button"></button>
+        <button id="submit" type="submit" class="button primary"></button>
+      </div>
+    </form>
+    <script src="./dialog.js"></script>
+  </body>
+</html>

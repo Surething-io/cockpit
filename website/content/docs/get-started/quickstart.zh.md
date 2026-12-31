@@ -58,7 +58,7 @@ cockpit ~/code/my-project
 cockpit app install
 ```
 
-桌面 App 是本机 Cockpit 的窗口：需要时它会用 `cockpit start` 拉起服务，关掉窗口服务照样在跑。更新、卸载和常见问题见 [桌面 App](/zh/docs/get-started/desktop-app/)。
+桌面 App 是本机 Cockpit 的窗口：需要时它会用 `cockpit start` 拉起服务，关掉窗口服务照样在跑。它也能同时打开[其他电脑](/zh/docs/get-started/desktop-app/#多台电脑)上的 Cockpit。更新、卸载和常见问题见 [桌面 App](/zh/docs/get-started/desktop-app/)。
 
 ### 或者装成网页应用（PWA）
 

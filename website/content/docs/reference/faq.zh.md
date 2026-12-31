@@ -127,7 +127,7 @@ App 读取的是登录 shell 的 `PATH`。检查 `$SHELL -ilc 'command -v cockpi
 
 **有 Linux 版吗？App 能连服务器上的 Cockpit 吗？**
 
-目前都不行。Linux 上可以把网页装成 [PWA](/zh/docs/get-started/quickstart/#或者装成网页应用pwa)；远端服务器请用浏览器访问。
+没有 Linux 版，可以把网页装成 [PWA](/zh/docs/get-started/quickstart/#或者装成网页应用pwa)。macOS 和 Windows 的 App 可以连接服务器和你的其他电脑，见[多台电脑](/zh/docs/get-started/desktop-app/#多台电脑)。
 
 ## 升级
 

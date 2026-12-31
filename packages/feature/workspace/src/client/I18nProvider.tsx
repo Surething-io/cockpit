@@ -33,6 +33,12 @@ function resolveLanguage(setting: string): string {
   return setting;
 }
 
+/** The desktop app (desktop/) draws its rail, menu and dialogs in this language. Its preload
+ *  defines `cockpitDesktop` on the top window only, so browsers and frames skip this. */
+function reportToDesktopApp(lang: string) {
+  (window as Window & { cockpitDesktop?: { setLanguage?: (lang: string) => void } }).cockpitDesktop?.setLanguage?.(lang);
+}
+
 export function I18nProvider({ children, initialLanguage }: I18nProviderProps) {
   // Lazy initializer = runs once, during the first render, before any child
   // reads a translation. Resources are bundled, so the switch is synchronous.
@@ -49,12 +55,14 @@ export function I18nProvider({ children, initialLanguage }: I18nProviderProps) {
       if (i18n.language !== lang) {
         i18n.changeLanguage(lang);
       }
+      // Here too: it is no change when the server already rendered in it.
+      reportToDesktopApp(lang);
     });
   }, []);
 
   // When language changes, broadcast to all iframes
   useEffect(() => {
-    const handler = (lang: string) => broadcastToIframes(lang);
+    const handler = (lang: string) => { broadcastToIframes(lang); reportToDesktopApp(lang); };
     i18n.on('languageChanged', handler);
     return () => { i18n.off('languageChanged', handler); };
   }, []);

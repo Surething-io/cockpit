@@ -1,43 +1,53 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppWindow, ChevronLeft, Link2, Monitor, Plus, WifiOff } from 'lucide-react';
-import { Button, Card, Dialog, EmptyState, ErrorNotice, TextField, confirm, focusFirstInvalid, toast } from '@cockpit/shared-ui';
+import { ChevronLeft, KeyRound, Link2, Monitor, Pencil, Plus, WifiOff, X, type LucideIcon } from 'lucide-react';
+import { Button, Card, Dialog, EmptyState, ErrorNotice, TextField, confirm, focusFirstInvalid, sessionNumberWash } from '@cockpit/shared-ui';
 import { NewMark } from '../NewMark';
 
 /**
  * The desktop app (macOS, Windows) with several computers: a rail on the left, one Cockpit
  * page per computer. Only the rail and what the app itself shows are new; the page inside
- * is each computer's own Cockpit and is drawn as a placeholder.
+ * is each computer's own Cockpit and is drawn as a placeholder. Follows the app in desktop/.
  */
+/** signin: it answers, but its access token has changed. */
+type Reach = 'online' | 'offline' | 'signin';
+
 interface Machine {
   id: string;
   name: string;
   address: string;
-  online: boolean;
+  reach: Reach;
+  /** What its page has open: the start of the window title. */
+  project: string;
   /** Sessions waiting for the user, or finished and unread. */
   news: number;
+  /** Sessions with a turn under way. */
+  running: number;
   /** The computer the app runs on: one of the list, not required. */
   local?: boolean;
-  /** Shown in a window of its own instead of the main one. */
-  detached?: boolean;
 }
 
 type Platform = 'mac' | 'windows';
 
-const localMachine = (zh: boolean): Machine => ({ id: 'local', name: zh ? '本机' : 'This computer', address: 'localhost:3457', online: true, news: 0, local: true });
+const localMachine = (zh: boolean): Machine => ({ id: 'local', name: zh ? '本机' : 'Local', address: 'localhost:3457', reach: 'online', project: 'my-app', news: 0, running: 1, local: true });
 const several = (zh: boolean): Machine[] => [
   localMachine(zh),
-  { id: 'studio', name: 'Studio', address: 'studio.example.ts.net', online: true, news: 2 },
-  { id: 'windows', name: 'Windows PC', address: 'windows-pc.example.ts.net', online: true, news: 0 },
-  { id: 'build', name: 'Build box', address: 'build-box.example.ts.net', online: false, news: 0 },
+  { id: 'studio', name: 'Studio', address: 'studio.example.ts.net', reach: 'online', project: 'website', news: 2, running: 1 },
+  { id: 'windows', name: 'Windows PC', address: 'windows-pc.example.ts.net', reach: 'online', project: 'game', news: 0, running: 2 },
+  { id: 'build', name: 'Build box', address: 'build-box.example.ts.net', reach: 'offline', project: 'pipeline', news: 0, running: 0 },
+  { id: 'office', name: 'Office Mac', address: 'office-mac.example.ts.net', reach: 'signin', project: 'reports', news: 0, running: 0 },
 ];
 
 const initials = (name: string) => {
   const words = name.trim().split(/\s+/);
   return (words.length > 1 ? words[0][0] + words[1][0] : [...name.trim()].slice(0, 2).join('')).toUpperCase();
 };
+
+/** The page's own title (the project), and which computer once there is a choice. */
+const windowTitle = (m: Machine | undefined, count: number) =>
+  [m?.reach === 'online' && m.project, m && (count > 1 || !m.local) && m.name].filter(Boolean).join(' — ') || 'OpenCockpit';
 
 export function MachineRailPrototype() {
   const zh = useTranslation().i18n.language.startsWith('zh');
@@ -46,19 +56,23 @@ export function MachineRailPrototype() {
   const [machines, setMachines] = useState(() => several(zh));
   const [activeId, setActiveId] = useState('local');
   const [adding, setAdding] = useState(false);
+  const [relinking, setRelinking] = useState<Machine | null>(null);
   const [renaming, setRenaming] = useState<Machine | null>(null);
-  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [retrying, setRetrying] = useState(false);
+  // Folded at first: it takes no room and floats while the pointer is at the left edge.
   // The app remembers both the order and this.
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(true);
+  const [floats, setFloats] = useState(false);
+  const leaving = useRef(0);
+  const near = () => { window.clearTimeout(leaving.current); setFloats(true); };
+  const away = () => { leaving.current = window.setTimeout(() => setFloats(false), 300); };
   const [dragged, setDragged] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ id: string; after: boolean } | null>(null);
   // Whether Cockpit is installed on the computer the app runs on.
   const [installed, setInstalled] = useState(true);
   const [installing, setInstalling] = useState(false);
-  const inMain = machines.filter((m) => !m.detached);
   // None at all: the start page.
-  const active = inMain.find((m) => m.id === activeId) ?? inMain[0];
+  const active = machines.find((m) => m.id === activeId) ?? machines[0];
   const hasLocal = machines.some((m) => m.local);
   const change = (id: string, next: Partial<Machine>) => setMachines((all) => all.map((m) => (m.id === id ? { ...m, ...next } : m)));
 
@@ -74,7 +88,7 @@ export function MachineRailPrototype() {
     const next = machines[machines.findIndex((m) => m.id === id) + by];
     if (next) place(id, next.id, by === 1);
   };
-  const reset = (list: Machine[], hasCockpit = true) => { setMachines(list); setInstalled(hasCockpit); setActiveId('local'); setMenu(null); };
+  const reset = (list: Machine[], hasCockpit = true) => { setMachines(list); setInstalled(hasCockpit); setActiveId('local'); };
   /** Adds the computer the app runs on, installing Cockpit there first if it has none. */
   const addLocal = () => {
     const add = () => { setMachines((all) => [localMachine(zh), ...all]); setActiveId('local'); setAdding(false); };
@@ -83,13 +97,7 @@ export function MachineRailPrototype() {
     window.setTimeout(() => { setInstalling(false); setInstalled(true); add(); }, 1500);
   };
   const select = (m: Machine) => {
-    if (m.detached) { toast(l(`切到「${m.name}」的独立窗口`, `Brought the ${m.name} window to the front`), 'info'); return; }
     setActiveId(m.id);
-    // Opening it is what clears the badge; the page itself then shows which session.
-    change(m.id, { news: 0 });
-  };
-  const detach = (m: Machine) => {
-    change(m.id, { detached: true, news: 0 });
   };
   const remove = async (m: Machine) => {
     const yes = await confirm(
@@ -102,43 +110,58 @@ export function MachineRailPrototype() {
   };
   const retry = (id: string) => {
     setRetrying(true);
-    window.setTimeout(() => { setRetrying(false); change(id, { online: true }); }, 1200);
+    window.setTimeout(() => { setRetrying(false); change(id, { reach: 'online' }); }, 1200);
   };
+  const waiting = machines.some((m) => m.reach === 'offline');
 
-  const target = machines.find((m) => m.id === menu?.id);
-  const foldLabel = collapsed ? l('展开机器栏', 'Expand computers') : l('折叠机器栏', 'Collapse computers');
+  const page = (m: Machine) => (m.reach === 'online' ? <MachinePage machine={m} zh={zh} />
+    : <AwayPage machine={m} zh={zh} retrying={retrying} onRetry={() => retry(m.id)} onNewLink={() => setRelinking(m)} />);
+  const foldLabel = collapsed ? l('固定机器栏', 'Keep computers open') : l('收起机器栏', 'Hide computers');
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" onClick={() => reset(several(zh))}>{l('多台机器', 'Several computers')}</Button>
         <Button size="sm" onClick={() => reset([localMachine(zh)])}>{l('只有本机', 'Only this computer')}</Button>
         <Button size="sm" onClick={() => reset([], false)}>{l('首次打开，本机没装 Cockpit', 'First start, no Cockpit here')}</Button>
+        {/* The app asks every computer now and then; its page opens without a click. */}
+        <Button size="sm" disabled={!waiting} onClick={() => setMachines((all) => all.map((m) => (m.reach === 'offline' ? { ...m, reach: 'online' } : m)))}>{l('离线的机器恢复', 'The offline one comes back')}</Button>
         <Button size="sm" onClick={() => setPlatform(platform === 'mac' ? 'windows' : 'mac')}>
           {platform === 'mac' ? l('换成 Windows 窗口', 'Show as Windows') : l('换成 Mac 窗口', 'Show as macOS')}
         </Button>
-        {machines.length > 0 && <p className="text-caption text-muted-foreground">{l('拖动图标可以排序，右键打开菜单', 'Drag a computer to reorder, right-click for its menu')}</p>}
+        {machines.length > 0 && <p className="text-caption text-muted-foreground">{l('鼠标移到窗口左边缘，机器栏会浮出来；拖动可以排序', 'Move the pointer to the left edge of the window for the rail; drag a computer to reorder')}</p>}
       </div>
 
-      <WindowFrame platform={platform} title={active && (machines.length > 1 || !active.local) ? `${active.name} — OpenCockpit` : 'OpenCockpit'}>
+      <WindowFrame platform={platform} title={windowTitle(active, machines.length)}>
         {/* Shown for one computer too: it is where the next one is added. */}
         {machines.length > 0 && (
-          // Widths, header and fold button are those of the project sidebar (ProjectSidebar.tsx).
-          <nav aria-label={l('机器', 'Computers')} className={`flex flex-shrink-0 flex-col border-r border-border bg-card transition-all duration-200 ${collapsed ? 'w-12' : 'w-56'}`}>
+          <>
+          {collapsed && (
+            <div onMouseEnter={near} onMouseLeave={away} className="absolute inset-y-0 left-0 z-10 flex w-2 items-center">
+              {/* Orange when a session somewhere waits for the user: the rail itself is out of sight. */}
+              <span className={`ml-0.5 h-11 w-1 rounded-full ${machines.some((m) => m.id !== active?.id && m.news > 0) ? 'bg-orange-11' : 'bg-muted-foreground/50'}`} />
+            </div>
+          )}
+          {/* Width, header and fold button are those of the project sidebar (ProjectSidebar.tsx). */}
+          <nav aria-label={l('机器', 'Computers')} onMouseEnter={near} onMouseLeave={away} inert={collapsed && !floats}
+            className={`flex w-56 flex-shrink-0 flex-col border-r border-border bg-card ${collapsed ? `absolute inset-y-0 left-0 z-20 transition-transform duration-150 motion-reduce:transition-none ${floats ? 'shadow-lv3' : '-translate-x-full'}` : ''}`}>
             <div className="group relative border-b border-border p-2">
               <button type="button" onClick={() => setAdding(true)} aria-label={l('添加机器', 'Add computer')}
-                className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground ${collapsed ? 'justify-center' : ''}`}>
+                className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground">
                 <Plus aria-hidden className="h-5 w-5 flex-shrink-0" />
-                {!collapsed && <span className="truncate text-body">{l('添加机器', 'Add computer')}</span>}
+                <span className="truncate text-body">{l('添加机器', 'Add computer')}</span>
               </button>
-              <button type="button" onClick={() => setCollapsed(!collapsed)} title={foldLabel} aria-label={foldLabel}
-                className={`absolute z-10 rounded-lg bg-popover p-2 text-foreground opacity-0 shadow-lv1 transition focus-visible:opacity-100 group-hover:opacity-100 touch:opacity-100 ${collapsed ? 'inset-0 m-2 flex items-center justify-center' : 'right-2 top-1/2 -translate-y-1/2'}`}>
+              <button type="button" onClick={() => { setCollapsed(!collapsed); setFloats(false); }} title={foldLabel} aria-label={foldLabel}
+                className="absolute z-10 rounded-lg bg-popover p-2 text-foreground opacity-0 shadow-lv1 transition focus-visible:opacity-100 group-hover:opacity-100 touch:opacity-100 right-2 top-1/2 -translate-y-1/2">
                 <ChevronLeft aria-hidden className={`h-5 w-5 flex-shrink-0 ${collapsed ? 'rotate-180' : ''}`} />
               </button>
             </div>
             <div className="flex-1 space-y-1 overflow-y-auto p-2">
               {machines.map((m) => (
-                <RailItem key={m.id} machine={m} zh={zh} collapsed={collapsed} selected={m.id === active?.id} onSelect={() => select(m)}
-                  onMenu={(x, y) => setMenu({ id: m.id, x, y })}
+                <RailItem key={m.id} machine={m} zh={zh} selected={m.id === active?.id} onSelect={() => select(m)}
+                  onStep={(by) => step(m.id, by)} actions={[
+                    { label: l('重命名', 'Rename'), Icon: Pencil, run: () => setRenaming(m) },
+                    { label: l('移除', 'Remove'), Icon: X, run: () => { void remove(m); }, danger: true },
+                  ]}
                   dragging={dragged === m.id} dropAt={drop?.id === m.id && dragged !== m.id ? (drop.after ? 'after' : 'before') : null}
                   onDragStart={() => setDragged(m.id)}
                   onDragOver={(after) => { if (dragged && (drop?.id !== m.id || drop.after !== after)) setDrop({ id: m.id, after }); }}
@@ -148,38 +171,18 @@ export function MachineRailPrototype() {
             </div>
             <div className="p-2 text-center"><NewMark /></div>
           </nav>
+          </>
         )}
         <div className="flex min-w-0 flex-1 flex-col justify-center">
-          {!active ? <StartPage zh={zh} installed={installed} installing={installing} onLocal={addLocal} onConnect={() => setAdding(true)} /> : active.online ? <MachinePage machine={active} zh={zh} /> : (
-            <div className="mx-auto w-full max-w-md px-4">
-              <EmptyState icon={<WifiOff className="h-8 w-8" />} title={l(`连不上「${active.name}」`, `Cannot reach ${active.name}`)} description={active.address} />
-              <ErrorNotice title={l('那台电脑没有回应', 'That computer did not answer')} retrying={retrying} onRetry={() => retry(active.id)}
-                detail={l('检查它是否开机、Cockpit 是否在运行，以及两台电脑是否都连上了 Tailscale。其他机器不受影响。', 'Check that it is on, that Cockpit runs there, and that both computers are connected to Tailscale. Your other computers are not affected.')} />
-            </div>
-          )}
+          {!active ? <StartPage zh={zh} installed={installed} installing={installing} onLocal={addLocal} onConnect={() => setAdding(true)} /> : page(active)}
         </div>
       </WindowFrame>
 
-      {machines.filter((m) => m.detached).map((m) => (
-        <WindowFrame key={m.id} platform={platform} title={`${m.name} — OpenCockpit`} small>
-          <div className="flex min-w-0 flex-1 flex-col justify-center"><MachinePage machine={m} zh={zh} /></div>
-        </WindowFrame>
-      ))}
-
-      {menu && target && (
-        <RailMenu x={menu.x} y={menu.y} label={target.name} onClose={() => setMenu(null)} items={[
-          ...(target.detached
-            ? [{ label: l('放回主窗口', 'Move back to the main window'), run: () => { change(target.id, { detached: false }); setActiveId(target.id); } }]
-            : target.online && !target.local && inMain.length > 1 ? [{ label: l('在独立窗口中打开', 'Open in its own window'), run: () => detach(target) }] : []),
-          // The same as dragging, for the keyboard.
-          ...(target.id !== machines[0].id ? [{ label: l('上移', 'Move up'), run: () => step(target.id, -1) }] : []),
-          ...(target.id !== machines[machines.length - 1].id ? [{ label: l('下移', 'Move down'), run: () => step(target.id, 1) }] : []),
-          { label: l('重命名…', 'Rename…'), run: () => setRenaming(target) },
-          { label: l('移除…', 'Remove…'), run: () => { void remove(target); }, danger: true },
-        ]} />
-      )}
-      {adding && <AddDialog zh={zh} taken={machines} local={hasLocal ? null : { installed, installing, onAdd: addLocal }} onClose={() => setAdding(false)} onAdded={(m) => {
-        setMachines((all) => [...all, m]); setActiveId(m.id); setAdding(false); toast(l(`已添加「${m.name}」`, `Added ${m.name}`));
+      {adding && <LinkDialog zh={zh} taken={machines} local={hasLocal ? null : { installed, installing, onAdd: addLocal }} onClose={() => setAdding(false)} onAdded={(m) => {
+        setMachines((all) => [...all, m]); setActiveId(m.id); setAdding(false);
+      }} />}
+      {relinking && <LinkDialog zh={zh} machine={relinking} taken={machines.filter((m) => m.id !== relinking.id)} local={null} onClose={() => setRelinking(null)} onAdded={({ address }) => {
+        change(relinking.id, { address, reach: 'online' }); setRelinking(null);
       }} />}
       {renaming && <RenameDialog zh={zh} machine={renaming} onClose={() => setRenaming(null)} onRenamed={(name) => { change(renaming.id, { name }); setRenaming(null); }} />}
     </div>
@@ -189,88 +192,78 @@ export function MachineRailPrototype() {
 interface RailItemProps {
   machine: Machine;
   zh: boolean;
-  collapsed: boolean;
   selected: boolean;
   dragging: boolean;
   dropAt: 'before' | 'after' | null;
   onSelect: () => void;
-  onMenu: (x: number, y: number) => void;
+  onStep: (by: 1 | -1) => void;
+  actions: { label: string; Icon: LucideIcon; run: () => void; danger?: boolean }[];
   onDragStart: () => void;
   onDragOver: (after: boolean) => void;
   onDrop: () => void;
   onDragEnd: () => void;
 }
 
-function RailItem({ machine, zh, collapsed, selected, dragging, dropAt, onSelect, onMenu, onDragStart, onDragOver, onDrop, onDragEnd }: RailItemProps) {
+function RailItem({ machine, zh, selected, dragging, dropAt, onSelect, onStep, actions, onDragStart, onDragOver, onDrop, onDragEnd }: RailItemProps) {
+  // Of the one in front the page itself says it.
+  const news = selected ? 0 : machine.news;
+  const running = selected ? 0 : machine.running;
   const state = [
-    !machine.online && (zh ? '离线' : 'offline'),
-    machine.detached && (zh ? '在独立窗口中' : 'in its own window'),
-    machine.news > 0 && (zh ? `${machine.news} 个会话等你看` : `${machine.news} sessions need you`),
+    machine.reach === 'offline' && (zh ? '离线' : 'offline'),
+    machine.reach === 'signin' && (zh ? '需要新的链接' : 'needs a new link'),
+    news > 0 && (zh ? `${news} 个会话等你看` : `${news} sessions to look at`),
+    running > 0 && (zh ? `${running} 个正在运行` : `${running} running`),
   ].filter(Boolean).join(zh ? '，' : ', ');
   const label = state ? `${machine.name} (${state})` : machine.name;
-  const openMenu = (e: MouseEvent<HTMLButtonElement>) => {
+  // The same as dragging, for the keyboard.
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
     e.preventDefault();
-    const box = e.currentTarget.getBoundingClientRect();
-    onMenu(box.right + 4, box.top);
+    onStep(e.key === 'ArrowDown' ? 1 : -1);
   };
   const over = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     const box = e.currentTarget.getBoundingClientRect();
     onDragOver(e.clientY > box.top + box.height / 2);
   };
-  const StateIcon = !machine.online ? WifiOff : machine.detached ? AppWindow : null;
+  const StateIcon = machine.reach === 'offline' ? WifiOff : machine.reach === 'signin' ? KeyRound : null;
   return (
     <div draggable onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; onDragStart(); }} onDragOver={over}
       onDrop={(e) => { e.preventDefault(); onDrop(); }} onDragEnd={onDragEnd} className={`relative ${dragging ? 'opacity-50' : ''}`}>
       {dropAt && <span aria-hidden className={`absolute inset-x-0 z-10 h-0.5 rounded-full bg-brand ${dropAt === 'before' ? '-top-1' : '-bottom-1'}`} />}
-      <button type="button" aria-label={label} aria-current={selected ? 'page' : undefined} data-tooltip={collapsed ? label : machine.address}
-        onClick={onSelect} onContextMenu={openMenu}
-        className={`flex w-full items-center gap-2 rounded-lg py-1 transition-colors ${collapsed ? 'justify-center' : 'px-2'} ${selected ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-secondary hover:text-foreground'}`}>
+      <div data-tooltip={`${label}\n${machine.address}`} onClick={onSelect}
+        className={`group flex w-full cursor-pointer items-center gap-2 rounded-lg py-1 px-2 transition-colors ${selected ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-secondary hover:text-foreground'}`}>
+        <button type="button" aria-label={label} aria-current={selected ? 'page' : undefined} onKeyDown={onKeyDown} className="flex min-w-0 flex-1 items-center gap-2 text-left">
         <span className="relative flex-shrink-0">
-          <span className={`flex h-6 w-6 items-center justify-center rounded-md border text-micro font-medium ${selected ? 'border-brand bg-brand text-on-brand' : 'border-border bg-secondary'} ${machine.online ? '' : 'opacity-60'}`}>
+          {/* As a project's number: selected, at work, or neither. */}
+          <span className={`flex h-6 w-6 items-center justify-center rounded-md border text-micro font-medium ${sessionNumberWash(running > 0 ? 'loading' : 'normal', selected)} ${running > 0 ? 'square-running [--square-radius:6px]' : ''} ${machine.reach === 'online' ? '' : 'opacity-60'}`}>
             {machine.local ? <Monitor aria-hidden className="h-3.5 w-3.5" /> : initials(machine.name)}
           </span>
-          {/* Folded, there is no room beside the name: the marks sit on the square. */}
-          {collapsed && machine.news > 0 && <span className="absolute -right-1.5 -top-1.5 min-w-4 rounded-full bg-destructive px-1 text-center text-micro font-medium text-on-brand">{machine.news}</span>}
-          {collapsed && StateIcon && <span className="absolute -bottom-1 -right-1 rounded-full border border-border bg-card p-0.5"><StateIcon className="h-2.5 w-2.5" /></span>}
         </span>
-        {!collapsed && <>
-          <span className={`min-w-0 flex-1 truncate text-left text-body ${selected ? 'text-brand' : ''}`}>{machine.name}</span>
-          {StateIcon && <StateIcon aria-hidden className="h-3.5 w-3.5 flex-shrink-0" />}
-          {machine.news > 0 && <span className="min-w-4 flex-shrink-0 rounded-full bg-destructive px-1 text-center text-micro font-medium text-on-brand">{machine.news}</span>}
-        </>}
-      </button>
+        <span className={`min-w-0 flex-1 truncate text-body ${selected ? 'text-brand' : ''}`}>{machine.name}</span>
+        </button>
+          {/* As a project's note and close buttons: in the row, and in place of the marks, which the tooltip repeats. */}
+          <span className="hidden flex-shrink-0 items-center group-hover:flex group-has-[:focus-visible]:flex touch:flex">
+            {actions.map(({ label: name, Icon, run, danger }) => (
+              <button key={name} type="button" aria-label={`${name}: ${machine.name}`} data-tooltip={name} onClick={(e) => { e.stopPropagation(); run(); }}
+                className={`rounded-sm p-1 text-muted-foreground hover:bg-hover ${danger ? 'hover:text-red-11' : 'hover:text-foreground'}`}><Icon aria-hidden className="h-3.5 w-3.5" /></button>
+            ))}
+          </span>
+          <span className="flex flex-shrink-0 items-center gap-2 empty:hidden group-hover:hidden group-has-[:focus-visible]:hidden touch:flex">
+            {StateIcon && <StateIcon aria-hidden className="h-3.5 w-3.5 flex-shrink-0" />}
+            {news > 0 && <NewsCount count={news} />}
+          </span>
+      </div>
     </div>
   );
 }
 
-/** Stands in for the system's own menu, which the app will use. */
-function RailMenu({ x, y, label, items, onClose }: { x: number; y: number; label: string; items: { label: string; run: () => void; danger?: boolean }[]; onClose: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { ref.current?.querySelector('button')?.focus(); }, []);
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') { onClose(); return; }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    e.preventDefault();
-    const all = [...(ref.current?.querySelectorAll('button') ?? [])];
-    const at = all.indexOf(document.activeElement as HTMLButtonElement);
-    all[(at + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus();
-  };
-  return (
-    <>
-      <div className="fixed inset-0 z-[60]" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose(); }} />
-      <div ref={ref} role="menu" aria-label={label} onKeyDown={onKeyDown} style={{ left: x, top: y }}
-        className="fixed z-[60] min-w-44 rounded-lg border border-border bg-popover p-1 shadow-lv2">
-        {items.map((item) => (
-          <button key={item.label} type="button" role="menuitem" onClick={() => { onClose(); item.run(); }}
-            className={`block w-full rounded-md px-2.5 py-1.5 text-left text-body hover:bg-hover active:bg-active ${item.danger ? 'text-red-11' : 'text-foreground'}`}>{item.label}</button>
-        ))}
-      </div>
-    </>
-  );
+/** The unread count of the project sidebar (GlobalSessionMonitor.tsx). */
+function NewsCount({ count }: { count: number }) {
+  return <span className="flex h-[18px] min-w-[18px] flex-shrink-0 items-center justify-center rounded-full bg-orange-11/15 px-1 text-caption font-medium text-orange-11">{count}</span>;
 }
 
-function WindowFrame({ platform, title, small = false, children }: { platform: Platform; title: string; small?: boolean; children: ReactNode }) {
+function WindowFrame({ platform, title, children }: { platform: Platform; title: string; children: ReactNode }) {
   return (
     <section aria-label={title} className="overflow-hidden rounded-xl border border-border bg-background shadow-lv2">
       <div className="flex h-9 items-center gap-2 border-b border-border bg-muted px-3">
@@ -278,7 +271,7 @@ function WindowFrame({ platform, title, small = false, children }: { platform: P
         <p className="min-w-0 flex-1 truncate text-center text-caption text-muted-foreground">{title}</p>
         {platform === 'windows' && <WindowDots />}
       </div>
-      <div className={`flex ${small ? 'h-56' : 'h-[26rem]'}`}>{children}</div>
+      <div className="relative flex h-[26rem] overflow-hidden">{children}</div>
     </section>
   );
 }
@@ -290,6 +283,20 @@ function WindowDots() {
 function MachinePage({ machine, zh }: { machine: Machine; zh: boolean }) {
   return <EmptyState icon={<Monitor className="h-8 w-8" />} title={machine.name}
     description={<>{machine.address}<br />{zh ? '这里是那台电脑自己的 Cockpit 页面，和现在一样，不改动。' : 'The Cockpit page of that computer goes here, unchanged.'}</>} />;
+}
+
+/** The app's own page while a computer cannot be shown. */
+function AwayPage({ machine, zh, retrying, onRetry, onNewLink }: { machine: Machine; zh: boolean; retrying: boolean; onRetry: () => void; onNewLink: () => void }) {
+  const l = (cn: string, en: string) => (zh ? cn : en);
+  const again = <Button variant={machine.reach === 'offline' ? 'primary' : undefined} onClick={onRetry} pending={retrying}>{l('重试', 'Try again')}</Button>;
+  if (machine.reach === 'offline') {
+    return <EmptyState icon={<WifiOff className="h-8 w-8" />} title={l(`连不上「${machine.name}」`, `Cannot reach ${machine.name}`)}
+      action={<div className="flex gap-2">{again}<Button onClick={onNewLink} disabled={retrying}>{l('使用新链接', 'Use a new link')}</Button></div>}
+      description={<>{l('检查它是否开机、Cockpit 是否在运行，以及两台电脑是否都连上了 Tailscale。恢复后会自动打开。', 'Check that it is on, that Cockpit runs there, and that both computers are connected to Tailscale. It opens by itself once it answers.')}<br />{machine.address}</>} />;
+  }
+  return <EmptyState icon={<KeyRound className="h-8 w-8" />} title={l(`「${machine.name}」需要新的链接`, `${machine.name} needs a new link`)}
+    description={<>{l('它的登录 token 已更换。请在那台电脑上重新复制打开链接：设置 → 远程访问。', 'Its access token has changed. Copy a new open link there: Settings → Remote access.')}<br />{machine.address}</>}
+    action={<div className="flex gap-2"><Button variant="primary" onClick={onNewLink} disabled={retrying}>{l('使用新链接', 'Use a new link')}</Button>{again}</div>} />;
 }
 
 /** No computer in the list: a first start without Cockpit here, or all were removed. */
@@ -316,9 +323,11 @@ function StartPage({ zh, installed, installing, onLocal, onConnect }: { zh: bool
   );
 }
 
-/** The first connection fails on purpose, the second works. */
-function AddDialog({ zh, taken, local, onClose, onAdded }: { zh: boolean; taken: Machine[]; local: { installed: boolean; installing: boolean; onAdd: () => void } | null; onClose: () => void; onAdded: (m: Machine) => void }) {
+/** Adds a computer, or gives `machine` a new link. The first connection fails on purpose, the second works. */
+function LinkDialog({ zh, machine, taken, local, onClose, onAdded }: { zh: boolean; machine?: Machine; taken: Machine[]; local: { installed: boolean; installing: boolean; onAdd: () => void } | null; onClose: () => void; onAdded: (m: Machine) => void }) {
   const l = (cn: string, en: string) => (zh ? cn : en);
+  const title = machine ? l('用新链接连接', 'Connect with a new link') : l('添加机器', 'Add computer');
+  const action = machine ? l('使用新链接', 'Use a new link') : l('添加机器', 'Add computer');
   const [link, setLink] = useState('');
   const [name, setName] = useState('');
   const [error, setError] = useState('');
@@ -342,22 +351,22 @@ function AddDialog({ zh, taken, local, onClose, onAdded }: { zh: boolean; taken:
     window.setTimeout(() => {
       setPending(false);
       if (attempts.current++ === 0) { setFailed(true); return; }
-      onAdded({ id: host, name: name.trim() || hostname.split('.')[0], address: host, online: true, news: 0 });
+      onAdded({ id: host, name: name.trim() || hostname.split('.')[0], address: host, reach: 'online', project: 'my-app', news: 0, running: 0 });
     }, 1200);
   };
 
   return (
-    <Dialog title={<span className="flex items-center gap-2">{l('添加机器', 'Add computer')}<NewMark /></span>} onClose={onClose} pending={pending || local?.installing}
-      canClose={() => !(link || name) || confirm(l('填写的内容会丢失。', 'What you typed will be lost.'), { title: l('放弃添加？', 'Stop adding this computer?'), confirmText: l('放弃', 'Discard'), cancelText: l('继续填写', 'Keep editing'), danger: true })}
+    <Dialog title={<span className="flex items-center gap-2">{title}<NewMark /></span>} onClose={onClose} pending={pending || local?.installing}
+      canClose={() => !(link || name) || confirm(l('填写的内容会丢失。', 'What you typed will be lost.'), { title: l('放弃填写的内容？', 'Discard what you typed?'), confirmText: l('放弃', 'Discard'), cancelText: l('继续填写', 'Keep editing'), danger: true })}
       footer={(requestClose) => <>
         <Button size="lg" onClick={requestClose} disabled={pending}>{l('取消', 'Cancel')}</Button>
-        <Button size="lg" variant="primary" type="submit" form="add-machine" pending={pending}>{pending ? l('正在连接…', 'Connecting…') : l('添加机器', 'Add computer')}</Button>
+        <Button size="lg" variant="primary" type="submit" form="add-machine" pending={pending}>{pending ? l('正在连接…', 'Connecting…') : action}</Button>
       </>}>
       {local && (
         <div className="mb-4 flex items-center gap-3 border-b border-border pb-4">
           <Monitor aria-hidden className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
           <div className="min-w-0 flex-1">
-            <p className="text-body">{l('本机', 'This computer')}</p>
+            <p className="text-body">{l('本机', 'Local')}</p>
             <p className="text-caption text-muted-foreground">{local.installed ? l('已经装好 Cockpit', 'Cockpit is installed') : l('还没有安装 Cockpit', 'Cockpit is not installed yet')}</p>
           </div>
           <Button onClick={local.onAdd} pending={local.installing} disabled={pending}>
@@ -366,13 +375,13 @@ function AddDialog({ zh, taken, local, onClose, onAdded }: { zh: boolean; taken:
         </div>
       )}
       <form id="add-machine" ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-4">
-        {failed && <ErrorNotice title={l('没有连上这台机器', 'Could not connect to this computer')}
-          detail={l('检查它是否开机、是否已开启远程访问。填写的内容还在，可以再试一次。', 'Check that it is on and that remote access is enabled there. What you typed is kept; try again.')} />}
+        {failed && <ErrorNotice title={l('没有连上那台电脑', 'Could not connect to that computer')}
+          detail={l('检查它是否开机、Cockpit 是否在运行、是否已开启远程访问。填写的内容还在，可以再试一次。', 'Check that it is on, that Cockpit runs there and that remote access is enabled. What you typed is kept; try again.')} />}
         <TextField autoFocus label={l('打开链接', 'Open link')} value={link} onChange={(e) => setLink(e.target.value)} error={error} readOnly={pending} autoComplete="off" spellCheck={false}
           placeholder="https://my-computer.example.ts.net/?token=…"
           hint={l('在那台电脑的 Cockpit 里打开 设置 → 远程访问，点「复制打开链接」。链接里带有登录 token，请像密码一样保管。', 'On that computer, open Settings → Remote access in Cockpit and choose Copy open link. The link holds the access token, so treat it like a password.')} />
-        <TextField label={l('名称（可选）', 'Name (optional)')} value={name} onChange={(e) => setName(e.target.value)} readOnly={pending} autoComplete="off"
-          hint={l('不填就用那台电脑的名字。', 'Left empty, the name of that computer is used.')} />
+        {!machine && <TextField label={l('名称（可选）', 'Name (optional)')} value={name} onChange={(e) => setName(e.target.value)} readOnly={pending} autoComplete="off"
+          hint={l('不填就用那台电脑的名字。', 'Left empty, the name of that computer is used.')} />}
       </form>
     </Dialog>
   );

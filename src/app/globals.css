@@ -1373,6 +1373,49 @@ code[class*="language-"] .token {
   .session-number-running::after { animation: none; }
 }
 
+/* ---- The same for a square (a project's number): the ring has its shape ----
+ * Turning a square ring would swing its corners around, so the ring stands still and
+ * its bright part runs along it. For a square with a 1px border; set --square-radius
+ * to its corner radius. desktop/src/launcher/rail.css has a copy for the app. */
+@property --running-turn {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes running-turn {
+  to { --running-turn: 360deg; }
+}
+
+.square-running {
+  position: relative;
+}
+
+.square-running::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: -3px;
+  padding: 1px;
+  border-radius: calc(var(--square-radius, 4px) + 2px);
+  background: conic-gradient(
+    from var(--running-turn),
+    transparent 0deg,
+    hsl(var(--orange-11) / 0.08) 70deg,
+    hsl(var(--orange-11) / 0.4) 220deg,
+    hsl(var(--orange-11)) 330deg,
+    transparent 330deg
+  );
+  mask:
+    linear-gradient(black, black) content-box exclude,
+    linear-gradient(black, black);
+  animation: running-turn 900ms linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .square-running::after { animation: none; }
+}
+
 /* ---- Bot-session chip: the robot silhouette replaces the round wash ----
  *
  * A session a Bot dispatched keeps its ordinal — the number is how the tab is

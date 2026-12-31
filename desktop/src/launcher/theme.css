@@ -1,0 +1,142 @@
+/* Cockpit's own tokens (src/app/globals.css), copied: these pages are local files
+   and must look right before any server answers. Only what they use is here. */
+:root {
+  color-scheme: light dark;
+  --background: #ffffff; /* ui-check-ignore: copy of --background */
+  --foreground: #1d2126; /* ui-check-ignore: copy of --slate-12 */
+  --muted-foreground: #60636c; /* ui-check-ignore: copy of --slate-11 */
+  --card: #ffffff; /* ui-check-ignore: copy of --card */
+  --secondary: rgba(0, 0, 60, 0.09); /* ui-check-ignore: copy of --secondary */
+  --accent: rgba(0, 0, 60, 0.063); /* ui-check-ignore: copy of --accent */
+  --border: rgba(0, 0, 0, 0.12); /* ui-check-ignore: copy of --line-2 */
+  --input: rgba(0, 0, 0, 0.16); /* ui-check-ignore: copy of --line-3 */
+  --brand: #3a7877; /* ui-check-ignore: copy of --teal-9 */
+  --running: #a13812; /* ui-check-ignore: copy of --orange-11 */
+  --on-brand: #ffffff; /* ui-check-ignore: copy of --on-brand */
+  --destructive: #e5484d; /* ui-check-ignore: copy of --red-9 */
+  --error: #ce2c31; /* ui-check-ignore: copy of --red-11 */
+  --error-wash: rgba(229, 72, 77, 0.1); /* ui-check-ignore: --red-9 at 10% */
+  --popover: #ffffff; /* ui-check-ignore: copy of --popover */
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.16); /* ui-check-ignore: stands in for --shadow-lv1 */
+  --radius: 0.5rem;
+  --text-title: 1rem;
+  --text-body: 0.875rem;
+  --text-caption: 0.75rem;
+  --text-micro: 0.714rem;
+  font-size: 14px; /* ui-check-ignore: the root size of the app */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #111113; /* ui-check-ignore: copy of --slate-1, dark */
+    --foreground: #c7cad1; /* ui-check-ignore: copy of --slate-12, dark */
+    --muted-foreground: #acb0b9; /* ui-check-ignore: copy of --slate-11, dark */
+    --card: #1b1b1d; /* ui-check-ignore: copy of --card, dark */
+    --secondary: rgba(220, 220, 255, 0.108); /* ui-check-ignore: copy of --secondary, dark */
+    --accent: rgba(220, 220, 255, 0.069); /* ui-check-ignore: copy of --accent, dark */
+    --border: rgba(255, 255, 255, 0.16); /* ui-check-ignore: copy of --line-2, dark */
+    --input: rgba(255, 255, 255, 0.2); /* ui-check-ignore: copy of --line-3, dark */
+    --brand: #4ab5b3; /* ui-check-ignore: copy of --teal-9, dark */
+    --running: #ffad5c; /* ui-check-ignore: copy of --orange-11, dark */
+    --on-brand: #111113; /* ui-check-ignore: copy of --on-brand, dark */
+    --error: #f18e96; /* ui-check-ignore: copy of --red-11, dark */
+    --popover: #1f1f23; /* ui-check-ignore: copy of --popover, dark */
+    --shadow: 0 1px 3px rgba(0, 0, 0, 0.6); /* ui-check-ignore: stands in for --shadow-lv1, dark */
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: var(--text-body);
+  line-height: 1.5;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.button {
+  padding: 0.45rem 1rem;
+  border: 1px solid var(--input);
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--card);
+}
+
+.button:hover {
+  background: var(--accent);
+}
+
+.button.primary {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+.button.primary:hover {
+  opacity: 0.9;
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.caption {
+  color: var(--muted-foreground);
+  font-size: var(--text-caption);
+}
+
+.spinner {
+  width: 22px;
+  height: 22px;
+  margin: 0 auto 14px;
+  border: 2px solid var(--border);
+  border-top-color: var(--brand);
+  border-radius: 999px;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 3s;
+  }
+}

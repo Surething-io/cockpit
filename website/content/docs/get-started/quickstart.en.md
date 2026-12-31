@@ -58,7 +58,7 @@ For its own window and Dock / Start-menu entry, install the desktop app that mat
 cockpit app install
 ```
 
-The app is a window onto the Cockpit on your machine: it starts the server with `cockpit start` when needed, and closing the window leaves the server running. See [Desktop App](/en/docs/get-started/desktop-app/) for updates, uninstalling, and troubleshooting.
+The app is a window onto the Cockpit on your machine: it starts the server with `cockpit start` when needed, and closing the window leaves the server running. It can also hold the Cockpit of your [other computers](/en/docs/get-started/desktop-app/#several-computers). See [Desktop App](/en/docs/get-started/desktop-app/) for updates, uninstalling, and troubleshooting.
 
 ### Or install it as a web app (PWA)
 

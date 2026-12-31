@@ -1,12 +1,13 @@
 'use client';
 
-import { sessionNumberClass, type SessionNumberStatus } from './sessionNumberStyles';
+import { sessionNumberWash, type SessionNumberStatus } from './sessionNumberStyles';
 
 /**
  * ProjectNumberChip — the rounded-square project number (sessions are round).
  *
  * Drawn by the sidebar project row and by boards that group rows by project
- * (running terminals), so a project reads as the same "1" everywhere.
+ * (running terminals), so a project reads as the same "1" everywhere. Its running
+ * ring is square too (.square-running), where a session's is round.
  */
 export function ProjectNumberChip({
   number,
@@ -26,7 +27,7 @@ export function ProjectNumberChip({
   // neighbours, whose 15% wash vanishes at the edges.
   const paint = starred && status === 'normal'
     ? 'border-transparent bg-amber-9 bg-clip-padding text-black/80'
-    : sessionNumberClass(status, isActive);
+    : `${sessionNumberWash(status, isActive)}${status === 'loading' ? ' square-running' : ''}`;
   return (
     <span
       className={`flex h-[18px] w-[18px] flex-shrink-0 items-center justify-center rounded-[4px] border font-mono text-[10px] font-medium leading-none tabular-nums transition-colors ${paint}`}

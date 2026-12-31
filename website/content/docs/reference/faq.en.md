@@ -127,7 +127,7 @@ The app reads your login shell's `PATH`. Check that `$SHELL -ilc 'command -v coc
 
 **Is there a Linux app? Can the app connect to Cockpit on a server?**
 
-Neither, for now. On Linux, install the page as a [PWA](/en/docs/get-started/quickstart/#or-install-it-as-a-web-app-pwa). For a remote server, use a browser.
+There is no Linux app; install the page as a [PWA](/en/docs/get-started/quickstart/#or-install-it-as-a-web-app-pwa) instead. The macOS and Windows app can connect to a server and to your other computers: see [Several computers](/en/docs/get-started/desktop-app/#several-computers).
 
 ## Updating
 

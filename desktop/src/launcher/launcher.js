@@ -1,5 +1,6 @@
-// Launcher page: renders the main process's boot state and forwards button
-// clicks. All logic lives in main.mjs; this file only draws.
+// Launcher page: what a machine's view shows while its Cockpit cannot be —
+// this computer's server starting, another one not answering. Renders the main
+// process's state and forwards button clicks. All logic lives in main.mjs; this file only draws.
 const api = window.cockpitLauncher;
 const $ = (id) => document.getElementById(id);
 let s = {};
@@ -8,7 +9,31 @@ const fill = (text, vars = {}) => String(text || '').replace(/\{(\w+)\}/g, (w, k
 
 // Per phase: [title key, body, spinner?, buttons as [label key, action, primary?]]
 function view(state) {
+  const machine = state.machine || {};
   switch (state.phase) {
+    case 'offline':
+      return {
+        title: fill(s.offlineTitle, machine),
+        body: s.offlineBody,
+        note: machine.address,
+        buttons: [
+          ['tryAgain', 'retry', true],
+          ['newLinkAction', 'new-link'],
+        ],
+      };
+    case 'signin':
+      return {
+        title: fill(s.signInTitle, machine),
+        body: s.signInBody,
+        note: machine.address,
+        buttons: [
+          ['newLinkAction', 'new-link', true],
+          ['tryAgain', 'retry'],
+        ],
+      };
+    case 'connected':
+      // Only for the moment before the page itself loads.
+      return { title: machine.address ? fill(s.connectingTo, machine) : s.starting, spinner: true };
     case 'need-node':
       return {
         title: s.needNodeTitle,
@@ -63,12 +88,13 @@ function view(state) {
     case 'checking':
       return { title: s.checking, spinner: true };
     default:
-      // starting / connected
+      // starting
       return { title: s.starting, spinner: true };
   }
 }
 
 function render(state) {
+  if (state.strings) s = state.strings; // the language may have changed
   const v = view(state);
   $('title').textContent = v.title || '';
   $('body').textContent = v.body || '';
@@ -82,10 +108,13 @@ function render(state) {
     ...(v.buttons || []).map(([label, action, primary]) => {
       const b = document.createElement('button');
       b.textContent = s[label] || label;
-      if (primary) b.className = 'primary';
+      b.className = primary ? 'button primary' : 'button';
       b.addEventListener('click', () => {
         for (const other of actions.querySelectorAll('button')) other.disabled = true;
-        api.action(action);
+        // Back on once it is over, unless a new state has replaced the buttons.
+        api.action(action).finally(() => {
+          for (const other of actions.querySelectorAll('button')) other.disabled = false;
+        });
       });
       return b;
     }),

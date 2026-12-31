@@ -166,13 +166,15 @@ Alibaba Cloud's (百炼) **Token Plan**, personal edition: Qwen, DeepSeek and GL
 The only engine that runs entirely on your machine: no key, no cloud, no per-token cost. Use it offline, for code that mustn't leave your laptop, or for custom models.
 
 1. Install [Ollama](https://ollama.com/) and keep it running (the desktop app, or `ollama serve`). Cockpit doesn't start it for you.
-2. Pull a model. Our pick for coding is **`qwen3.8:27b`**:
+2. Pull a model. Our pick for coding is **`qwen4:35b-a3b-q4_K_M`** (about a 37 GB download; needs Ollama 0.40.21 or later):
 
 ```bash
-ollama pull qwen3.8:27b
+ollama pull qwen4:35b-a3b-q4_K_M
 ```
 
-3. Give it a long context window (below). We run `qwen3.8:27b` at **192K**.
+On a machine with less memory, use `qwen3.8:27b` instead (about an 18 GB download).
+
+3. Give it a long context window (below). We run `qwen4:35b-a3b-q4_K_M` at **192K** on a GPU with 32 GB of memory.
 4. Pick **Ollama** in a new tab's engine menu. The picker lists what you've pulled, with each model's context window and thinking levels. A new tab starts on the model you used last, else the first one listed.
 
 Ollama shares the [API-key engines' runtime](#what-runs-them), so tools, snapshots and forking work the same, and image support and thinking controls follow what each model reports. A model Ollama doesn't report as tool-capable is refused with *"this model does not report tool support"*, since an agent can't work without tools.
@@ -181,20 +183,20 @@ Ollama shares the [API-key engines' runtime](#what-runs-them), so tools, snapsho
 
 Unless told otherwise, Ollama serves a much smaller context than the model supports, and an agent fills a short window within a few tool calls. Cockpit uses the window Ollama actually serves — from the loaded runner, else the model's `num_ctx` — and compacts before it overflows.
 
-To serve `qwen3.8:27b` at 192K (196,608 tokens), set it for the whole server:
+To serve `qwen4:35b-a3b-q4_K_M` at 192K (196,608 tokens), set it for the whole server:
 
 ```bash
 OLLAMA_CONTEXT_LENGTH=196608 ollama serve
 ```
 
-or bake it into a model of its own, then pick `qwen3.8:27b-192k` in Cockpit:
+or bake it into a model of its own, then pick `qwen4:35b-192k` in Cockpit:
 
 ```bash
 cat > Modelfile <<'MF'
-FROM qwen3.8:27b
+FROM qwen4:35b-a3b-q4_K_M
 PARAMETER num_ctx 196608
 MF
-ollama create qwen3.8:27b-192k -f Modelfile
+ollama create qwen4:35b-192k -f Modelfile
 ```
 
 A long window costs memory on top of the weights. If the model fails to load or crawls, lower the number.

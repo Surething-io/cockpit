@@ -166,13 +166,15 @@ GLM 选择器里的 **Region** 默认按界面语言定(English → 国际站,�
 唯一全程跑在你自己机器上的引擎:不要 key,不上云,不按 token 计费。适合离线、不能离开本机的代码,或者自定义模型。
 
 1. 装 [Ollama](https://ollama.com/) 并保持运行(桌面 App,或 `ollama serve`)。Cockpit 不会替你启动它。
-2. 拉一个模型。写代码我们推荐 **`qwen3.8:27b`**:
+2. 拉一个模型。写代码我们推荐 **`qwen4:35b-a3b-q4_K_M`**(下载约 37 GB,需要 Ollama 0.40.21 或更高版本):
 
 ```bash
-ollama pull qwen3.8:27b
+ollama pull qwen4:35b-a3b-q4_K_M
 ```
 
-3. 给它开长上下文(见下)。我们自己跑 `qwen3.8:27b` 用 **192K**。
+内存较小的机器可以改用 `qwen3.8:27b`(下载约 18 GB)。
+
+3. 给它开长上下文(见下)。我们自己在 32 GB 显存的显卡上跑 `qwen4:35b-a3b-q4_K_M`,用 **192K**。
 4. 新 tab 的引擎菜单选 **Ollama**。选择器列出你拉过的模型,带每个模型的上下文窗口和思考档位。新 tab 默认用你上次用的模型,没有的话用列表第一个。
 
 Ollama 和[纯 Key 引擎](#由什么驱动)跑在同一个运行时上,工具、快照、fork 都一样,能不能看图和思考档位按每个模型上报的来。Ollama 没报工具能力的模型会被拒绝,提示 *"this model does not report tool support"* —— agent 离不开工具。
@@ -181,20 +183,20 @@ Ollama 和[纯 Key 引擎](#由什么驱动)跑在同一个运行时上,工具�
 
 不专门设置的话,Ollama 提供的上下文远小于模型本身支持的,agent 几次工具调用就能塞满。Cockpit 用 Ollama 实际提供的窗口 —— 先看已加载的 runner,再看模型的 `num_ctx` —— 并在快溢出前压缩。
 
-要让 `qwen3.8:27b` 跑在 192K(196,608 token),可以给整个服务设:
+要让 `qwen4:35b-a3b-q4_K_M` 跑在 192K(196,608 token),可以给整个服务设:
 
 ```bash
 OLLAMA_CONTEXT_LENGTH=196608 ollama serve
 ```
 
-或者做一个单独的模型固化进去,然后在 Cockpit 里选 `qwen3.8:27b-192k`:
+或者做一个单独的模型固化进去,然后在 Cockpit 里选 `qwen4:35b-192k`:
 
 ```bash
 cat > Modelfile <<'MF'
-FROM qwen3.8:27b
+FROM qwen4:35b-a3b-q4_K_M
 PARAMETER num_ctx 196608
 MF
-ollama create qwen3.8:27b-192k -f Modelfile
+ollama create qwen4:35b-192k -f Modelfile
 ```
 
 长窗口在模型权重之外还要额外占内存。模型加载失败或慢得动不了,就把数字调小。

@@ -62,8 +62,7 @@ describe('listAllRunning', () => {
 });
 
 describe('interruptCommand', () => {
-  // Generous timeout: on Windows interruptPidTree reads the process table
-  // through a cold PowerShell (several seconds on CI) before signalling.
+  // stdout is a pipe the grandchild holds too: the command only closes once both are gone.
   it('kills the whole process tree and keeps the bubble as a finished entry', async () => {
     const projectCwd = path.join(os.tmpdir(), `cockpit-interrupt-${Date.now()}`);
     // A shell with a grandchild, like a real bubble running `npm run dev`.

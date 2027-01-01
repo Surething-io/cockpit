@@ -1,66 +1,18 @@
 /**
  * Process-tree interrupt — the one "stop this command" semantics shared by the
  * bubble's stop button (ws/terminal `interrupt`) and the running-terminals
- * board. SIGTERM the whole tree, SIGKILL whatever is left a second later.
+ * board. SIGTERM the whole tree, SIGKILL whatever is left a second later; on
+ * Windows, which has no such signals, end the whole tree at once.
  *
  * Unlike `killCommand` this does NOT tombstone the registry entry: the exit is
  * persisted normally and the bubble stays, showing the command as finished.
  */
-import { execFileSync, execSync } from "child_process"
+import { execFileSync, spawn } from "child_process"
+import { join } from "path"
 import { isWindows } from "@cockpit/shared-utils"
 
-/**
- * Windows: the whole parent→children table in one query.
- *
- * `wmic` used to serve this, but it is deprecated and no longer installed by
- * default from Windows 11 24H2 — the old call just threw and was swallowed,
- * silently reporting that nothing had children. PowerShell's CIM cmdlet is the
- * supported replacement, but spawning it once per tree level (~300ms each)
- * would make a deep tree unusable, so fetch the table once and walk it here.
- */
-function windowsChildPidMap(): Map<number, number[]> {
-  const out = execSync(
-    'powershell -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId | ConvertTo-Csv -NoTypeInformation"',
-    { encoding: "utf-8", timeout: 5000 }
-  )
-  const byParent = new Map<number, number[]>()
-  for (const line of out.split(/\r?\n/).slice(1)) {
-    const m = line.match(/^"?(\d+)"?,"?(\d+)"?/)
-    if (!m) continue
-    const child = Number(m[1])
-    const parent = Number(m[2])
-    const bucket = byParent.get(parent)
-    if (bucket) bucket.push(child)
-    else byParent.set(parent, [child])
-  }
-  return byParent
-}
-
-export function getDescendantPids(pid: number): number[] {
+function getDescendantPids(pid: number): number[] {
   const descendants: number[] = []
-
-  if (isWindows) {
-    let byParent: Map<number, number[]>
-    try {
-      byParent = windowsChildPidMap()
-    } catch {
-      return descendants
-    }
-    // `seen` guards against a cycle: a dead parent's pid can be recycled by a
-    // process that is itself a descendant, which would otherwise recurse until
-    // the stack blows.
-    const seen = new Set<number>([pid])
-    const walk = (parentPid: number) => {
-      for (const child of byParent.get(parentPid) ?? []) {
-        if (seen.has(child)) continue
-        seen.add(child)
-        walk(child)
-        descendants.push(child)
-      }
-    }
-    walk(pid)
-    return descendants
-  }
 
   function collect(parentPid: number) {
     try {
@@ -81,9 +33,31 @@ export function getDescendantPids(pid: number): number[] {
   return descendants
 }
 
-/** SIGTERM `pid` and all its descendants; SIGKILL the survivors after 1s. */
+/**
+ * taskkill walks the tree itself and does not hold up the server. The process
+ * table used to be read through PowerShell, which takes seconds to start: past
+ * its time limit only the root was ended, and what it had started kept running.
+ */
+function endWindowsTree(pid: number): void {
+  const endRoot = () => {
+    try {
+      process.kill(pid)
+    } catch {
+      /* exited */
+    }
+  }
+  const taskkill = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe")
+  const killer = spawn(taskkill, ["/PID", String(pid), "/T", "/F"], { stdio: "ignore", windowsHide: true })
+  killer.on("error", endRoot)
+  killer.on("exit", (code) => {
+    if (code !== 0) endRoot()
+  })
+}
+
+/** End `pid` and everything it started. */
 export function interruptPidTree(pid: number): void {
   if (!pid) return
+  if (isWindows) return endWindowsTree(pid)
   const allPids = [...getDescendantPids(pid), pid]
   for (const p of allPids) {
     try {

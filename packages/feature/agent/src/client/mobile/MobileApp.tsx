@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { MobileSessionList, type OpenableSession } from './MobileSessionList';
 import { MobileChat } from './MobileChat';
+import { CHAT_MARKER, isChatEntry, seededChatState } from './mobileRoute';
 import { useGlobalSessions } from './useGlobalSessions';
 import { sessionKey } from '../usePromptSuggestions';
 import type { GlobalSession } from '../GlobalSessionMonitor';
@@ -54,9 +55,6 @@ function openSession(current: OpenSession | null, session: OpenableSession): Ope
   return { ...session, key };
 }
 
-// Marker stamped on the history entry pushed when a chat opens, so popstate
-// (system Back/Forward button) can tell chat-entry from list-entry.
-const CHAT_MARKER = 'cockpitMobileChat';
 // Fraction of page width a drag must pass to commit the page switch on release.
 const COMMIT_FRACTION = 0.25;
 
@@ -207,10 +205,11 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions, initi
   // entry so the system Back returns to the list rather than unloading the page.
   useEffect(() => {
     if (initialCwd && initialSessionId) {
-      window.history.pushState(
-        { [CHAT_MARKER]: { cwd: initialCwd, sessionId: initialSessionId, key: sessionKey(initialCwd, initialSessionId) } },
-        '',
-      );
+      const current: unknown = window.history.state;
+      const seeded = seededChatState(current, { cwd: initialCwd, sessionId: initialSessionId, key: sessionKey(initialCwd, initialSessionId) });
+      // A reload comes back to the chat's own entry: another on top would make Back land on the chat again.
+      if (isChatEntry(current)) window.history.replaceState(seeded, '');
+      else window.history.pushState(seeded, '');
       pushedRef.current = true;
     }
   }, [initialCwd, initialSessionId]);

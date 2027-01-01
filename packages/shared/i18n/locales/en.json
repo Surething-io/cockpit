@@ -1544,7 +1544,8 @@
     "phoneQrSessionHint": "Scan with your phone to open this session",
     "phoneQrCopyLink": "Copy link",
     "phoneQrTokenWarning": "The link and QR code contain your access token. Don't share them.",
-    "phoneQrFailed": "Could not generate the QR code"
+    "phoneQrFailed": "Could not generate the QR code",
+    "getAndroidApp": "Get the Android app"
   },
   "hoverTooltip": {
     "findReferences": "Find References",

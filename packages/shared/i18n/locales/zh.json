@@ -1540,7 +1540,8 @@
     "phoneQrSessionHint": "用手机扫码打开当前会话",
     "phoneQrCopyLink": "复制链接",
     "phoneQrTokenWarning": "链接和二维码包含访问令牌，请勿外传",
-    "phoneQrFailed": "二维码生成失败"
+    "phoneQrFailed": "二维码生成失败",
+    "getAndroidApp": "安装 Android App"
   },
   "hoverTooltip": {
     "findReferences": "查找引用",

@@ -6,8 +6,8 @@ Coming from `ANTHROPIC_BASE_URL` overrides or a gateway in front of Claude Code?
 
 | Engine | Sign in | Models | Images | Billing |
 |---|---|---|---|---|
-| [Claude](#claude) | `claude` CLI login | Latest, fixed | ✅ | Anthropic; USD shown per session |
-| [Codex](#codex) | `codex` CLI login | Whatever your CLI runs | ✅ | OpenAI subscription |
+| [Claude](#claude) | `claude` CLI login | Pick per chat | ✅ | Anthropic; USD shown per session |
+| [Codex](#codex) | `codex` CLI login | Pick per chat | ✅ | OpenAI subscription |
 | [Antigravity](#antigravity) | Google sign-in via `agy` | Gemini models from `agy models` | Per model | Google account plan |
 | [Grok Build](#grok-build) | `grok login` | Grok 4.7 / 4.6 / 4.5 | ✅ | xAI subscription |
 | [DeepSeek](#deepseek) | API key | Live list | Per model | Prepaid balance |
@@ -32,7 +32,7 @@ npm install -g @anthropic-ai/claude-code
 claude   # follow the browser login once
 ```
 
-- **Model:** Anthropic's current recommended model, with no picker; it changes when the SDK updates.
+- **Model:** New chats start with your last Claude model pick in this browser or app. If you haven't picked one, Cockpit reads `model` from `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`), and uses its built-in default if there is none. Existing sessions keep their own model.
 - **Images:** PNG / JPEG / WEBP / GIF up to 5 MB each, several per message.
 - **Cost:** tokens and the running USD total show on every message.
 - **"Not logged in" on the first message** — run `claude` in a terminal and finish the login; Cockpit can only use a login that already works there.
@@ -41,7 +41,7 @@ claude   # follow the browser login once
 
 Cockpit runs OpenAI's `codex` CLI under the hood with your Codex / ChatGPT login. Install the CLI (see OpenAI's docs), run `codex` once to sign in, then pick **Codex** in the engine menu.
 
-- **Model:** whatever your `codex` install runs; there's no picker.
+- **Model:** New chats start with your last Codex model pick in this browser or app. If you haven't picked one, Cockpit reads the top-level `model` from `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`), and uses its built-in default if there is none. Existing sessions keep their own model.
 - **Images:** passed to the CLI as files.
 - **Cost:** not shown — check your OpenAI dashboard.
 - **"`codex` not found" or nothing happens** — the CLI isn't on your PATH (`codex --version` to check). For an expired login, run `codex` again.

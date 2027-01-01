@@ -237,6 +237,10 @@ export const loadUserMessageIndex = (
   httpPostJson<UserMessageIndex>("/api/session/user-messages", { cwd, sessionId })
 
 // ─────────────────────────────────────────────────────────
+export const loadNativeModelDefaults = () =>
+  shareInFlight('/api/native-model-defaults',
+    httpJson<import('../../shared/nativeModelDefaults').NativeModelDefaults>('/api/native-model-defaults'));
+
 // /api/settings (duplicated here to avoid an agent → workspace reverse dependency)
 // ─────────────────────────────────────────────────────────
 

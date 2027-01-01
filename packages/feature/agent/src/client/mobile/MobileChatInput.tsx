@@ -27,6 +27,8 @@ interface MobileChatInputProps {
   onStop: () => void;
   // True while a run is active (this session is streaming or running elsewhere).
   isRunning: boolean;
+  // True for the moment a new chat is still loading its default model.
+  sendBlocked?: boolean;
   // Opens the project's git changes — the desktop composer's git button. Usable mid-run.
   onShowGitChanges?: () => void;
   // The engine's predicted next message (see useChatStream's promptSuggestion), or null.
@@ -39,7 +41,7 @@ interface MobileChatInputProps {
   starter?: string;
 }
 
-export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, restoreDraftRef, onStop, isRunning, onShowGitChanges, suggestion, enterSends = false, starter }: MobileChatInputProps) {
+export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, restoreDraftRef, onStop, isRunning, sendBlocked, onShowGitChanges, suggestion, enterSends = false, starter }: MobileChatInputProps) {
   const { t } = useTranslation();
   const [input, setInput] = useState('');
   const [images, setImages] = useState<ImageInfo[]>([]);
@@ -80,7 +82,7 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
 
   const submit = useCallback((mode: 'send' | 'queue' = 'send') => {
     const content = input.trim();
-    if ((!content && images.length === 0) || readingImages > 0) return;
+    if ((!content && images.length === 0) || readingImages > 0 || sendBlocked) return;
     const attached = images.length > 0 ? images : undefined;
     setInput('');
     setImages([]);
@@ -90,7 +92,7 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
     void Promise.resolve(delivery).catch(() => {
       restoreDraftRef.current(content, attached);
     });
-  }, [input, images, readingImages, armedSteps, onSend, onQueue, restoreDraftRef]);
+  }, [input, images, readingImages, sendBlocked, armedSteps, onSend, onQueue, restoreDraftRef]);
 
   const addImages = useCallback(async (files: File[]) => {
     setReadingImages((n) => n + files.length);
@@ -314,7 +316,7 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
           <button
             type="button"
             onClick={() => submit()}
-            disabled={!hasContent || readingImages > 0}
+            disabled={!hasContent || readingImages > 0 || sendBlocked}
             aria-label={t('mobile.send')}
             className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-brand text-white active:scale-95 disabled:opacity-40"
           >

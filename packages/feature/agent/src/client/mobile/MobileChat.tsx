@@ -18,6 +18,7 @@ import { useLiveStream } from '../useLiveStream';
 import { MessageList, type MessageListHandle } from '../MessageList';
 import { SingleChatProvider } from '../ChatContext';
 import { usePiThinking } from '../usePiThinking';
+import { rememberChatModel, resolveChatModel, useNewChatModelDefaults } from '../useNewChatModelDefaults';
 import {
   DEFAULT_CLAUDE_MODEL,
   DEFAULT_CODEX_MODEL,
@@ -191,9 +192,22 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
 
   // Effective values, defaults applied exactly as Chat.tsx does, so the pickers show
   // what the next send will use.
-  const claudeModel = config.claudeModel ?? DEFAULT_CLAUDE_MODEL;
+  const unstarted = isNewChat && !liveSessionId;
+  const isClaudeEngine = !engine || engine === 'claude';
+  const isCodexEngine = engine === 'codex';
+  const modelDefaults = useNewChatModelDefaults(unstarted && (isClaudeEngine || isCodexEngine));
+  const claudeChoice = resolveChatModel(config.claudeModel, unstarted, modelDefaults.claude, DEFAULT_CLAUDE_MODEL);
+  const codexChoice = resolveChatModel(config.codexModel, unstarted, modelDefaults.codex, DEFAULT_CODEX_MODEL);
+  const claudeModel = claudeChoice.model;
+  const codexModel = codexChoice.model;
+  const modelStatus = isClaudeEngine ? claudeChoice.status : isCodexEngine ? codexChoice.status : 'ready';
+  // Only loading holds a message back, and it is bounded (useNewChatModelDefaults).
+  // An unreadable default falls back to the built-in model and says so.
+  const isModelLoading = modelStatus === 'loading';
+  const modelStatusMessage = isModelLoading
+    ? t('chat.loadingDefaultModel')
+    : modelStatus === 'unavailable' ? t('chat.unavailableDefaultModel') : null;
   const claudeEffort = resolveClaudeEffortForModel(claudeModel, config.claudeEffort);
-  const codexModel = config.codexModel ?? DEFAULT_CODEX_MODEL;
   const codexReasoningEffort = resolveCodexReasoningEffortForModel(codexModel, config.codexReasoningEffort);
   const grokModel = config.grokModel ?? (loadedEngine === 'grok' ? loadedModel ?? undefined : undefined);
   const agyModel = config.agyModel ?? (loadedEngine === 'agy' ? loadedModel ?? undefined : undefined);
@@ -217,6 +231,8 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
   const sessionIdRef = useRef<string | null>(null);
   sessionIdRef.current = liveSessionId ?? null;
   const handleConfigChange = useCallback((patch: Partial<MobileRunConfig>) => {
+    if (patch.claudeModel) rememberChatModel('claude', patch.claudeModel);
+    if (patch.codexModel) rememberChatModel('codex', patch.codexModel);
     setConfig((prev) => ({ ...prev, ...patch }));
     const sid = sessionIdRef.current;
     if (sid) void BrowserRuntime.runPromiseExit(saveSessionEngineState(cwd, runConfigToState(sid, patch)));
@@ -240,7 +256,7 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
     apiRetryInfo,
     backgroundTasks,
     promptSuggestion,
-    handleSend,
+    handleSend: streamHandleSend,
     handleStop,
     injectMessage,
     queuedParams,
@@ -336,6 +352,16 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
   const isRunningRef = useRef(isRunning);
   isRunningRef.current = isRunning;
   const isBusy = useCallback(() => isRunningRef.current, []);
+  const handleSend = useCallback<typeof streamHandleSend>(async (content, images, overrides) => {
+    if (isModelLoading) throw new Error(t('chat.loadingDefaultModel'));
+    const pinned = !unstarted ? undefined
+      : isClaudeEngine && !config.claudeModel ? { claudeModel }
+      : isCodexEngine && !config.codexModel ? { codexModel }
+      : undefined;
+    if (pinned) setConfig((prev) => ({ ...prev, ...pinned }));
+    return streamHandleSend(content, images, overrides);
+  }, [streamHandleSend, isModelLoading, t, unstarted, isClaudeEngine, isCodexEngine,
+    config.claudeModel, config.codexModel, claudeModel, codexModel]);
   const plainSend = useCallback(async (content: string, images?: ImageInfo[]) => {
     messageListRef.current?.pinNextUserMessage();
     await handleSend(content, images);
@@ -443,6 +469,7 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
         onHasKeyChange={setEngineHasKey}
         piThinking={piThinking}
       />
+      {modelStatusMessage && <p role="status" className="px-3 py-1 text-caption text-muted-foreground">{modelStatusMessage}</p>}
 
       {/* Messages */}
       {isLoadingHistory ? (
@@ -497,6 +524,7 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
         sessionId={liveSessionId ?? initialSessionId}
         isActive={isActive && !consoleOpen}
         onSend={onSend}
+        sendBlocked={isModelLoading}
         onQueue={onQueue}
         restoreDraftRef={restoreDraftRef}
         enterSends={!!popupHeader}

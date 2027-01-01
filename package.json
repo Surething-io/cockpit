@@ -139,6 +139,7 @@
     "@dagrejs/dagre": "^3.0.0",
     "@earendil-works/pi-ai": "1.4.0",
     "@earendil-works/pi-coding-agent": "1.4.0",
+    "@iarna/toml": "3.0.0",
     "@openai/codex": "0.179.0",
     "@tanstack/react-virtual": "^3.13.18",
     "@tiptap/extension-link": "^3.19.0",

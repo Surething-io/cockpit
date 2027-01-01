@@ -6,8 +6,8 @@ OpenCockpit 支持 10 个 AI 引擎，包括 Claude、Codex、Antigravity（Gemi
 
 | 引擎 | 登录 | 模型 | 图片 | 计费 |
 |---|---|---|---|---|
-| [Claude](#claude) | `claude` CLI 登录 | 最新版,固定 | ✅ | Anthropic;每个会话显示 USD |
-| [Codex](#codex) | `codex` CLI 登录 | 你的 CLI 跑什么就是什么 | ✅ | OpenAI 订阅 |
+| [Claude](#claude) | `claude` CLI 登录 | 每个会话自选 | ✅ | Anthropic;每个会话显示 USD |
+| [Codex](#codex) | `codex` CLI 登录 | 每个会话自选 | ✅ | OpenAI 订阅 |
 | [Antigravity](#antigravity) | 运行 `agy` 用 Google 账号登录 | `agy models` 列出的 Gemini 模型 | 视模型而定 | Google 账号套餐 |
 | [Grok Build](#grok-build) | `grok login` | Grok 4.7 / 4.6 / 4.5 | ✅ | xAI 订阅 |
 | [DeepSeek](#deepseek) | API key | 实时列表 | 看模型 | 预充值余额 |
@@ -32,7 +32,7 @@ npm install -g @anthropic-ai/claude-code
 claude   # 按提示在浏览器里登录一次
 ```
 
-- **模型:** Anthropic 当前推荐的模型,没有选择器;SDK 更新时跟着变。
+- **模型:** 新会话默认用你上次在这个浏览器或 App 里选的 Claude 模型。没选过的话,Cockpit 读 `~/.claude/settings.json`(或 `$CLAUDE_CONFIG_DIR/settings.json`)里的 `model`,也没有就用内置默认模型。已有会话保持自己的模型不变。
 - **图片:** PNG / JPEG / WEBP / GIF,每张最大 5 MB,一条消息可以带多张。
 - **成本:** 每条消息都显示 token 和会话的 USD 累计。
 - **第一条消息就报 "Not logged in"** —— 在终端跑 `claude` 把登录走完;Cockpit 只能用那边已经能用的登录态。
@@ -41,7 +41,7 @@ claude   # 按提示在浏览器里登录一次
 
 Cockpit 在底层跑 OpenAI 的 `codex` CLI,用你的 Codex / ChatGPT 登录。装好 CLI(见 OpenAI 文档),跑一次 `codex` 登录,然后在引擎菜单选 **Codex**。
 
-- **模型:** 你装的 `codex` 跑什么就是什么,没有选择器。
+- **模型:** 新会话默认用你上次在这个浏览器或 App 里选的 Codex 模型。没选过的话,Cockpit 读 `~/.codex/config.toml`(或 `$CODEX_HOME/config.toml`)顶层的 `model`,也没有就用内置默认模型。已有会话保持自己的模型不变。
 - **图片:** 以文件形式传给 CLI。
 - **成本:** 不显示 —— 去 OpenAI 控制台看。
 - **"`codex` not found" 或发了没反应** —— CLI 不在 PATH 上(用 `codex --version` 确认)。登录过期就再跑一次 `codex`。

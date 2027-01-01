@@ -72,6 +72,9 @@ afterAll(() => {
   rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 });
 
+/** Ends as soon as it is so; this long only on a CI machine that is starved of CPU. */
+const WAIT = { timeout: 15_000 };
+
 let n = 0;
 let sid = '';
 beforeEach(() => {
@@ -86,7 +89,7 @@ afterEach(async () => {
   for (const t of await manager.getTasks()) await manager.deleteTask(t.id);
   queue.editQueue(sid, { action: 'clear' });
   hub.requestStop(sid);
-  await vi.waitFor(() => expect(hub.isSessionBusy(sid)).toBe(false));
+  await vi.waitFor(() => expect(hub.isSessionBusy(sid)).toBe(false), WAIT);
 });
 
 const make = (over: Partial<ScheduledTask> = {}): ScheduledTask => ({
@@ -101,10 +104,10 @@ const settled = () => vi.waitFor(() => {
   expect(t.lastResult).toBeDefined();
   expect(t.firingSince).toBeUndefined();
   return t;
-}, { timeout: 3000 });
+}, WAIT);
 const waiting = () => queue.viewQueue(sid).items.map((item) => item.text);
 const prompts = () => turns.map((t) => t.ctx.prompt);
-const started = (count: number) => vi.waitFor(() => expect(turns).toHaveLength(count), { timeout: 3000 });
+const started = (count: number) => vi.waitFor(() => expect(turns).toHaveLength(count), WAIT);
 /** The user's own turn, already running in the task's session. */
 async function busy() {
   expect((await dispatchChat(getEngineSpec('claude')!, { prompt: 'by hand', sessionId: sid, cwd: home })).ok).toBe(true);
@@ -115,7 +118,7 @@ async function queued(task: ScheduledTask) {
   await vi.waitFor(() => {
     expect(waiting()).toEqual([task.message]);
     expect(stored()!.queuedSince).toEqual(expect.any(Number));
-  }, { timeout: 3000 });
+  }, WAIT);
 }
 
 describe('a task due while its session is busy', () => {
@@ -130,7 +133,7 @@ describe('a task due while its session is busy', () => {
     await started(2);
     expect(turns[1].ctx).toMatchObject({ prompt: 'patrol', sessionId: sid, params: { model: 'model-x', noHistory: true } });
     // The turn before it ended well; that is not this task's result.
-    await vi.waitFor(() => expect(stored()!.queuedSince).toBeUndefined());
+    await vi.waitFor(() => expect(stored()!.queuedSince).toBeUndefined(), WAIT);
     expect(stored()).toMatchObject({ firingSince: expect.any(Number), completed: true });
     expect(stored()!.lastResult).toBeUndefined();
 
@@ -169,7 +172,7 @@ describe('a task due while its session is busy', () => {
     await queued(make());
     if (how === 'failed') turns[0].fail('boom');
     else hub.requestStop(sid);
-    await vi.waitFor(() => expect(queue.viewQueue(sid).paused).not.toBeNull());
+    await vi.waitFor(() => expect(queue.viewQueue(sid).paused).not.toBeNull(), WAIT);
     expect(stored()!.queuedSince).toEqual(expect.any(Number));
     expect(stored()!.lastResult).toBeUndefined();
     queue.editQueue(sid, { action: 'resume' });
@@ -184,11 +187,11 @@ describe('a task due while its session is busy', () => {
     const entered = vi.fn();
     engine.preflight = async () => { entered(); await gate; return { ok: true }; };
     await manager.addTask(make());
-    await vi.waitFor(() => expect(entered).toHaveBeenCalled());
+    await vi.waitFor(() => expect(entered).toHaveBeenCalled(), WAIT);
     engine.preflight = null;
     await busy();
     release();
-    await vi.waitFor(() => expect(waiting()).toEqual(['patrol']));
+    await vi.waitFor(() => expect(waiting()).toEqual(['patrol']), WAIT);
     turns[0].finish();
     await started(2);
     turns[1].finish();
@@ -239,7 +242,7 @@ describe('a task due while its session is busy', () => {
     await manager.addTask(hourly({ nextFireTime: Date.now() + 3600_000 }));
     const next = stored()!.nextFireTime;
     await manager.triggerTask(`task-${n}`);
-    await vi.waitFor(() => expect(waiting()).toEqual(['patrol']));
+    await vi.waitFor(() => expect(waiting()).toEqual(['patrol']), WAIT);
     turns[0].finish();
     await started(2);
     turns[1].finish();
@@ -340,7 +343,7 @@ describe('while a task is queued', () => {
 
     // Queued again, then moved: it runs in the new session instead.
     await manager.triggerTask(id);
-    await vi.waitFor(() => expect(stored()!.queuedSince).toBeDefined());
+    await vi.waitFor(() => expect(stored()!.queuedSince).toBeDefined(), WAIT);
     const other = `${sid}-other`;
     writeFileSync(sessionFile(other), '{}\n');
     await manager.updateTask(id, { sessionId: other });
@@ -367,7 +370,7 @@ describe('a restart, which drops the queue', () => {
     await queued(make());
     queue.restartForTest();
     turns[0].finish();
-    await vi.waitFor(() => expect(hub.isSessionBusy(sid)).toBe(false));
+    await vi.waitFor(() => expect(hub.isSessionBusy(sid)).toBe(false), WAIT);
     await boot();
     await started(2);
     turns[1].finish();

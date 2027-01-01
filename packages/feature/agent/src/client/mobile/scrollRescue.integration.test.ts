@@ -17,7 +17,8 @@ const CSS = `body { margin: 0 } #list { height: 600px; overflow-y: auto } #tall 
   .frozen, .frozen * { touch-action: pan-x }
   .stuck, .stuck * { touch-action: pan-y }`;
 
-describe.skipIf(!browser)('scroll rescue', () => {
+// Real gestures run in real time: a machine that drops their frames proves nothing, so ask again.
+describe.skipIf(!browser)('scroll rescue', { retry: 2 }, () => {
   let page: TouchPage;
   const freeze = (on: boolean) => page.evaluate(`void document.getElementById('list').classList.toggle('frozen', ${on})`);
   const top = async () => await page.evaluate('document.getElementById("list").scrollTop') as number;

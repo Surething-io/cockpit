@@ -7,7 +7,8 @@ import { Effect } from 'effect';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const root = vi.hoisted(() => {
-  const dir = `${process.env.TMPDIR ?? '/tmp'}/cockpit-machines-test-${process.pid}`;
+  // With its drive on Windows: `/tmp` is another folder for a command that runs on another drive.
+  const dir = `${process.env.TMPDIR ?? process.env.TEMP ?? '/tmp'}/cockpit-machines-test-${process.pid}`;
   process.env.COCKPIT_HOME = dir;
   return dir;
 });

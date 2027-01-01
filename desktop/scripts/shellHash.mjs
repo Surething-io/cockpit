@@ -1,4 +1,4 @@
-// The desktop shell's fingerprint: Git's tree hash of desktop/ at HEAD.
+// The fingerprints of the two app shells. The desktop one: Git's tree hash of desktop/ at HEAD.
 //
 // The app is a thin shell that rarely changes, while the npm package ships
 // every few days. Updating the app on every cockpit release would mean a
@@ -9,6 +9,7 @@
 // file, build config — and is computed from normalized blobs, so the macOS,
 // Windows and Linux CI jobs all get the same value for the same commit.
 import { execFileSync } from 'child_process';
+import { createHash } from 'crypto';
 
 /**
  * @param {string} root repository root
@@ -16,10 +17,25 @@ import { execFileSync } from 'child_process';
  *   changes (a local build that matches no release), `unknown` without Git.
  */
 export function shellHash(root) {
+  return hashOf(root, ['desktop']);
+}
+
+/**
+ * The same for the phone app, which has one file of the desktop app inside.
+ * Recorded as `android.shellHash` in desktop-checksums.json.
+ * @param {string} root repository root
+ * @returns {string} as above
+ */
+export function mobileShellHash(root) {
+  return hashOf(root, ['mobile', 'desktop/src/machines.mjs']);
+}
+
+function hashOf(root, paths) {
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  let tree;
+  let hash;
   try {
-    tree = git('rev-parse', 'HEAD:desktop');
+    const trees = paths.map((path) => git('rev-parse', `HEAD:${path}`));
+    hash = trees.length === 1 ? trees[0] : createHash('sha256').update(trees.join('\n')).digest('hex');
   } catch {
     return 'unknown';
   }
@@ -27,10 +43,10 @@ export function shellHash(root) {
   // line-ending quirk from ever marking a release build dirty.
   if (!process.env.CI) {
     try {
-      if (git('status', '--porcelain', '--', 'desktop')) return `${tree}-dirty`;
+      if (git('status', '--porcelain', '--', ...paths)) return `${hash}-dirty`;
     } catch {
-      // Treat an unreadable status as clean: the tree hash still identifies it.
+      // Treat an unreadable status as clean: the hash still identifies it.
     }
   }
-  return tree;
+  return hash;
 }

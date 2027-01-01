@@ -4,7 +4,7 @@ on:
   push:
     tags:
       - "v*"
-  # Dry run: builds the desktop app on every platform and stops. Nothing is
+  # Dry run: builds the desktop and Android apps and stops. Nothing is
   # released or published; the artifacts are kept on the run for inspection.
   workflow_dispatch:
 
@@ -58,8 +58,51 @@ jobs:
             desktop/dist/OpenCockpit-*.dmg
           if-no-files-found: error
 
+  # Same version as the npm package (mobile/app.config.ts). iOS is released as
+  # source only (mobile/README.md).
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('mobile/package-lock.json') }}
+          restore-keys: |
+            gradle-
+
+      - run: npm ci --prefix mobile --no-audit --no-fund
+
+      - run: npm run types --prefix mobile
+
+      - name: Build and sign the APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: node mobile/scripts/build-apk.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: mobile/dist/OpenCockpit-*-android.apk
+          if-no-files-found: error
+
   publish:
-    needs: desktop
+    needs: [desktop, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -88,6 +131,11 @@ jobs:
           path: desktop-artifacts
           merge-multiple: true
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: android
+          path: desktop-artifacts
+
       # desktop-checksums.json goes into the npm package: it is what
       # `cockpit app install` verifies the downloaded zip against. Also writes
       # desktop-artifacts/SHA256SUMS for people downloading by hand.
@@ -110,7 +158,7 @@ jobs:
       #
       # Re-runnable: if a previous attempt created the Release and then failed
       # at npm publish, upload over it instead of failing on "already exists".
-      - name: Create GitHub Release with desktop app (empty body — filled by cockpit-release skill)
+      - name: Create GitHub Release with the apps (empty body — filled by cockpit-release skill)
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}

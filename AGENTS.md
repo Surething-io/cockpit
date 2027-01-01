@@ -110,6 +110,8 @@ framework boot. See `MODULES.md` for the dependency rules.
   from servers authenticated by a per-boot token (`/ws/browser-ext`). No
   page-facing channel and no header/cookie rewriting — the trust model is in
   the header of `chrome-extension/background.js`; keep it that way
+- `/mobile/` - Phone app (Expo), a thin shell around `/m` with its own
+  dependencies and toolchain; see `mobile/README.md`
 - `/bin/` - CLI entry points (`cockpit.mjs`, `postinstall.mjs`)
 
 ## HTML Apps Runtime

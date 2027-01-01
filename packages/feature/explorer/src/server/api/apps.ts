@@ -90,6 +90,8 @@ const EXTRA_MIME: Record<string, string> = {
   ".ttf": "font/ttf",
   ".otf": "font/otf",
   ".wasm": "application/wasm",
+  // Android browsers save an unknown type as .bin, which cannot be installed.
+  ".apk": "application/vnd.android.package-archive",
 }
 
 const mimeFor = (ext: string) => EXTRA_MIME[ext] ?? getMimeType(ext)

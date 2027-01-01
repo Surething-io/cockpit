@@ -1,4 +1,4 @@
-// Record SHA-256 for every desktop build artifact.
+// Record SHA-256 for every app of a release: desktop and Android.
 //
 //   node desktop/scripts/checksums.mjs <artifact dir>...
 //
@@ -6,14 +6,15 @@
 //   - <root>/desktop-checksums.json — the zips `cockpit app install` downloads,
 //     plus the shell fingerprint they were built from (see shellHash.mjs).
 //     Shipped inside the npm package; it vouches for the download and tells a
-//     running app whether this release changes the shell at all.
+//     running app whether this release changes the shell at all. The phone app
+//     reads its own part, `android`: the fingerprint and where the APK is.
 //   - <first dir>/SHA256SUMS — every artifact, attached to the GitHub Release
-//     for people who download a .dmg / .zip by hand.
+//     for people who download a .dmg / .zip / .apk by hand.
 import { createHash } from 'crypto';
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'fs';
 import { dirname, join, resolve } from 'path';
 import { fileURLToPath } from 'url';
-import { shellHash } from './shellHash.mjs';
+import { mobileShellHash, shellHash } from './shellHash.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const version = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
@@ -23,7 +24,7 @@ if (dirs.length === 0) {
   process.exit(2);
 }
 
-const ARTIFACT = new RegExp(`^OpenCockpit-${version.replace(/\./g, '\\.')}-(mac|win)-[\\w-]+\\.(zip|dmg)$`);
+const ARTIFACT = new RegExp(`^OpenCockpit-${version.replace(/\./g, '\\.')}-(?:(?:mac|win)-[\\w-]+\\.(?:zip|dmg)|android\\.apk)$`);
 const all = {};
 for (const dir of dirs) {
   for (const name of readdirSync(dir)) {
@@ -40,9 +41,11 @@ if (Object.keys(zips).length === 0) {
   process.exit(1);
 }
 
+const apk = Object.keys(all).find((name) => name.endsWith('.apk'));
+const android = apk && { shellHash: mobileShellHash(ROOT), url: `https://github.com/Surething-io/cockpit/releases/download/v${version}/${apk}` };
 writeFileSync(
   join(ROOT, 'desktop-checksums.json'),
-  JSON.stringify({ version, shellHash: shellHash(ROOT), files: zips }, null, 2) + '\n',
+  JSON.stringify({ version, shellHash: shellHash(ROOT), files: zips, android }, null, 2) + '\n',
 );
 const sums = Object.entries(all)
   .sort(([a], [b]) => a.localeCompare(b))

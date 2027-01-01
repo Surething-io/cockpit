@@ -73,6 +73,16 @@ describe('CliGuideIsTheCcManual', () => {
     expect(outside).not.toMatch(/^name: cc$/m);
   });
 
+  it('a Windows checkout, with CRLF, reads the same', async () => {
+    const { renderManual, guideText } = await import('../bin/cli/manual.mjs');
+    const crlf = source.replaceAll('\n', '\r\n');
+    for (const reader of [{ cli: 'cockpit', inside: true }, { cli: 'cockpit', inside: false }]) {
+      expect(renderManual(crlf, reader)).toBe(renderManual(source, reader));
+    }
+    const as = { version: '1.0.0', cli: 'cockpit' };
+    expect(guideText(crlf, as)).toBe(guideText(source, as));
+  });
+
   it('names every domain and every verb to ask about', () => {
     const want = reg.DOMAINS.flatMap((d) => [
       `- \`${d.name}\` — `,

@@ -26,8 +26,8 @@ export function tierVerbs(tier) {
 const code = (words) => words.map((w) => `\`${w}\``).join(', ');
 
 /**
- * Fill one text for its reader. Text with none of the marks comes back as it was,
- * so every builtin skill goes through here.
+ * Fill one text for its reader. Text with none of the marks comes back as it was
+ * (but for CRLF, which a Windows checkout has), so every builtin skill goes through here.
  * @param {string} text
  * @param {{ cli: string, inside: boolean }} reader
  * @returns {string}
@@ -35,6 +35,7 @@ const code = (words) => words.map((w) => `\`${w}\``).join(', ');
 export function renderManual(text, { cli, inside }) {
   const reader = inside ? 'inside' : 'outside';
   return text
+    .replaceAll('\r\n', '\n')
     .replace(/^<!-- only: (inside|outside) -->\n([\s\S]*?)^<!-- \/only -->\n/gm, (_, who, body) => (who === reader ? body : ''))
     .replaceAll('{{COCKPIT_DOMAINS}}', () => DOMAINS.map((d) => `- \`${d.name}\` — ${d.summary}`).join('\n'))
     .replaceAll('{{COCKPIT_WORK_VERBS}}', () => code(tierVerbs('work')))

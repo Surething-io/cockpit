@@ -2,14 +2,13 @@
 
 import { useRef, useState, type FormEvent, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronLeft, KeyRound, Link2, Monitor, Pencil, Plus, WifiOff, X, type LucideIcon } from 'lucide-react';
+import { ChevronLeft, KeyRound, Monitor, Pencil, Plus, Shield, WifiOff, X, type LucideIcon } from 'lucide-react';
 import { Button, Card, Dialog, EmptyState, ErrorNotice, TextField, confirm, focusFirstInvalid, sessionNumberWash } from '@cockpit/shared-ui';
-import { NewMark } from '../NewMark';
 
 /**
  * The desktop app (macOS, Windows) with several computers: a rail on the left, one Cockpit
- * page per computer. Only the rail and what the app itself shows are new; the page inside
- * is each computer's own Cockpit and is drawn as a placeholder. Follows the app in desktop/.
+ * page per computer. The page inside is each computer's own Cockpit and is drawn as a
+ * placeholder. Shipped: this shows what desktop/src/launcher does, so change both together.
  */
 /** signin: it answers, but its access token has changed. */
 type Reach = 'online' | 'offline' | 'signin';
@@ -25,24 +24,27 @@ interface Machine {
   news: number;
   /** Sessions with a turn under way. */
   running: number;
+  /** Sessions of other computers that may use this one. */
+  access: number;
   /** The computer the app runs on: one of the list, not required. */
   local?: boolean;
 }
 
 type Platform = 'mac' | 'windows';
 
-const localMachine = (zh: boolean): Machine => ({ id: 'local', name: zh ? '本机' : 'Local', address: 'localhost:3457', reach: 'online', project: 'my-app', news: 0, running: 1, local: true });
+const localMachine = (zh: boolean): Machine => ({ id: 'local', name: zh ? '本机' : 'Local', address: 'localhost:3457', reach: 'online', project: 'my-app', news: 0, running: 1, access: 0, local: true });
 const several = (zh: boolean): Machine[] => [
   localMachine(zh),
-  { id: 'studio', name: 'Studio', address: 'studio.example.ts.net', reach: 'online', project: 'website', news: 2, running: 1 },
-  { id: 'windows', name: 'Windows PC', address: 'windows-pc.example.ts.net', reach: 'online', project: 'game', news: 0, running: 2 },
-  { id: 'build', name: 'Build box', address: 'build-box.example.ts.net', reach: 'offline', project: 'pipeline', news: 0, running: 0 },
-  { id: 'office', name: 'Office Mac', address: 'office-mac.example.ts.net', reach: 'signin', project: 'reports', news: 0, running: 0 },
+  { id: 'studio', name: 'Studio', address: 'studio.example.ts.net', reach: 'online', project: 'website', news: 2, running: 1, access: 1 },
+  { id: 'windows', name: 'Windows PC', address: 'windows-pc.example.ts.net', reach: 'online', project: 'game', news: 0, running: 2, access: 0 },
+  { id: 'build', name: 'Build box', address: 'build-box.example.ts.net', reach: 'offline', project: 'pipeline', news: 0, running: 0, access: 0 },
+  { id: 'office', name: 'Office Mac', address: 'office-mac.example.ts.net', reach: 'signin', project: 'reports', news: 0, running: 0, access: 0 },
 ];
 
 const initials = (name: string) => {
-  const words = name.trim().split(/\s+/);
-  return (words.length > 1 ? words[0][0] + words[1][0] : [...name.trim()].slice(0, 2).join('')).toUpperCase();
+  const words = name.trim().split(/[\s_-]+/).filter(Boolean);
+  if (words.length === 0) return '?';
+  return (words.length > 1 ? [...words[0]][0] + [...words[1]][0] : [...words[0]].slice(0, 2).join('')).toUpperCase();
 };
 
 /** The page's own title (the project), and which computer once there is a choice. */
@@ -89,12 +91,14 @@ export function MachineRailPrototype() {
     if (next) place(id, next.id, by === 1);
   };
   const reset = (list: Machine[], hasCockpit = true) => { setMachines(list); setInstalled(hasCockpit); setActiveId('local'); };
-  /** Adds the computer the app runs on, installing Cockpit there first if it has none. */
+  /** Adds the computer the app runs on and shows it at once: its own page reports the install. */
   const addLocal = () => {
-    const add = () => { setMachines((all) => [localMachine(zh), ...all]); setActiveId('local'); setAdding(false); };
-    if (installed) { add(); return; }
+    setMachines((all) => [localMachine(zh), ...all]);
+    setActiveId('local');
+    setAdding(false);
+    if (installed) return;
     setInstalling(true);
-    window.setTimeout(() => { setInstalling(false); setInstalled(true); add(); }, 1500);
+    window.setTimeout(() => { setInstalling(false); setInstalled(true); }, 2500);
   };
   const select = (m: Machine) => {
     setActiveId(m.id);
@@ -108,13 +112,20 @@ export function MachineRailPrototype() {
     if (!yes) return;
     setMachines((all) => all.filter((x) => x.id !== m.id));
   };
+  const endAccess = async (m: Machine) => {
+    const yes = await confirm(
+      l('来自 Office Mac · 发布检查，最近使用 2026/12/31 18:20。收回后，它们要重新请求。已经在那边启动的会话会继续运行。', 'From Office Mac · Release check, last used 12/31/2026, 6:20 PM. After you take it back they have to ask again. Sessions they started there keep running.'),
+      { title: l(`可以操作「${m.name}」的会话：${m.access} 个`, `Sessions that can use ${m.name}: ${m.access}`), confirmText: l('收回授权', 'Take Back Access'), cancelText: l('取消', 'Cancel'), danger: true });
+    if (yes) change(m.id, { access: 0 });
+  };
   const retry = (id: string) => {
     setRetrying(true);
     window.setTimeout(() => { setRetrying(false); change(id, { reach: 'online' }); }, 1200);
   };
-  const waiting = machines.some((m) => m.reach === 'offline');
+  const waiting = machines.some((m) => m.reach === 'offline' && !m.local);
 
-  const page = (m: Machine) => (m.reach === 'online' ? <MachinePage machine={m} zh={zh} />
+  const page = (m: Machine) => (m.local && installing ? <LauncherPage title={l('正在用 npm 安装 OpenCockpit…', 'Installing OpenCockpit with npm…')} spinner />
+    : m.reach === 'online' ? <MachinePage machine={m} zh={zh} />
     : <AwayPage machine={m} zh={zh} retrying={retrying} onRetry={() => retry(m.id)} onNewLink={() => setRelinking(m)} />);
   const foldLabel = collapsed ? l('固定机器栏', 'Keep computers open') : l('收起机器栏', 'Hide computers');
   return (
@@ -124,7 +135,8 @@ export function MachineRailPrototype() {
         <Button size="sm" onClick={() => reset([localMachine(zh)])}>{l('只有本机', 'Only this computer')}</Button>
         <Button size="sm" onClick={() => reset([], false)}>{l('首次打开，本机没装 Cockpit', 'First start, no Cockpit here')}</Button>
         {/* The app asks every computer now and then; its page opens without a click. */}
-        <Button size="sm" disabled={!waiting} onClick={() => setMachines((all) => all.map((m) => (m.reach === 'offline' ? { ...m, reach: 'online' } : m)))}>{l('离线的机器恢复', 'The offline one comes back')}</Button>
+        <Button size="sm" disabled={!waiting} onClick={() => setMachines((all) => all.map((m) => (m.reach === 'offline' && !m.local ? { ...m, reach: 'online' } : m)))}>{l('离线的机器恢复', 'The offline one comes back')}</Button>
+        <Button size="sm" disabled={!hasLocal} onClick={() => { change('local', { reach: 'offline' }); setActiveId('local'); }}>{l('停止本机服务', 'Stop the local server')}</Button>
         <Button size="sm" onClick={() => setPlatform(platform === 'mac' ? 'windows' : 'mac')}>
           {platform === 'mac' ? l('换成 Windows 窗口', 'Show as Windows') : l('换成 Mac 窗口', 'Show as macOS')}
         </Button>
@@ -159,6 +171,7 @@ export function MachineRailPrototype() {
               {machines.map((m) => (
                 <RailItem key={m.id} machine={m} zh={zh} selected={m.id === active?.id} onSelect={() => select(m)}
                   onStep={(by) => step(m.id, by)} actions={[
+                    ...(m.access > 0 ? [{ label: l('会话授权', 'Sessions with access'), Icon: Shield, run: () => { void endAccess(m); } }] : []),
                     { label: l('重命名', 'Rename'), Icon: Pencil, run: () => setRenaming(m) },
                     { label: l('移除', 'Remove'), Icon: X, run: () => { void remove(m); }, danger: true },
                   ]}
@@ -169,16 +182,15 @@ export function MachineRailPrototype() {
                   onDragEnd={() => { setDragged(null); setDrop(null); }} />
               ))}
             </div>
-            <div className="p-2 text-center"><NewMark /></div>
           </nav>
           </>
         )}
         <div className="flex min-w-0 flex-1 flex-col justify-center">
-          {!active ? <StartPage zh={zh} installed={installed} installing={installing} onLocal={addLocal} onConnect={() => setAdding(true)} /> : page(active)}
+          {!active ? <StartPage zh={zh} installed={installed} onLocal={addLocal} onConnect={() => setAdding(true)} /> : page(active)}
         </div>
       </WindowFrame>
 
-      {adding && <LinkDialog zh={zh} taken={machines} local={hasLocal ? null : { installed, installing, onAdd: addLocal }} onClose={() => setAdding(false)} onAdded={(m) => {
+      {adding && <LinkDialog zh={zh} taken={machines} local={hasLocal ? null : { installed, onAdd: addLocal }} onClose={() => setAdding(false)} onAdded={(m) => {
         setMachines((all) => [...all, m]); setActiveId(m.id); setAdding(false);
       }} />}
       {relinking && <LinkDialog zh={zh} machine={relinking} taken={machines.filter((m) => m.id !== relinking.id)} local={null} onClose={() => setRelinking(null)} onAdded={({ address }) => {
@@ -213,7 +225,7 @@ function RailItem({ machine, zh, selected, dragging, dropAt, onSelect, onStep, a
     machine.reach === 'signin' && (zh ? '需要新的链接' : 'needs a new link'),
     news > 0 && (zh ? `${news} 个会话等你看` : `${news} sessions to look at`),
     running > 0 && (zh ? `${running} 个正在运行` : `${running} running`),
-  ].filter(Boolean).join(zh ? '，' : ', ');
+  ].filter(Boolean).join(', ');
   const label = state ? `${machine.name} (${state})` : machine.name;
   // The same as dragging, for the keyboard.
   const onKeyDown = (e: KeyboardEvent) => {
@@ -260,7 +272,7 @@ function RailItem({ machine, zh, selected, dragging, dropAt, onSelect, onStep, a
 
 /** The unread count of the project sidebar (GlobalSessionMonitor.tsx). */
 function NewsCount({ count }: { count: number }) {
-  return <span className="flex h-[18px] min-w-[18px] flex-shrink-0 items-center justify-center rounded-full bg-orange-11/15 px-1 text-caption font-medium text-orange-11">{count}</span>;
+  return <span className="flex h-[18px] min-w-[18px] flex-shrink-0 items-center justify-center rounded-full bg-orange-11/15 px-1 text-caption font-medium text-orange-11">{count > 99 ? '99+' : count}</span>;
 }
 
 function WindowFrame({ platform, title, children }: { platform: Platform; title: string; children: ReactNode }) {
@@ -285,53 +297,84 @@ function MachinePage({ machine, zh }: { machine: Machine; zh: boolean }) {
     description={<>{machine.address}<br />{zh ? '这里是那台电脑自己的 Cockpit 页面，和现在一样，不改动。' : 'The Cockpit page of that computer goes here, unchanged.'}</>} />;
 }
 
-/** The app's own page while a computer cannot be shown. */
+/** The app's own page in place of a computer's (launcher.html). */
+function LauncherPage({ title, body, note, spinner = false, actions }: { title: string; body?: string; note?: string; spinner?: boolean; actions?: ReactNode }) {
+  return (
+    <div className="mx-auto flex w-full max-w-xl flex-col items-center px-6 text-center">
+      <img src="/icons/icon-192x192.png" alt="" className="mb-4 h-[72px] w-[72px]" />
+      {spinner && <span aria-hidden className="mb-4 h-6 w-6 animate-spin rounded-full border-2 border-border border-t-brand motion-reduce:animate-none" />}
+      <h2 className="mb-2 text-title font-semibold">{title}</h2>
+      {body && <p className="mb-2 text-body text-muted-foreground">{body}</p>}
+      {note && <p className="mb-2 text-body">{note}</p>}
+      {actions && <div className="mt-5 flex gap-2">{actions}</div>}
+    </div>
+  );
+}
+
 function AwayPage({ machine, zh, retrying, onRetry, onNewLink }: { machine: Machine; zh: boolean; retrying: boolean; onRetry: () => void; onNewLink: () => void }) {
   const l = (cn: string, en: string) => (zh ? cn : en);
-  const again = <Button variant={machine.reach === 'offline' ? 'primary' : undefined} onClick={onRetry} pending={retrying}>{l('重试', 'Try again')}</Button>;
-  if (machine.reach === 'offline') {
-    return <EmptyState icon={<WifiOff className="h-8 w-8" />} title={l(`连不上「${machine.name}」`, `Cannot reach ${machine.name}`)}
-      action={<div className="flex gap-2">{again}<Button onClick={onNewLink} disabled={retrying}>{l('使用新链接', 'Use a new link')}</Button></div>}
-      description={<>{l('检查它是否开机、Cockpit 是否在运行，以及两台电脑是否都连上了 Tailscale。恢复后会自动打开。', 'Check that it is on, that Cockpit runs there, and that both computers are connected to Tailscale. It opens by itself once it answers.')}<br />{machine.address}</>} />;
+  if (machine.local) {
+    return <LauncherPage title={l('OpenCockpit 服务未运行。', 'The OpenCockpit server is not running.')} actions={<>
+      <Button variant="primary" onClick={onRetry} disabled={retrying}>{l('启动服务', 'Start server')}</Button>
+      <Button disabled={retrying}>{l('打开日志目录', 'Open logs folder')}</Button>
+    </>} />;
   }
-  return <EmptyState icon={<KeyRound className="h-8 w-8" />} title={l(`「${machine.name}」需要新的链接`, `${machine.name} needs a new link`)}
-    description={<>{l('它的登录 token 已更换。请在那台电脑上重新复制打开链接：设置 → 远程访问。', 'Its access token has changed. Copy a new open link there: Settings → Remote access.')}<br />{machine.address}</>}
-    action={<div className="flex gap-2"><Button variant="primary" onClick={onNewLink} disabled={retrying}>{l('使用新链接', 'Use a new link')}</Button>{again}</div>} />;
+  const offline = machine.reach === 'offline';
+  const again = <Button key="again" variant={offline ? 'primary' : undefined} onClick={onRetry} disabled={retrying}>{l('重试', 'Try again')}</Button>;
+  const link = <Button key="link" variant={offline ? undefined : 'primary'} onClick={onNewLink} disabled={retrying}>{l('使用新链接', 'Use a new link')}</Button>;
+  return offline
+    ? <LauncherPage title={l(`连不上「${machine.name}」`, `Cannot reach ${machine.name}`)} note={machine.address} actions={[again, link]}
+        body={l('检查它是否开机、Cockpit 是否在运行，以及两台电脑是否都连上了 Tailscale。恢复后会自动打开。', 'Check that it is on, that Cockpit runs there, and that both computers are connected to Tailscale. It opens by itself once it answers.')} />
+    : <LauncherPage title={l(`「${machine.name}」需要新的链接`, `${machine.name} needs a new link`)} note={machine.address} actions={[link, again]}
+        body={l('它的登录 token 已更换。请在那台电脑上重新复制打开链接：设置 → 远程访问。', 'Its access token has changed. Copy a new open link there: Settings → Remote access.')} />;
 }
 
 /** No computer in the list: a first start without Cockpit here, or all were removed. */
-function StartPage({ zh, installed, installing, onLocal, onConnect }: { zh: boolean; installed: boolean; installing: boolean; onLocal: () => void; onConnect: () => void }) {
+function StartPage({ zh, installed, onLocal, onConnect }: { zh: boolean; installed: boolean; onLocal: () => void; onConnect: () => void }) {
   const l = (cn: string, en: string) => (zh ? cn : en);
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-4 px-4">
-      <h2 className="flex items-center justify-center gap-2 text-heading font-medium">{l('你想用哪台电脑上的 Cockpit？', 'Which computer runs your Cockpit?')}<NewMark /></h2>
-      <div className="grid gap-3 sm:grid-cols-2">
+    <div className="mx-auto flex w-full max-w-[608px] flex-col gap-5 p-6">
+      <h2 className="text-center text-title font-semibold">{l('你想用哪台电脑上的 Cockpit？', 'Which computer runs your Cockpit?')}</h2>
+      <div className="grid grid-cols-2 gap-3">
         <Card className="flex flex-col gap-2">
-          <h3 className="flex items-center gap-2 text-title font-medium"><Monitor aria-hidden className="h-4 w-4" />{l('这台电脑', 'This computer')}</h3>
+          <h3 className="text-body font-semibold">{l('这台电脑', 'This computer')}</h3>
           <p className="flex-1 text-caption text-muted-foreground">{installed
             ? l('这台电脑已经装好 Cockpit。', 'Cockpit is installed on this computer.')
             : l('在这台电脑上安装 Cockpit，项目和 AI 都在本机运行。', 'Install Cockpit here. Your projects and the AI run on this computer.')}</p>
-          <Button variant="primary" onClick={onLocal} pending={installing}>{installed ? l('使用本机', 'Use this computer') : installing ? l('正在安装…', 'Installing…') : l('在本机安装', 'Install here')}</Button>
+          <Button variant="primary" onClick={onLocal}>{installed ? l('使用本机', 'Use this computer') : l('在本机安装', 'Install here')}</Button>
         </Card>
         <Card className="flex flex-col gap-2">
-          <h3 className="flex items-center gap-2 text-title font-medium"><Link2 aria-hidden className="h-4 w-4" />{l('其他电脑', 'Another computer')}</h3>
+          <h3 className="text-body font-semibold">{l('其他电脑', 'Another computer')}</h3>
           <p className="flex-1 text-caption text-muted-foreground">{l('用打开链接连接已经在运行 Cockpit 的电脑，本机不用安装。', 'Connect with its open link to a computer that already runs Cockpit. Nothing is installed here.')}</p>
-          <Button onClick={onConnect} disabled={installing}>{l('连接其他电脑', 'Connect to another computer')}</Button>
+          <Button onClick={onConnect}>{l('连接其他电脑', 'Connect to another computer')}</Button>
         </Card>
       </div>
     </div>
   );
 }
 
-/** Adds a computer, or gives `machine` a new link. The first connection fails on purpose, the second works. */
-function LinkDialog({ zh, machine, taken, local, onClose, onAdded }: { zh: boolean; machine?: Machine; taken: Machine[]; local: { installed: boolean; installing: boolean; onAdd: () => void } | null; onClose: () => void; onAdded: (m: Machine) => void }) {
+/** What the app says when a link does not connect; each try here shows the next one, then it works. */
+const linkFailures = (zh: boolean) => (zh ? [
+  '没有连上那台电脑。检查它是否开机、Cockpit 是否在运行、是否已开启远程访问。填写的内容还在，可以再试一次。',
+  '那台电脑不接受链接里的 token。请在那边重新复制链接，填写的内容还在。',
+  '错误的 token 次数太多，那台电脑暂时拒绝了连接。请等 10 分钟，再用新链接重试。',
+  '这个地址有回应，但不是 Cockpit。请检查链接。',
+] : [
+  'Could not connect to that computer. Check that it is on, that Cockpit runs there and that remote access is enabled. What you typed is kept; try again.',
+  'That computer did not accept the token in this link. Copy a new link there; what you typed is kept.',
+  'That computer blocked this one after too many wrong tokens. Wait 10 minutes, then use a new link.',
+  'Something answered at this address, but it is not Cockpit. Check the link.',
+]);
+
+/** Adds a computer, or gives `machine` a new link. */
+function LinkDialog({ zh, machine, taken, local, onClose, onAdded }: { zh: boolean; machine?: Machine; taken: Machine[]; local: { installed: boolean; onAdd: () => void } | null; onClose: () => void; onAdded: (m: Machine) => void }) {
   const l = (cn: string, en: string) => (zh ? cn : en);
   const title = machine ? l('用新链接连接', 'Connect with a new link') : l('添加机器', 'Add computer');
   const action = machine ? l('使用新链接', 'Use a new link') : l('添加机器', 'Add computer');
   const [link, setLink] = useState('');
   const [name, setName] = useState('');
   const [error, setError] = useState('');
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState('');
   const [pending, setPending] = useState(false);
   const attempts = useRef(0);
   const formRef = useRef<HTMLFormElement>(null);
@@ -346,17 +389,18 @@ function LinkDialog({ zh, machine, taken, local, onClose, onAdded }: { zh: boole
     setError(problem);
     if (problem || !url) { requestAnimationFrame(() => focusFirstInvalid(formRef.current)); return; }
     const { host, hostname } = url;
-    setFailed(false);
+    setFailure('');
     setPending(true);
     window.setTimeout(() => {
       setPending(false);
-      if (attempts.current++ === 0) { setFailed(true); return; }
-      onAdded({ id: host, name: name.trim() || hostname.split('.')[0], address: host, reach: 'online', project: 'my-app', news: 0, running: 0 });
+      const problem = linkFailures(zh)[attempts.current++];
+      if (problem) { setFailure(problem); return; }
+      onAdded({ id: host, name: name.trim() || hostname.split('.')[0], address: host, reach: 'online', project: 'my-app', news: 0, running: 0, access: 0 });
     }, 1200);
   };
 
   return (
-    <Dialog title={<span className="flex items-center gap-2">{title}<NewMark /></span>} onClose={onClose} pending={pending || local?.installing}
+    <Dialog title={title} onClose={onClose} pending={pending}
       canClose={() => !(link || name) || confirm(l('填写的内容会丢失。', 'What you typed will be lost.'), { title: l('放弃填写的内容？', 'Discard what you typed?'), confirmText: l('放弃', 'Discard'), cancelText: l('继续填写', 'Keep editing'), danger: true })}
       footer={(requestClose) => <>
         <Button size="lg" onClick={requestClose} disabled={pending}>{l('取消', 'Cancel')}</Button>
@@ -364,19 +408,17 @@ function LinkDialog({ zh, machine, taken, local, onClose, onAdded }: { zh: boole
       </>}>
       {local && (
         <div className="mb-4 flex items-center gap-3 border-b border-border pb-4">
-          <Monitor aria-hidden className="h-4 w-4 flex-shrink-0 text-muted-foreground" />
           <div className="min-w-0 flex-1">
             <p className="text-body">{l('本机', 'Local')}</p>
             <p className="text-caption text-muted-foreground">{local.installed ? l('已经装好 Cockpit', 'Cockpit is installed') : l('还没有安装 Cockpit', 'Cockpit is not installed yet')}</p>
           </div>
-          <Button onClick={local.onAdd} pending={local.installing} disabled={pending}>
-            {local.installed ? l('添加本机', 'Add this computer') : local.installing ? l('正在安装…', 'Installing…') : l('安装并添加', 'Install and add')}
+          <Button onClick={local.onAdd} disabled={pending}>
+            {local.installed ? l('添加本机', 'Add this computer') : l('安装并添加', 'Install and add')}
           </Button>
         </div>
       )}
       <form id="add-machine" ref={formRef} onSubmit={submit} noValidate className="flex flex-col gap-4">
-        {failed && <ErrorNotice title={l('没有连上那台电脑', 'Could not connect to that computer')}
-          detail={l('检查它是否开机、Cockpit 是否在运行、是否已开启远程访问。填写的内容还在，可以再试一次。', 'Check that it is on, that Cockpit runs there and that remote access is enabled. What you typed is kept; try again.')} />}
+        {failure && <ErrorNotice title={failure} />}
         <TextField autoFocus label={l('打开链接', 'Open link')} value={link} onChange={(e) => setLink(e.target.value)} error={error} readOnly={pending} autoComplete="off" spellCheck={false}
           placeholder="https://my-computer.example.ts.net/?token=…"
           hint={l('在那台电脑的 Cockpit 里打开 设置 → 远程访问，点「复制打开链接」。链接里带有登录 token，请像密码一样保管。', 'On that computer, open Settings → Remote access in Cockpit and choose Copy open link. The link holds the access token, so treat it like a password.')} />

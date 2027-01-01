@@ -41,9 +41,11 @@ function foregroundPort(args: string[], env: Record<string, string>): string {
 
 describe.skipIf(process.platform === 'win32')('CliStartsTheServerOnThePortItNames', () => {
   it('in the foreground', () => {
-    expect(foregroundPort([], { COCKPIT_PORT: '45871' })).toBe('45871');
-    expect(foregroundPort(['--port', '45872'], { COCKPIT_PORT: '45871' })).toBe('45872');
-    expect(foregroundPort([], { COCKPIT_PORT: '45871', PORT: '45873' })).toBe('45873');
+    // The launcher first asks the port whether a server answers there. fetch refuses these
+    // ports outright, so none does; a higher one may belong to another test's server.
+    expect(foregroundPort([], { COCKPIT_PORT: '1' })).toBe('1');
+    expect(foregroundPort(['--port', '7'], { COCKPIT_PORT: '1' })).toBe('7');
+    expect(foregroundPort([], { COCKPIT_PORT: '1', PORT: '9' })).toBe('9');
   });
 
   it('with `cockpit start`', async () => {

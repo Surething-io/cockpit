@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import { spawn, type ChildProcess } from 'child_process';
 import fs from 'fs/promises';
 import os from 'os';
@@ -12,8 +12,10 @@ import {
   killCommand,
 } from './RunningCommandRegistry';
 
+// Above the 20 s a wait below may take, so that the wait says what was missing.
+vi.setConfig({ testTimeout: 30_000 });
+
 const children: ChildProcess[] = [];
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 function mkChild(): ChildProcess {
   const c = spawn('sleep', ['300'], { stdio: 'ignore' });
@@ -31,6 +33,11 @@ async function readEntries(projectCwd: string, tabId: string) {
   }
 }
 
+/** registerCommand writes the running placeholder without waiting for it. */
+const placeholderWritten = (projectCwd: string, tabId: string, id: string) => vi.waitFor(async () => {
+  expect((await readEntries(projectCwd, tabId)).some((e) => e.id === id && e.running)).toBe(true);
+}, { timeout: 20_000, interval: 25 });
+
 afterAll(() => {
   for (const c of children) { try { c.kill('SIGKILL'); } catch { /* */ } }
 });
@@ -46,7 +53,7 @@ describe('finalizeCommand tombstone (deleted bubble must not resurrect)', () => 
       commandId, command: 'sleep 300', cwd: projectCwd, projectCwd, tabId,
       pid: child.pid!, process: child, timestamp: new Date().toISOString(),
     });
-    await sleep(150); // let the async placeholder write land
+    await placeholderWritten(projectCwd, tabId, commandId);
 
     // Simulate the delete path: tombstone the command, then the process exits.
     getRunningCommand(commandId)!.deleted = true;
@@ -68,7 +75,7 @@ describe('finalizeCommand tombstone (deleted bubble must not resurrect)', () => 
       commandId, command: 'sleep 300', cwd: projectCwd, projectCwd, tabId,
       pid: child.pid!, process: child, timestamp: new Date().toISOString(),
     });
-    await sleep(150);
+    await placeholderWritten(projectCwd, tabId, commandId);
 
     await finalizeCommand(commandId, 0, child.pid!); // no tombstone
 
@@ -108,14 +115,14 @@ describe('finalizeCommand tombstone (deleted bubble must not resurrect)', () => 
       pid: fakePty.pid, process: dummy, ptyProcess: fakePty, usePty: true,
       timestamp: new Date().toISOString(),
     });
-    await sleep(150);
+    await placeholderWritten(projectCwd, tabId, commandId);
     expect(getRunningCommand(commandId)).toBeDefined(); // running before
 
     // The full delete path: kill the backend process (tombstones internally).
     killCommand(commandId);
 
     // Wait for pty.onExit → finalizeCommand to unregister it.
-    for (let i = 0; i < 40 && getRunningCommand(commandId); i++) await sleep(25);
+    await vi.waitFor(() => expect(getRunningCommand(commandId)).toBeUndefined(), { timeout: 20_000, interval: 25 });
 
     expect(killed).toBe(true);                              // backend process was killed
     expect(getRunningCommand(commandId)).toBeUndefined();  // unregistered

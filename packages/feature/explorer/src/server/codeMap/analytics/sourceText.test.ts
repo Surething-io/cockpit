@@ -8,6 +8,7 @@ const moduleStringConstants = (text: string, language: string, decls: ReadonlyMa
   tryGetHandler(language as GrammarId)?.moduleStringConstants(text, decls) ?? new Map<string, string>();
 import { buildArchitectureMaps } from './architectureMaps';
 import type { EdgesFile } from '../projectGraph/edges';
+import { growth } from '../../../../../../../constraints/growth';
 
 describe('route paths settled by syntax', () => {
   /**
@@ -134,23 +135,22 @@ describe('route paths settled by syntax', () => {
 
   it('stays linear when thousands of decorator look-alikes never close', () => {
     // A docstring full of unclosed examples: each one used to rescan the rest.
-    const text = ['P = "/p"', '"""', ...Array.from({ length: 4000 }, (_, i) => `@router.get(P + "/ex${i}"`), '"""', '@router.get(P)', 'def h(): pass'].join('\n');
-    const started = performance.now();
-    moduleStringConstants(text, 'python', new Map([['P', 1]]));
-    expect(performance.now() - started).toBeLessThan(100); // 300 ms+ before
+    const text = (n: number) => ['P = "/p"', '"""', ...Array.from({ length: n }, (_, i) => `@router.get(P + "/ex${i}"`), '"""', '@router.get(P)', 'def h(): pass'].join('\n');
+    expect(growth(1000, 8, text, (t) => moduleStringConstants(t, 'python', new Map([['P', 1]])))).toBeLessThan(24);
   });
 
   it('stays linear in the text for thousands of constants', () => {
-    const n = 8000;
-    const lines = [
-      ...Array.from({ length: n }, (_, i) => `C${i} = "/c${i}"`),
-      ...Array.from({ length: n }, (_, i) => `@router.get(C${i})\ndef h${i}(): pass`),
-    ];
-    const decls = new Map(Array.from({ length: n }, (_, i) => [`C${i}`, i + 1] as const));
-    const started = performance.now();
-    const found = moduleStringConstants(lines.join('\n'), 'python', decls);
-    expect(found.size).toBe(n);
-    expect(performance.now() - started).toBeLessThan(300); // 700 ms+ before; 100 flaked on slow CI runners
+    const input = (n: number) => ({
+      n,
+      text: [
+        ...Array.from({ length: n }, (_, i) => `C${i} = "/c${i}"`),
+        ...Array.from({ length: n }, (_, i) => `@router.get(C${i})\ndef h${i}(): pass`),
+      ].join('\n'),
+      decls: new Map(Array.from({ length: n }, (_, i) => [`C${i}`, i + 1] as const)),
+    });
+    expect(growth(1000, 8, input, ({ n, text, decls }) => {
+      expect(moduleStringConstants(text, 'python', decls).size).toBe(n);
+    })).toBeLessThan(24);
   });
 
   const consts = new Map([['ACCOUNT_BOT', '/accounts/{id}/bot'], ['API', '/api']]);

@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll } from 'vitest';
+import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
@@ -12,6 +12,9 @@ import {
 import { removeEntryOutput } from './historyStore';
 import type { PtyHandle } from './ptyHostClient';
 
+// Above the 20 s a wait below may take, so that the wait says what was missing.
+vi.setConfig({ testTimeout: 30_000 });
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const historyDirs: string[] = [];
 
@@ -21,15 +24,23 @@ const historyDirs: string[] = [];
  * output file and the JSONL, which on a slow disk (Windows CI) can land well
  * after the registry is empty — reading early returns the running placeholder.
  */
-async function waitForFinalEntry(historyPath: string, id: string, timeoutMs = 5000) {
+const waitForFinalEntry = (historyPath: string, id: string) =>
+  waitForEntry(historyPath, id, (e) => !e.running && e.exitCode !== undefined);
+
+/** registerCommand writes the running placeholder without waiting for it. */
+const waitForPlaceholder = (historyPath: string, id: string) => waitForEntry(historyPath, id, (e) => !!e.running);
+
+async function waitForEntry(
+  historyPath: string, id: string, ready: (e: { running?: boolean; exitCode?: number }) => boolean, timeoutMs = 20_000,
+) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
       const lines = (await fs.readFile(historyPath, 'utf-8')).trim().split('\n');
       const entry = lines.map((l) => JSON.parse(l)).find((e) => e.id === id);
-      if (entry && !entry.running && entry.exitCode !== undefined) return entry;
+      if (entry && ready(entry)) return entry;
     } catch { /* not written yet, or caught mid-write */ }
-    if (Date.now() > deadline) throw new Error(`no finalized history entry for ${id}`);
+    if (Date.now() > deadline) throw new Error(`no such history entry for ${id}`);
     await sleep(25);
   }
 }
@@ -70,7 +81,7 @@ async function runToExit(name: string, chunks: string[]) {
     pid: pty.handle.pid, ptyProcess: pty.handle, usePty: true,
     timestamp: new Date().toISOString(),
   });
-  await sleep(100); // let the placeholder write land
+  await waitForPlaceholder(historyPath, commandId);
   for (const c of chunks) pty.emit(c);
   pty.exit(3);
 
@@ -124,7 +135,7 @@ describe('sidecar output files do not outlive their entry', () => {
       pid: pty.handle.pid, ptyProcess: pty.handle, usePty: true,
       timestamp: new Date().toISOString(),
     });
-    await sleep(100);
+    await waitForPlaceholder(getTerminalHistoryPath(projectCwd, 'tab-stale'), commandId);
     pty.emit('short\r\n');
     pty.exit(0);
     await waitForFinalEntry(getTerminalHistoryPath(projectCwd, 'tab-stale'), commandId);
@@ -151,13 +162,13 @@ describe('sidecar output files do not outlive their entry', () => {
       pid: pty.handle.pid, ptyProcess: pty.handle, usePty: true, timestamp: new Date().toISOString(),
     });
     historyDirs.push(path.dirname(getTerminalOutputPath(projectCwd, 'x')));
-    await sleep(100);
+    await waitForPlaceholder(getTerminalHistoryPath(projectCwd, 'tab-flush'), 'cmd-flush');
     pty.emit('live output');
 
     flushAllRunningSync();
 
     expect(await fs.readFile(getTerminalOutputPath(projectCwd, 'cmd-flush'), 'utf-8')).toBe('live output');
     pty.exit(0);
-    await sleep(100);
+    await waitForFinalEntry(getTerminalHistoryPath(projectCwd, 'tab-flush'), 'cmd-flush');
   });
 });

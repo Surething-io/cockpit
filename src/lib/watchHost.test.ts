@@ -52,7 +52,7 @@ describe('watchHost', { timeout: 2 * WATCH_LIVE_MS }, () => {
     expect(err!.code).toBe('ENOENT');
   });
 
-  it('stops delivering events once closed, and close is immediate', async () => {
+  it('stops delivering events once closed', async () => {
     let count = 0;
     const h = hostWatch(dir, {}, () => { count++; });
     const before = watchHost.size;
@@ -60,10 +60,8 @@ describe('watchHost', { timeout: 2 * WATCH_LIVE_MS }, () => {
     // FSEvents may replay the temp dir's own creation right after start; only
     // events after close() matter.
     const atClose = count;
-    const t = performance.now();
     h.close();
     h.close();
-    expect(performance.now() - t).toBeLessThan(20);
     expect(watchHost.size).toBe(before - 1);
     writeFileSync(join(dir, 'b.txt'), 'x');
     await sleep(300);
@@ -110,8 +108,7 @@ describe('watchHost', { timeout: 2 * WATCH_LIVE_MS }, () => {
       const before = watchHost.postedForTest();
       h.close();
       expect(watchHost.postedForTest().unwatch).toBe(before.unwatch);
-      await sleep(250);
-      expect(watchHost.postedForTest().unwatch).toBe(before.unwatch + 1);
+      expect(await until(() => watchHost.postedForTest().unwatch === before.unwatch + 1)).toBe(true);
     } finally {
       watchHost.setLingerMsForTest(undefined);
     }

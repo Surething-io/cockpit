@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll, beforeAll } from 'vitest';
+import { describe, it, expect, afterAll, beforeAll, vi } from 'vitest';
 import { spawn, type ChildProcess } from 'child_process';
 import fs from 'fs/promises';
 import os from 'os';
@@ -67,15 +67,17 @@ describe('interruptCommand', () => {
   it('kills the whole process tree and keeps the bubble as a finished entry', async () => {
     const projectCwd = path.join(os.tmpdir(), `cockpit-interrupt-${Date.now()}`);
     // A shell with a grandchild, like a real bubble running `npm run dev`.
-    const child = spawn('sh', ['-c', 'sleep 300 & wait'], { stdio: 'ignore' });
+    const child = spawn('sh', ['-c', 'sleep 300 & echo up; wait'], { stdio: ['ignore', 'pipe', 'ignore'] });
     children.push(child);
+    const grandchildUp = new Promise((resolve) => child.stdout.once('data', resolve));
     track(projectCwd, 'cmd-int', child);
-    await sleep(200); // grandchild spawned + placeholder written
+    await grandchildUp;
+    const historyPath = getTerminalHistoryPath(projectCwd, 'default');
+    await vi.waitFor(async () => expect(await fs.readFile(historyPath, 'utf-8')).toContain('cmd-int'), { timeout: 5_000, interval: 25 });
 
     expect(interruptCommand('cmd-int')).toBe(true);
     // The registry empties before the JSONL is rewritten, so poll the file for
     // the finalized entry rather than the registry plus a fixed delay.
-    const historyPath = getTerminalHistoryPath(projectCwd, 'default');
     let entry: { running?: boolean; exitCode?: number } | undefined;
     for (const deadline = Date.now() + 10_000; Date.now() < deadline; await sleep(100)) {
       const content = await fs.readFile(historyPath, 'utf-8').catch(() => '');

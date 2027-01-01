@@ -43,6 +43,12 @@ async function serve(answer: (r: Request) => Promise<Response> | Response, gate?
 
 const TARGET = 'studio-server-id';
 const TARGET_SESSION = '11111111-0000-4000-8000-000000000000';
+/**
+ * For a request that is refused: a command that sends one request. `overview` sends two, and
+ * when the second arrives after the first was refused, it puts up a card of its own, which
+ * the test would answer in place of the next command's.
+ */
+const ONE_REQUEST = ['--on', 'studio', 'session', TARGET_SESSION, 'status'];
 let port: number;
 let target: string;
 /** What reached the target's app, past its gate. */
@@ -106,13 +112,14 @@ beforeEach(async () => {
 describe('cockpit --on', () => {
   it('asks once per session, then runs there; the answer reads as from there', async () => {
     const s = session();
-    const first = cli(['--on', 'studio', 'session', TARGET_SESSION, 'status'], s.run);
+    const first = cli(ONE_REQUEST, s.run);
     const card = await nextCard(s.run);
     expect(card.question?.machine).toEqual({ id: TARGET, name: 'Studio', address: 'studio.example.ts.net' });
     expect(arrived).toEqual([]);
     expect((await allow(card)).result).toEqual({ reachable: true });
     const r = await first;
     expect(r.code, r.stderr).toBe(0);
+    expect(arrived).toHaveLength(1);
     expect(r.stdout).toContain(`${target}/project?cwd=%2Fsrv%2Fapp`);
 
     writeFileSync(join(root, 'brief.md'), 'Run the tests');
@@ -130,23 +137,24 @@ describe('cockpit --on', () => {
 
   it('sends nothing without approval: declined, answered without a credential, or from another session', async () => {
     const s = session();
-    const declined = cli(['--on', 'studio', 'overview'], s.run);
+    const declined = cli(ONE_REQUEST, s.run);
     await Effect.runPromise(answerSecret((await nextCard(s.run)).secretId!, null));
     expect(await declined).toMatchObject({ code: 2, stderr: expect.stringContaining('did not allow') });
 
     // Any script in the page can post this; it is not the app's credential.
-    const faked = cli(['--on', 'studio', 'overview'], s.run);
+    const faked = cli(ONE_REQUEST, s.run);
     await Effect.runPromise(answerSecret((await nextCard(s.run, 2)).secretId!, 'yes'));
     expect((await faked).code).toBe(2);
 
     const allowed = cli(['--on', 'studio', 'overview'], s.run);
     await allow(await nextCard(s.run, 3));
     await allowed;
-    expect(arrived.length).toBeGreaterThan(0);
+    expect(arrived).toHaveLength(2); // both requests of `overview`, on one card
+    expect(cards(s.run)).toHaveLength(3);
 
     arrived = [];
     const other = session();
-    const denied = cli(['--on', 'studio', 'overview'], other.run);
+    const denied = cli(ONE_REQUEST, other.run);
     await Effect.runPromise(answerSecret((await nextCard(other.run)).secretId!, null));
     expect((await denied).code).toBe(2);
     const outside = await cli(['--on', 'studio', 'overview']);
@@ -162,7 +170,7 @@ describe('cockpit --on', () => {
     await first;
     await revokeSessionAccess();
     arrived = [];
-    const again = cli(['--on', 'studio', 'overview'], s.run);
+    const again = cli(ONE_REQUEST, s.run);
     const card = await nextCard(s.run, 2);
     expect(arrived).toEqual([]);
     await Effect.runPromise(answerSecret(card.secretId!, null));

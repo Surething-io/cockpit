@@ -29,9 +29,7 @@ describe('Claude SDK transport internals used by waitForSdkChildExit', () => {
 
   it('returns at once for a child that already exited, and is bounded otherwise', async () => {
     const exited = { transport: { process: { exitCode: 1 }, waitForExit: () => new Promise<void>(() => {}) } };
-    const t0 = Date.now();
-    await waitForSdkChildExit(exited, 2000);
-    expect(Date.now() - t0).toBeLessThan(100);
+    await waitForSdkChildExit(exited, 3_600_000); // waiting would run into the test's own timeout
 
     const hung = { transport: { process: { exitCode: null }, waitForExit: () => new Promise<void>(() => {}) } };
     const t1 = Date.now();

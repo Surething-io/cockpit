@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { computeLineDiff, type DiffLine } from './diffAlgorithm';
+import { growth } from '../../../../../constraints/growth';
 
 /** Reference LCS length via the classic DP table (small inputs only). */
 function lcsLength(a: string[], b: string[]): number {
@@ -60,16 +61,19 @@ describe('computeLineDiff', () => {
     ]);
   });
 
-  it('handles a large file with a small change quickly', () => {
-    const lines = Array.from({ length: 8000 }, (_, k) => `line ${k} ${'x'.repeat(60)}`);
-    const changed = [...lines];
-    changed.splice(4000, 1, 'edited a', 'edited b');
-    changed.splice(100, 0, 'inserted');
-    const t0 = performance.now();
-    const diff = computeLineDiff(lines.join('\n'), changed.join('\n'));
-    expect(performance.now() - t0).toBeLessThan(500);
-    assertConsistent(lines.join('\n'), changed.join('\n'), diff);
+  it('takes time in proportion to the file when a large one has a small change', () => {
+    const files = (n: number) => {
+      const lines = Array.from({ length: n }, (_, k) => `line ${k} ${'x'.repeat(60)}`);
+      const changed = [...lines];
+      changed.splice(n / 2, 1, 'edited a', 'edited b');
+      changed.splice(100, 0, 'inserted');
+      return { before: lines.join('\n'), after: changed.join('\n') };
+    };
+    const { before, after } = files(8000);
+    const diff = computeLineDiff(before, after);
+    assertConsistent(before, after, diff);
     expect(diff.filter((l) => l.type !== 'unchanged')).toHaveLength(4);
+    expect(growth(1000, 8, files, (f) => computeLineDiff(f.before, f.after))).toBeLessThan(24);
   });
 
   it('falls back to a block replace when the files share almost nothing', () => {

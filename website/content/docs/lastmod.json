@@ -21,11 +21,12 @@
   "explorer/recent": "2026-05-31T22:45:55+08:00",
   "explorer/search": "2026-09-09T16:22:09+08:00",
   "get-started/desktop-app": "2026-12-31T04:04:18-08:00",
-  "get-started/introduction": "2026-12-30T10:18:36-08:00",
-  "get-started/quickstart": "2026-12-31T04:04:18-08:00",
-  "get-started/remote-access": "2026-12-25T00:11:54-08:00",
+  "get-started/introduction": "2026-12-31T23:12:59-08:00",
+  "get-started/phone-app": "2026-12-31T23:12:59-08:00",
+  "get-started/quickstart": "2026-12-31T23:12:59-08:00",
+  "get-started/remote-access": "2026-12-31T23:12:59-08:00",
   "get-started/server-deployment": "2026-12-23T20:07:44-08:00",
   "reference/cli": "2026-12-31T04:04:19-08:00",
-  "reference/faq": "2026-12-31T04:04:18-08:00",
+  "reference/faq": "2026-12-31T23:12:59-08:00",
   "reference/keyboard-shortcuts": "2026-12-30T10:18:36-08:00"
 }

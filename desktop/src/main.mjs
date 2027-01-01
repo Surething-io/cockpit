@@ -39,7 +39,7 @@ import {
   runTool,
   shellUpdateFor,
 } from './cockpitCli.mjs';
-import { LOCAL_ID, initialsOf, newsCount, parseOpenLink, placeMachine, reachOf, runningCount, savedMachines } from './machines.mjs';
+import { LOCAL_ID, initialsOf, newsCount, parseOpenLink, placeMachine, reachOf, reachOfSite, readHealth, runningCount, savedMachines, siteOfLink } from './machines.mjs';
 import { createStrings } from './strings.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -67,7 +67,7 @@ const RAIL_SHADOW = 16;
 // Below this a Cockpit page switches to the phone UI (public/boot.js).
 const PAGE_MIN_WIDTH = 768;
 
-// Granted to a machine's own origin only. Everything else — including pages a
+// Granted to a Cockpit's own origin only. Everything else — including pages a
 // browser bubble loads in an iframe — is denied.
 const ALLOWED_PERMISSIONS = new Set([
   'clipboard-read',
@@ -76,6 +76,9 @@ const ALLOWED_PERMISSIONS = new Set([
   'media',
   'notifications',
 ]);
+
+// Another web app gets less: nobody is asked, so it must not read the clipboard or listen.
+const SITE_PERMISSIONS = new Set(['clipboard-sanitized-write', 'fullscreen', 'notifications']);
 
 // A development run (`electron .`) gets its own profile, so it neither shares
 // the single-instance lock with an installed app nor touches its preferences.
@@ -109,7 +112,7 @@ let busy = false;
 /**
  * The computers, in the order of the rail. Null until the first start has found
  * out whether this one has cockpit.
- * @type {Array<{ id: string, name: string, local?: boolean, origin?: string, theme?: string }> | null}
+ * @type {Array<{ id: string, name: string, local?: boolean, origin?: string, url?: string, theme?: string }> | null}
  */
 let machines = null;
 /** The machine the main window shows. */
@@ -129,6 +132,13 @@ function liveOf(id) {
 
 const machineOf = (id) => machines?.find((m) => m.id === id) ?? null;
 const originOfMachine = (id) => (id === LOCAL_ID ? serverOrigin : (machineOf(id)?.origin ?? null));
+/** Some other web app than Cockpit. It is shown, and never told anything about the machines. */
+const isSite = (id) => machineOf(id)?.url !== undefined;
+/** What its page opens with. */
+function homeUrlOf(id) {
+  const origin = originOfMachine(id);
+  return machineOf(id)?.url ?? (origin && `${origin}/`);
+}
 const nameOf = (m) => m.name || t(m.local ? 'thisComputer' : 'unnamedComputer');
 
 function setMachineState(id, next) {
@@ -695,13 +705,13 @@ function createPage(id, { home }) {
   // page, so "Start" or "Try again" is one click away.
   contents.on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {
     if (!isMainFrame || code === -3 /* ERR_ABORTED: superseded navigation */) return;
-    if (originOf(url) === originOfMachine(id)) showUnreachable(id, page);
+    if (isSite(id) || originOf(url) === originOfMachine(id)) showUnreachable(id, page);
   });
   // The same when something answers, but not Cockpit's page: a tunnel in front of
   // a stopped server, or the token gate after the token was replaced.
   contents.on('did-navigate', (_e, url, status) => {
     if (originOf(url) !== originOfMachine(id)) return;
-    const reach = reachOf(status);
+    const reach = (isSite(id) ? reachOfSite : reachOf)(status);
     if (reach === 'signin') showSignIn(id, page);
     else if (reach === 'offline' && id !== LOCAL_ID) showUnreachable(id, page);
   });
@@ -715,8 +725,8 @@ function createPage(id, { home }) {
 
 /** Cockpit when the machine can be reached as far as we know, else the launcher. */
 function loadPage(page) {
-  const origin = originOfMachine(page.machineId);
-  if (origin && liveOf(page.machineId).launcher.phase === 'connected') page.view.webContents.loadURL(`${origin}/`).catch(() => {});
+  const url = homeUrlOf(page.machineId);
+  if (url && liveOf(page.machineId).launcher.phase === 'connected') page.view.webContents.loadURL(url).catch(() => {});
   else page.view.webContents.loadFile(LAUNCHER_FILE).catch(() => {});
 }
 
@@ -965,8 +975,8 @@ function zoomCurrent(step) {
 }
 
 function openInBrowser() {
-  const origin = originOfMachine(currentMachineId());
-  if (origin) shell.openExternal(`${origin}/`);
+  const url = homeUrlOf(currentMachineId());
+  if (url) shell.openExternal(url);
 }
 
 /** The page's own title (the project), and which machine once there is a choice. */
@@ -992,12 +1002,16 @@ app.on('web-contents-created', (_e, contents) => {
   contents.on('will-navigate', (event, url) => {
     const origin = originOfContents(contents);
     if (origin !== null && originOf(url) === origin) return;
+    // Another web app signs in on pages of other addresses and comes back.
+    if (isSite(machineIdOfContents.get(contents)) && /^https?:/i.test(url)) return;
     event.preventDefault();
     openExternalSafe(url);
   });
-  contents.setWindowOpenHandler(({ url }) => {
+  contents.setWindowOpenHandler(({ url, disposition }) => {
     const origin = originOfContents(contents);
-    if (origin !== null && originOf(url) === origin) {
+    // A window with a size, unlike a link to a new tab, is how such an app signs in.
+    const signsIn = disposition === 'new-window' && /^https?:/i.test(url) && isSite(machineIdOfContents.get(contents));
+    if (origin !== null && (originOf(url) === origin || signsIn)) {
       return { action: 'allow', overrideBrowserWindowOptions: { width: 1280, height: 860, webPreferences: webPreferences(contents.session) } };
     }
     openExternalSafe(url);
@@ -1009,7 +1023,7 @@ app.on('web-contents-created', (_e, contents) => {
 function installPermissionPolicy(ses, id) {
   const allowed = (permission, url) => {
     const origin = originOfMachine(id);
-    return ALLOWED_PERMISSIONS.has(permission) && origin !== null && originOf(url) === origin;
+    return (isSite(id) ? SITE_PERMISSIONS : ALLOWED_PERMISSIONS).has(permission) && origin !== null && originOf(url) === origin;
   };
   ses.setPermissionRequestHandler((_wc, permission, callback, details) =>
     callback(allowed(permission, details.requestingUrl)),
@@ -1043,7 +1057,13 @@ async function startMachines(lastMachine) {
   else updateRail();
   buildMenu();
   for (const m of machines) if (!m.local) checkMachine(m.id);
-  setInterval(() => machines.forEach((m) => checkMachine(m.id)), MACHINE_CHECK_INTERVAL_MS).unref?.();
+  setInterval(() => {
+    for (const m of machines) {
+      const { reach, misses } = liveOf(m.id);
+      // Another web app has no news, so it is asked only while it is away.
+      if (!m.url || reach !== 'online' || misses > 0) checkMachine(m.id);
+    }
+  }, MACHINE_CHECK_INTERVAL_MS).unref?.();
 }
 
 function saveMachines() {
@@ -1124,32 +1144,39 @@ async function removeMachine(id) {
 /**
  * Sign in to a machine with its open link, in that machine's own session: the
  * token gate answers with a cookie and the token itself is not kept. Returns the
- * health body, or `{ error }` as a string key.
+ * `health` body, `site` when another web app answers, or `{ error }` as a string key.
  */
-async function signIn(ses, { origin, token }) {
+async function signIn(ses, { origin, token }, link) {
   const url = `${origin}/api/health${token ? `?token=${encodeURIComponent(token)}` : ''}`;
   try {
     const res = await ses.fetch(url, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(MACHINE_TIMEOUT_MS) });
-    if (res.status === 401) return { error: 'linkDenied' };
-    if (res.status === 429) return { error: 'linkBlocked' };
-    if (res.status >= 500) return { error: 'linkUnreachable' };
-    const body = await res.json().catch(() => null);
-    return res.ok && body?.app === 'cockpit' ? { health: body } : { error: 'linkNotCockpit' };
+    const answer = readHealth(res.status, await res.text());
+    if (answer) return answer;
+    const site = siteOfLink(link);
+    return reachOfSite(await statusOfSite(ses, site.url)) === 'online' ? { site } : { error: 'linkUnreachable' };
   } catch {
     return { error: 'linkUnreachable' };
   }
 }
 
-/** Add a machine by its open link, or give `existing` a new one. Resolves to `{ error }` or `{}`. */
+/** The status another web app answers with. Its page is not read. Throws when nothing answers. */
+async function statusOfSite(ses, url) {
+  const res = await ses.fetch(url, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(MACHINE_TIMEOUT_MS) });
+  res.body?.cancel().catch(() => {});
+  return res.status;
+}
+
+/** Add a machine by its open link, or any web app by its address, or give `existing` a new one. Resolves to `{ error }` or `{}`. */
 async function connectMachine({ link, name, existing }) {
   const parsed = parseOpenLink(link);
   if (!parsed) return { error: 'linkInvalid', field: true };
-  const taken = machines.find((m) => m.id !== existing && originOfMachine(m.id) === parsed.origin);
+  const { url } = siteOfLink(link);
+  const taken = machines.find((m) => m.id !== existing && (m.url ? m.url === url : originOfMachine(m.id) === parsed.origin));
   if (taken) return { error: 'linkTaken', field: true };
 
   const id = existing ?? randomUUID();
   const ses = sessionOf(id);
-  const { error, health } = await signIn(ses, parsed);
+  const { error, health, site } = await signIn(ses, parsed, link);
   // The same computer under another address: its Tailscale name and its IP, say.
   const same = health?.serverId && machines.find((m) => m.id !== existing && liveOf(m.id).serverId === health.serverId);
   if (error || same) {
@@ -1158,11 +1185,11 @@ async function connectMachine({ link, name, existing }) {
   }
   if (existing) {
     if (!machineOf(existing)) return {};
-    machines = machines.map((m) => (m.id === existing ? { ...m, origin: parsed.origin } : m));
+    machines = machines.map((m) => (m.id === existing ? { ...m, origin: parsed.origin, url: site?.url } : m));
   } else {
-    machines = [...machines, { id, name: name || parsed.name, origin: parsed.origin }];
+    machines = [...machines, { id, name: name || (site ?? parsed).name, origin: parsed.origin, ...(site ? { url: site.url } : {}) }];
   }
-  liveOf(id).serverId = health.serverId ?? null;
+  liveOf(id).serverId = health?.serverId ?? null;
   saveMachines();
   reconnect(id);
   selectMachine(id);
@@ -1177,11 +1204,13 @@ async function checkMachine(id) {
   const info = liveOf(id);
   let status = 0;
   let items = null;
+  const url = machineOf(id)?.url;
   try {
-    const res = await sessionOf(id).fetch(`${origin}/api/overview`, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(MACHINE_TIMEOUT_MS) });
-    status = res.status;
-    if (res.ok) items = (await res.json().catch(() => null))?.items; // an older Cockpit has no overview
-    if (info.serverId === null && res.ok) {
+    if (url) status = await statusOfSite(sessionOf(id), url);
+    const res = url ? null : await sessionOf(id).fetch(`${origin}/api/overview`, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(MACHINE_TIMEOUT_MS) });
+    if (res) status = res.status;
+    if (res?.ok) items = (await res.json().catch(() => null))?.items; // an older Cockpit has no overview
+    if (info.serverId === null && res?.ok) {
       const health = await sessionOf(id).fetch(`${origin}/api/health`, { credentials: 'include', signal: AbortSignal.timeout(MACHINE_TIMEOUT_MS) });
       info.serverId = (await health.json().catch(() => null))?.serverId ?? null;
       countAccess(id);
@@ -1190,8 +1219,8 @@ async function checkMachine(id) {
     // status 0 unless the answer broke off half way
   }
   // Removed, or given another address, while this was under way.
-  if (live.get(id) !== info || originOfMachine(id) !== origin) return;
-  const reach = reachOf(status);
+  if (live.get(id) !== info || originOfMachine(id) !== origin || machineOf(id)?.url !== url) return;
+  const reach = (url ? reachOfSite : reachOf)(status);
   info.misses = reach === 'offline' ? info.misses + 1 : 0;
   // One missed answer is not news: what was known stays until the second.
   if (reach !== 'offline' || info.misses > 1) Object.assign(info, { news: newsCount(items), running: runningCount(items) });
@@ -1218,7 +1247,8 @@ async function checkMachine(id) {
 /** A request to a machine as the user, signed in. Null when it cannot be reached. */
 async function askMachine(id, method, path, body, timeoutMs = MACHINE_TIMEOUT_MS) {
   const origin = originOfMachine(id);
-  if (!origin) return null;
+  // Names of machines and credentials go through here: only ever to a Cockpit.
+  if (!origin || isSite(id)) return null;
   try {
     const res = await sessionOf(id).fetch(`${origin}${path}`, {
       method,
@@ -1238,6 +1268,7 @@ const nameElsewhere = (m) => m.name || (m.local ? hostname().replace(/\.local$/,
 
 /** Tell a machine which others there are, when that changed. An older Cockpit does not listen. */
 async function shareMachines(id) {
+  if (isSite(id)) return;
   const info = liveOf(id);
   const list = machines.filter((m) => m.id !== id && liveOf(m.id).serverId).map((m) => ({
     id: liveOf(m.id).serverId,
@@ -1257,7 +1288,7 @@ const showMessage = (win, options) => (win && !win.isDestroyed() ? dialog.showMe
 async function allowMachine(fromId, requestId, serverId) {
   const from = machineOf(fromId);
   const target = machines.find((m) => m.id !== fromId && liveOf(m.id).serverId === serverId);
-  if (!from || !target) return 'unknown';
+  if (!from || from.url || !target || target.url) return 'unknown';
   const issued = await askMachine(target.id, 'POST', '/api/session-access', { label: nameElsewhere(from) });
   if (!issued || issued.status >= 502) return 'offline';
   if (issued.status === 404) return 'outdated';
@@ -1443,13 +1474,13 @@ const pageOfSender = (event) => [...pages].find((p) => p.view.webContents === ev
 
 function installIpc() {
   // Cockpit's theme and language, reported by the page whenever they change. Only the
-  // top frame of a machine's own origin may send it, and only a word of the list:
+  // top frame of a Cockpit's own origin may send it, and only a word of the list:
   // nothing else crosses this channel.
   const onSetting = (channel, key, allowed, apply) => ipcMain.on(channel, (event, value) => {
     const frame = event.senderFrame;
     const id = machineIdOfContents.get(event.sender);
     const origin = id ? originOfMachine(id) : null;
-    if (!frame || frame.parent !== null || origin === null || originOf(frame.url) !== origin || !allowed.has(value)) return;
+    if (!frame || frame.parent !== null || origin === null || originOf(frame.url) !== origin || isSite(id) || !allowed.has(value)) return;
     if (machineOf(id) && machineOf(id)[key] !== value) {
       machines = machines.map((m) => (m.id === id ? { ...m, [key]: value } : m));
       saveMachines();
@@ -1465,7 +1496,7 @@ function installIpc() {
     const frame = event.senderFrame;
     const id = machineIdOfContents.get(event.sender);
     const origin = id ? originOfMachine(id) : null;
-    if (!frame || frame.parent !== null || origin === null || originOf(frame.url) !== origin) return 'failed';
+    if (!frame || frame.parent !== null || origin === null || originOf(frame.url) !== origin || isSite(id)) return 'failed';
     if (allowing || typeof requestId !== 'string' || typeof serverId !== 'string') return 'failed';
     allowing = true;
     try {

@@ -9,6 +9,7 @@ People who run Cockpit on more than one computer keep a browser tab or a PWA per
 - One window has a rail of computers on the left, and shows the page each computer serves, unchanged. The rail starts folded: it takes no room, a small handle marks the left edge, and it floats over the page while the pointer is there. It can be kept open beside the page. It is there from the first computer on. Without any computer there is a start page instead.
 - This computer is an entry like any other. It is added on first start when Cockpit is installed here, can be removed and added back, and removing it stops and uninstalls nothing.
 - Another computer is added with its open link (Settings → Remote access). The app signs in with the token and does not save it. Each computer has its own browser session.
+- Any other web app can be added the same way, by its address; nothing in the interface says so. It is only shown: it is never told about the other computers, cannot ask for access to them, and does not get the microphone, the camera or the clipboard. It may leave its address, as signing in often does. It has no news, and is asked for a sign of life only while it is away.
 - The rail shows which computers are offline, need a new link, have sessions to look at (a number) or at work (a ring running around its square). There is no list of those sessions across computers: the page of the computer has one.
 - Without Cockpit on this computer the app cannot update itself; it points to the download page.
 

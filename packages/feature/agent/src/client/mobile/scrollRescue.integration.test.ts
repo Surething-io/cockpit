@@ -101,8 +101,10 @@ describe.skipIf(!browser)('scroll rescue', () => {
     await drag([[350, 80]], [[50, 85]]);
     expect(await left()).toBeGreaterThan(200);
     expect(await reports()).toEqual([]);
+    // Still gliding, the block would count as scrolled by the browser.
+    for (let at = -1; at !== await left();) { at = await left(); await sleep(200); }
     await stick(true);
-    await drag([[350, 80]], [[150, 85]]);
+    await drag([[350, 80]], [[50, 85]]);
     await sleep(1500);
     await stick(false);
     const before = await left();

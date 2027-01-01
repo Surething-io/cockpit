@@ -2,6 +2,7 @@ import {
   sanitizedSpawnEnv,
   getClaudeSessionPath,
 } from '@cockpit/shared-utils';
+import { bareClaudeModelId } from '../../shared/agentModels';
 import { getSessionTitle } from '../state/globalState';
 import { runSdkLoop, type BuildSdkOptions } from './shared/sdkLoop';
 import { stashTranscript, mergeStashedTranscript } from './shared/noHistoryTranscript';
@@ -20,10 +21,10 @@ const CLAUDE_ULTRACODE_MODELS = new Set(['claude-fable-5-1', 'claude-fable-5', '
 const CLAUDE_XHIGH_MODELS = new Set(['claude-fable-5-1', 'claude-fable-5', 'claude-opus-5-6', 'claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-haiku-5-5']);
 
 /**
- * The bare model id, never a `[1m]` variant. Every model in the picker runs the
- * 1M window natively (Opus 4.7 and later, Sonnet 5, Fable), so there is no
- * window to select: the variant ids exist only for Opus 4.6 / Sonnet 4.6, which
- * the picker no longer offers.
+ * The model as chosen, passed on untouched. The picker only offers bare ids: every
+ * model in it runs the 1M window natively, so there is no `[1m]` variant to select.
+ * A model from the user's own settings.json may still be an alias (`opus`) or carry
+ * such a suffix, and Claude Code resolves those itself.
  */
 function resolveClaudeModel(ctx: RunCtx): string | undefined {
   const model = typeof ctx.params.model === 'string' && ctx.params.model.trim()
@@ -33,7 +34,7 @@ function resolveClaudeModel(ctx: RunCtx): string | undefined {
 }
 
 function resolveClaudeEffort(ctx: RunCtx): string | undefined {
-  const model = typeof ctx.params.model === 'string' ? ctx.params.model.trim() : '';
+  const model = typeof ctx.params.model === 'string' ? bareClaudeModelId(ctx.params.model) : '';
   if (model === 'claude-haiku-4-5') return undefined;
   const effort = typeof ctx.params.claudeEffort === 'string' ? ctx.params.claudeEffort : undefined;
   if (!effort || effort === 'ultrathink') return undefined;
@@ -45,7 +46,7 @@ function resolveClaudeEffort(ctx: RunCtx): string | undefined {
 
 function resolveClaudeSettings(ctx: RunCtx): Record<string, unknown> | undefined {
   const settings: Record<string, unknown> = {};
-  const model = typeof ctx.params.model === 'string' ? ctx.params.model.trim() : '';
+  const model = typeof ctx.params.model === 'string' ? bareClaudeModelId(ctx.params.model) : '';
   if (ctx.params.claudeFastMode === true) settings.fastMode = true;
   if (ctx.params.claudeThinking !== undefined) settings.alwaysThinkingEnabled = ctx.params.claudeThinking;
   if (ctx.params.claudeEffort === 'ultracode' && CLAUDE_ULTRACODE_MODELS.has(model)) settings.ultracode = true;

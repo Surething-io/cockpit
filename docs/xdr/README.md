@@ -23,6 +23,7 @@ lands in the same commit as the code that carries it; dates are UTC. Copy `pdr/_
 | [PDR-0015](pdr/PDR-0015-desktop-app-shows-several-computers.md) | The desktop app shows the Cockpit of several computers, and this one is optional | accepted 2026-12-31 |
 | [PDR-0016](pdr/PDR-0016-a-session-may-use-another-computer.md) | A chat session can use another computer once the user allows that session | accepted 2026-12-31 |
 | [PDR-0017](pdr/PDR-0017-a-phone-app-around-the-phone-page.md) | The phone app is a thin shell around /m, for Android and iOS, and holds several computers | accepted 2027-01-01 |
+| [PDR-0018](pdr/PDR-0018-new-chats-start-on-the-last-picked-model.md) | A new Claude or Codex chat starts on the last model picked, then on the model in the CLI's own config | accepted 2027-01-01 |
 
 | ADR | Title | Status |
 |---|---|---|

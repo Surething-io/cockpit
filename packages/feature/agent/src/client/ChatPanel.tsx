@@ -2,6 +2,7 @@
 
 import { useCallback } from 'react';
 import { Chat } from './Chat';
+import type { DraftNativeModel } from './scheduleTarget';
 import type { ChatEngine, EngineModelId, ToolCallInfo, ClaudeModelId, ClaudeEffort, CodexModelId, CodexReasoningEffort } from './types';
 import type { ApiKeyEngine, EngineModels } from './apiKeyEngines';
 
@@ -59,6 +60,7 @@ interface ChatPanelProps {
   refreshSignal?: { sessionId: string; nonce: number } | null;
   /** Composer draft presence for this tab (see ChatProps.onDraftPresenceChange). */
   onDraftChange?: (tabId: string, hasDraft: boolean) => void;
+  onDraftNativeModelChange?: (tabId: string, model: DraftNativeModel | undefined) => void;
   onStateChange: (tabId: string, updates: { isLoading?: boolean; sessionId?: string; title?: string; bot?: string }) => void;
   onShowGitStatus?: () => void;
   onOpenNote?: () => void;
@@ -68,7 +70,7 @@ interface ChatPanelProps {
   onOpenFileLink?: (target: { path: string; lineNumber?: number }) => void;
 }
 
-export function ChatPanel({ tabId, cwd, sessionId, engine, onEngineChange, ollamaModel, onOllamaModelChange, engineModels, onEngineModelChange, claudeModel, onClaudeModelChange, claudeEffort, onClaudeEffortChange, claudeFastMode, onClaudeFastModeChange, claudeThinking, onClaudeThinkingChange, codexModel, onCodexModelChange, codexReasoningEffort, onCodexReasoningEffortChange, grokModel, onGrokModelChange, grokReasoningEffort, onGrokReasoningEffortChange, agyModel, onAgyModelChange, agyReasoningEffort, onAgyReasoningEffortChange, planMode, onPlanModeChange, noHistory, onNoHistoryChange, isActive, isVisible, isFocused, peerTabId, peerSide, refreshSignal, onDraftChange, onStateChange, onShowGitStatus, onOpenNote, onOpenSession, onContentSearch, onShowFileDiff, onOpenFileLink }: ChatPanelProps) {
+export function ChatPanel({ tabId, cwd, sessionId, engine, onEngineChange, ollamaModel, onOllamaModelChange, engineModels, onEngineModelChange, claudeModel, onClaudeModelChange, claudeEffort, onClaudeEffortChange, claudeFastMode, onClaudeFastModeChange, claudeThinking, onClaudeThinkingChange, codexModel, onCodexModelChange, codexReasoningEffort, onCodexReasoningEffortChange, grokModel, onGrokModelChange, grokReasoningEffort, onGrokReasoningEffortChange, agyModel, onAgyModelChange, agyReasoningEffort, onAgyReasoningEffortChange, planMode, onPlanModeChange, noHistory, onNoHistoryChange, isActive, isVisible, isFocused, peerTabId, peerSide, refreshSignal, onDraftChange, onDraftNativeModelChange, onStateChange, onShowGitStatus, onOpenNote, onOpenSession, onContentSearch, onShowFileDiff, onOpenFileLink }: ChatPanelProps) {
   const handleLoadingChange = useCallback((isLoading: boolean) => {
     onStateChange(tabId, { isLoading });
   }, [tabId, onStateChange]);
@@ -76,6 +78,10 @@ export function ChatPanel({ tabId, cwd, sessionId, engine, onEngineChange, ollam
   const handleDraftPresenceChange = useCallback((hasDraft: boolean) => {
     onDraftChange?.(tabId, hasDraft);
   }, [tabId, onDraftChange]);
+
+  const handleDraftNativeModelChange = useCallback((model: DraftNativeModel | undefined) => {
+    onDraftNativeModelChange?.(tabId, model);
+  }, [tabId, onDraftNativeModelChange]);
 
   const handleSessionIdChange = useCallback((newSessionId: string) => {
     onStateChange(tabId, { sessionId: newSessionId });
@@ -195,6 +201,7 @@ export function ChatPanel({ tabId, cwd, sessionId, engine, onEngineChange, ollam
       refreshSignal={refreshSignal}
       onLoadingChange={handleLoadingChange}
       onDraftPresenceChange={onDraftChange ? handleDraftPresenceChange : undefined}
+      onDraftNativeModelChange={onDraftNativeModelChange ? handleDraftNativeModelChange : undefined}
       onSessionIdChange={handleSessionIdChange}
       onTitleChange={handleTitleChange}
       onBotChange={handleBotChange}

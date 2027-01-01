@@ -23,3 +23,9 @@ it('every API route file only mounts a package handler', () => {
   const holding = routes.filter((f) => !code(f).match(MOUNT) || code(f).replace(MOUNT, '').replace(OPTION, '').replace(WATCHER, '').trim());
   expect(holding).toEqual([]);
 });
+
+it('no route file re-exports runtime or dynamic by name: Next answers such a route with a 500', () => {
+  const routes = readdirSync(API, { recursive: true, encoding: 'utf8' }).filter((f) => /(^|[\\/])route\.tsx?$/.test(f));
+  const reexported = routes.filter((f) => /export \{[^}]*\b(?:runtime|dynamic)\b[^}]*\}/.test(readFileSync(join(API, f), 'utf8').replace(/^\s*\/\/.*$/gm, '')));
+  expect(reexported).toEqual([]);
+});

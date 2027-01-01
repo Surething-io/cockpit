@@ -53,7 +53,7 @@ export { SessionCompleteToastContainer, showSessionCompleteToast } from './Sessi
 // Chat ancillary UI
 export { TimeZoneSelect } from './TimeZoneSelect';
 export { ScheduleTaskPopover, type TaskParams as ScheduleTaskParams } from './ScheduleTaskPopover';
-export { scheduleTarget } from './scheduleTarget';
+export { scheduleTarget, type DraftNativeModel } from './scheduleTarget';
 export { COLUMN_HEADER_ROW } from './columnHeaderRow';
 export { QuickInstructionsPopover } from './QuickInstructionsPopover';
 export { TokenStatsModal } from './TokenStatsModal';

@@ -2,6 +2,12 @@ import { browserUuid } from '@cockpit/shared-utils/browserUuid';
 import { DEFAULT_CLAUDE_MODEL, DEFAULT_CODEX_MODEL } from './AgentModelTraitsPicker';
 import type { ChatEngine, ClaudeModelId, CodexModelId } from './types';
 import { isApiKeyEngine, type EngineModels } from './apiKeyEngines';
+import type { NativeModelEngine } from '../shared/nativeModelDefaults';
+
+export interface DraftNativeModel {
+  engine: NativeModelEngine;
+  model: string;
+}
 
 /** The per-tab settings a scheduled task inherits — a subset of the tab record. */
 export interface ScheduleSource {
@@ -19,18 +25,24 @@ export interface ScheduleSource {
 
 /**
  * Which session, engine and model a scheduled task created from a tab runs on.
- * The model resolves the same way the chat's picker does (unset → the engine's
- * default), so the task runs on what the tab shows.
+ * A new Claude or Codex chat gets its model from the composer, which may still
+ * be loading it. Don't schedule on a hard-coded fallback in the meantime.
  */
-export function scheduleTarget(s: ScheduleSource) {
+export function scheduleTarget(s: ScheduleSource, draftModel?: DraftNativeModel) {
   const engine = s.engine;
-  const model =
+  const nativeEngine = engine === 'codex' ? 'codex' : !engine || engine === 'claude' ? 'claude' : undefined;
+  const selected = nativeEngine === 'codex' ? s.codexModel : s.claudeModel;
+  const resolved = draftModel?.engine === nativeEngine ? draftModel?.model : undefined;
+  const newNativeModel = !s.sessionId && nativeEngine ? selected ?? resolved : undefined;
+  if (!s.sessionId && nativeEngine && !newNativeModel) return null;
+
+  const model = newNativeModel ?? (
     engine === 'grok' ? s.grokModel
     : engine === 'agy' ? s.agyModel
     : engine === 'ollama' ? s.ollamaModel
     : isApiKeyEngine(engine) ? s.engineModels?.[engine]
     : engine === 'codex' ? (s.codexModel ?? DEFAULT_CODEX_MODEL)
-    : (s.claudeModel ?? DEFAULT_CLAUDE_MODEL);
+    : (s.claudeModel ?? DEFAULT_CLAUDE_MODEL));
   return {
     cwd: s.cwd,
     tabId: s.tabId,

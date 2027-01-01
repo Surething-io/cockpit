@@ -74,6 +74,8 @@ afterAll(() => {
 
 /** Ends as soon as it is so; this long only on a CI machine that is starved of CPU. */
 const WAIT = { timeout: 15_000 };
+// Longer than a wait: one that outlives its test would act on the next test's session.
+vi.setConfig({ testTimeout: 30_000 });
 
 let n = 0;
 let sid = '';
@@ -98,6 +100,14 @@ const make = (over: Partial<ScheduledTask> = {}): ScheduledTask => ({
 });
 const hourly = (over: Partial<ScheduledTask> = {}) =>
   make({ type: 'interval', delayMinutes: undefined, intervalMinutes: 60, ...over });
+/** A recurring task skips a time that has passed, as 20 ms easily have: its time comes here, not by the clock. */
+async function add(task: ScheduledTask) {
+  if (task.type === 'once') return void await manager.addTask(task);
+  const nextFireTime = Date.now() + 3_600_000;
+  await manager.addTask({ ...task, nextFireTime });
+  const { runTask } = manager as unknown as { runTask(id: string, e: string, d?: number): Promise<void> };
+  void runTask.call(manager, task.id, 'due', nextFireTime);
+}
 const stored = () => (JSON.parse(readFileSync(file, 'utf-8')) as ScheduledTask[]).find((t) => t.id === `task-${n}`);
 const settled = () => vi.waitFor(() => {
   const t = stored()!;
@@ -114,7 +124,7 @@ async function busy() {
   await started(1);
 }
 async function queued(task: ScheduledTask) {
-  await manager.addTask(task);
+  await add(task);
   await vi.waitFor(() => {
     expect(waiting()).toEqual([task.message]);
     expect(stored()!.queuedSince).toEqual(expect.any(Number));

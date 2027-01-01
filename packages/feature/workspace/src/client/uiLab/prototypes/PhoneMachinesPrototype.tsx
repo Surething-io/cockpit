@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowDown, ArrowUp, CameraOff, ChevronDown, ChevronLeft, ChevronRight, KeyRound, Link2, MoreHorizontal, Pencil, Plus, QrCode, Trash2, WifiOff } from 'lucide-react';
+import { ArrowDown, ArrowUp, CameraOff, ChevronDown, ChevronLeft, ChevronRight, Download, KeyRound, Link2, MoreHorizontal, Pencil, Plus, QrCode, Trash2, WifiOff } from 'lucide-react';
 import { Button, EmptyState, ErrorNotice, TextField, confirm, focusFirstInvalid, sessionNumberWash, toast } from '@cockpit/shared-ui';
 import { NewMark } from '../NewMark';
 
@@ -50,6 +50,7 @@ export function PhoneMachinesPrototype() {
   const [aboutId, setAboutId] = useState('');
   const [menu, setMenu] = useState(false);
   const [camera, setCamera] = useState(true);
+  const [update, setUpdate] = useState(false);
   const active = machines.find((m) => m.id === activeId) ?? machines[0];
   const about = machines.find((m) => m.id === aboutId);
   const change = (id: string, next: Partial<Machine>) => setMachines((all) => all.map((m) => (m.id === id ? { ...m, ...next } : m)));
@@ -90,7 +91,7 @@ export function PhoneMachinesPrototype() {
     if (screen === 'scan') return <Scan l={l} camera={camera} onBack={() => setScreen('add')} onFound={() => add('Mac mini', 'mac-mini.example.ts.net')} />;
     if (screen === 'relink' && about) return <LinkForm l={l} machine={about} taken={[]} onBack={() => setScreen('list')} onDone={() => { change(about.id, { reach: 'online' }); open(about.id); }} />;
     if (screen === 'rename' && about) return <Rename l={l} machine={about} onBack={() => setScreen('list')} onSave={(name) => { change(about.id, { name }); setScreen('list'); }} />;
-    if (screen === 'list') return <List l={l} machines={machines} activeId={active.id} onOpen={open} onAdd={() => setScreen('add')} onMore={(id) => { setAboutId(id); setMenu(true); }} />;
+    if (screen === 'list') return <List l={l} update={update} machines={machines} activeId={active.id} onOpen={open} onAdd={() => setScreen('add')} onMore={(id) => { setAboutId(id); setMenu(true); }} />;
     return (
       <>
         <Bar l={l} machine={active} others={machines.filter((m) => m.id !== active.id)} onClick={() => setScreen('list')} />
@@ -108,6 +109,7 @@ export function PhoneMachinesPrototype() {
         <Button size="sm" onClick={() => start([STUDIO])}>{l('只有一台', 'Only one')}</Button>
         <Button size="sm" onClick={() => start([])}>{l('首次打开', 'First start')}</Button>
         <Button size="sm" onClick={() => setCamera(!camera)}>{camera ? l('不给相机权限', 'Deny the camera') : l('允许相机', 'Allow the camera')}</Button>
+        <Button size="sm" onClick={() => { setUpdate(!update); if (machines.length) setScreen('list'); }}>{update ? l('没有新版本', 'No newer version') : l('有新版本', 'A newer version')}</Button>
         <Button size="sm" onClick={back}>{l('按系统返回键', 'Press system Back')}</Button>
       </div>
       <div className="relative mx-auto flex h-[720px] w-full max-w-[360px] flex-col overflow-hidden rounded-xl border border-border bg-background shadow-lv2">
@@ -142,7 +144,6 @@ function Bar({ l, machine, others, onClick }: { l: L; machine: Machine; others: 
         <ChevronDown aria-hidden className="h-3.5 w-3.5 flex-shrink-0" />
         {news > 0 && <span aria-hidden className="h-2 w-2 flex-shrink-0 rounded-full bg-orange-11" />}
       </button>
-      <span className="pointer-events-none absolute right-3 top-1.5"><NewMark /></span>
     </div>
   );
 }
@@ -157,7 +158,7 @@ function Header({ l, title, onBack, children }: { l: L; title: string; onBack?: 
   );
 }
 
-function List({ l, machines, activeId, onOpen, onAdd, onMore }: { l: L; machines: Machine[]; activeId: string; onOpen: (id: string) => void; onAdd: () => void; onMore: (id: string) => void }) {
+function List({ l, update, machines, activeId, onOpen, onAdd, onMore }: { l: L; update: boolean; machines: Machine[]; activeId: string; onOpen: (id: string) => void; onAdd: () => void; onMore: (id: string) => void }) {
   const note = (m: Machine) => {
     if (m.reach === 'offline') return l('离线', 'offline');
     if (m.reach === 'signin') return l('需要新的链接', 'needs a new link');
@@ -166,7 +167,6 @@ function List({ l, machines, activeId, onOpen, onAdd, onMore }: { l: L; machines
   return (
     <>
       <Header l={l} title={l('机器', 'Computers')}>
-        <NewMark />
         <button type="button" aria-label={l('添加机器', 'Add computer')} onClick={onAdd} className={ICON_BUTTON}><Plus aria-hidden className="h-5 w-5" /></button>
       </Header>
       <ul className="min-h-0 flex-1 overflow-y-auto">
@@ -189,14 +189,42 @@ function List({ l, machines, activeId, onOpen, onAdd, onMore }: { l: L; machines
           );
         })}
       </ul>
+      <Version l={l} update={update} />
     </>
+  );
+}
+
+/** The app's own version; a tap asks for a newer one (every second try fails here). Android only: there is no iOS file to download. */
+function Version({ l, update }: { l: L; update: boolean }) {
+  const [check, setCheck] = useState<'idle' | 'pending' | 'latest' | 'failed'>('idle');
+  const [misses, setMisses] = useState(false);
+  const ask = () => {
+    setCheck('pending');
+    setMisses(!misses);
+    window.setTimeout(() => setCheck(misses ? 'failed' : 'latest'), 900);
+  };
+  const said = { idle: '', pending: l('正在检查更新…', 'Checking for updates…'), latest: l('已是最新', 'up to date'), failed: l('无法检查更新，请检查网络后重试', 'could not check for updates, check the network and try again') }[check];
+  if (!update) return (
+    <button type="button" aria-live="polite" disabled={check === 'pending'} onClick={ask} className="flex min-h-11 flex-shrink-0 items-center justify-center gap-2 px-4 py-2 text-caption text-muted-foreground active:bg-active">
+      <span>OpenCockpit 1.1.26{said && ` · ${said}`}</span><NewMark />
+    </button>
+  );
+  return (
+    <button type="button" onClick={() => toast(l('（原型：打开浏览器下载安装包）', '(Prototype: the browser downloads the file)'))} className="flex min-h-11 flex-shrink-0 items-center gap-3 border-t border-border bg-card px-4 py-2 text-left active:bg-active">
+      <Download aria-hidden className="h-4 w-4 flex-shrink-0 text-brand" />
+      <span className="min-w-0 flex-1">
+        <span className="block text-body font-medium text-brand">{l('下载新版本 1.1.27', 'Download version 1.1.27')}</span>
+        <span className="block text-caption text-muted-foreground">{l('当前是 1.1.26，下载后点开安装', 'You have 1.1.26. Open the file to install it')}</span>
+      </span>
+      <NewMark />
+    </button>
   );
 }
 
 function FirstStart({ l, onScan, onPaste }: { l: L; onScan: () => void; onPaste: () => void }) {
   return (
     <div className="flex flex-1 flex-col justify-center gap-4 p-6">
-      <div className="flex items-center gap-2"><h2 className="text-heading font-medium">{l('连接运行 Cockpit 的电脑', 'Connect to the computer that runs Cockpit')}</h2><NewMark /></div>
+      <h2 className="text-heading font-medium">{l('连接运行 Cockpit 的电脑', 'Connect to the computer that runs Cockpit')}</h2>
       <p className="text-body text-muted-foreground">{l('在那台电脑的 Cockpit 顶栏点「在手机上打开」，然后扫描屏幕上的二维码。手机和电脑要在同一网络，或都连上 Tailscale。', 'In the top bar of Cockpit on that computer choose Open on phone, then scan the code it shows. Both need to be on the same network or on Tailscale.')}</p>
       <Button size="lg" variant="primary" icon={<QrCode aria-hidden className="h-4 w-4" />} onClick={onScan}>{l('扫描二维码', 'Scan the code')}</Button>
       <Button size="lg" variant="text" onClick={onPaste}>{l('粘贴打开链接', 'Paste an open link')}</Button>
@@ -231,7 +259,7 @@ function LinkForm({ l, machine, taken, onBack, onScan, onDone }: { l: L; machine
   };
   return (
     <>
-      <Header l={l} title={machine ? l(`「${machine.name}」的新链接`, `New link for ${machine.name}`) : l('添加机器', 'Add computer')} onBack={onBack}><span className="pr-3"><NewMark /></span></Header>
+      <Header l={l} title={machine ? l(`「${machine.name}」的新链接`, `New link for ${machine.name}`) : l('添加机器', 'Add computer')} onBack={onBack} />
       <form noValidate onSubmit={submit} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
         {onScan && (
           <button type="button" onClick={onScan} className="flex items-center gap-3 rounded-lg border border-border bg-card p-3 text-left active:bg-active">
@@ -253,7 +281,7 @@ function LinkForm({ l, machine, taken, onBack, onScan, onDone }: { l: L; machine
 function Scan({ l, camera, onBack, onFound }: { l: L; camera: boolean; onBack: () => void; onFound: () => void }) {
   return (
     <>
-      <Header l={l} title={l('扫描二维码', 'Scan the code')} onBack={onBack}><span className="pr-3"><NewMark /></span></Header>
+      <Header l={l} title={l('扫描二维码', 'Scan the code')} onBack={onBack} />
       {camera ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 bg-muted p-6 text-center">
           <button type="button" onClick={onFound} className="flex h-56 w-56 flex-col items-center justify-center gap-2 rounded-xl border-2 border-brand text-caption text-muted-foreground">

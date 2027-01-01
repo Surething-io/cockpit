@@ -138,13 +138,13 @@ GLM 选择器里的 **Region** 默认按界面语言定(English → 国际站,�
 
 - **计费由端点决定。** 同一个 key 在方舟的按量端点上也能用,但 Cockpit 只调套餐的端点(`https://ark.cn-beijing.volces.com/api/coding/v3`)。没有有效套餐时,这个端点返回 **400 `InvalidSubscription`**,不会按量扣费。
 - **用量:** 没有额度接口。模型选择器旁边的链接直达套餐页,那是唯一能看余量的地方。
-- **模型:** 套餐没有列模型的接口,选择器显示的是下面这张套餐模型表。默认 **`deepseek-v4-pro`**。每个模型都有 Low / High / Max 思考档位,除 `glm-5.3` 和 `glm-5.3-flash` 外都能关掉(Off)。
+- **模型:** 套餐没有列模型的接口,选择器显示的是下面这张套餐模型表。默认 **`deepseek-v4-pro`**。每个模型都有 Low / High / Max 思考档位,除 `glm-5.3-flash` 外都能关掉(Off)。
 
 | 系列 | 模型 | 能否看图 |
 |---|---|---|
-| DeepSeek | `deepseek-v4-pro`、`deepseek-v4-flash`、`deepseek-v4.1-flash`、`deepseek-v4.1-flash-economy` | 只有 `v4.1` 系 |
-| GLM | `glm-5.4`、`glm-5.3`、`glm-5.3-flash` | 除 `glm-5.3` 外 |
-| Kimi | `kimi-k3.1-pro`、`kimi-k2.8-preview` | ✅ |
+| DeepSeek | `deepseek-v4-pro`、`deepseek-v4.1-flash`、`deepseek-v4.1-flash-economy` | 只有 `v4.1` 系 |
+| GLM | `glm-5.4`、`glm-5.3-flash` | ✅ |
+| Kimi | `kimi-k3.1-pro` | ✅ |
 | 豆包 | `doubao-seed-evolving`、`doubao-seed-2.1-pro`、`doubao-seed-2.1-lite`、`doubao-seed-2.0-mini` | ✅ |
 
 ### Bailian

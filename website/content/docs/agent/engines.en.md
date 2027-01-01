@@ -138,13 +138,13 @@ Volcengine's (火山方舟) **Coding Plan**: DeepSeek, GLM, Kimi and Doubao mode
 
 - **Billing is set by the endpoint.** The same key also works on Ark's pay-as-you-go endpoint, but Cockpit only calls the plan's (`https://ark.cn-beijing.volces.com/api/coding/v3`). Without an active plan, that endpoint refuses with **400 `InvalidSubscription`** instead of billing you.
 - **Usage:** there's no quota API. The link next to the model picker opens the plan page, the only place to see what's left.
-- **Models:** the plan has no listing API, so the picker shows the plan's table below. Default **`deepseek-v4-pro`**. Every model offers Low / High / Max thinking, and all but `glm-5.3` and `glm-5.3-flash` can turn it Off.
+- **Models:** the plan has no listing API, so the picker shows the plan's table below. Default **`deepseek-v4-pro`**. Every model offers Low / High / Max thinking, and all but `glm-5.3-flash` can turn it Off.
 
 | Family | Models | Images |
 |---|---|---|
-| DeepSeek | `deepseek-v4-pro`, `deepseek-v4-flash`, `deepseek-v4.1-flash`, `deepseek-v4.1-flash-economy` | `v4.1` only |
-| GLM | `glm-5.4`, `glm-5.3`, `glm-5.3-flash` | All but `glm-5.3` |
-| Kimi | `kimi-k3.1-pro`, `kimi-k2.8-preview` | ✅ |
+| DeepSeek | `deepseek-v4-pro`, `deepseek-v4.1-flash`, `deepseek-v4.1-flash-economy` | `v4.1` only |
+| GLM | `glm-5.4`, `glm-5.3-flash` | ✅ |
+| Kimi | `kimi-k3.1-pro` | ✅ |
 | Doubao | `doubao-seed-evolving`, `doubao-seed-2.1-pro`, `doubao-seed-2.1-lite`, `doubao-seed-2.0-mini` | ✅ |
 
 ### Bailian

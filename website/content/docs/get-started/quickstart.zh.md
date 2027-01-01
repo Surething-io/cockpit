@@ -74,6 +74,8 @@ cockpit app install
 
 让电脑和手机加入同一个 Tailnet。在 Cockpit 中开启 **Tailscale DNS** 或 Tailscale **IP 直连**后，点击项目顶栏的 **在手机上打开**。扫码会打开手机版，电脑上有正在打开的会话时会直达该会话。二维码包含访问令牌，请按密码保管。
 
+Android 手机可以装[手机 App](/zh/docs/get-started/phone-app/)，用它扫同一个二维码，还能同时放下多台电脑。
+
 要用手机访问电脑上运行的 Cockpit，见 [本机远程访问](/zh/docs/get-started/remote-access/)。如果想把 Cockpit 常驻在服务器上，见 [服务端部署](/zh/docs/get-started/server-deployment/)。
 
 ## 开始聊天

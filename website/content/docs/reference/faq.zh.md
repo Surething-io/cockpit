@@ -33,6 +33,14 @@ Cockpit 需要 Node.js 22.19.0 或更新版本。用 `node -v` 检查，升级 N
 
 用手机也能访问的域名或内网地址打开桌面版。通过 `localhost` 或回环 IP 打开时，启用 IP 直连后也会显示二维码图标。如果版本还没有扫码入口，可以在手机上直接打开服务器地址的 `/m`。
 
+**Android App 下载不了，或者装不上**
+
+用手机自带的浏览器打开 [opencockpit.dev/android](https://opencockpit.dev/android) 下载。第一次安装要允许浏览器**安装未知应用**。其他情况见[手机 App](/zh/docs/get-started/phone-app/#常见问题)。
+
+**有 iPhone App 吗？**
+
+没有安装包，可以用 Safari 把 Cockpit **添加到主屏幕**，或者[自己构建](/zh/docs/get-started/phone-app/#在-iphone-上使用)。
+
 **手机切到桌面版后，怎么切回去？**
 
 在窄屏桌面版右下角点击 **手机版**，或直接打开服务器地址的 `/m`。

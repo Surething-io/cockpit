@@ -55,6 +55,8 @@ export const docsSidebar: DocSection[] = [
       // The macOS / Windows app: how to get it, what it does on launch, and
       // why most Cockpit updates don't need an app update.
       { slug: 'get-started/desktop-app', labelKey: 'desktopApp', available: true },
+      // The Android app: download, connecting it by QR code, several computers.
+      { slug: 'get-started/phone-app', labelKey: 'phoneApp', available: true },
       // Running it on a server — the third way to run Cockpit, after the
       // local quickstart and the desktop app.
       { slug: 'get-started/server-deployment', labelKey: 'serverDeployment', available: true },

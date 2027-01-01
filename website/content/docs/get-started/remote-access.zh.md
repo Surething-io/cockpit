@@ -23,7 +23,7 @@ IP 直连使用 HTTP，由 Tailscale 加密设备之间的流量。Tailscale DNS
 
 开启远程入口后，通过 `127.0.0.1` 打开的项目顶栏会显示 **在手机上打开**。用这个二维码可以直达当前会话。回到 **设置 → 远程访问 → 已连接的设备**，可以查看在线设备数量、浏览器、来源 IP 和连接方式。
 
-- **Android**。在 Native Alpha 里添加 Cockpit 的打开链接，就能从应用内打开，也可以创建主屏幕快捷方式。 [Native Alpha](https://github.com/cylonid/NativeAlphaForAndroid)
+- **Android**。安装 [OpenCockpit 手机 App](/zh/docs/get-started/phone-app/)，用它扫描这个二维码。一个 App 可以放多台电脑。也可以直接用浏览器打开。
 - **iPhone**。用 Safari 打开 Cockpit。经常使用时，可以在 Safari 中点 **分享 → 添加到主屏幕**。 [Apple 支持](https://support.apple.com/guide/iphone/iphea86e5236/ios)
 
 ## 在手机上打开电脑的本地服务

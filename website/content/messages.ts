@@ -98,9 +98,9 @@ export const messages = {
         },
         {
           question: 'Can I follow tasks on my phone?',
-          answer: 'Set up remote access, then open the /m page on your phone to check progress and reply.',
-          doc: 'get-started/remote-access',
-          link: 'Remote access',
+          answer: 'Yes. Set up remote access, then check progress and reply in the Android app or your phone’s browser.',
+          doc: 'get-started/phone-app',
+          link: 'Phone app',
         },
       ],
       tour: {
@@ -168,6 +168,7 @@ export const messages = {
         platforms: 'macOS, Windows and Linux',
         requires: 'Requires Node.js 22.19 or later',
         guide: 'Installation guide',
+        phone: 'Android app for your phone',
         browser: 'Browser',
         desktop: 'Desktop app',
         start: 'Run this in your terminal. Your browser opens after installation.',
@@ -517,6 +518,7 @@ export const messages = {
         htmlApps: 'HTML Apps That Run Bash: No CORS, No Server',
         terminalBubble: 'Web Terminal for AI Coding Sessions',
         desktopApp: 'Desktop App for AI Coding Agents on macOS and Windows',
+        phoneApp: 'Android App for Your AI Coding Agents',
         // Not "Self-Host …": that phrasing belongs to the self-host-claude-code-gui-for-your-team post.
         serverDeployment: 'Linux Server Setup with systemd and Tailscale',
         remoteAccess: 'Tailscale Remote Access from Your Computer',
@@ -549,6 +551,7 @@ export const messages = {
           quickstart: 'Quickstart',
           remoteAccess: 'Remote Access from Your Computer',
           desktopApp: 'Desktop App',
+          phoneApp: 'Phone App',
 
           // Agent panel (chat)
           messageInput: 'Message Input',
@@ -696,9 +699,9 @@ export const messages = {
         },
         {
           question: '手机上也能跟进任务吗？',
-          answer: '配置好远程访问后，用手机打开服务地址的 /m 页面，即可查看进度、回复消息。',
-          doc: 'get-started/remote-access',
-          link: '了解远程访问',
+          answer: '可以。配置好远程访问后，用 Android App 或手机浏览器查看进度、回复消息。',
+          doc: 'get-started/phone-app',
+          link: '安装手机 App',
         },
       ],
       tour: {
@@ -764,6 +767,7 @@ export const messages = {
         platforms: '支持 macOS、Windows 和 Linux',
         requires: '需要 Node.js 22.19 或更高版本',
         guide: '查看安装指南',
+        phone: '在手机上用：Android App',
         browser: '浏览器',
         desktop: '桌面 App',
         start: '在终端执行，安装完成后会自动打开浏览器。',
@@ -1107,6 +1111,7 @@ export const messages = {
         htmlApps: '能直接调用 bash 的 HTML 应用：无 CORS、无需后端',
         terminalBubble: 'AI 编程会话里的 Web 终端',
         desktopApp: 'macOS、Windows 桌面 App：AI 编程 Agent 的独立窗口',
+        phoneApp: 'Android 手机 App：随时跟进你的 AI 编程 Agent',
         serverDeployment: '用 systemd 和 Tailscale 部署 Cockpit 服务器',
         remoteAccess: '用 Tailscale 访问本机 Cockpit',
       },
@@ -1135,6 +1140,7 @@ export const messages = {
           quickstart: '快速开始',
           remoteAccess: '本机远程访问',
           desktopApp: '桌面 App',
+          phoneApp: '手机 App',
 
           // Agent 面板（对话）
           messageInput: '消息输入',

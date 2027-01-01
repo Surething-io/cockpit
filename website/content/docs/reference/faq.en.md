@@ -33,6 +33,14 @@ Cockpit needs Node.js 22.19.0 or later. Check with `node -v`. Upgrade Node, then
 
 Open the desktop workspace at a domain or private-network address your phone can reach. The icon also appears on `localhost` and other loopback addresses when direct IP access is active. If your version predates the QR code, open the server's `/m` URL directly on your phone.
 
+**The Android app won't download or install**
+
+Open [opencockpit.dev/android](https://opencockpit.dev/android) in the phone's own browser. The first time, allow that browser to **install unknown apps**. For anything else see [Phone App](/en/docs/get-started/phone-app/#troubleshooting).
+
+**Is there an iPhone app?**
+
+Not one you can download. Add Cockpit to the Home Screen from Safari, or [build the app yourself](/en/docs/get-started/phone-app/#on-an-iphone).
+
 **How do I switch back after opening Desktop on my phone?**
 
 In a narrow desktop view, click **Mobile** in the bottom-right corner, or open the server's `/m` URL directly.

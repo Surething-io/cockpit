@@ -74,6 +74,8 @@ A narrow screen (phone/tablet) install lands on the `/m` mobile view, while a de
 
 Join the same Tailscale network on your computer and phone. With **Tailscale DNS** or **Direct IP access** enabled, click the **Open on phone** QR icon in the project top bar. Scanning opens the mobile view and goes straight to the current session if one is open. The QR code contains the access token, so treat it like a password.
 
+On Android you can install the [phone app](/en/docs/get-started/phone-app/) and scan the same code with it. It also holds several computers at once.
+
 To open Cockpit on your own computer from your phone, see [Remote Access from Your Computer](/en/docs/get-started/remote-access/). To keep Cockpit running on a server, see [Server Deployment](/en/docs/get-started/server-deployment/).
 
 ## Your first chat

@@ -76,6 +76,7 @@ Open two chats side by side and send a message to the other pane to compare answ
 ### 4. Anywhere
 
 - **Desktop app** for macOS and Windows — a dedicated window onto your local server. → [Desktop app](https://opencockpit.dev/en/docs/get-started/desktop-app/)
+- **Android app** — scan a QR code to connect; one app holds several computers. → [Phone app](https://opencockpit.dev/en/docs/get-started/phone-app/)
 - **Phone UI** at `/m` — new chats, model pickers, dictation and history; scan the QR code in the top bar to open it.
 - **Remote access** over Tailscale or your LAN, with token authentication. → [Remote access](https://opencockpit.dev/en/docs/get-started/remote-access/)
 

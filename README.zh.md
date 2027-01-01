@@ -78,6 +78,7 @@ Claude Code 和 Codex 都已经有了自己的桌面 App，多会话、终端、
 ### 4. 随处可用
 
 - **桌面 App**（macOS / Windows）—— 连本机服务的独立窗口。→ [桌面 App](https://opencockpit.dev/zh/docs/get-started/desktop-app/)
+- **Android App** —— 扫码连接，一个 App 放多台电脑。→ [手机 App](https://opencockpit.dev/zh/docs/get-started/phone-app/)
 - **手机界面** `/m` —— 新建对话、选模型、语音输入、看历史；扫顶栏的二维码直接打开。
 - **远程访问**：Tailscale 或局域网，带 token 鉴权。→ [远程访问](https://opencockpit.dev/zh/docs/get-started/remote-access/)
 

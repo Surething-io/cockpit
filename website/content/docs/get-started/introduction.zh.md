@@ -8,6 +8,7 @@ OpenCockpit 是开源、自托管的 AI 编程驾驶舱 —— GLM、Kimi、火�
 - **多项目并行会话。** 跨不同项目同时跑 5+ 个 agent 会话。每个会话有自己的 tab；结束时桌面会弹 toast 通知你。
 - **代码感知的导航。** LSP 跳转定义、函数调用图（Code Map）、让 AI 通过 HTTP 探索项目图的 `/cg` 斜杠命令。
 - **浏览器或桌面 App。** 在任意浏览器里用，或者用 macOS、Windows 上的[桌面 App](/zh/docs/get-started/desktop-app/)。两种方式都在你自己的机器上运行，关掉窗口也不会中断。
+- **手机也能用。** 手机浏览器，或 Android [手机 App](/zh/docs/get-started/phone-app/)，都能查看进度、回复消息、新建会话。
 
 ## 三个面板
 

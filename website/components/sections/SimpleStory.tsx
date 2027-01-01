@@ -89,6 +89,11 @@ export function SimpleStory({
               {local.guide}
               <SiteIcon name="next" />
             </Link>
+            <br />
+            <Link className="guide" href={`${docs}/get-started/phone-app/`}>
+              {local.phone}
+              <SiteIcon name="next" />
+            </Link>
           </div>
           <div className="installBox">
             <div className="options">

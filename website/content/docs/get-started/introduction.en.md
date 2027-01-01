@@ -8,6 +8,7 @@ OpenCockpit is an open-source, self-hosted AI coding Cockpit — Claude, Codex, 
 - **Code-aware navigation.** LSP go-to-definition, a Code Map of function calls, and a `/cg` slash command that lets the AI explore the project graph via HTTP.
 - **Multi-project parallel sessions.** Run 5+ agent sessions across separate projects at once. Each one lives in its own tab; you get a desktop toast when any finishes.
 - **Browser or desktop app.** Use it in any browser, or in the [desktop app](/en/docs/get-started/desktop-app/) for macOS and Windows. Either way the work runs on your machine, and closing the window leaves it running.
+- **On your phone too.** Check progress, reply and start sessions from the phone's browser or the Android [phone app](/en/docs/get-started/phone-app/).
 
 ## The three panels
 

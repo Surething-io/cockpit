@@ -6,22 +6,22 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { build } from 'esbuild';
+import { build, type BuildOptions } from 'esbuild';
 
 type Reply = { result?: { result?: { value?: unknown } } };
 export type Fingers = Array<[number, number]>;
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function startTouchPage(browser: string, app: { script: string; resolveDir: string; css: string }) {
+export async function startTouchPage(browser: string, app: { script: string; resolveDir: string; css: string; build?: BuildOptions }) {
   const directory = await mkdtemp(join(tmpdir(), 'cockpit-touch-page-'));
   const bundle = await build({
     stdin: { contents: app.script, loader: 'tsx', resolveDir: app.resolveDir },
-    bundle: true, write: false, format: 'iife', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"development"' },
+    bundle: true, format: 'iife', jsx: 'automatic', define: { 'process.env.NODE_ENV': '"development"' }, ...app.build, write: false,
   });
   const server: Server = createServer((req, res) => {
     const script = req.url === '/app.js';
     res.setHeader('content-type', script ? 'text/javascript' : 'text/html; charset=utf-8');
-    res.end(script ? bundle.outputFiles[0].text : `<!doctype html><meta name="viewport" content="width=device-width"><style>${app.css}</style><body><div id="root"></div><script src="/app.js"></script>`);
+    res.end(script ? bundle.outputFiles![0].text : `<!doctype html><meta name="viewport" content="width=device-width"><style>${app.css}</style><body><div id="root"></div><script src="/app.js"></script>`);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const chrome: ChildProcess = spawn(browser, ['--headless', '--disable-gpu', '--no-sandbox', '--no-first-run', '--password-store=basic', '--use-mock-keychain',

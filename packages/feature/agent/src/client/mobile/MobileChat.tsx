@@ -80,8 +80,13 @@ interface MobileChatProps {
   // Header history → this project's sessions → switch the chat to the one picked.
   onOpenSession?: (session: OpenableSession) => void;
   // Desktop popup (workspace AssistantDock): its own header instead of the back bar,
-  // the parent's height instead of the screen's, and Enter sends. Given the title.
+  // and the parent's height instead of the screen's. Given the title. Also the phone's
+  // assistant popup.
   popupHeader?: (title: ReactNode) => ReactNode;
+  // Enter sends (desktop keys); otherwise it starts a new line.
+  enterSends?: boolean;
+  // Drawn over the messages: the assistant's bubble.
+  bubble?: ReactNode;
   // Example message shown in the empty box; Tab fills it in.
   starter?: string;
   // /ws/global-state feed, for the history sheet's running / unread marks.
@@ -92,7 +97,7 @@ interface MobileChatProps {
   isActive?: boolean;
 }
 
-export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEngine, initialTitle, onBack, onNewChat, onSessionStarted, onOpenSession, popupHeader, starter, globalSessions, isActive = true }: MobileChatProps) {
+export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEngine, initialTitle, onBack, onNewChat, onSessionStarted, onOpenSession, popupHeader, enterSends = false, bubble, starter, globalSessions, isActive = true }: MobileChatProps) {
   const { t } = useTranslation();
   const isNewChat = !initialSessionId;
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -102,6 +107,8 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
   const [config, setConfig] = useState<MobileRunConfig>(() =>
     isNewChat ? newChatRunConfig(initialEngine ?? 'claude') : {},
   );
+  // Until both are read, the engine and model would be shown as the defaults, then jump.
+  const [configRead, setConfigRead] = useState(isNewChat);
   const configRef = useRef(config);
   configRef.current = config;
   // Owned by EngineConfigPicker (it alone reads the credential endpoint); lifted so Pi
@@ -124,6 +131,7 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
         const loaded = runConfigFromState(exit.value, initialSessionId);
         setConfig((prev) => ({ ...loaded, ...prev }));
       }
+      setConfigRead(true);
     });
   }, [cwd, initialSessionId]);
 
@@ -411,7 +419,7 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
 
   const titleNode = liveSessionId
     ? <SessionTitle cwd={cwd} sessionId={liveSessionId} title={title || '…'} editable={false} />
-    : (title || t('mobile.newChat'));
+    : (title || (initialSessionId ? '…' : t('mobile.newChat')));
 
   return (
     <TaskStoreContext.Provider value={taskStore}>
@@ -462,6 +470,7 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
         {onNewChat && <NewChatMenu onPick={onNewChat} />}
       </div>}
 
+      <div className={configRead && !isLoadingHistory ? '' : 'invisible'}>
       <MobileEngineOptions
         engine={engine}
         config={effectiveConfig}
@@ -469,9 +478,11 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
         onHasKeyChange={setEngineHasKey}
         piThinking={piThinking}
       />
+      </div>
       {modelStatusMessage && <p role="status" className="px-3 py-1 text-caption text-muted-foreground">{modelStatusMessage}</p>}
 
       {/* Messages */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
       {isLoadingHistory ? (
         <div data-history-loading className="flex flex-1 items-center justify-center text-muted-foreground">…</div>
       ) : (
@@ -494,6 +505,8 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
           isActive={isActive}
         />
       )}
+      {bubble}
+      </div>
 
       {consoleOpen && <MobileConsoleSheet cwd={cwd} onClose={() => setConsoleOpen(false)} />}
 
@@ -527,7 +540,7 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
         sendBlocked={isModelLoading}
         onQueue={onQueue}
         restoreDraftRef={restoreDraftRef}
-        enterSends={!!popupHeader}
+        enterSends={enterSends}
         starter={starter}
         onStop={handleStop}
         isRunning={isRunning}

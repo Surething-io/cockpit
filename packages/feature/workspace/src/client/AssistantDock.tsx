@@ -171,6 +171,7 @@ export const AssistantDock = memo(function AssistantDock({ onOpenSession }: {
             cwd={session.cwd}
             initialSessionId={session.sessionId}
             popupHeader={header}
+            enterSends
             starter={t('assistant.starter')}
             globalSessions={sessions}
             isActive={isOpen}

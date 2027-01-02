@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { MobileSessionList, type OpenableSession } from './MobileSessionList';
 import { MobileChat } from './MobileChat';
 import { CHAT_MARKER, isChatEntry, seededChatState } from './mobileRoute';
@@ -8,7 +8,11 @@ import { useGlobalSessions } from './useGlobalSessions';
 import { sessionKey } from '../usePromptSuggestions';
 import type { GlobalSession } from '../GlobalSessionMonitor';
 import type { ChatEngine } from '../types';
-import type { AssistantState } from '../../shared/assistant';
+import { assistantStatus, type AssistantState } from '../../shared/assistant';
+import { useAssistantSession } from '../useAssistantSession';
+import { AssistantBubble } from './AssistantBubble';
+import { MobileAssistantPopup } from './MobileAssistantPopup';
+import type { BubbleAnchor } from './bubblePlace';
 import { overlayEntryOnTop } from '@cockpit/shared-ui';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { attachScrollRescue } from './scrollRescue';
@@ -29,7 +33,7 @@ interface MobileAppProps {
   initialSessionId?: string;
   // SSR-provided session-list snapshot (see MobileSessionList.initialSessions).
   initialSessions?: GlobalSession[];
-  // SSR'd too: its row stands above the list, which would jump if it came later.
+  // SSR'd too, so its bubble does not wait for a request.
   initialAssistant?: AssistantState;
 }
 
@@ -177,10 +181,39 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions, initi
     setShowChat(true);
     if (pushedRef.current) writeChatEntry(next);
     else {
-      window.history.pushState({ [CHAT_MARKER]: next }, '');
+      // From the assistant over the list: the chat takes the entry of the popup it closes.
+      if (overlayEntryOnTop()) window.history.replaceState({ [CHAT_MARKER]: next }, '');
+      else window.history.pushState({ [CHAT_MARKER]: next }, '');
       pushedRef.current = true;
     }
   }, [writeChatEntry]);
+
+  // The assistant (PDR-0007): a bubble on both pages that always opens its session in a popup over
+  // the one in view, also when that is the session's own: both follow each other live.
+  // `openedKey`: the session whose popup was opened; it stays mounted when folded, and a newly
+  // marked session starts folded.
+  const { session: assistant, asking } = useAssistantSession(initialAssistant);
+  const assistantKey = assistant && sessionKey(assistant.cwd, assistant.sessionId);
+  const [openedKey, setOpenedKey] = useState<string | null>(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantFrom, setAssistantFrom] = useState<BubbleAnchor>({ bottom: 0, below: 0 });
+  const openAssistant = useCallback((from: BubbleAnchor) => {
+    setOpenedKey(assistantKey);
+    setAssistantFrom(from);
+    setAssistantOpen(true);
+  }, [assistantKey]);
+  const foldAssistant = useCallback(() => setAssistantOpen(false), []);
+  const goToAssistant = useCallback(() => {
+    if (!assistant) return;
+    setAssistantOpen(false);
+    setOpenedKey(null);
+    handleSwitchSession(assistant);
+  }, [assistant, handleSwitchSession]);
+  const assistantState = assistantStatus(asking, assistant
+    ? globalSessions.find((s) => s.sessionId === assistant.sessionId && s.cwd === assistant.cwd)?.status : undefined);
+  const assistantShown = assistantOpen && openedKey === assistantKey;
+  const bubble = useMemo(() => (assistantKey ? <AssistantBubble state={assistantState} hidden={assistantShown} onOpen={openAssistant} /> : null),
+    [assistantKey, assistantState, assistantShown, openAssistant]);
 
   // A new chat got its session id: record it on the open chat (same key — no remount)
   // and on the history entry, so Back/Forward or a reload of state lands on the session
@@ -388,7 +421,7 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions, initi
         }}
       >
         <div className="h-full w-1/2 overflow-hidden">
-          <MobileSessionList onOpen={handleOpen} onUseDesktop={handleUseDesktop} sessions={globalSessions} now={globalNow} initialAssistant={initialAssistant} />
+          <MobileSessionList onOpen={handleOpen} onUseDesktop={handleUseDesktop} sessions={globalSessions} now={globalNow} bubble={bubble} />
         </div>
         <div className="h-full w-1/2 overflow-hidden">
           {active && (
@@ -405,10 +438,14 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions, initi
               onOpenSession={handleSwitchSession}
               globalSessions={globalSessions}
               isActive={showChat}
+              bubble={bubble}
             />
           )}
         </div>
       </div>
+      {assistant && openedKey === assistantKey && (
+        <MobileAssistantPopup key={assistantKey} session={assistant} open={assistantOpen} from={assistantFrom} state={assistantState} globalSessions={globalSessions} onFold={foldAssistant} onGoToSession={goToAssistant} />
+      )}
     </div>
   );
 }

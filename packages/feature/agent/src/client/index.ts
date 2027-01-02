@@ -125,6 +125,7 @@ export { getTaskSummary, type ScheduledTask } from './useScheduledTasks';
 export { GLOBAL_STATE_FEED_URL } from './globalStateFeed';
 export { ASSISTANT_BUBBLE, AssistantBubbleMark } from './AssistantBubbleMark';
 export { AssistantIcon } from './AssistantIcon';
+export { AssistantBubble } from './mobile/AssistantBubble';
 export { assistantStatus } from '../shared/assistant';
 
 // Form controls, shown in the component overview (/ui-lab)

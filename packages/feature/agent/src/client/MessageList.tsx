@@ -1211,6 +1211,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           direction. */}
       {(recentUserMessages.length > 0 || showTopButton || showBottomButton) && (
         <nav
+          data-jump-rail
           className="absolute top-1/2 z-10 flex -translate-y-1/2 flex-col items-center gap-2"
           style={{ right: 'max(0.5rem, calc(50% - var(--chat-column) / 2 - 2.25rem))' }}
           aria-label={t('chat.recentUserMessages')}

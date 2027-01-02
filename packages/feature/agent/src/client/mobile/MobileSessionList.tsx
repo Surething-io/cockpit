@@ -13,9 +13,6 @@ import { usePinnedSessions } from '../usePinnedSessions';
 import { usePushSubscription } from '../usePushSubscription';
 import { sortSessionsForDisplay } from '../sessionOrder';
 import type { GlobalSession } from '../GlobalSessionMonitor';
-import { AssistantIcon } from '../AssistantIcon';
-import { useAssistantSession } from '../useAssistantSession';
-import { assistantStatus, type AssistantState } from '../../shared/assistant';
 import { mobileSessionPath } from './mobileRoute';
 import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
@@ -27,8 +24,7 @@ export interface OpenableSession {
   title?: string;
 }
 
-// Touch-friendly session list for /m: the assistant session, when one is marked, on a
-// row that stays above the list (PDR-0007), then two entries:
+// Touch-friendly session list for /m, two entries:
 //   - Recent: the realtime /ws/global-state feed (cross-project, sorted, every
 //     retained session — up to 100).
 //   - Pinned: user's "常用会话" (/api/pinned-sessions via usePinnedSessions).
@@ -39,7 +35,8 @@ interface MobileSessionListProps {
   // moment its last frame arrived, which relative times are cut against.
   sessions: GlobalSession[];
   now: number;
-  initialAssistant?: AssistantState;
+  // Drawn over the list: the assistant's bubble.
+  bubble?: React.ReactNode;
 }
 
 type Tab = 'recent' | 'pinned';
@@ -72,7 +69,7 @@ export function MobileStatusChip({ status, bot, label }: { status: SessionNumber
   );
 }
 
-export function MobileSessionList({ onOpen, onUseDesktop, sessions, now, initialAssistant }: MobileSessionListProps) {
+export function MobileSessionList({ onOpen, onUseDesktop, sessions, now, bubble }: MobileSessionListProps) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<Tab>('recent');
   const { pinnedSessions } = usePinnedSessions();
@@ -89,22 +86,18 @@ export function MobileSessionList({ onOpen, onUseDesktop, sessions, now, initial
   }, [now, t]);
 
   const projectName = (cwd: string) => pathBaseName(cwd);
-  const { session: assistant, asking } = useAssistantSession(initialAssistant);
-  const assistantLive = assistant && sessions.find((s) => s.sessionId === assistant.sessionId && s.cwd === assistant.cwd);
-  const assistantState = assistantStatus(asking, assistantLive?.status);
   const loadingCount = sessions.filter((s) => s.status === 'loading').length;
   // Same order as the desktop lists: running, then done-but-unread, then the
   // rest (see sessionOrder).
-  // The assistant has its own row above them.
-  const orderedSessions = useMemo(() => sortSessionsForDisplay(sessions.filter((s) => s !== assistantLive)), [sessions, assistantLive]);
+  const orderedSessions = useMemo(() => sortSessionsForDisplay(sessions), [sessions]);
 
-  /** A session's lines, beside whatever marks the row; `note` stands in for the time. */
-  const sessionText = (session: OpenableSession & Partial<GlobalSession>, note?: React.ReactNode) => (
+  /** A session's lines, beside whatever marks the row. */
+  const sessionText = (session: GlobalSession) => (
     <div className="min-w-0 flex-1">
       <div className="flex items-center gap-2">
         <span className="truncate text-sm font-medium">{projectName(session.cwd)}</span>
         <span className="ml-auto flex-shrink-0 text-xs text-muted-foreground">
-          {note ?? (session.lastActive !== undefined && formatTime(session.lastActive))}
+          {formatTime(session.lastActive)}
         </span>
         {session.engine && <EngineBadge engine={session.engine} />}
       </div>
@@ -173,26 +166,6 @@ export function MobileSessionList({ onOpen, onUseDesktop, sessions, now, initial
         </button>
       </div>
 
-      {/* The row of any other session, with the assistant's mark for its status chip. */}
-      {assistant && (
-        <div className="flex-shrink-0">
-          <SessionRowLink session={{ ...assistant, title: assistantLive?.title }} onOpen={onOpen}>
-            <span className="relative mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center" role="img" aria-label={[t('assistant.title'), assistantState && t(`assistant.${assistantState}`)].filter(Boolean).join(' · ')}>
-              <AssistantIcon className="h-5 w-5 text-brand" />
-              {assistantState && (
-                <span className="absolute -right-1 -top-1 flex rounded-full bg-card p-0.5">
-                  {assistantState === 'asking'
-                    ? <span className="h-2 w-2 rounded-full bg-amber-9" />
-                    : <MobileStatusChip status={badgeStatus(assistantLive?.status)} />}
-                </span>
-              )}
-            </span>
-            {sessionText(assistantLive ?? { ...assistant, title: t('assistant.title') }, assistantState === 'asking'
-              ? <span className="text-amber-11">{t('assistant.asking')}</span> : null)}
-          </SessionRowLink>
-        </div>
-      )}
-
       {/* Running count (recent tab only) */}
       {tab === 'recent' && loadingCount > 0 && (
         <div className="flex-shrink-0 border-b border-border/50 px-4 py-1.5 text-xs text-orange-11">
@@ -201,7 +174,8 @@ export function MobileSessionList({ onOpen, onUseDesktop, sessions, now, initial
       )}
 
       {/* List */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="relative min-h-0 flex-1">
+      <div className="h-full overflow-y-auto">
         {tab === 'recent' ? (
           orderedSessions.length === 0 ? (
             <Empty text={t('sessions.noSessions')} />
@@ -241,6 +215,8 @@ export function MobileSessionList({ onOpen, onUseDesktop, sessions, now, initial
             </SessionRowLink>
           ))
         )}
+      </div>
+      {bubble}
       </div>
     </div>
   );

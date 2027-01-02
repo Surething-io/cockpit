@@ -65,8 +65,13 @@ describe('interruptCommand', () => {
   // stdout is a pipe the grandchild holds too: the command only closes once both are gone.
   it('kills the whole process tree and keeps the bubble as a finished entry', async () => {
     const projectCwd = path.join(os.tmpdir(), `cockpit-interrupt-${Date.now()}`);
-    // A shell with a grandchild, like a real bubble running `npm run dev`.
-    const child = spawn('sh', ['-c', 'sleep 300 & echo up; wait'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    // A process with a child of its own, like a real bubble running `npm run dev`. Node on both
+    // levels, not `sh -c 'sleep 300 &'`: Git's shell on Windows starts its own programs through a
+    // process that is gone at once, which leaves them outside the tree Windows knows.
+    const grandchild = 'console.log("up"); setInterval(() => {}, 1000)';
+    const child = spawn(process.execPath, ['-e',
+      `require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], { stdio: 'inherit' })`,
+    ], { stdio: ['ignore', 'pipe', 'ignore'] });
     children.push(child);
     const grandchildUp = new Promise((resolve) => child.stdout.once('data', resolve));
     track(projectCwd, 'cmd-int', child);

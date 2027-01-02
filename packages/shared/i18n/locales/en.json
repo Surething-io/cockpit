@@ -803,6 +803,8 @@
     "quickInstructionsMarkdownError": "Invalid format on line {{line}}.",
     "savingQuickInstructions": "Saving...",
     "saveQuickInstructionsFailed": "Could not save. Your edits are still here; please try again.",
+    "loadQuickInstructionsFailed": "Could not load the quick instructions. Please try again.",
+    "discardQuickInstructionsConfirm": "Closing will discard your unsaved changes. Discard them?",
     "context": "Context",
     "output": "Output",
     "copiedCommandTooltip": "Copied!",

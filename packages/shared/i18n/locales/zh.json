@@ -799,6 +799,8 @@
     "quickInstructionsMarkdownError": "第 {{line}} 行格式不正确。",
     "savingQuickInstructions": "保存中...",
     "saveQuickInstructionsFailed": "保存失败，修改仍然保留，请重试。",
+    "loadQuickInstructionsFailed": "未能加载快捷指令，请重试。",
+    "discardQuickInstructionsConfirm": "关闭后，未保存的修改会丢失。要放弃修改吗？",
     "context": "上下文",
     "output": "输出",
     "copiedCommandTooltip": "已复制!",

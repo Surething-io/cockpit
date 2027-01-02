@@ -308,7 +308,7 @@ export function ToolCallModal({ toolCall, cwd, sessionId, disableOverlays = fals
     <div className="border-b border-line-1 last:border-b-0">
       <button
         onClick={() => toggleExpanded(rowToken)}
-        className="w-full px-3 py-1.5 flex items-center gap-2 text-left hover:bg-hover transition-colors"
+        className="w-full px-3 py-1.5 phone:py-1 flex items-center gap-2 text-left hover:bg-hover transition-colors"
       >
         <span className="text-sm">{toolIcon}</span>
         <span className="font-medium text-sm text-foreground flex-shrink-0">

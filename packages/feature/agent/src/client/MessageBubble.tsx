@@ -999,7 +999,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
           <button
             type="button"
             onClick={() => setShowEventDetail(true)}
-            className="flex items-center gap-1.5 max-w-[85%] text-[11px] text-muted-foreground bg-secondary/40 border border-border/50 rounded-full px-3 py-1 hover:bg-secondary hover:text-foreground transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 max-w-[85%] text-caption text-muted-foreground bg-secondary/40 border border-border/50 rounded-full px-3 py-1 hover:bg-secondary hover:text-foreground transition-colors cursor-pointer"
             title={t('chat.viewDetails', { defaultValue: 'Click for details' })}
           >
             <span className="flex-shrink-0">{icon}</span>
@@ -1113,7 +1113,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
           className={`chat-turn px-4 py-2 text-foreground ${
             isUser
               ? 'max-w-[80%] bg-muted rounded-2xl rounded-br-md border border-brand/40'
-              : 'w-full'
+              : 'w-full phone:pl-1 phone:pr-2'
           }`}
         >
           {/* Image content */}
@@ -1202,7 +1202,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                         style={{ width: `${total > 0 ? (completed / total) * 100 : 0}%` }}
                       />
                     </div>
-                    <span className="text-[10px] text-muted-foreground flex-shrink-0">{completed}/{total}</span>
+                    <span className="text-micro text-muted-foreground flex-shrink-0">{completed}/{total}</span>
                   </div>
                   {/* Todo items */}
                   {todos.map((todo, i) => (
@@ -1488,7 +1488,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                   ref={forkMenuButtonRef}
                   type="button"
                   onClick={() => setForkMenuOpen((open) => !open)}
-                  className="flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-hover hover:text-foreground"
+                  className="flex items-center gap-1 rounded px-1.5 py-1 text-caption text-muted-foreground hover:bg-hover hover:text-foreground"
                   aria-expanded={forkMenuOpen}
                   title={t('chat.newSession')}
                 >
@@ -1510,7 +1510,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                       <GitBranch className="mt-0.5 h-4 w-4 shrink-0" />
                       <span>
                         <span className="block text-xs font-medium">{t('chat.continueFromHere')}</span>
-                        <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">{t('chat.continueFromHereDesc')}</span>
+                        <span className="mt-0.5 block text-caption leading-4 text-muted-foreground">{t('chat.continueFromHereDesc')}</span>
                       </span>
                     </button>
                     <button
@@ -1521,7 +1521,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                       <MessageSquareQuote className="mt-0.5 h-4 w-4 shrink-0" />
                       <span>
                         <span className="block text-xs font-medium">{t('chat.onlyThisTurn')}</span>
-                        <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">{(message.turnUserCount ?? 0) > 1 ? t('chat.onlyThisTaskDesc', { count: message.turnUserCount }) : t('chat.onlyThisTurnDesc')}</span>
+                        <span className="mt-0.5 block text-caption leading-4 text-muted-foreground">{(message.turnUserCount ?? 0) > 1 ? t('chat.onlyThisTaskDesc', { count: message.turnUserCount }) : t('chat.onlyThisTurnDesc')}</span>
                       </span>
                     </button>
                   </div>
@@ -1533,7 +1533,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                 type="button"
                 onClick={handleDeleteTurn}
                 disabled={isLoading || deletingTurn}
-                className="flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-red-9/10 hover:text-red-11 disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex items-center gap-1 rounded px-1.5 py-1 text-caption text-muted-foreground hover:bg-red-9/10 hover:text-red-11 disabled:cursor-not-allowed disabled:opacity-40"
                 title={isLoading ? t('chat.deleteTurnWhileRunning') : t('chat.deleteTurn')}
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -1556,7 +1556,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
               </button>
             )}
             {timeStr && (
-              <span className="text-[11px] text-muted-foreground mx-1">{timeStr}</span>
+              <span className="text-caption text-muted-foreground mx-1">{timeStr}</span>
             )}
           </div>
         )}

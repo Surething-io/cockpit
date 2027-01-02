@@ -368,6 +368,8 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions, initi
   return (
     <div
       ref={containerRef}
+      // Sets the 16px root of the phone UI (globals.css).
+      data-mobile-app
       className="relative h-[100dvh] w-full overflow-clip"
       style={{ overscrollBehaviorX: 'none', touchAction: 'pan-y' }}
     >

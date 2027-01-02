@@ -56,17 +56,17 @@ export const SecretRequestCard = memo(function SecretRequestCard({ request, call
       <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-border bg-amber-9/10">
         <KeyRound className="w-3.5 h-3.5 text-amber-11 flex-shrink-0" />
         <span className="text-xs font-medium text-foreground">{caller ? t('chat.secretExternalTitle') : t('chat.secretTitle')}</span>
-        {statusLabel && <span className="ml-auto text-[11px] text-muted-foreground">{statusLabel}</span>}
+        {statusLabel && <span className="ml-auto text-caption text-muted-foreground">{statusLabel}</span>}
       </div>
       <div className="px-3 py-2 space-y-2">
         {caller && (
-          <div className="text-[11px] text-amber-11 font-medium break-all">{t('chat.secretExternalCaller', { caller })}</div>
+          <div className="text-caption text-amber-11 font-medium break-all">{t('chat.secretExternalCaller', { caller })}</div>
         )}
         <div className="text-sm text-foreground break-words">{request.prompt}</div>
         {request.command && (
           <div>
-            <div className="text-[11px] text-muted-foreground mb-0.5">{t('chat.secretCommandLabel')}</div>
-            <code className="block text-[11px] font-mono bg-secondary rounded px-2 py-1 whitespace-pre-wrap break-all">{request.command}</code>
+            <div className="text-caption text-muted-foreground mb-0.5">{t('chat.secretCommandLabel')}</div>
+            <code className="block text-caption font-mono bg-secondary rounded px-2 py-1 whitespace-pre-wrap break-all">{request.command}</code>
           </div>
         )}
         {pending && (

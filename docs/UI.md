@@ -70,6 +70,10 @@ screen, not in bulk.
 | 14px | `text-title` | `text-base` | dialog and section titles |
 | 15.75px | `text-heading` | `text-lg` | page title |
 
+These are the desktop sizes, on a 14px root. `/m` has a 16px root (`data-mobile-app` in
+`globals.css`), so there the steps are 11.4, 12, 14, 16 and 18px. A size written in px does not
+follow. In a component shared with the desktop, `phone:` applies on `/m` only. A field on `/m` is at least `text-title`, or iOS zooms the page when it gets the focus.
+
 - Only steps defined in `globals.css` exist: `red-9`, `red-10` and `red-11`, but no `red-3`. For a
   tint use an opacity, `bg-red-9/10`.
 - A value that must be written out carries `ui-check-ignore: <reason>` on its line. After removing

@@ -363,7 +363,7 @@ export function EngineConfigPicker({
             {/* API Key section */}
             <div className="px-3 py-1.5">
               <div className="flex items-center gap-1 mb-1.5">
-                <span className="text-[11px] font-medium text-muted-foreground">API Key</span>
+                <span className="text-caption font-medium text-muted-foreground">API Key</span>
                 {/* Where the key comes from. `target="_blank"` matters beyond convention:
                     navigating in place would take the whole Cockpit window with it. */}
                 <a
@@ -407,14 +407,14 @@ export function EngineConfigPicker({
                   </button>
                   <button
                     onClick={beginEdit}
-                    className="text-[11px] px-2 py-1 rounded bg-secondary hover:bg-hover text-foreground transition-colors"
+                    className="text-caption px-2 py-1 rounded bg-secondary hover:bg-hover text-foreground transition-colors"
                     disabled={saving}
                   >
                     Edit
                   </button>
                   <button
                     onClick={handleClearKey}
-                    className="text-[11px] px-2 py-1 rounded text-red-11 hover:bg-red-500/10 transition-colors"
+                    className="text-caption px-2 py-1 rounded text-red-11 hover:bg-red-500/10 transition-colors"
                     disabled={saving}
                   >
                     Clear
@@ -431,20 +431,20 @@ export function EngineConfigPicker({
                       if (e.key === 'Enter') handleSaveKey();
                     }}
                     placeholder="sk-..."
-                    className={`flex-1 min-w-0 text-xs px-2 py-1 rounded bg-secondary text-foreground border border-border focus:outline-none font-mono ${ENGINE_MENU_INPUT_FOCUS}`}
+                    className={`flex-1 min-w-0 text-xs touch:text-title px-2 py-1 rounded bg-secondary text-foreground border border-border focus:outline-none font-mono ${ENGINE_MENU_INPUT_FOCUS}`}
                     autoFocus
                   />
                   <button
                     onClick={handleSaveKey}
                     disabled={saving || !keyInput.trim()}
-                    className={`text-[11px] px-2 py-1 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${ENGINE_MENU_SAVE}`}
+                    className={`text-caption px-2 py-1 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${ENGINE_MENU_SAVE}`}
                   >
                     {saving ? 'Saving...' : 'Save'}
                   </button>
                   {hasKey && (
                     <button
                       onClick={() => { setEditing(false); setKeyInput(''); }}
-                      className="text-[11px] px-2 py-1 rounded text-muted-foreground hover:text-foreground transition-colors"
+                      className="text-caption px-2 py-1 rounded text-muted-foreground hover:text-foreground transition-colors"
                     >
                       Cancel
                     </button>
@@ -452,7 +452,7 @@ export function EngineConfigPicker({
                 </div>
               )}
               {error && (
-                <div className="mt-1 text-[11px] text-red-11">{error}</div>
+                <div className="mt-1 text-caption text-red-11">{error}</div>
               )}
             </div>
 
@@ -464,7 +464,7 @@ export function EngineConfigPicker({
             {config.regions && (
               <>
                 <div className="px-3 py-1.5">
-                  <div className="text-[11px] font-medium text-muted-foreground mb-1.5">Region</div>
+                  <div className="text-caption font-medium text-muted-foreground mb-1.5">Region</div>
                   <div className="inline-flex rounded-md border border-border overflow-hidden text-xs" role="group" data-testid={`${engine}-region-toggle`}>
                     {config.regions.map((r) => (
                       <button
@@ -486,12 +486,12 @@ export function EngineConfigPicker({
 
             {/* Model section */}
             <div className="px-3 py-1.5">
-              <div className="text-[11px] font-medium text-muted-foreground mb-1.5">Model</div>
+              <div className="text-caption font-medium text-muted-foreground mb-1.5">Model</div>
               {modelsError && (
-                <div className="mb-1 text-[11px] text-red-11">{modelsError}</div>
+                <div className="mb-1 text-caption text-red-11">{modelsError}</div>
               )}
               {!modelsError && modelOptions.length === 0 && (
-                <div className="mb-1 text-[11px] text-muted-foreground">
+                <div className="mb-1 text-caption text-muted-foreground">
                   {hasKey ? `No models returned by ${config.modelsEndpoint}` : 'Save an API key to list models'}
                 </div>
               )}
@@ -512,10 +512,10 @@ export function EngineConfigPicker({
                       {/* The id is what the engine sends and what a bug report needs, so it
                           stays primary; a distinct provider display name remains secondary. */}
                       {m.label && m.label !== m.id && (
-                        <span className="truncate text-[10px] text-muted-foreground">{m.label}</span>
+                        <span className="truncate text-micro text-muted-foreground">{m.label}</span>
                       )}
                       {context && (
-                        <span className="ml-auto pl-2 text-[10px] text-muted-foreground flex-shrink-0">{context}</span>
+                        <span className="ml-auto pl-2 text-micro text-muted-foreground flex-shrink-0">{context}</span>
                       )}
                     </button>
                   );

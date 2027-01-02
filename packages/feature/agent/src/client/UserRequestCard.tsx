@@ -52,18 +52,18 @@ const QuestionCard = memo(function QuestionCard({ request, caller }: { request: 
       <div className="flex items-center gap-1.5 px-3 py-1.5 border-b border-border bg-brand/10">
         <Icon className="w-3.5 h-3.5 text-brand flex-shrink-0" />
         <span className="text-xs font-medium text-foreground">{t(confirm ? 'chat.askConfirmTitle' : 'chat.askTitle')}</span>
-        {statusLabel && <span className="ml-auto text-[11px] text-muted-foreground">{statusLabel}</span>}
+        {statusLabel && <span className="ml-auto text-caption text-muted-foreground">{statusLabel}</span>}
       </div>
       <div className="px-3 py-2 space-y-2 max-h-[60dvh] overflow-y-auto">
         {caller && (
-          <div className="text-[11px] text-amber-11 font-medium break-all">{t('chat.secretExternalCaller', { caller })}</div>
+          <div className="text-caption text-amber-11 font-medium break-all">{t('chat.secretExternalCaller', { caller })}</div>
         )}
         <div className="text-sm text-foreground break-words whitespace-pre-wrap">{request.prompt}</div>
         {detail && <div className="text-xs text-muted-foreground break-words whitespace-pre-wrap">{detail}</div>}
         {confirm && request.command && (
-          <code className="block text-[11px] font-mono bg-secondary rounded px-2 py-1 whitespace-pre-wrap break-all">{request.command}</code>
+          <code className="block text-caption font-mono bg-secondary rounded px-2 py-1 whitespace-pre-wrap break-all">{request.command}</code>
         )}
-        {tier && TIER_LABEL[tier] && <div className="text-[11px] text-amber-11">{t(TIER_LABEL[tier])}</div>}
+        {tier && TIER_LABEL[tier] && <div className="text-caption text-amber-11">{t(TIER_LABEL[tier])}</div>}
         {request.answer && !confirm && (
           <div className="text-xs text-foreground break-words whitespace-pre-wrap">{t('chat.askYourAnswer', { answer: request.answer })}</div>
         )}

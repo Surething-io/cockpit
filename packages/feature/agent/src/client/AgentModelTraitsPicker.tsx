@@ -164,11 +164,11 @@ function MenuRow<T extends string>({
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate">{label}</span>
-        {description && <span className="mt-0.5 block text-[10px] text-muted-foreground">{description}</span>}
+        {description && <span className="mt-0.5 block text-micro text-muted-foreground">{description}</span>}
       </span>
       <span className="shrink-0">
         {defaultValue && (
-          <span className="rounded bg-muted px-1.5 text-[10px] font-medium text-muted-foreground">
+          <span className="rounded bg-muted px-1.5 text-micro font-medium text-muted-foreground">
             {defaultLabel}
           </span>
         )}
@@ -254,7 +254,7 @@ export function TraitSelect<T extends string>({
             className={`${ENGINE_MENU_CLASS} min-w-[190px]`}
             style={{ top: pos.top, left: pos.left }}
           >
-            <div className="px-3 pb-1 text-[11px] font-medium text-muted-foreground">{title}</div>
+            <div className="px-3 pb-1 text-caption font-medium text-muted-foreground">{title}</div>
             <div className="flex flex-col">
               {items.map((item) => (
                 <MenuRow

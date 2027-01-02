@@ -473,17 +473,17 @@ export function CommandAutocompleteMenu({ ac, className = '' }: CommandAutocompl
         return (
           <div key={cmd.sessionKey ?? cmd.name}>
             {isFirstCommand && (
-              <div className="px-4 py-1 text-[10px] uppercase tracking-wider text-muted-foreground bg-muted/40">
+              <div className="px-4 py-1 text-micro uppercase tracking-wider text-muted-foreground bg-muted/40">
                 Commands
               </div>
             )}
             {isFirstSkill && (
-              <div className="px-4 py-1 text-[10px] uppercase tracking-wider text-muted-foreground bg-muted/40">
+              <div className="px-4 py-1 text-micro uppercase tracking-wider text-muted-foreground bg-muted/40">
                 Skills
               </div>
             )}
             {isFirstBot && (
-              <div className="px-4 py-1 text-[10px] uppercase tracking-wider text-muted-foreground bg-muted/40">
+              <div className="px-4 py-1 text-micro uppercase tracking-wider text-muted-foreground bg-muted/40">
                 Bots
               </div>
             )}

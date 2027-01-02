@@ -109,7 +109,7 @@ export function MobileSessionList({ onOpen, onUseDesktop, sessions, now, initial
         {session.engine && <EngineBadge engine={session.engine} />}
       </div>
       {(session.lastUserMessage || session.title) && (
-        <div className="mt-0.5 truncate text-xs text-foreground/70">
+        <div className="mt-0.5 truncate text-xs text-foreground">
           <SessionTitle editable={false} cwd={session.cwd} sessionId={session.sessionId} title={session.title || session.lastUserMessage || session.sessionId} titleRevision={session.titleRevision} />
         </div>
       )}

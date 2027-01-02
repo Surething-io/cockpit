@@ -99,7 +99,7 @@ export function ProjectGroupHeader({
 }) {
   const number = projectOrder.indexOf(cwd) + 1;
   return (
-    <div className="sticky top-0 z-10 px-3 py-1.5 bg-card rounded-t-lg border-b border-border/60 text-[11px] font-medium text-muted-foreground flex items-center gap-1.5">
+    <div className="sticky top-0 z-10 px-3 py-1.5 bg-card rounded-t-lg border-b border-border/60 text-caption font-medium text-muted-foreground flex items-center gap-1.5">
       {number > 0 && <ProjectNumberChip number={number} isActive={cwd === currentCwd} />}
       <span className="truncate" data-tooltip={cwd}>{projectNameOf(cwd)}</span>
       {children}

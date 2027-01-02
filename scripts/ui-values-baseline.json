@@ -1,11 +1,4 @@
 {
-  "packages/feature/agent/src/client/AgentModelTraitsPicker.tsx": {
-    "font size: 10px": 2,
-    "font size: 11px": 1
-  },
-  "packages/feature/agent/src/client/AskQuestionViewerModal.tsx": {
-    "font size: 10px": 1
-  },
   "packages/feature/agent/src/client/ChatHeader.tsx": {
     "bg-green-500": 1
   },
@@ -41,14 +34,9 @@
     "bg-purple-400": 1,
     "font size: 0.8125rem": 1
   },
-  "packages/feature/agent/src/client/EngineBadge.tsx": {
-    "font size: 10px": 1
-  },
   "packages/feature/agent/src/client/EngineConfigPicker.tsx": {
-    "font size: 11px": 10,
     "bg-red-500": 1,
-    "text-white": 1,
-    "font size: 10px": 2
+    "text-white": 1
   },
   "packages/feature/agent/src/client/LocalServiceOverlay.tsx": {
     "text-white": 1,
@@ -58,14 +46,10 @@
     "text-white": 10,
     "bg-black": 8,
     "bg-white": 1,
-    "font size: 11px": 6,
     "border-white": 1,
-    "bg-green-500": 1,
-    "font size: 10px": 1
+    "bg-green-500": 1
   },
   "packages/feature/agent/src/client/OllamaModelPicker.tsx": {
-    "font size: 11px": 9,
-    "font size: 10px": 4,
     "bg-red-500": 1
   },
   "packages/feature/agent/src/client/OptionToggle.tsx": {
@@ -100,15 +84,11 @@
     "text-white": 3
   },
   "packages/feature/agent/src/client/SecretRequestCard.tsx": {
-    "font size: 11px": 4,
     "text-white": 1
   },
   "packages/feature/agent/src/client/SessionNumberBadge.tsx": {
     "font size: 9px": 1,
     "radius: 4px": 1
-  },
-  "packages/feature/agent/src/client/SessionRowParts.tsx": {
-    "font size: 11px": 1
   },
   "packages/feature/agent/src/client/SessionTitle.tsx": {
     "bg-black": 1,
@@ -145,15 +125,7 @@
     "font size: 11px": 3
   },
   "packages/feature/agent/src/client/UserRequestCard.tsx": {
-    "text-white": 1,
-    "font size: 11px": 4
-  },
-  "packages/feature/agent/src/client/WorkflowRunModal.tsx": {
-    "font size: 10px": 2,
-    "font size: 11px": 1
-  },
-  "packages/feature/agent/src/client/commandAutocomplete.tsx": {
-    "font size: 10px": 3
+    "text-white": 1
   },
   "packages/feature/agent/src/client/engineAccents.tsx": {
     "#c6532d": 1,
@@ -176,8 +148,7 @@
     "text-violet-400": 1,
     "text-white": 1,
     "text-rose-600": 1,
-    "text-rose-400": 1,
-    "font size: 11px": 1
+    "text-rose-400": 1
   },
   "packages/feature/agent/src/client/mobile/MobileChatInput.tsx": {
     "bg-red-500": 1,
@@ -519,7 +490,6 @@
     "font size: 11px": 8
   },
   "packages/shared/ui/src/ChangeClassChip.tsx": {
-    "font size: 10px": 1,
     "bg-emerald-500": 1,
     "text-emerald-600": 1,
     "text-emerald-400": 1,

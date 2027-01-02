@@ -193,6 +193,8 @@ npm run install:local  # Build, install as the global cockpit and restart it (~4
                  # switch to the next `cockpit restart`; `-- --desktop` forces the desktop app
 npm run lint     # Run ESLint
 npm run check:push  # lint + types + decision records + all tests (~2 min); `git push` runs it via .githooks/pre-push
+npm run check:deps  # high/critical advisories in shipped dependencies (daily in CI): upgrade, or list in
+                 # scripts/deps-ignored.json with a reason and an expiry date
 cockpit          # Start production server on port 3457 (prefer this — primary entry)
 cockpit-dev      # Start dev server on port 3456 (dev only; no short alias)
 cockpit -v       # Show version

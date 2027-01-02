@@ -1,0 +1,12 @@
+[
+  {
+    "advisories": ["GHSA-ghv9-86vm-4v8m", "GHSA-m6qr-m48x-3xhh", "GHSA-w3gc-668g-rf8f"],
+    "reason": "cross-spawn, pinned by the Pi engine: on Windows it starts programs the user or their own configuration names. Fixed by upgrading Pi.",
+    "expires": "2027-03-01"
+  },
+  {
+    "advisories": ["GHSA-xjj6-f33q-929c", "GHSA-4w7w-5xrc-9h26", "GHSA-2m5v-pch6-74hx", "GHSA-qrxm-fqhp-jwvm"],
+    "reason": "undici, pinned by the Pi engine: it talks to the model providers the user configured. Fixed by upgrading Pi.",
+    "expires": "2027-03-01"
+  }
+]

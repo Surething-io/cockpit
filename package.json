@@ -127,6 +127,7 @@
     "test:watch": "vitest",
     "check-agents": "node scripts/check-agents.mjs",
     "check:push": "node scripts/check-push.mjs",
+    "check:deps": "node scripts/check-deps.mjs",
     "prepare": "node scripts/install-git-hooks.mjs",
     "generate-icons": "node scripts/generate-icons.js",
     "copy-wasms": "node scripts/copy-tree-sitter-wasms.mjs",

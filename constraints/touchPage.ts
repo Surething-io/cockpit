@@ -1,12 +1,17 @@
 // A page in a headless browser that takes real touches, for tests of what the browser itself
 // decides: which element gets a finger, whether it scrolls, whether a tap becomes a click.
 import { spawn, type ChildProcess } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build, type BuildOptions } from 'esbuild';
+
+/** The app's own rule for the page itself. Without it Chrome on Linux takes a sideways swipe as Back. */
+const PAGE_CSS = readFileSync(new URL('../src/app/globals.css', import.meta.url), 'utf8').match(/^html, body \{[^}]*overscroll-behavior[^}]*\}/m)?.[0];
+if (!PAGE_CSS) throw new Error('globals.css no longer says how the page overscrolls');
 
 type Reply = { result?: { result?: { value?: unknown } } };
 export type Fingers = Array<[number, number]>;
@@ -21,7 +26,7 @@ export async function startTouchPage(browser: string, app: { script: string; res
   const server: Server = createServer((req, res) => {
     const script = req.url === '/app.js';
     res.setHeader('content-type', script ? 'text/javascript' : 'text/html; charset=utf-8');
-    res.end(script ? bundle.outputFiles![0].text : `<!doctype html><meta name="viewport" content="width=device-width"><style>${app.css}</style><body><div id="root"></div><script src="/app.js"></script>`);
+    res.end(script ? bundle.outputFiles![0].text : `<!doctype html><meta name="viewport" content="width=device-width"><style>${PAGE_CSS} ${app.css}</style><body><div id="root"></div><script src="/app.js"></script>`);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const chrome: ChildProcess = spawn(browser, ['--headless', '--disable-gpu', '--no-sandbox', '--no-first-run', '--password-store=basic', '--use-mock-keychain',
@@ -65,6 +70,8 @@ export async function startTouchPage(browser: string, app: { script: string; res
       socket = opened;
       await send('Emulation.setDeviceMetricsOverride', { width: phone ? 400 : 1000, height: 600, deviceScaleFactor: 1, mobile: phone });
       await send('Emulation.setTouchEmulationEnabled', { enabled: phone });
+      // The machine's own setting would decide otherwise, and some CI images turn motion off.
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
       await send('Page.navigate', { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/` });
       for (let i = 0; i < 200; i++) { if (await evaluate(ready)) return; await sleep(25); }
       throw new Error(`never true: ${ready}`);

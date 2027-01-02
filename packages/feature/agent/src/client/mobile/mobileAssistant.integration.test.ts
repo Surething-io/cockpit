@@ -152,18 +152,31 @@ describe.skipIf(!browser)('the assistant bubble on /m', { retry: 2 }, () => {
         title: document.querySelector('[role=dialog]')?.textContent.slice(0, 20) ?? '' });
       requestAnimationFrame(scan); }; scan(); })()`);
     const frames = async () => await see<Array<{ dim: number; bubble: boolean; moving: number; title: string }>>('window.frames.splice(0)');
-    const gradual = (seen: Array<{ dim: number }>) => seen.some(({ dim }) => dim > 0.02 && dim < 0.98);
+    // Animations wait for the test, which puts them halfway and then at their end: how many frames
+    // a machine paints within 180ms says nothing about the page.
+    await page.send('Animation.enable');
+    await page.send('Animation.setPlaybackRate', { playbackRate: 0 });
+    const SCRIM = '[...document.querySelectorAll(".bg-scrim")].pop()';
+    const dimHalfway = async () => {
+      await until(`${SCRIM}?.getAnimations().length > 0`);
+      const dim = await see<number>(`(() => { const scrim = ${SCRIM};
+        for (const a of scrim.getAnimations()) a.currentTime = a.effect.getComputedTiming().duration / 2;
+        return +getComputedStyle(scrim).opacity; })()`);
+      await sleep(100);
+      await page.evaluate(`${SCRIM}.getAnimations().forEach((a) => a.finish())`);
+      await sleep(100);
+      return dim;
+    };
+    const expectBetween = (dim: number) => { expect(dim).toBeGreaterThan(0.02); expect(dim).toBeLessThan(0.98); };
     await tapBubble();
     await until('!!window.popup()?.textContent.includes("Reply of helper")');
-    await sleep(300);
+    expectBetween(await dimHalfway());
     const opening = await frames();
-    expect(gradual(opening)).toBe(true);
     expect(opening.every((f) => f.bubble)).toBe(true);
     expect(opening.filter((f) => f.title && !f.title.startsWith('Row helper'))).toEqual([]);
     await page.gesture([at], [at], 1);
-    await sleep(300);
+    expectBetween(await dimHalfway());
     const closing = await frames();
-    expect(gradual(closing)).toBe(true);
     // Scaled or faded, the transcript in the popup flickers in an Android WebView.
     expect([...opening, ...closing].every((f) => f.moving === 0)).toBe(true);
     expect(closing.every((f) => f.bubble)).toBe(true);

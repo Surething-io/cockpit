@@ -7,6 +7,6 @@
   "sideEffects": false,
   "dependencies": {
     "@cockpit/effect-core": "*",
-    "effect": "^3.21.2"
+    "effect": "^3.22.1"
   }
 }

@@ -376,11 +376,15 @@ describe('total decoding', () => {
     };
     for (let i = 0; i < 10_000; i++) {
       const text = JSON.stringify(value(0));
-      expect(() => live.decodeClaudeLine(text)).not.toThrow();
-      expect(() => live.decodeCodexLine(text)).not.toThrow();
-      const state = live.emptyFoldState();
-      expect(() => live.foldLine(state, 'claude', text)).not.toThrow();
-      expect(() => live.foldLine(state, 'codex', text)).not.toThrow();
+      try {
+        live.decodeClaudeLine(text);
+        live.decodeCodexLine(text);
+        const state = live.emptyFoldState();
+        live.foldLine(state, 'claude', text);
+        live.foldLine(state, 'codex', text);
+      } catch (cause) {
+        throw new Error(`Decoder or fold threw for sample ${i}: ${text}`, { cause });
+      }
     }
   });
 });

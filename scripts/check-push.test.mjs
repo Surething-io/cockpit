@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { checkEnv, needsTests, pushedFiles } from './check-push.mjs';
+import { checkEnv, needsTests, pushedFiles, runChecks } from './check-push.mjs';
 
 const ZERO = '0'.repeat(40);
 /** A git whose diff between two commits is looked up in `diffs`. */
@@ -30,6 +30,25 @@ describe('check before push', () => {
     expect(needsTests(['docs/a.md', 'packages/x.ts'])).toBe(true);
     const ignored = [...readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').matchAll(/^ {6}- "(.+)"$/gm)].map((m) => m[1]);
     expect(new Set(ignored)).toEqual(new Set(['website/**', 'docs/**', '**/*.md']));
+  });
+
+  it('runs the full suite only after lint and types have both finished', async () => {
+    const lint = Promise.withResolvers();
+    const types = Promise.withResolvers();
+    const started = [];
+    const results = runChecks([['lint', 'lint'], ['types', 'types'], ['tests', 'test']], (name) => {
+      started.push(name);
+      if (name === 'lint') return lint.promise;
+      if (name === 'types') return types.promise;
+      return Promise.resolve({ code: 0 });
+    }, {});
+    expect(started).toEqual(['lint', 'types']);
+    lint.resolve({ code: 0 });
+    await Promise.resolve();
+    expect(started).toEqual(['lint', 'types']);
+    types.resolve({ code: 1 });
+    expect(await results).toEqual([{ code: 0 }, { code: 1 }, { code: 0 }]);
+    expect(started).toEqual(['lint', 'types', 'tests']);
   });
 
   it('does not hand the tests the repository git is pushing', () => {

@@ -321,9 +321,10 @@ export async function runCli(
   let stderr = '';
   child.stdout.on('data', (d) => { stdout += d; });
   child.stderr.on('data', (d) => { stderr += d; });
-  const code = await new Promise<number | null>((resolve) => {
+  const code = await new Promise<number | null>((resolve, reject) => {
     const timer = setTimeout(() => { child.kill('SIGKILL'); resolve(null); }, opts.timeoutMs ?? 10_000);
-    child.on('exit', (c) => { clearTimeout(timer); resolve(c); });
+    child.once('error', (error) => { clearTimeout(timer); reject(error); });
+    child.once('close', (c) => { clearTimeout(timer); resolve(c); });
   });
   const fellThrough = /Cockpit is already running|^Created \//m.test(stdout);
   return { code, stdout, stderr, fellThrough };

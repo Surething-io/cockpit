@@ -1,6 +1,6 @@
 /**
  * What CI would find on any machine, found before the push: lint, types, decision records
- * and the full test suite, side by side. Run by .githooks/pre-push, or by hand:
+ * and the full test suite. Run by .githooks/pre-push, or by hand:
  *
  *   npm run check:push
  *
@@ -61,18 +61,26 @@ function start(name, command, env) {
   });
 }
 
+/** Let the deadline-sensitive tests run without competing with lint and tsc. */
+export async function runChecks(checks, run, env) {
+  const results = await Promise.all(checks.filter(([name]) => name !== 'tests').map(([name, command]) => run(name, command, env)));
+  const tests = checks.find(([name]) => name === 'tests');
+  if (tests) results.push(await run(...tests, env));
+  return results;
+}
+
 async function main() {
   const lines = process.argv.includes('--hook') ? readFileSync(0, 'utf8').split('\n').filter(Boolean) : null;
   const files = lines && pushedFiles(lines);
   if (files?.length === 0) return; // only tags or deletions: nothing new to check
 
   const checks = [['decision records', 'node docs/xdr/check.mjs']];
-  if (needsTests(files)) checks.push(['lint', 'npm run lint'], ['types', 'npx tsc --noEmit'], ['tests', 'npm test']);
-  console.log(`Checking before push: ${checks.map(([name]) => name).join(', ')}${checks.length > 1 ? ' (about 2 minutes)' : ''}`);
+  if (needsTests(files)) checks.push(['lint', 'npm run lint'], ['types', 'npx tsc --noEmit'], ['tests', 'npm test -- --maxWorkers=50%']);
+  console.log(`Checking before push: ${checks.map(([name]) => name).join(', ')}`);
   if (git('status', '--porcelain')) console.log('! Uncommitted changes are part of this check but not of the push.');
 
   const env = checkEnv(process.env, git('rev-parse', '--local-env-vars').split('\n'));
-  const failed = (await Promise.all(checks.map(([name, command]) => start(name, command, env)))).filter(({ code }) => code !== 0);
+  const failed = (await runChecks(checks, start, env)).filter(({ code }) => code !== 0);
   for (const { name, command, output } of failed) {
     console.error(`\n── ${name}: ${command}\n${output.trim().split('\n').slice(-80).join('\n')}`);
   }

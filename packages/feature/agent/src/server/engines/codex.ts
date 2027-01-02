@@ -7,9 +7,9 @@ import { codexUsageToClaude } from './shared/codexUsage';
 import { sanitizedSpawnEnv } from '@cockpit/shared-utils';
 import { findCodexSession } from '../../effect/transcriptIndexLive';
 import { randomUUID } from 'crypto';
-import { writeFileSync, unlinkSync, mkdirSync, existsSync, statSync, openSync, readSync, closeSync } from 'fs';
+import { writeFileSync, rmSync, mkdtempSync, statSync, openSync, readSync, closeSync } from 'fs';
 import { StringDecoder } from 'string_decoder';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { tmpdir } from 'os';
 import type { EngineSpec, ImageData, RunCtx } from './types';
 import { suggestCodexTitle } from './codexTitle';
@@ -51,14 +51,19 @@ const MEDIA_EXT: Record<string, string> = {
 
 /** Write base64 images to temp files, return file paths. Caller must clean up. */
 function writeImagesToTemp(images: ImageData[]): string[] {
-  const dir = join(tmpdir(), 'cockpit-codex-images');
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  return images.map((img, i) => {
-    const ext = MEDIA_EXT[img.media_type] || '.png';
-    const filePath = join(dir, `img-${randomUUID()}-${i}${ext}`);
-    writeFileSync(filePath, Buffer.from(img.data, 'base64'));
-    return filePath;
-  });
+  // Different Unix users (or test runs) may share the same system temp root.
+  const dir = mkdtempSync(join(tmpdir(), 'cockpit-codex-images-'));
+  try {
+    return images.map((img, i) => {
+      const ext = MEDIA_EXT[img.media_type] || '.png';
+      const filePath = join(dir, `img-${i}${ext}`);
+      writeFileSync(filePath, Buffer.from(img.data, 'base64'));
+      return filePath;
+    });
+  } catch (error) {
+    try { rmSync(dir, { recursive: true, force: true }); } catch { /* preserve the write error */ }
+    throw error;
+  }
 }
 
 interface CodexItem {
@@ -621,8 +626,8 @@ function createCodexEventAdapter(ctx: RunCtx, initialRolloutPath: string | null)
 }
 
 function cleanupImageFiles(imageFiles: string[]): void {
-  for (const f of imageFiles) {
-    try { unlinkSync(f); } catch { /* ignore */ }
+  for (const dir of new Set(imageFiles.map((file) => dirname(file)))) {
+    try { rmSync(dir, { recursive: true, force: true }); } catch { /* ignore */ }
   }
 }
 
@@ -721,7 +726,6 @@ async function runCodexAppServer(ctx: RunCtx): Promise<void> {
 }
 
 async function runCodexAppServerWithInput(ctx: RunCtx, input: CodexRunInput): Promise<void> {
-  const imageFiles = ctx.images && ctx.images.length > 0 ? writeImagesToTemp(ctx.images) : [];
   const resumed = ctx.sessionId ? await findCodexSession(ctx.sessionId) : null;
   const adapter = createCodexEventAdapter(ctx, resumed?.path ?? null);
   const shim = new CodexEventShim();
@@ -794,6 +798,7 @@ async function runCodexAppServerWithInput(ctx: RunCtx, input: CodexRunInput): Pr
    */
   let closedReason: Error | null = null;
 
+  const imageFiles = ctx.images?.length ? writeImagesToTemp(ctx.images) : [];
   let client: CodexAppServerClient;
   try {
     client = CodexAppServerClient.start({

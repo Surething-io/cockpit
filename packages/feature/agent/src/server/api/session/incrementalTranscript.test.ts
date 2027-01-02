@@ -73,29 +73,27 @@ const asText = async (parsed: Awaited<ReturnType<typeof parseTranscriptFile>>) =
   JSON.stringify({ parsed, proofs: historyProjection(parsed.messages, 'epoch').proofs });
 
 describe('parseClaudeIncremental', () => {
-  it('matches a whole-file parse at every moment of a growing transcript, folding each line once', async () => {
-    for (let seed = 1; seed <= 40; seed++) {
-      const bytes = Buffer.from(transcript(seed), 'utf8');
-      const r = rng(seed * 7919);
-      // Random cuts land mid-line (an unparseable tail); the dangerous moment is a
-      // line written in full but not yet terminated, so cut right before some \n too.
-      const newlines = [...bytes.keys()].filter((i) => bytes[i] === 0x0a);
-      const beforeNewline = Array.from({ length: 4 }, () => newlines[Math.floor(r() * newlines.length)]);
-      const cuts = [...new Set([...Array.from({ length: 8 }, () => Math.floor(r() * bytes.length)), ...beforeNewline])].sort((a, b) => a - b);
-      const path = join(dir, `grow-${seed}.jsonl`);
-      writeFileSync(path, '');
-      let resume: ClaudeResume | undefined;
-      let written = 0;
-      for (const cut of [...cuts, bytes.length]) {
-        appendFileSync(path, bytes.subarray(written, cut));
-        written = cut;
-        const step = await parseClaudeIncremental(path, resume);
-        resume = step.resume;
-        expect(await asText(step.parsed), `seed ${seed} at byte ${cut}`).toBe(await asText(await parseTranscriptFile(path)));
-      }
-      const completeLines = bytes.toString('utf8').split('\n').length - 1;
-      expect(resume!.foldedLines, `seed ${seed}`).toBe(completeLines);
+  it.each(Array.from({ length: 40 }, (_, i) => i + 1))('matches a whole-file parse and folds each line once (seed %i)', async (seed) => {
+    const bytes = Buffer.from(transcript(seed), 'utf8');
+    const r = rng(seed * 7919);
+    // Random cuts land mid-line (an unparseable tail); the dangerous moment is a
+    // line written in full but not yet terminated, so cut right before some \n too.
+    const newlines = [...bytes.keys()].filter((i) => bytes[i] === 0x0a);
+    const beforeNewline = Array.from({ length: 4 }, () => newlines[Math.floor(r() * newlines.length)]);
+    const cuts = [...new Set([...Array.from({ length: 8 }, () => Math.floor(r() * bytes.length)), ...beforeNewline])].sort((a, b) => a - b);
+    const path = join(dir, `grow-${seed}.jsonl`);
+    writeFileSync(path, '');
+    let resume: ClaudeResume | undefined;
+    let written = 0;
+    for (const cut of [...cuts, bytes.length]) {
+      appendFileSync(path, bytes.subarray(written, cut));
+      written = cut;
+      const step = await parseClaudeIncremental(path, resume);
+      resume = step.resume;
+      expect(await asText(step.parsed), `at byte ${cut}`).toBe(await asText(await parseTranscriptFile(path)));
     }
+    const completeLines = bytes.toString('utf8').split('\n').length - 1;
+    expect(resume!.foldedLines).toBe(completeLines);
   });
 
   it('starts over when the file was rewritten instead of appended to', async () => {

@@ -21,8 +21,6 @@ import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 /** Rows come straight from /api/sessions/projects/[encodedPath]. */
 type SessionInfo = SessionListItem;
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 /** Date groups, top to bottom. */
 const DATE_GROUPS = [
   { key: 'today', labelKey: 'sessions.dateToday' },
@@ -41,10 +39,12 @@ export type DateGroupKey = (typeof DATE_GROUPS)[number]['key'];
 export function dateGroupOf(timestamp: number, now: number = Date.now()): DateGroupKey {
   const midnight = new Date(now);
   midnight.setHours(0, 0, 0, 0);
-  const startOfToday = midnight.getTime();
-  if (timestamp >= startOfToday) return 'today';
-  if (timestamp >= startOfToday - DAY_MS) return 'yesterday';
-  if (timestamp >= startOfToday - 6 * DAY_MS) return 'last7Days';
+  if (timestamp >= midnight.getTime()) return 'today';
+
+  // Use calendar boundaries: daylight saving time can make a local day 23 or 25 hours long.
+  const daysAgo = (days: number) => new Date(midnight.getFullYear(), midnight.getMonth(), midnight.getDate() - days).getTime();
+  if (timestamp >= daysAgo(1)) return 'yesterday';
+  if (timestamp >= daysAgo(6)) return 'last7Days';
   return 'earlier';
 }
 

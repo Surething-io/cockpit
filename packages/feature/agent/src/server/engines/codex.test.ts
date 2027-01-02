@@ -1,9 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { existsSync, appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { existsSync, appendFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { dirname, join } from 'path';
 import { tmpdir } from 'os';
 import type { InjectedInput } from './types';
 import { codexSpec, codexToolUseId, resolveCodexSpawnCall, createRolloutCallReader } from './codex';
+import { findCodexSession } from '../../effect/transcriptIndexLive';
 
 const mocks = vi.hoisted(() => ({ rolloutPath: null as string | null }));
 /**
@@ -130,7 +131,7 @@ vi.mock('@cockpit/shared-utils', () => ({
   sanitizedSpawnEnv: () => ({}),
 }));
 vi.mock('../../effect/transcriptIndexLive', () => ({
-  findCodexSession: async () => (mocks.rolloutPath ? { path: mocks.rolloutPath } : null),
+  findCodexSession: vi.fn(async () => (mocks.rolloutPath ? { path: mocks.rolloutPath } : null)),
   invalidateTranscript: () => {},
 }));
 
@@ -386,18 +387,49 @@ describe('codex mode routing', () => {
     }
   });
 
-  it('sends a non-empty text placeholder for images-only turns', async () => {
-    await codexSpec.runner.run(ctx({
-      prompt: undefined,
-      images: [{ media_type: 'image/png', data: Buffer.from('x').toString('base64') }] as never,
-    }) as never);
+  it('sends images-only turns even when the old shared temp path is unavailable', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'codex-images-test-'));
+    const shared = join(root, 'cockpit-codex-images');
+    writeFileSync(shared, 'occupied');
+    for (const key of ['TMPDIR', 'TEMP', 'TMP']) vi.stubEnv(key, root);
+    try {
+      await codexSpec.runner.run(ctx({
+        prompt: undefined,
+        images: [{ media_type: 'image/png', data: Buffer.from('x').toString('base64') }] as never,
+      }) as never);
 
-    const turn = appServer.requests.find((r) => r.method === 'turn/start');
-    expect(turn?.params.input).toMatchObject([
-      { type: 'text', text: '[Image]' },
-      // app-server spells this `localImage`; exec spelled it `local_image`.
-      { type: 'localImage' },
-    ]);
+      const turn = appServer.requests.find((r) => r.method === 'turn/start');
+      const items = turn?.params.input as Array<{ path: string }>;
+      expect(items).toMatchObject([
+        { type: 'text', text: '[Image]' },
+        { type: 'localImage', path: expect.any(String) },
+      ]);
+      expect(dirname(dirname(items[1].path))).toBe(root);
+      expect(existsSync(dirname(items[1].path))).toBe(false);
+      expect(readFileSync(shared, 'utf8')).toBe('occupied');
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('does not stage attachments when the resumed session lookup fails', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'codex-resume-images-test-'));
+    for (const key of ['TMPDIR', 'TEMP', 'TMP']) vi.stubEnv(key, root);
+    const error = new Error('Cannot read session index');
+    // The runner checks the session before dispatch, then the app-server looks up the rollout.
+    vi.mocked(findCodexSession).mockResolvedValueOnce(null).mockRejectedValueOnce(error);
+    try {
+      await expect(codexSpec.runner.run(ctx({
+        sessionId: 'sdk-thread',
+        images: [{ media_type: 'image/png', data: Buffer.from('x').toString('base64') }] as never,
+      }) as never)).rejects.toBe(error);
+      expect(readdirSync(root)).toEqual([]);
+      expect(appServer.requests).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('has no preflight rejecting images-only messages', () => {

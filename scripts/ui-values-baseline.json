@@ -1,4 +1,8 @@
 {
+  "packages/feature/agent/src/client/AssistantBubbleMark.tsx": {
+    "text-white": 1,
+    "bg-orange-500": 1
+  },
   "packages/feature/agent/src/client/ChatHeader.tsx": {
     "bg-green-500": 1
   },
@@ -426,11 +430,6 @@
   },
   "packages/feature/workspace/src/client/ActivityModal.tsx": {
     "font size: 11px": 1
-  },
-  "packages/feature/workspace/src/client/AssistantDock.tsx": {
-    "text-white": 2,
-    "font size: 10px": 1,
-    "bg-orange-500": 1
   },
   "packages/feature/workspace/src/client/BotsModal.tsx": {
     "font size: 11px": 3,

@@ -123,7 +123,8 @@ export { parsePullRequestQuery, matchesPullRequestQuery } from '../shared/pullRe
 export { orderTasks as orderScheduledTasks, formatNextFire, formatType as formatTaskSchedule, getTaskEngine, getEngineTooltip as getTaskEngineTooltip, isFinished as isTaskFinished, inFlightText as taskInFlightText, resultText as taskResultText, getStatusText as getTaskStatusText } from './ScheduledTasksPanel';
 export { getTaskSummary, type ScheduledTask } from './useScheduledTasks';
 export { GLOBAL_STATE_FEED_URL } from './globalStateFeed';
-export { AssistantFace, AssistantIcon } from './AssistantIcon';
+export { ASSISTANT_BUBBLE, AssistantBubbleMark } from './AssistantBubbleMark';
+export { AssistantIcon } from './AssistantIcon';
 export { assistantStatus } from '../shared/assistant';
 
 // Form controls, shown in the component overview (/ui-lab)

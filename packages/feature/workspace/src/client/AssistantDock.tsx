@@ -13,7 +13,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type PointerEv
 import { ExternalLink, Maximize2, Minimize2, Minus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useWebSocket } from '@cockpit/shared-ui';
-import { AssistantFace, AssistantIcon, GLOBAL_STATE_FEED_URL, MobileChat, assistantStatus, useAssistantSession, type GlobalSession } from '@cockpit/feature-agent';
+import { ASSISTANT_BUBBLE, AssistantBubbleMark, AssistantIcon, GLOBAL_STATE_FEED_URL, MobileChat, assistantStatus, useAssistantSession, type GlobalSession } from '@cockpit/feature-agent';
 import { BUBBLE, clampPlace, largePanelBox, panelBox, parsePlace, replyTime, type BubblePlace, type Size } from './assistantLayout';
 import { usePressOutside } from './usePressOutside';
 
@@ -152,14 +152,9 @@ export const AssistantDock = memo(function AssistantDock({ onOpenSession }: {
         aria-label={label}
         aria-expanded={isOpen}
         style={{ right: place.right, bottom: place.bottom, width: BUBBLE, height: BUBBLE }}
-        className="fixed z-40 flex touch-none select-none items-center justify-center rounded-full bg-brand text-white shadow-lv2 transition-[filter] hover:brightness-110"
+        className={`${ASSISTANT_BUBBLE} fixed z-40 transition-[filter] hover:brightness-110`}
       >
-        {state === 'running' && <span className="absolute -inset-1 animate-spin rounded-full border-2 border-brand/20 border-t-brand" />}
-        <AssistantFace className="h-7 w-7" mood={state === 'running' || state === 'asking' ? state : 'idle'} />
-        {state === 'asking' && (
-          <span className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-amber-9 text-[10px] font-bold text-white">?</span>
-        )}
-        {state === 'unread' && <span className="absolute right-0 top-0 h-3 w-3 rounded-full border-2 border-card bg-orange-500" />}
+        <AssistantBubbleMark state={state} />
       </button>
       {openedKey === key && (
         // No transform or filter here: the chat's own modals are `fixed` to the window.

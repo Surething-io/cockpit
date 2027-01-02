@@ -282,7 +282,7 @@ export function createAccessGate(trustedProxyConfig = '', audit?: (event: AuthAu
 // ============================================================================
 // Origin / Host gate — independent of token mode, always on.
 //
-// Two browser-borne attacks reach a local-only server even with no token:
+// Three browser-borne attacks reach a local-only server even with no token:
 //
 //   1. DNS rebinding: an attacker page on evil.example re-resolves its own name
 //      to 127.0.0.1. The browser then treats our responses as same-origin to the
@@ -293,6 +293,10 @@ export function createAccessGate(trustedProxyConfig = '', audit?: (event: AuthAu
 //      `parseJsonRaw` happily parses it — e.g. dispatching a bypassPermissions
 //      agent run in an arbitrary cwd. Browsers always attach `Origin` to such
 //      requests; curl, the cockpit CLI and skills never do.
+//   3. Cross-site GET: any website can load our GET endpoints as an image or a
+//      script, or frame a page of ours to trick a click out of the user. Such a
+//      request carries no Origin. The browser does say who made it, in
+//      Sec-Fetch-Site (https and localhost only), which a page cannot forge.
 //
 // Rules (KISS):
 //   - A dedicated listener accepts only the Host matching the bound IP.
@@ -305,6 +309,10 @@ export function createAccessGate(trustedProxyConfig = '', audit?: (event: AuthAu
 //     Non-loopback peers (LAN with COCKPIT_HOST=0.0.0.0) are not checked here.
 //   - A state-changing request (non GET/HEAD/OPTIONS) or a WebSocket upgrade
 //     that carries an Origin must be same-origin with Host. No Origin → pass.
+//   - Whatever the method, a request from another site (Sec-Fetch-Site:
+//     cross-site) passes only if it opens a page in a tab: a link to us. Other
+//     ports of this computer are `same-site` and pass. So a new GET endpoint
+//     needs no check of its own; without the header (curl, plain http) → pass.
 // ============================================================================
 
 export interface OriginGateInput {
@@ -316,6 +324,10 @@ export interface OriginGateInput {
   forwarded: string | undefined;
   directHost?: string;
   isWs: boolean;
+  /** Sec-Fetch-Site, -Mode and -Dest. */
+  fetchSite?: string;
+  fetchMode?: string;
+  fetchDest?: string;
 }
 
 export type OriginGateDecision = { action: 'pass' } | { action: 'deny'; reason: string };
@@ -380,6 +392,10 @@ export function checkOriginGate(
     if (!hostAllowed && !deferToTokenGate) {
       return { action: 'deny', reason: 'host not allowed' };
     }
+  }
+
+  if (input.fetchSite === 'cross-site' && !(input.fetchMode === 'navigate' && input.fetchDest === 'document')) {
+    return { action: 'deny', reason: 'cross-site' };
   }
 
   const mutating = input.isWs || !SAFE_METHODS.has((input.method || 'GET').toUpperCase());
@@ -453,6 +469,7 @@ function adaptRequest(req: IncomingMessage, direct: boolean, isWs: boolean) {
     remoteAddr: req.socket.remoteAddress, directHost: direct ? req.socket.localAddress : undefined,
     authHeader: headers.authorization, cookieHeader: headers.cookie, isWs, direct,
     forwarded: forwarded ? 'forwarded' : undefined,
+    fetchSite: header('sec-fetch-site'), fetchMode: header('sec-fetch-mode'), fetchDest: header('sec-fetch-dest'),
     forwardedFor: header('x-forwarded-for'),
     forwardedHttps: header('x-forwarded-proto')?.split(',')[0].trim() === 'https',
   };

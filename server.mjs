@@ -502,6 +502,10 @@ app.prepare().then(async () => {
     };
   };
 
+  // Who may frame Cockpit: itself, and pages of this computer (a Cockpit under development is
+  // viewed in the browser bubble of another). Elsewhere a page could trick clicks out of the user.
+  const FRAME_ANCESTORS = "frame-ancestors 'self' http://localhost:* http://127.0.0.1:*";
+
   // Every listener shares this factory. Host, Origin, and token checks run
   // before app code on both HTTP requests and WebSocket upgrades.
   // With a `localPort` proxy, requests that pass go to that local service instead
@@ -515,6 +519,7 @@ app.prepare().then(async () => {
         return;
       }
       markRequest(req, decision);
+      res.setHeader('Content-Security-Policy', FRAME_ANCESTORS);
       if (req.url?.startsWith('/api/')) gzipJsonResponse(req, res);
       // After gzip, so it wraps outermost and reads the body uncompressed.
       if (req.url?.startsWith('/api/')) activity.observe(req, res);

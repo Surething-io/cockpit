@@ -48,8 +48,8 @@ interface InteractiveMarkdownPreviewProps {
   /** Explorer-only: after a cross-file link navigation, scroll to this heading
    *  anchor once the new content has rendered. One-shot; cleared by the host. */
   scrollToAnchor?: string | null;
-  /** Start with the TOC sidebar collapsed (skills board: already two columns
-   *  to its left). Defaults to expanded. */
+  /** Keep the TOC sidebar collapsed until the user opens it (skills board:
+   *  already two columns to its left). Defaults to expanded. */
   tocDefaultCollapsed?: boolean;
 }
 

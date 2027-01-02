@@ -63,7 +63,8 @@ describe('resolveCommandPrompt', () => {
       `- ${name}: ${skillFile}`,
     ].join('\n'));
     expect(fs.readFileSync(skillFile, 'utf-8')).toBe(
-      fs.readFileSync(path.join(process.cwd(), 'skills', name, 'SKILL.md'), 'utf-8')
+      // A Windows checkout has CRLF; what an agent reads never does.
+      fs.readFileSync(path.join(process.cwd(), 'skills', name, 'SKILL.md'), 'utf-8').replaceAll('\r\n', '\n')
         .replaceAll('{{COCKPIT_DIR}}', cockpitHome),
     );
   });

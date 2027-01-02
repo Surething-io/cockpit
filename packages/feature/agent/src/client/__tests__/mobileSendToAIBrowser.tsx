@@ -7,7 +7,7 @@ import { deliverSessionMessage, sessionSubscriberCount } from './chatHistoryTran
 
 // The assistant popup's chat: a MobileChat with nothing around it that knows about chats.
 const REPLY = 'The build is green on every system.';
-const prompts: { prompt: string; inject?: boolean }[] = [];
+const prompts: { prompt: string; inject?: boolean; images?: { media_type: string; data: string }[] }[] = [];
 globalThis.fetch = async (url, options) => {
   if (String(url) === '/api/chat') {
     const body = JSON.parse(String(options?.body));
@@ -65,6 +65,16 @@ const expectSent = (index: number, question: string, inject: boolean) => waitFor
   return sent && sent.prompt.includes(REPLY) && sent.prompt.includes(question) && !!sent.inject === inject;
 });
 
+const attachedImages = () => document.querySelectorAll(`button[title="${i18n.t('imagePreview.deleteImage')}"]`);
+
+async function pngFile(width: number, height: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const blob = await new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!), 'image/png'));
+  return new File([blob], 'image.png', { type: 'image/png' });
+}
+
 async function run() {
   createRoot(document.getElementById('root')!).render(
     <I18nextProvider i18n={i18n}><ThemeProvider>
@@ -88,6 +98,35 @@ async function run() {
   await selectReply();
   (await waitFor('Explain action', () => buttonNamed(i18n.t('explain.action')))).click();
   await expectSent(2, i18n.t('explain.selectionMessage'), false);
+
+  // A message can be images alone. The picker's small PNG goes as it is, the pasted
+  // oversized one is redrawn within the limit; both join the live turn.
+  await waitFor('Third turn live', () => sessionSubscriberCount('/ws/session-stream?sessionId=run-3'));
+  const small = await pngFile(20, 10);
+  const picker = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const picked = new DataTransfer();
+  picked.items.add(small);
+  picker.files = picked.files;
+  picker.dispatchEvent(new Event('change', { bubbles: true }));
+  await waitFor('Picked image shown', () => attachedImages().length === 1);
+  const pasted = new DataTransfer();
+  pasted.items.add(await pngFile(4000, 100));
+  document.querySelector(`textarea[placeholder="${i18n.t('mobile.messagePlaceholder')}"]`)!
+    .dispatchEvent(new ClipboardEvent('paste', { clipboardData: pasted, bubbles: true, cancelable: true }));
+  await waitFor('Pasted image shown', () => attachedImages().length === 2);
+  const send = document.querySelector<HTMLButtonElement>(`button[aria-label="${i18n.t('mobile.send')}"]`)!;
+  await waitFor('Send enabled', () => !send.disabled);
+  send.click();
+  const sent = await waitFor('Images sent', () => prompts[3]);
+  const [first, second] = sent.images ?? [];
+  if (sent.prompt !== '' || !sent.inject) throw new Error('Images did not join the turn');
+  if (first?.media_type !== 'image/png' || atob(first.data).length !== small.size) throw new Error('Small image was changed');
+  if (second?.media_type !== 'image/jpeg') throw new Error('Oversized image was not redrawn');
+  const redrawn = new Image();
+  redrawn.src = `data:image/jpeg;base64,${second.data}`;
+  await redrawn.decode();
+  if (redrawn.naturalWidth !== 2000 || redrawn.naturalHeight !== 50) throw new Error(`Redrawn at ${redrawn.naturalWidth}x${redrawn.naturalHeight}`);
+  await waitFor('Composer cleared', () => attachedImages().length === 0);
 }
 
 void run().then(() => 'PASS', (error) => error.stack || String(error)).then((result) => {

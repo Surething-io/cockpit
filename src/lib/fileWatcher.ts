@@ -1,5 +1,5 @@
 import { readFileSync, statSync, existsSync } from 'fs';
-import { join, resolve } from 'path';
+import { dirname, join, resolve } from 'path';
 import { hostWatch, type HostWatcher } from './watchHost';
 
 export interface FileEvent {
@@ -78,13 +78,21 @@ const DEBOUNCE_MS = 500;
 /** Maximum wait time for event aggregation in high-frequency scenarios like AI coding (throttle ceiling) */
 const THROTTLE_MS = 3000;
 
+/** Nearest directory at or above cwd holding .git; cwd itself when there is none. */
+function findRepoRoot(cwd: string): string {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, '.git'))) return dir;
+    if (dirname(dir) === dir) return cwd;
+  }
+}
+
 /**
- * Resolve the actual .git directory path.
- * Normal repo: cwd/.git (directory).
- * Worktree: cwd/.git is a file containing "gitdir: /path/to/main/.git/worktrees/xxx".
+ * Resolve the actual .git directory path of a repository root.
+ * Normal repo: root/.git (directory).
+ * Worktree: root/.git is a file containing "gitdir: /path/to/main/.git/worktrees/xxx".
  */
-function resolveGitDir(cwd: string): string {
-  const dotGit = join(cwd, '.git');
+function resolveGitDir(root: string): string {
+  const dotGit = join(root, '.git');
   try {
     const stat = statSync(dotGit);
     if (stat.isDirectory()) {
@@ -94,7 +102,7 @@ function resolveGitDir(cwd: string): string {
     const content = readFileSync(dotGit, 'utf-8').trim();
     const match = content.match(/^gitdir:\s*(.+)$/);
     if (match) {
-      return resolve(cwd, match[1]);
+      return resolve(root, match[1]);
     }
   } catch {
     // .git does not exist
@@ -234,7 +242,9 @@ class FileWatcherManager {
 
     // ========== Watch key Git files ==========
     // Support worktrees: .git may be a file rather than a directory.
-    const gitDir = resolveGitDir(cwd);
+    // It may also sit above cwd, when the project is a subdirectory of its repository;
+    // the recursive cwd watcher cannot see it there.
+    const gitDir = resolveGitDir(findRepoRoot(cwd));
 
     // kqueue binds to an inode; after git's atomic replace (write tmp + rename) the watcher expires.
     // Non-worktrees fall back to the FSEvents recursive watcher; worktree HEAD outside cwd has no fallback.

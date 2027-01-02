@@ -29,7 +29,7 @@ make build
 
 ## 交互式终端
 
-打一个已知的交互式程序:`zsh`、`bash`、`sh`、`fish`、`nu`、`python`、`python3`、`node`、`irb`、`lua`、`vim`、`nvim`、`vi`、`nano`、`emacs`、`top`、`htop`、`less`、`man`。
+打一个已知的交互式程序:`zsh`、`bash`、`sh`、`fish`、`nu`、`cmd`、`powershell`、`pwsh`、`python`、`python3`、`node`、`irb`、`lua`、`vim`、`nvim`、`vi`、`nano`、`emacs`、`top`、`htop`、`less`、`man`。
 
 真正的终端气泡打开,背后是个 PTY(`nodePty.spawn`)。`vim` 能跑。`top` 能跑。`Ctrl+C` 能用。鼠标选中、复制、粘贴 —— 都能用。
 
@@ -46,7 +46,16 @@ make build
 
 ## 用哪个 shell?
 
-**Cockpit 用你自己的默认 shell**(读 `SHELL` 环境变量,Windows 上读 `COMSPEC`),以 `<shell> --login -c <命令>` 的形式执行 —— 一次性命令和 PTY 气泡都一样。也就是说引号、通配、shell 别名、`~` 展开、`set -e` 之类的行为,全按你 shell 自己的语义。
+**在 macOS 和 Linux 上，Cockpit 用你自己的默认 shell**，和系统终端一致。它先看 `SHELL` 环境变量；交互式终端在 `SHELL` 不可用时，会改用系统账号登记的登录 shell，再依次尝试 `zsh`、`bash`、`sh`。
+
+**在 Windows 上，交互式终端和一次性命令都用 PowerShell**：装了 PowerShell 7 就用它，否则用系统自带的 Windows PowerShell。想开别的终端，直接打 `cmd` 或 `bash`。
+
+- Windows 默认禁止运行脚本，`npm` 也会被拦。Cockpit 打开的 PowerShell 允许运行本机脚本，只对这个终端或这条命令生效，不改系统设置。
+- 在 Cockpit 里设的全局别名，在 PowerShell 交互式终端里不生效，只有 `zsh` 和 `bash` 会加载。
+- 系统自带的 Windows PowerShell 不支持 `&&`，要么用 `;` 分开，要么安装 PowerShell 7。
+- `bash` 或 `sh` 开头的命令交给 bash 执行，比如 `bash build.sh`、`bash -c "make && make test"`。需要安装 [Git for Windows](https://git-scm.com/download/win)。
+
+一次性命令里的引号、通配、`~` 展开等行为，都按执行它的 shell 的语义。在 macOS 和 Linux 上，执行形式是 `<shell> --login -c <命令>`。
 
 如果你想临时用别的 shell,**交互式气泡里你自己说了算** —— 打 `zsh`、`bash`、`fish` 都行,Cockpit 不会强行替换。
 
@@ -55,7 +64,6 @@ make build
 - 想看一条具体命令的输出?**一次性。**
 - 想要一个跑好几个命令、维持状态(env、当前目录、history)的会话?**交互式。**
 - 跑全屏 TUI 工具(`vim`、`top` 等)?**交互式 —— 只有那里能跑。**
-- 跑给 AI 看的命令(聊天里的 `!command`)?**一次性,输出回流到聊天。**
 
 ## 下一步
 

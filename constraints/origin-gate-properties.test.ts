@@ -2,7 +2,7 @@
  * Constraint: OriginGateProperties (relationship / permission, L2 — property-based).
  *
  * checkOriginGate (src/lib/auth.ts) is the boundary for every request the
- * server accepts, including the shell channels (/ws/bash, POST /api/bash) and
+ * server accepts, including the shell channels (/ws/bash, /ws/terminal) and
  * the credential endpoints. Its rules are checked here over generated inputs —
  * random hosts, ports, origins, peer addresses, methods and forwarding headers —
  * instead of a handful of examples:
@@ -14,6 +14,10 @@
  *       the method, Origin or forwarding header (token mode off) — DNS rebinding
  *   P3  a state-changing request with an unparseable or opaque Origin is denied
  *   P4  same-origin requests and requests without Origin (CLI, curl) pass
+ *   P5  whatever the method, a request the browser marks as made by another
+ *       site is denied, from any peer and with token mode on or off, unless it
+ *       opens a page in a tab of its own; so no GET endpoint, present or
+ *       future, can be called or framed from there
  *
  * Why: this function is the whole boundary of a local shell, and the docs used
  * to point at a different check. Example tests pin what someone thought of;
@@ -143,6 +147,28 @@ describe('OriginGateProperties', () => {
         const origin = withOrigin ? `${s}://${host}` : undefined;
         return decide({ ...req, host, origin, remoteAddr, forwarded: undefined }) === 'pass';
       }),
+      { numRuns: NUM_RUNS },
+    );
+  });
+
+  const fetchDest = fc.constantFrom('empty', 'image', 'script', 'style', 'iframe', 'frame', 'embed', 'object', 'font', 'video', 'worker', undefined);
+  const fetchMode = fc.constantFrom('navigate', 'no-cors', 'cors', 'same-origin', 'websocket', undefined);
+
+  it('P5: another site can open a page of ours and nothing else', () => {
+    fc.assert(
+      fc.property(allowedHost, anyRequest, anyAddr, forwarded, fetchDest, fetchMode, fc.boolean(), (host, req, remoteAddr, fwd, dest, mode, token) => {
+        if (token) process.env.COCKPIT_TOKEN = 'secret'; else delete process.env.COCKPIT_TOKEN;
+        return decide({ ...req, host, origin: undefined, remoteAddr, forwarded: fwd, fetchSite: 'cross-site', fetchMode: mode, fetchDest: dest }) === 'deny';
+      }),
+      { numRuns: NUM_RUNS },
+    );
+    expect(decide({ method: 'GET', host: 'localhost:3457', origin: undefined, remoteAddr: '127.0.0.1', forwarded: undefined, isWs: false, fetchSite: 'cross-site', fetchMode: 'navigate', fetchDest: 'document' })).toBe('pass');
+  });
+
+  it('P5 leaves our own pages, typed addresses, other local ports and clients that are no browser alone', () => {
+    fc.assert(
+      fc.property(allowedHost, anyRequest, loopbackAddr, fc.constantFrom('same-origin', 'same-site', 'none', undefined), fetchDest, fetchMode, (host, req, remoteAddr, fetchSite, dest, mode) =>
+        decide({ ...req, host, origin: undefined, remoteAddr, forwarded: undefined, fetchSite, fetchMode: mode, fetchDest: dest }) === 'pass'),
       { numRuns: NUM_RUNS },
     );
   });

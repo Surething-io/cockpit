@@ -58,7 +58,7 @@ For its own window and Dock / Start-menu entry, install the desktop app that mat
 cockpit app install
 ```
 
-The app is a window onto the Cockpit on your machine: it starts the server with `cockpit start` when needed, and closing the window leaves the server running. See [Desktop App](/en/docs/get-started/desktop-app/) for updates, uninstalling, and troubleshooting.
+The app is a window onto the Cockpit on your machine: it starts the server with `cockpit start` when needed, and closing the window leaves the server running. It can also hold the Cockpit of your [other computers](/en/docs/get-started/desktop-app/#several-computers). See [Desktop App](/en/docs/get-started/desktop-app/) for updates, uninstalling, and troubleshooting.
 
 ### Or install it as a web app (PWA)
 
@@ -74,6 +74,8 @@ A narrow screen (phone/tablet) install lands on the `/m` mobile view, while a de
 
 Join the same Tailscale network on your computer and phone. With **Tailscale DNS** or **Direct IP access** enabled, click the **Open on phone** QR icon in the project top bar. Scanning opens the mobile view and goes straight to the current session if one is open. The QR code contains the access token, so treat it like a password.
 
+On Android you can install the [phone app](/en/docs/get-started/phone-app/) and scan the same code with it. It also holds several computers at once.
+
 To open Cockpit on your own computer from your phone, see [Remote Access from Your Computer](/en/docs/get-started/remote-access/). To keep Cockpit running on a server, see [Server Deployment](/en/docs/get-started/server-deployment/).
 
 ## Your first chat
@@ -83,7 +85,6 @@ The UI loads on the **Agent** panel with a default Claude tab.
 1. Type a message in the input at the bottom and press `Enter` to send.
 2. `Shift+Enter` inserts a newline.
 3. Paste an image and it attaches automatically.
-4. Prefix a line with `!` to run a shell command — its output is sent back as context.
 
 Each tab is independent. Use the `+` button to open a new one, and the sessions icon in the sidebar to open the Session Browser across all projects.
 
@@ -207,16 +208,19 @@ Switch to another worktree's tab to chase a bug. The loop mirrors feature work, 
 ## Upgrading
 
 ```bash
-npm install -g @surething/cockpit@latest
-```
-
-Or use the bundled helper:
-
-```bash
 cockpit update
 ```
 
-Both do the same thing. Settings, sessions, skills, and API keys live under `~/.cockpit/` and are preserved across upgrades.
+This installs the latest version. If the server is running, it restarts on the new version, which interrupts running terminals and agents.
+
+You can also use npm directly. It doesn't restart the server, so stop it first:
+
+```bash
+cockpit stop
+npm install -g @surething/cockpit@latest
+```
+
+Settings, sessions, skills, and API keys live under `~/.cockpit/` and are preserved across upgrades.
 
 ## Uninstall
 

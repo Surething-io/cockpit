@@ -29,6 +29,7 @@ Console 面板底部有一个**命令输入框**。每次你回车,OpenCockpit �
 
 ```
 zsh  bash  sh  fish  nu
+cmd  powershell  pwsh
 python  python3  node  irb  lua
 vim  nvim  vi  nano  emacs
 top  htop  less  man
@@ -46,9 +47,9 @@ top  htop  less  man
 
 左下角侧边栏的 **应用** 打开 **HTML 面板** —— 你收藏过的 HTML 应用的卡片墙,点一张就在 Console 气泡里跑起来。已登记的 HTML 应用也会出现在输入框的 `/` 菜单里,排在自定义命令前面。面板本身(收藏、预览、`~/.cockpit/html.json` 登记表)见 [HTML 应用](/zh/docs/agent/html-apps/)。
 
-## 快捷命令(输入框左侧那排的 ⚡ 按钮)
+## 常用命令(输入框左侧那排的 ⚡ 按钮)
 
-输入框左边那排图标里的 ⚡ 按钮打开**快捷命令面板**,把你常用的长命令保存下来一键启动。点开后是两栏:
+输入框左边那排图标里的 ⚡ 按钮打开**常用命令面板**,把你常跑的长命令保存下来一键启动。点开后是两栏:
 
 | 范围 | 存哪 |
 |---|---|

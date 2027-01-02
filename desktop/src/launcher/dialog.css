@@ -1,0 +1,73 @@
+/* Add a computer, give it a new link, or rename it. */
+html,
+body {
+  height: auto;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1.25rem;
+}
+
+h1 {
+  font-size: var(--text-title);
+  font-weight: 600;
+}
+
+.local {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+label {
+  font-size: var(--text-caption);
+  font-weight: 500;
+}
+
+input {
+  width: 100%;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--input);
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+}
+
+input:read-only {
+  color: var(--muted-foreground);
+}
+
+input[aria-invalid='true'] {
+  border-color: var(--destructive);
+}
+
+.error {
+  color: var(--error);
+  font-size: var(--text-caption);
+}
+
+.failure {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--destructive);
+  border-radius: calc(var(--radius) - 2px);
+  background: var(--error-wash);
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}

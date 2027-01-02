@@ -30,6 +30,8 @@ export const PUSH_SUBSCRIPTIONS_FILE = join(COCKPIT_DIR, 'push-subscriptions.jso
 // Web Push VAPID key pair. Its own file, NOT settings.json — GET /api/settings ships
 // settings to the browser, and the private key must stay on the server.
 export const PUSH_VAPID_FILE = join(COCKPIT_DIR, 'push-vapid.json');
+/** What led up to scrolling freezing on a phone, latest few (see mobile-scroll-freeze.ts). */
+export const MOBILE_SCROLL_FREEZES_FILE = join(COCKPIT_DIR, 'mobile-scroll-freezes.json');
 export const NOTE_FILE = join(COCKPIT_DIR, 'note.md');
 export const SCHEDULED_TASKS_FILE = join(COCKPIT_DIR, 'scheduled-tasks.json');
 export const SETTINGS_FILE = join(COCKPIT_DIR, 'settings.json');
@@ -108,6 +110,11 @@ export const BAILIAN_CREDENTIALS_FILE = join(BAILIAN_DIR, 'credentials.json');
 export const OLLAMA_DIR = join(COCKPIT_DIR, 'ollama');
 export const OLLAMA_CONFIG_FILE = join(OLLAMA_DIR, 'config.json');
 
+// Other computers a chat session may use (PDR-0016): their names as the desktop app gives
+// them, and the credentials sessions of this Cockpit were given for them.
+export const MACHINES_FILE = join(COCKPIT_DIR, 'machines.json');
+export const MACHINE_GRANTS_CREDENTIALS_FILE = join(COCKPIT_DIR, 'machine-grants.json');
+
 /**
  * Files that hold credentials. writeJsonFile writes these owner-only (0600) and
  * tightenSecretFiles fixes ones an older version left world-readable. Register every
@@ -123,6 +130,7 @@ export const SECRET_FILES: readonly string[] = [
   OLLAMA_CONFIG_FILE,
   PUSH_VAPID_FILE,
   REMOTE_ACCESS_CREDENTIALS_FILE,
+  MACHINE_GRANTS_CREDENTIALS_FILE,
 ];
 const SECRET_FILE_SET = new Set(SECRET_FILES);
 const OWNER_ONLY = 0o600;
@@ -354,7 +362,8 @@ export function getClaudeSessionPath(cwd: string, sessionId: string): string {
   return join(getClaudeProjectDir(cwd), `${sessionId}.jsonl`);
 }
 
-export const CODEX_SESSIONS_DIR = join(process.env.CODEX_HOME || join(HOME_DIR, '.codex'), 'sessions');
+export const CODEX_DIR = process.env.CODEX_HOME || join(HOME_DIR, '.codex');
+export const CODEX_SESSIONS_DIR = join(CODEX_DIR, 'sessions');
 
 const CODEX_THREAD_ID_RE = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\.jsonl)?$/i;
 

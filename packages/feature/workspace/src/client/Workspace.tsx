@@ -30,6 +30,7 @@ import { recentSessionToTouch } from './recentNavigationPolicy';
 import { resetSessionListScope, useGlobalSessionsRelay } from './globalSessionsRelay';
 import { useWindowPresence } from './useWindowPresence';
 import type { WindowPlace } from '../windowPresence';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 interface WorkspaceProps {
   initialCwd?: string;
@@ -121,8 +122,11 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank, initialA
     run: (effect) => { BrowserRuntime.runFork(effect); },
   }), [adoptList]);
   const changeList = useCallback((...changes: ProjectListChange[]) => listSync.change(changes), [listSync]);
-  /** Show a project, adding it to the list when it is not there. */
-  const showProject = useCallback((cwd: string) => changeList({ type: 'open', cwd }, { type: 'select', cwd }), [changeList]);
+  /** Show a project, adding it right below the one this window shows when it is not in the list. */
+  const showProject = useCallback((cwd: string) => {
+    const after = listRef.current.projects[listRef.current.activeIndex]?.cwd;
+    changeList({ type: 'open', cwd, after }, { type: 'select', cwd });
+  }, [changeList]);
 
   // Another window or a `cockpit project` command changed the list. This window's own
   // changes come back too, in the server's order, so every copy ends up the same.
@@ -325,7 +329,7 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank, initialA
     // Update the browser tab title. Project name only — an installed PWA window
     // already gets the app name from manifest `name`, so prefixing "Cockpit"
     // here would render as "OpenCockpit - Cockpit - <project>".
-    const dirName = cwd.split('/').filter(Boolean).pop();
+    const dirName = pathBaseName(cwd);
     document.title = dirName || 'Cockpit';
   }, []);
 
@@ -389,7 +393,7 @@ export function Workspace({ initialCwd, initialSessionId, initialBlank, initialA
         // Only show toast for projects other than the currently visible one (the user can already see the completion state for the active project)
         const currentProject = projects[activeIndex];
         if (currentProject?.cwd !== cwd) {
-          const projectName = cwd.split('/').pop() || cwd;
+          const projectName = pathBaseName(cwd);
           void resolveSessionNumbers().then((numbers) => {
             const [mappedProjectNumber, sessionNumber] = numbers[`${cwd}\n${sessionId}`]?.split('.') ?? [];
             const projectIndex = projects.findIndex((project) => project.cwd === cwd);

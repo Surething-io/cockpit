@@ -517,12 +517,13 @@ describe('SnapshotServiceLive', () => {
     const repoDir = join(home, 'snapshots', snapshotRepoDirName(work2));
     const meta = JSON.parse(await readFile(join(repoDir, 'meta.json'), 'utf8'));
     expect(typeof meta.guardTrippedAt).toBe('number');
-    const t0 = Date.now();
+    // Small enough to commit now, so only an attempt that does not look leaves it out.
+    await rm(join(work2, 'data'), { recursive: true });
+    await writeFile(join(work2, 'small.txt'), 'x');
     const r2 = await svc((s) =>
       s.record({ cwd: work2, sessionKey: 'session-guard', provider: 'claude', toolId: 'toolu_g', toolName: 'Bash' })
     );
     expect(r2.committed).toBe(false);
-    expect(Date.now() - t0).toBeLessThan(500); // no 600-file stat pass
     await rm(work2, { recursive: true, force: true });
   });
 });

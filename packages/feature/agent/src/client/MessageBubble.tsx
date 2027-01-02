@@ -2,19 +2,20 @@
 
 import { useState, useEffect, useMemo, useCallback, useContext, useRef, memo } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
-import { isImeKey, Portal, copyTextToClipboard, toast, confirm as confirmDialog, useOverlayDismiss } from '@cockpit/shared-ui';
+import { isImeKey, Portal, copyTextToClipboard, toast, confirm as confirmDialog, useOverlayDismiss, ImageOverlay, ZoomableImage } from '@cockpit/shared-ui';
 import { Copy, SquareTerminal, FileDiff, MessageCircleQuestion, Circle, Loader, CheckCircle2, MessageSquareDashed, CornerDownRight, GitBranch, MessageSquareQuote, Trash2, ArrowRightToLine, ArrowLeftToLine, ChevronDown, ChevronUp } from 'lucide-react';
 import { ToolCallModal } from './ToolCallModal';
 import { AskQuestionViewerModal } from './AskQuestionViewerModal';
 import { DiffViewerModal, resolveDiffCalls } from './DiffViewerModal';
 import { useMessageSnapshotChanges } from './useMessageSnapshotChanges';
 import type { ChatMessage, MessageImage, ToolCallInfo } from './types';
+import { messageImageSrc } from './messageImage';
 import { isMutatingToolName } from '../shared/toolMutation';
 // Tech debt: cross-package imports into the main shell.
 //   - FileContextMenu: chat-adjacent code that hasn't migrated yet.
 //   - MarkdownRenderer: a generic markdown renderer; candidate for shared-ui.
 // Allowed by MODULES.md as transitional reverse imports.
-import { HtmlPreviewModal, CsvPreviewModal, isHtmlFile, isImageFile, isCsvFile, fetchFileStat } from '@cockpit/feature-explorer';
+import { HtmlPreviewModal, CsvPreviewModal, ExcalidrawPreviewModal, isHtmlFile, isImageFile, isCsvFile, fetchFileStat } from '@cockpit/feature-explorer';
 import { parseSessionLink, splitSessionLinks } from '@cockpit/shared-utils/sessionLink';
 import { shellWord } from '@cockpit/shared-utils/shellWord';
 import { parseLocalServiceLink } from '@cockpit/shared-utils/localService';
@@ -28,11 +29,14 @@ import { MdPreviewModal } from './MdPreviewModal';
 import { TextPreviewModal } from './TextPreviewModal';
 import { readFileForPreview } from './effect/agentClient';
 import { useTranslation } from 'react-i18next';
-import { parseLocalFileLink, getFilePreviewKind, resolveToolFilePreviewPath, type FilePreviewRequest } from './filePreview';
+import { parseLocalFileLink, resolveHtmlLinkPath, linkHash, getFilePreviewKind, resolveToolFilePreviewPath, toolFiles, type FilePreviewRequest } from './filePreview';
 import { splitDecisionContext } from '../shared/decisionContext';
 import { parseMessageOrigin } from '../shared/messageOrigin';
 import { parseCommandPrompt, typedPromptText, type ParsedCommandPrompt } from '../shared/commandPrompt';
+import { formatMessageTime } from './messageTime';
+import { useDisplayTimeZone } from './useDisplayTimeZone';
 import { COMMAND_CHIP_CLASS } from './CommandTextarea';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 // Migrated from src/components/project/MessageBubble.tsx.
 
@@ -115,28 +119,31 @@ function DismissibleScrim({ className, onClose, children }: { className: string;
 
 function ImageModal({ image, onClose }: ImageModalProps) {
   const { t } = useTranslation();
-  // Phone: swipe right from the left edge / system Back = the ✕.
-  const overlayRef = useRef<HTMLDivElement>(null);
-  useOverlayDismiss(overlayRef, onClose);
-  const src = `data:${image.media_type};base64,${image.data}`;
+  const src = messageImageSrc(image);
 
   const handleCopyImage = async (e: MouseEvent) => {
     e.stopPropagation();
     try {
-      await writeImageToClipboard(base64ToBlob(image.data, image.media_type), src);
+      let blob: Blob;
+      if (image.url) {
+        // Raw image bytes for the clipboard, as in ImageFilePreviewModal below.
+        // eslint-disable-next-line no-restricted-syntax
+        const res = await fetch(image.url);
+        if (!res.ok) throw new Error('Could not read image');
+        blob = await res.blob();
+      } else {
+        blob = base64ToBlob(image.data, image.media_type);
+      }
+      await writeImageToClipboard(blob, src);
       toast(t('chat.copiedImage'), 'success');
     } catch {
       toast(t('common.copyFailed'), 'error');
     }
   };
 
-  const modalContent = (
-    <div
-      ref={overlayRef}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80"
-      onClick={onClose}
-    >
-      <div className="absolute top-4 right-4 flex items-center gap-2">
+  return (
+    <ImageOverlay onClose={onClose}>
+      <div className="absolute z-10 top-4 right-4 flex items-center gap-2">
         <button
           type="button"
           onClick={handleCopyImage}
@@ -159,31 +166,21 @@ function ImageModal({ image, onClose }: ImageModalProps) {
       </div>
 
       {/* Image */}
-      <img
-        src={src}
-        alt={t('chat.imagePreview')}
-        className="max-w-[90vw] max-h-[90dvh] object-contain"
-        onClick={(e) => e.stopPropagation()}
-      />
-    </div>
+      <ZoomableImage src={src} alt={t('chat.imagePreview')} />
+    </ImageOverlay>
   );
-
-  return <Portal>{modalContent}</Portal>;
 }
 
 // Image file preview modal — serves raw bytes via <img src> pointing at
 // /api/file?raw=true (absolute path). No content is pulled into the JS heap.
-function ImageFilePreviewModal({ filePath, cwd, sessionId, onClose }: { filePath: string; cwd?: string; sessionId?: string | null; onClose: () => void }) {
+function ImageFilePreviewModal({ filePath, cwd, sessionId, toolCallId, onClose }: { filePath: string; cwd?: string; sessionId?: string | null; toolCallId?: string; onClose: () => void }) {
   const { t } = useTranslation();
-  // Phone: swipe right from the left edge / system Back = the ✕.
-  const overlayRef = useRef<HTMLDivElement>(null);
-  useOverlayDismiss(overlayRef, onClose);
   const [source, setSource] = useState<'file' | 'session'>('file');
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const fileSrc = `/api/file?path=${encodeURIComponent(filePath)}&raw=true`;
   const sessionSrc = cwd && sessionId
-    ? `/api/session/image?${new URLSearchParams({ cwd, sessionId, path: filePath })}`
+    ? `/api/session/image?${new URLSearchParams({ cwd, sessionId, path: filePath, ...(toolCallId ? { toolCallId } : {}) })}`
     : null;
   const src = source === 'session' && sessionSrc ? sessionSrc : fileSrc;
 
@@ -209,51 +206,47 @@ function ImageFilePreviewModal({ filePath, cwd, sessionId, onClose }: { filePath
   };
 
   return (
-    <Portal>
-      <div ref={overlayRef} className="fixed inset-0 z-50 flex items-center justify-center bg-black/80" onClick={onClose}>
-        <div className="absolute top-4 right-4 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleCopyImage}
-            disabled={failed}
-            className="w-10 h-10 flex items-center justify-center text-white/80 hover:text-white bg-black/40 hover:bg-black/60 rounded-full transition-colors"
-            title={t('chat.copyImage')}
-          >
-            <Copy className="w-5 h-5" />
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-10 h-10 flex items-center justify-center text-white/80 hover:text-white bg-black/40 hover:bg-black/60 rounded-full transition-colors"
-            title={t('common.close')}
-          >
-            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-        {failed ? (
-          <div role="alert" className="flex flex-col items-center gap-3 text-white" onClick={(e) => e.stopPropagation()}>
-            <p>{t('chat.imageLoadFailed')}</p>
-            <button type="button" className="rounded bg-white/15 px-4 py-2" onClick={() => {
-              setSource('file');
-              setFailed(false);
-              setAttempt((value) => value + 1);
-            }}>{t('common.retry')}</button>
-          </div>
-        ) : <img
-          key={`${source}:${attempt}`}
-          src={src}
-          alt={filePath.split('/').pop()}
-          className="max-w-[90vw] max-h-[90dvh] object-contain"
-          onClick={(e) => e.stopPropagation()}
-          onError={() => {
-            if (source === 'file' && sessionSrc) setSource('session');
-            else setFailed(true);
-          }}
-        />}
+    <ImageOverlay onClose={onClose}>
+      <div className="absolute z-10 top-4 right-4 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={handleCopyImage}
+          disabled={failed}
+          className="w-10 h-10 flex items-center justify-center text-white/80 hover:text-white bg-black/40 hover:bg-black/60 rounded-full transition-colors"
+          title={t('chat.copyImage')}
+        >
+          <Copy className="w-5 h-5" />
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-10 h-10 flex items-center justify-center text-white/80 hover:text-white bg-black/40 hover:bg-black/60 rounded-full transition-colors"
+          title={t('common.close')}
+        >
+          <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
       </div>
-    </Portal>
+      {failed ? (
+        <div role="alert" className="flex flex-col items-center gap-3 text-white" onClick={(e) => e.stopPropagation()}>
+          <p>{t('chat.imageLoadFailed')}</p>
+          <button type="button" className="rounded bg-white/15 px-4 py-2" onClick={() => {
+            setSource('file');
+            setFailed(false);
+            setAttempt((value) => value + 1);
+          }}>{t('common.retry')}</button>
+        </div>
+      ) : <ZoomableImage
+        key={`${source}:${attempt}`}
+        src={src}
+        alt={pathBaseName(filePath)}
+        onError={() => {
+          if (source === 'file' && sessionSrc) setSource('session');
+          else setFailed(true);
+        }}
+      />}
+    </ImageOverlay>
   );
 }
 
@@ -346,7 +339,7 @@ const TextPartRow = memo(function TextPartRow({
   isStreaming: boolean;
   onOpenFileLink?: (target: { path: string; lineNumber?: number }) => void;
   /** Absolute path → this message's own preview modal (the tool-call doc chips' target). */
-  onPreviewFile?: (path: string) => void;
+  onPreviewFile?: (path: string, source: 'reply' | 'link', hash?: string) => void;
   cwd?: string;
 }) {
   const { t } = useTranslation();
@@ -363,15 +356,15 @@ const TextPartRow = memo(function TextPartRow({
      * a linked file and a touched file preview identically.
      *
      * Any extension can be tried: the reader rejects binary and oversized
-     * files. Linked HTML uses the source viewer; executing an HTML page is a
-     * separate gesture on the tool-call file button.
+     * files. HTML is previewed (which runs it), unless the link names a line:
+     * that asks for the source.
      */
-    const openOutsideProject = (abs: string) => {
+    const openOutsideProject = (abs: string, { lineNumber, hash }: { lineNumber?: number; hash: string }) => {
       if (!onPreviewFile) {
         toast(t('toast.fileOutsideProject'), 'error');
         return;
       }
-      onPreviewFile(abs);
+      onPreviewFile(abs, isHtmlFile(abs) && !lineNumber ? 'reply' : 'link', hash);
     };
 
     /**
@@ -379,26 +372,37 @@ const TextPartRow = memo(function TextPartRow({
      * it (the /m phone UI) previews it in this message's modal instead — never
      * returns unconsumed, or the anchor navigates the whole page away.
      */
-    const openInProject = (target: { rel: string; lineNumber?: number }) => {
-      if (onOpenFileLink) {
+    const openInProject = (target: { rel: string; lineNumber?: number; hash: string }) => {
+      const htmlPath = onPreviewFile && !target.lineNumber && isHtmlFile(target.rel)
+        ? resolveToolFilePreviewPath(target.rel, cwd)
+        : null;
+      if (htmlPath) {
+        openOutsideProject(htmlPath, target);
+      } else if (onOpenFileLink) {
         onOpenFileLink({ path: target.rel, ...(target.lineNumber ? { lineNumber: target.lineNumber } : {}) });
       } else if (cwd) {
-        openOutsideProject(`${cwd.replace(/[\\/]+$/, '')}/${target.rel}`);
+        openOutsideProject(`${cwd.replace(/[\\/]+$/, '')}/${target.rel}`, target);
       } else {
         toast(t('toast.fileOutsideProject'), 'error');
       }
     };
 
     return (href: string) => {
-      const target = parseLocalFileLink(href, cwd);
-      if (!target) return false;
+      const link = parseLocalFileLink(href, cwd);
+      if (!link) return false;
+      const target = { ...link, hash: linkHash(href) };
 
+      const htmlPath = onPreviewFile && resolveHtmlLinkPath(href, cwd);
+      if (htmlPath) {
+        onPreviewFile(htmlPath, 'reply', target.hash);
+        return true;
+      }
       if (!target.abs) {
         openInProject(target);
         return true;
       }
       if (!cwd) {
-        openOutsideProject(target.abs);
+        openOutsideProject(target.abs, target);
         return true;
       }
 
@@ -412,10 +416,10 @@ const TextPartRow = memo(function TextPartRow({
           if (res.ok && res.data?.exists) {
             openInProject(target);
           } else {
-            openOutsideProject(target.abs!);
+            openOutsideProject(target.abs!, target);
           }
         })
-        .catch(() => openOutsideProject(target.abs!));
+        .catch(() => openOutsideProject(target.abs!, target));
       return true;
     };
   }, [cwd, isUser, onOpenFileLink, onPreviewFile, t]);
@@ -505,7 +509,7 @@ const TextPartRow = memo(function TextPartRow({
           )}
         </div>
       ) : (
-        <MarkdownRenderer content={shownText} isUser={isUser} isStreaming={isStreaming} onLinkClick={handleLinkClick} />
+        <MarkdownRenderer content={shownText} isUser={isUser} isStreaming={isStreaming} onLinkClick={handleLinkClick} linkHtmlPaths={!!onPreviewFile} />
       )}
       {isStreaming && <span className="inline-block w-2 h-4 ml-1 bg-current animate-pulse" />}
     </>
@@ -693,33 +697,6 @@ function MaybeCollapsible({ collapsible, children }: { collapsible: boolean; chi
   return <CollapsibleText>{children}</CollapsibleText>;
 }
 
-// Message timestamps read "8月12日 23:48" in Chinese and "Aug 12, 23:48" in
-// English. Both come out of the SAME option set — the locale supplies its own
-// date convention, which is why this is Intl rather than a hand-assembled
-// `MM-DD HH:mm` that was Chinese and English at once by being neither.
-//
-// h23 is pinned on purpose: en-US would otherwise render "11:48 PM", and these
-// stamps are read as a log of when turns happened, where a 24h clock sorts and
-// scans without the reader parsing an AM/PM suffix.
-//
-// Cached per locale because constructing a DateTimeFormat is the expensive half
-// of formatting, and a long transcript formats one per bubble.
-const messageTimeFormatters = new Map<string, Intl.DateTimeFormat>();
-function messageTimeFormatter(locale: string): Intl.DateTimeFormat {
-  let fmt = messageTimeFormatters.get(locale);
-  if (!fmt) {
-    fmt = new Intl.DateTimeFormat(locale, {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    });
-    messageTimeFormatters.set(locale, fmt);
-  }
-  return fmt;
-}
-
 // Use memo optimization — only re-render when message or cwd changes
 export const MessageBubble = memo(function MessageBubble({ message, cwd, sessionId, snapshotsEnabled = true, onFork, onDeleteTurn, forkSupported = true, onSendToPeer, peerSide, onApprovePlan, isLoading, onContentSearch, onShowFileDiff, onOpenFileLink, disableOverlays = false }: MessageBubbleProps) {
   const { t, i18n } = useTranslation();
@@ -859,23 +836,8 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
     [message.toolCalls]
   );
 
-  // Deduplicate file paths from Read/Edit/Write. The reader, rather than a
-  // suffix allowlist, decides whether a file can be displayed.
-  const docFiles = useMemo(() => {
-    if (!message.toolCalls) return [];
-    const seen = new Set<string>();
-    const result: string[] = [];
-    for (const tc of message.toolCalls) {
-      if (tc.name === 'Read' || tc.name === 'Edit' || tc.name === 'Write') {
-        const fp = (tc.input as { file_path?: string }).file_path;
-        if (fp && !seen.has(fp)) {
-          seen.add(fp);
-          result.push(fp);
-        }
-      }
-    }
-    return result;
-  }, [message.toolCalls]);
+  // The reader, rather than a suffix allowlist, decides whether a file can be displayed.
+  const docFiles = useMemo(() => toolFiles(message.toolCalls), [message.toolCalls]);
 
   // Extract and parse thoughts from tool call inputs
   const thoughts = useMemo(() => {
@@ -899,8 +861,12 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
   const [previewRequest, setPreviewRequest] = useState<FilePreviewRequest | null>(null);
   const previewFile = previewRequest?.path ?? null;
   const previewKind = previewRequest ? getFilePreviewKind(previewRequest) : null;
-  const [loadedPreview, setLoadedPreview] = useState<{ path: string; content: string } | null>(null);
+  const [loadedPreview, setLoadedPreview] = useState<{ path: string; resolvedPath: string; content: string } | null>(null);
   const previewContent = loadedPreview?.path === previewFile ? loadedPreview.content : null;
+  const openReplyFilePreview = useCallback((path: string, source: 'reply' | 'link', hash?: string) => {
+    setPreviewRequest({ path, source, hash });
+  }, []);
+  // A link inside a previewed document: HTML there opens as source.
   const openLinkedFilePreview = useCallback((path: string) => {
     setPreviewRequest({ path, source: 'link' });
   }, []);
@@ -914,7 +880,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
     BrowserRuntime.runPromiseExit(readFileForPreview(previewFile)).then((exit) => {
       if (cancelled) return;
       if (exit._tag === 'Success' && exit.value.content !== undefined) {
-        setLoadedPreview({ path: previewFile, content: exit.value.content });
+        setLoadedPreview({ path: previewFile, resolvedPath: exit.value.path ?? previewFile, content: exit.value.content });
       } else {
         const failure = exit._tag === 'Failure' ? Cause.failureOption(exit.cause) : Option.none();
         const detail = Option.isSome(failure) ? failure.value.message : '';
@@ -993,12 +959,11 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
     }
   };
 
-  const timeStr = useMemo(() => {
-    if (!message.timestamp) return '';
-    const d = new Date(message.timestamp);
-    if (isNaN(d.getTime())) return '';
-    return messageTimeFormatter(i18n.language).format(d);
-  }, [message.timestamp, i18n.language]);
+  const timeZone = useDisplayTimeZone();
+  const timeStr = useMemo(
+    () => (message.timestamp ? formatMessageTime(message.timestamp, i18n.language, timeZone) : ''),
+    [message.timestamp, i18n.language, timeZone],
+  );
 
   // System-event row (task-notification / meta): a muted one-line bar, not a
   // conversation bubble. Kept after all hooks so hook order stays stable.
@@ -1021,7 +986,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
           <button
             type="button"
             onClick={() => setShowEventDetail(true)}
-            className="flex items-center gap-1.5 max-w-[85%] text-[11px] text-muted-foreground bg-secondary/40 border border-border/50 rounded-full px-3 py-1 hover:bg-secondary hover:text-foreground transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 max-w-[85%] text-caption text-muted-foreground bg-secondary/40 border border-border/50 rounded-full px-3 py-1 hover:bg-secondary hover:text-foreground transition-colors cursor-pointer"
             title={t('chat.viewDetails', { defaultValue: 'Click for details' })}
           >
             <span className="flex-shrink-0">{icon}</span>
@@ -1135,7 +1100,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
           className={`chat-turn px-4 py-2 text-foreground ${
             isUser
               ? 'max-w-[80%] bg-muted rounded-2xl rounded-br-md border border-brand/40'
-              : 'w-full'
+              : 'w-full phone:pl-1 phone:pr-2'
           }`}
         >
           {/* Image content */}
@@ -1150,7 +1115,9 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                   onClick={disableOverlays ? undefined : () => setPreviewImage(image)}
                 >
                   <img
-                    src={`data:${image.media_type};base64,${image.data}`}
+                    src={messageImageSrc(image)}
+                    loading="lazy"
+                    decoding="async"
                     alt={t('chat.imageN', { index: index + 1 })}
                     className="w-full h-full object-cover"
                   />
@@ -1195,7 +1162,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                     onOpenFileLink={onOpenFileLink}
                     // Stable callback, so TextPartRow's memo holds. Withheld
                     // under disableOverlays: the modal would open behind the host.
-                    onPreviewFile={disableOverlays ? undefined : openLinkedFilePreview}
+                    onPreviewFile={disableOverlays ? undefined : openReplyFilePreview}
                     cwd={cwd}
                   />
                 ))}
@@ -1222,7 +1189,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                         style={{ width: `${total > 0 ? (completed / total) * 100 : 0}%` }}
                       />
                     </div>
-                    <span className="text-[10px] text-muted-foreground flex-shrink-0">{completed}/{total}</span>
+                    <span className="text-micro text-muted-foreground flex-shrink-0">{completed}/{total}</span>
                   </div>
                   {/* Todo items */}
                   {todos.map((todo, i) => (
@@ -1296,7 +1263,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
           {docFiles.length > 0 && (
             <div className={`${message.content || hasImages || lastTodoWrite ? 'mt-2' : ''}`}>
               <div className="border border-border rounded-lg overflow-hidden px-3 py-2 space-y-0.5">
-                {docFiles.map((fp) => {
+                {docFiles.map(({ path: fp, readCallId }) => {
                   const previewPath = resolveToolFilePreviewPath(fp, cwd);
                   return (
                     <button
@@ -1304,7 +1271,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                       // Disabled rather than hidden: the file name is half the
                       // information in this row, only the preview is an overlay.
                       disabled={disableOverlays || !previewPath}
-                      onClick={() => previewPath && setPreviewRequest({ path: previewPath, source: 'tool' })}
+                      onClick={() => previewPath && setPreviewRequest({ path: previewPath, source: 'tool', toolCallId: readCallId })}
                       className="flex items-center gap-1.5 w-full text-left rounded px-1 py-0.5 group/md transition-colors enabled:hover:bg-hover disabled:cursor-default"
                     >
                       {isImageFile(fp) ? (
@@ -1331,7 +1298,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                         </svg>
                       )}
                       <span className="text-xs text-muted-foreground group-hover/md:text-foreground truncate">
-                        {fp.split('/').pop()}
+                        {pathBaseName(fp)}
                       </span>
                     </button>
                   );
@@ -1508,7 +1475,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                   ref={forkMenuButtonRef}
                   type="button"
                   onClick={() => setForkMenuOpen((open) => !open)}
-                  className="flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-hover hover:text-foreground"
+                  className="flex items-center gap-1 rounded px-1.5 py-1 text-caption text-muted-foreground hover:bg-hover hover:text-foreground"
                   aria-expanded={forkMenuOpen}
                   title={t('chat.newSession')}
                 >
@@ -1530,7 +1497,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                       <GitBranch className="mt-0.5 h-4 w-4 shrink-0" />
                       <span>
                         <span className="block text-xs font-medium">{t('chat.continueFromHere')}</span>
-                        <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">{t('chat.continueFromHereDesc')}</span>
+                        <span className="mt-0.5 block text-caption leading-4 text-muted-foreground">{t('chat.continueFromHereDesc')}</span>
                       </span>
                     </button>
                     <button
@@ -1541,7 +1508,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                       <MessageSquareQuote className="mt-0.5 h-4 w-4 shrink-0" />
                       <span>
                         <span className="block text-xs font-medium">{t('chat.onlyThisTurn')}</span>
-                        <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">{(message.turnUserCount ?? 0) > 1 ? t('chat.onlyThisTaskDesc', { count: message.turnUserCount }) : t('chat.onlyThisTurnDesc')}</span>
+                        <span className="mt-0.5 block text-caption leading-4 text-muted-foreground">{(message.turnUserCount ?? 0) > 1 ? t('chat.onlyThisTaskDesc', { count: message.turnUserCount }) : t('chat.onlyThisTurnDesc')}</span>
                       </span>
                     </button>
                   </div>
@@ -1553,7 +1520,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
                 type="button"
                 onClick={handleDeleteTurn}
                 disabled={isLoading || deletingTurn}
-                className="flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-red-9/10 hover:text-red-11 disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex items-center gap-1 rounded px-1.5 py-1 text-caption text-muted-foreground hover:bg-red-9/10 hover:text-red-11 disabled:cursor-not-allowed disabled:opacity-40"
                 title={isLoading ? t('chat.deleteTurnWhileRunning') : t('chat.deleteTurn')}
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -1576,7 +1543,7 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
               </button>
             )}
             {timeStr && (
-              <span className="text-[11px] text-muted-foreground mx-1">{timeStr}</span>
+              <span className="text-caption text-muted-foreground mx-1">{timeStr}</span>
             )}
           </div>
         )}
@@ -1599,14 +1566,17 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
 
       {/* File preview — image via raw <img src>, html in a same-origin iframe
           with the bash SDK (i.e. previewing it runs it), csv as a parsed table,
+          excalidraw as a drawing,
           other text as source, md via the rich preview */}
       {previewFile && previewKind === 'image' && (
-        <ImageFilePreviewModal key={`${cwd}:${sessionId}:${previewFile}`} filePath={previewFile} cwd={cwd} sessionId={sessionId} onClose={closeFilePreview} />
+        <ImageFilePreviewModal key={`${cwd}:${sessionId}:${previewFile}`} filePath={previewFile} cwd={cwd} sessionId={sessionId} toolCallId={previewRequest?.toolCallId} onClose={closeFilePreview} />
       )}
       {previewFile && previewKind !== 'image' && previewContent !== null && (
         previewKind === 'html' ? (
           <HtmlPreviewModal
-            filePath={previewFile}
+            // `~` and `..` expanded by the server.
+            filePath={loadedPreview?.resolvedPath ?? previewFile}
+            hash={previewRequest?.hash}
             content={previewContent}
             cwd={cwd}
             onClose={closeFilePreview}
@@ -1614,6 +1584,12 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
           />
         ) : previewKind === 'csv' ? (
           <CsvPreviewModal
+            filePath={previewFile}
+            content={previewContent}
+            onClose={closeFilePreview}
+          />
+        ) : previewKind === 'excalidraw' ? (
+          <ExcalidrawPreviewModal
             filePath={previewFile}
             content={previewContent}
             onClose={closeFilePreview}

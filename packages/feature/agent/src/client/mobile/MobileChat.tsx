@@ -18,6 +18,7 @@ import { useLiveStream } from '../useLiveStream';
 import { MessageList, type MessageListHandle } from '../MessageList';
 import { SingleChatProvider } from '../ChatContext';
 import { usePiThinking } from '../usePiThinking';
+import { rememberChatModel, resolveChatModel, useNewChatModelDefaults } from '../useNewChatModelDefaults';
 import {
   DEFAULT_CLAUDE_MODEL,
   DEFAULT_CODEX_MODEL,
@@ -44,8 +45,9 @@ import {
   runConfigToState,
   type MobileRunConfig,
 } from './mobileRunConfig';
-import type { ChatEngine, LiveOutputTokens, BackgroundTaskInfo } from '../types';
+import type { ChatEngine, LiveOutputTokens, BackgroundTaskInfo, ImageInfo } from '../types';
 import { isApiKeyEngine } from '../apiKeyEngines';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 // Loaded on first open, not with /m: the git tree, status hook and git client
 // are only needed once someone asks to see the changes.
@@ -59,7 +61,7 @@ const MobileChangesSheet = lazy(() => import('./MobileChangesSheet').then((m) =>
 // Per-session engine + model choices live in the project's session.json — the same
 // maps the desktop tab system persists — so the phone sends on what the desk chose
 // and vice versa. Deliberately omitted vs desktop Chat: sidebar, PTY mode + floating
-// window, plan-mode / independent-task toggles, image paste, and the
+// window, plan-mode / independent-task toggles, and the
 // git/comments/note/scheduled-task buttons.
 interface MobileChatProps {
   promptSuggestions?: PromptSuggestions;
@@ -78,8 +80,13 @@ interface MobileChatProps {
   // Header history → this project's sessions → switch the chat to the one picked.
   onOpenSession?: (session: OpenableSession) => void;
   // Desktop popup (workspace AssistantDock): its own header instead of the back bar,
-  // the parent's height instead of the screen's, and Enter sends. Given the title.
+  // and the parent's height instead of the screen's. Given the title. Also the phone's
+  // assistant popup.
   popupHeader?: (title: ReactNode) => ReactNode;
+  // Enter sends (desktop keys); otherwise it starts a new line.
+  enterSends?: boolean;
+  // Drawn over the messages: the assistant's bubble.
+  bubble?: ReactNode;
   // Example message shown in the empty box; Tab fills it in.
   starter?: string;
   // /ws/global-state feed, for the history sheet's running / unread marks.
@@ -90,7 +97,7 @@ interface MobileChatProps {
   isActive?: boolean;
 }
 
-export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEngine, initialTitle, onBack, onNewChat, onSessionStarted, onOpenSession, popupHeader, starter, globalSessions, isActive = true }: MobileChatProps) {
+export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEngine, initialTitle, onBack, onNewChat, onSessionStarted, onOpenSession, popupHeader, enterSends = false, bubble, starter, globalSessions, isActive = true }: MobileChatProps) {
   const { t } = useTranslation();
   const isNewChat = !initialSessionId;
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -100,6 +107,8 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
   const [config, setConfig] = useState<MobileRunConfig>(() =>
     isNewChat ? newChatRunConfig(initialEngine ?? 'claude') : {},
   );
+  // Until both are read, the engine and model would be shown as the defaults, then jump.
+  const [configRead, setConfigRead] = useState(isNewChat);
   const configRef = useRef(config);
   configRef.current = config;
   // Owned by EngineConfigPicker (it alone reads the credential endpoint); lifted so Pi
@@ -122,6 +131,7 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
         const loaded = runConfigFromState(exit.value, initialSessionId);
         setConfig((prev) => ({ ...loaded, ...prev }));
       }
+      setConfigRead(true);
     });
   }, [cwd, initialSessionId]);
 
@@ -190,9 +200,22 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
 
   // Effective values, defaults applied exactly as Chat.tsx does, so the pickers show
   // what the next send will use.
-  const claudeModel = config.claudeModel ?? DEFAULT_CLAUDE_MODEL;
+  const unstarted = isNewChat && !liveSessionId;
+  const isClaudeEngine = !engine || engine === 'claude';
+  const isCodexEngine = engine === 'codex';
+  const modelDefaults = useNewChatModelDefaults(unstarted && (isClaudeEngine || isCodexEngine));
+  const claudeChoice = resolveChatModel(config.claudeModel, unstarted, modelDefaults.claude, DEFAULT_CLAUDE_MODEL);
+  const codexChoice = resolveChatModel(config.codexModel, unstarted, modelDefaults.codex, DEFAULT_CODEX_MODEL);
+  const claudeModel = claudeChoice.model;
+  const codexModel = codexChoice.model;
+  const modelStatus = isClaudeEngine ? claudeChoice.status : isCodexEngine ? codexChoice.status : 'ready';
+  // Only loading holds a message back, and it is bounded (useNewChatModelDefaults).
+  // An unreadable default falls back to the built-in model and says so.
+  const isModelLoading = modelStatus === 'loading';
+  const modelStatusMessage = isModelLoading
+    ? t('chat.loadingDefaultModel')
+    : modelStatus === 'unavailable' ? t('chat.unavailableDefaultModel') : null;
   const claudeEffort = resolveClaudeEffortForModel(claudeModel, config.claudeEffort);
-  const codexModel = config.codexModel ?? DEFAULT_CODEX_MODEL;
   const codexReasoningEffort = resolveCodexReasoningEffortForModel(codexModel, config.codexReasoningEffort);
   const grokModel = config.grokModel ?? (loadedEngine === 'grok' ? loadedModel ?? undefined : undefined);
   const agyModel = config.agyModel ?? (loadedEngine === 'agy' ? loadedModel ?? undefined : undefined);
@@ -216,6 +239,8 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
   const sessionIdRef = useRef<string | null>(null);
   sessionIdRef.current = liveSessionId ?? null;
   const handleConfigChange = useCallback((patch: Partial<MobileRunConfig>) => {
+    if (patch.claudeModel) rememberChatModel('claude', patch.claudeModel);
+    if (patch.codexModel) rememberChatModel('codex', patch.codexModel);
     setConfig((prev) => ({ ...prev, ...patch }));
     const sid = sessionIdRef.current;
     if (sid) void BrowserRuntime.runPromiseExit(saveSessionEngineState(cwd, runConfigToState(sid, patch)));
@@ -239,7 +264,7 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
     apiRetryInfo,
     backgroundTasks,
     promptSuggestion,
-    handleSend,
+    handleSend: streamHandleSend,
     handleStop,
     injectMessage,
     queuedParams,
@@ -335,17 +360,27 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
   const isRunningRef = useRef(isRunning);
   isRunningRef.current = isRunning;
   const isBusy = useCallback(() => isRunningRef.current, []);
-  const plainSend = useCallback(async (content: string) => {
+  const handleSend = useCallback<typeof streamHandleSend>(async (content, images, overrides) => {
+    if (isModelLoading) throw new Error(t('chat.loadingDefaultModel'));
+    const pinned = !unstarted ? undefined
+      : isClaudeEngine && !config.claudeModel ? { claudeModel }
+      : isCodexEngine && !config.codexModel ? { codexModel }
+      : undefined;
+    if (pinned) setConfig((prev) => ({ ...prev, ...pinned }));
+    return streamHandleSend(content, images, overrides);
+  }, [streamHandleSend, isModelLoading, t, unstarted, isClaudeEngine, isCodexEngine,
+    config.claudeModel, config.codexModel, claudeModel, codexModel]);
+  const plainSend = useCallback(async (content: string, images?: ImageInfo[]) => {
     messageListRef.current?.pinNextUserMessage();
-    await handleSend(content);
+    await handleSend(content, images);
   }, [handleSend]);
-  const restoreDraftRef = useRef<(text: string) => void>(() => {});
-  const restoreDraft = useCallback((text: string) => restoreDraftRef.current(text), []);
+  const restoreDraftRef = useRef<(text: string, images?: ImageInfo[]) => void>(() => {});
+  const restoreDraft = useCallback((text: string, images?: ImageInfo[]) => restoreDraftRef.current(text, images), []);
   // No `toQueued`: /m has no composer commands — a message is sent as typed, now or queued.
   const sendWithFollowUps = useCallback(
-    async (text: string, _images: unknown, extra: { followUps: ChatQueueMessage[] }) => {
+    async (text: string, images: ImageInfo[] | undefined, extra: { followUps: ChatQueueMessage[] }) => {
       messageListRef.current?.pinNextUserMessage();
-      await handleSend(text, undefined, { followUps: extra.followUps });
+      await handleSend(text, images, { followUps: extra.followUps });
     },
     [handleSend],
   );
@@ -360,17 +395,20 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
     lastLaunchKey,
     restoreDraft,
   });
-  const onQueue = useCallback((steps: string[]) => queueMessages(steps.map((text) => ({ text }))), [queueMessages]);
+  const onQueue = useCallback(
+    (steps: string[], images?: ImageInfo[]) => queueMessages(steps.map((text, i) => (i === 0 ? { text, images } : { text }))),
+    [queueMessages],
+  );
 
-  const onSend = useCallback(async (content: string) => {
+  const onSend = useCallback(async (content: string, images?: ImageInfo[]) => {
     if (isRunning && acceptsMidRunInput && liveSessionId) {
       messageListRef.current?.pinNextUserMessage();
-      await injectMessage(content, undefined, liveSessionId);
+      await injectMessage(content, images, liveSessionId);
       return;
     }
     // A run that cannot take input (a new chat whose id is not known yet): wait for the next turn.
-    if (isRunning) return queueMessages([{ text: content }]);
-    await plainSend(content);
+    if (isRunning) return queueMessages([{ text: content, images }]);
+    await plainSend(content, images);
   }, [plainSend, injectMessage, queueMessages, isRunning, acceptsMidRunInput, liveSessionId]);
 
   // What the message list's "ask AI" actions send. A refused message goes back to the
@@ -381,7 +419,7 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
 
   const titleNode = liveSessionId
     ? <SessionTitle cwd={cwd} sessionId={liveSessionId} title={title || '…'} editable={false} />
-    : (title || t('mobile.newChat'));
+    : (title || (initialSessionId ? '…' : t('mobile.newChat')));
 
   return (
     <TaskStoreContext.Provider value={taskStore}>
@@ -403,7 +441,7 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
             {titleNode}
           </div>
           <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="min-w-0 truncate">{cwd.split('/').pop()}</span>
+            <span className="min-w-0 truncate">{pathBaseName(cwd)}</span>
             {gitHead && (
               <span className="flex min-w-0 items-center gap-0.5" data-testid="mobile-git-head">
                 <GitBranch className="h-3 w-3 flex-shrink-0" />
@@ -432,6 +470,7 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
         {onNewChat && <NewChatMenu onPick={onNewChat} />}
       </div>}
 
+      <div className={configRead && !isLoadingHistory ? '' : 'invisible'}>
       <MobileEngineOptions
         engine={engine}
         config={effectiveConfig}
@@ -439,8 +478,11 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
         onHasKeyChange={setEngineHasKey}
         piThinking={piThinking}
       />
+      </div>
+      {modelStatusMessage && <p role="status" className="px-3 py-1 text-caption text-muted-foreground">{modelStatusMessage}</p>}
 
       {/* Messages */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
       {isLoadingHistory ? (
         <div data-history-loading className="flex flex-1 items-center justify-center text-muted-foreground">…</div>
       ) : (
@@ -463,6 +505,8 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
           isActive={isActive}
         />
       )}
+      {bubble}
+      </div>
 
       {consoleOpen && <MobileConsoleSheet cwd={cwd} onClose={() => setConsoleOpen(false)} />}
 
@@ -493,9 +537,10 @@ export function MobileChat({ promptSuggestions, cwd, initialSessionId, initialEn
         sessionId={liveSessionId ?? initialSessionId}
         isActive={isActive && !consoleOpen}
         onSend={onSend}
+        sendBlocked={isModelLoading}
         onQueue={onQueue}
         restoreDraftRef={restoreDraftRef}
-        enterSends={!!popupHeader}
+        enterSends={enterSends}
         starter={starter}
         onStop={handleStop}
         isRunning={isRunning}

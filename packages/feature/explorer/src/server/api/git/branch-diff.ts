@@ -36,6 +36,13 @@ import { Effect } from "effect"
 import { handler, ok } from "@cockpit/effect-runtime/server"
 import { AppError, ValidationError } from "@cockpit/effect-core"
 import { isImagePath } from "@cockpit/feature-explorer/server/files/shared"
+import {
+  fromRepoPath,
+  parsePrefix,
+  revPath,
+  SHOW_PREFIX_ARGS,
+  toRepoPath,
+} from "@cockpit/feature-explorer/server/effect/gitPaths"
 import { countNewFileLines, resolveInRepo } from "@cockpit/feature-explorer/server/effect/untrackedLines"
 
 /** Which end of this branch forms the "after" side of the diff. */
@@ -86,7 +93,7 @@ const blobExists = (
   rev: string,
   file: string
 ): Effect.Effect<boolean> =>
-  git(cwd, ["cat-file", "-e", `${rev}:${file}`]).pipe(
+  git(cwd, ["cat-file", "-e", revPath(rev, file)]).pipe(
     Effect.as(true),
     Effect.orElseSucceed(() => false)
   )
@@ -110,11 +117,9 @@ const resolveMergeBase = (
   )
 
 /**
- * Repo root. Needed because every path git hands back here is relative to the
- * ROOT, not to `cwd` — both `diff --name-status` and `status --porcelain` do
- * this even when invoked from a subdirectory. Resolving those against `cwd`
- * would read the wrong file (or nothing) whenever a project is opened at a
- * subdirectory of its repository.
+ * Repo root. The listing covers the whole branch, so its paths — relative to
+ * `cwd` on the wire, see gitPaths.ts — may point outside the project; the root
+ * is what bounds the working-tree reads.
  */
 const resolveRepoRoot = (cwd: string): Effect.Effect<string> =>
   git(cwd, ["rev-parse", "--show-toplevel"]).pipe(
@@ -234,6 +239,7 @@ const parseNameStatus = (
 const getBranchChangedFiles = (
   cwd: string,
   repoRoot: string,
+  prefix: string,
   mergeBase: string,
   mode: BranchDiffMode
 ) =>
@@ -262,7 +268,11 @@ const getBranchChangedFiles = (
     const files = [
       ...parseNameStatus(nameStatus, parseNumstat(numstat)),
       ...untracked,
-    ].sort((a, b) => a.path.localeCompare(b.path))
+    ].map((f) => ({
+      ...f,
+      path: fromRepoPath(prefix, f.path),
+      oldPath: f.oldPath && fromRepoPath(prefix, f.oldPath),
+    })).sort((a, b) => a.path.localeCompare(b.path))
 
     return ok({ files, mode, mergeBase })
   })
@@ -270,12 +280,13 @@ const getBranchChangedFiles = (
 const getBranchFileDiff = (
   cwd: string,
   repoRoot: string,
+  prefix: string,
   mergeBase: string,
   mode: BranchDiffMode,
   file: string
 ) =>
   Effect.gen(function* () {
-    const abs = mode === "worktree" ? resolveInRepo(repoRoot, file) : null
+    const abs = mode === "worktree" ? resolveInRepo(repoRoot, toRepoPath(prefix, file)) : null
 
     /** Does the "after" side hold this file? */
     const newSideHas = (): Effect.Effect<boolean> =>
@@ -311,10 +322,10 @@ const getBranchFileDiff = (
       })
     }
 
-    const oldContent = yield* gitOrEmpty(cwd, ["show", `${mergeBase}:${file}`])
+    const oldContent = yield* gitOrEmpty(cwd, ["show", revPath(mergeBase, file)])
     const newContent =
       mode === "head"
-        ? yield* gitOrEmpty(cwd, ["show", `HEAD:${file}`])
+        ? yield* gitOrEmpty(cwd, ["show", revPath("HEAD", file)])
         : yield* Effect.promise(async () => {
             if (!abs) return ""
             try {
@@ -353,13 +364,17 @@ export const GET = handler((req) =>
       )
     }
 
-    const [mergeBase, repoRoot] = yield* Effect.all(
-      [resolveMergeBase(cwd, base), resolveRepoRoot(cwd)],
+    const [mergeBase, repoRoot, prefix] = yield* Effect.all(
+      [
+        resolveMergeBase(cwd, base),
+        resolveRepoRoot(cwd),
+        gitOrEmpty(cwd, SHOW_PREFIX_ARGS).pipe(Effect.map(parsePrefix)),
+      ],
       { concurrency: "unbounded" }
     )
 
     if (file)
-      return yield* getBranchFileDiff(cwd, repoRoot, mergeBase, mode, file)
-    return yield* getBranchChangedFiles(cwd, repoRoot, mergeBase, mode)
+      return yield* getBranchFileDiff(cwd, repoRoot, prefix, mergeBase, mode, file)
+    return yield* getBranchChangedFiles(cwd, repoRoot, prefix, mergeBase, mode)
   }).pipe(Effect.withSpan("api.git.branch-diff"))
 )

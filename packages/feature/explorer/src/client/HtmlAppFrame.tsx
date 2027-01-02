@@ -25,6 +25,8 @@ interface HtmlAppFrameProps {
   content?: string;
   /** File path — used as a React key so the iframe reloads on file switch */
   filePath: string;
+  /** Anchor to open the page at, with its `#`. URL mode only. */
+  hash?: string;
   /** Project root. When provided, enables the selection toolbar
    *  (add comment / send to AI / search) over the rendered page.
    *  Omit for plain preview (e.g. commit detail panel). */
@@ -74,7 +76,7 @@ interface HtmlAppFrameProps {
  * list modal. If the previewed page's own JS swallows mouse events or clears
  * the selection, the toolbar simply won't appear on that page (accepted edge).
  */
-export function HtmlAppFrame({ content, filePath, cwd, onContentSearch, reloadKey = 0 }: HtmlAppFrameProps) {
+export function HtmlAppFrame({ content, filePath, hash = '', cwd, onContentSearch, reloadKey = 0 }: HtmlAppFrameProps) {
   const aiBridge = useAIBridge();
   // Rendering this frame is always behind a user gesture → always trusted.
   // Selection toolbar just needs a project cwd to anchor comments against.
@@ -95,7 +97,7 @@ export function HtmlAppFrame({ content, filePath, cwd, onContentSearch, reloadKe
   // "same predicate" would still have produced different answers per path.)
   const renderSource = useMemo((): { mode: 'url'; url: string } | { mode: 'srcdoc'; html: string } => {
     if (canResolveAbsolute(filePath, cwd)) {
-      return { mode: 'url', url: toLocalAppUrl(filePath, cwd) };
+      return { mode: 'url', url: toLocalAppUrl(filePath, cwd) + hash };
     }
     const html = content ?? '';
     if (typeof window === 'undefined') return { mode: 'srcdoc', html };
@@ -103,7 +105,7 @@ export function HtmlAppFrame({ content, filePath, cwd, onContentSearch, reloadKe
     const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${wsProto}//${window.location.host}/ws/bash?cwd=${encodeURIComponent(dir)}`;
     return { mode: 'srcdoc', html: injectBashSdk(html, { cwd: dir, wsUrl }) };
-  }, [content, filePath, cwd]);
+  }, [content, filePath, hash, cwd]);
   const { addComment, refresh: refreshComments } = useComments({ cwd: cwd || '', filePath });
 
   const [container, setContainer] = useState<HTMLDivElement | null>(null);

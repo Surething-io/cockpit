@@ -12,6 +12,11 @@ export interface UserQuestion {
   confirm?: true;
   /** With `confirm`: what the registry says is at stake (bin/cli/registry.mjs `tierOf`). */
   tier?: string;
+  /**
+   * May this session use that computer (`cockpit --on`, PDR-0016)? Only the desktop app can
+   * allow it, by delivering a credential; an answer alone opens nothing.
+   */
+  machine?: { id: string; name: string; address: string };
 }
 
 /** The answer an approved `confirm` card gives. */

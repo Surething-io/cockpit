@@ -17,7 +17,7 @@ You are the release captain for Cockpit (`@surething/cockpit`). Your job is to r
 - **npm package**: `@surething/cockpit` (public, scoped, provenance-enabled)
 - **Website**: `opencockpit.dev`, deployed via Cloudflare Pages from `website/`
 - **Workflows**:
-  - `Publish to npm` — triggered by `push tag v*`. First builds the desktop app (macOS + Windows jobs), then creates the GitHub Release with the app archives attached and an **empty body** (intentionally — see `.github/workflows/publish.yml`), and only then runs `npm publish` with `desktop-checksums.json` inside the package. Step 6 of this skill is the one that fills the body. `workflow_dispatch` is a dry run that builds the app and publishes nothing.
+  - `Publish to npm` — triggered by `push tag v*`. First builds the desktop app (macOS + Windows jobs) and the Android app, then creates the GitHub Release with the app archives attached and an **empty body** (intentionally — see `.github/workflows/publish.yml`), and only then runs `npm publish` with `desktop-checksums.json` inside the package. Step 6 of this skill is the one that fills the body. `workflow_dispatch` is a dry run that builds the apps and publishes nothing.
   - `Deploy Website` — triggered by `push` touching `website/**` OR `workflow_dispatch`. Builds at the time of run, so re-running it picks up any new GitHub Release notes.
 - **Convention**: every release ships with **hand-authored** user-facing release notes in the project's voice (see `/cockpit-changelog` skill). Auto-generated `--generate-notes` content (in particular the `**Full Changelog**: …compare/…` tail) is **not** part of the convention — that's why the workflow no longer uses `--generate-notes`.
 
@@ -110,7 +110,7 @@ boot write into the *real* `~`, whatever `COCKPIT_HOME` says:
 - `~/.cockpit/bridge/bridge-host.sh` and each browser's
   `NativeMessagingHosts/com.opencockpit.bridge.json` — re-pointed at the
   **temp install** (`$SMOKE_DIR/…/bin/bridge-host.mjs`);
-- `~/.cockpit/bridge/instances/3458.json` — so the human's Chrome extension
+- `~/.cockpit/bridge/instances/<smoke port>.json` — so the human's Chrome extension
   connects to the smoke server.
 
 The bridge dir is fixed at `~/.cockpit/bridge` on purpose (one browser, one
@@ -136,11 +136,12 @@ git reset --hard HEAD~1
 
 CI compiles fine but runtime errors only show when the app boots in prod mode. The webpack browser/server split has bitten us multiple times (see v1.0.200 / 201 commit messages — `createRequire is not a function` was a runtime, not build, error).
 
-Use **port 3458** for smoke — it avoids conflicts with both:
-- the local dev cockpit (port 3456) you usually have running
-- any prod cockpit (port 3457) you may also have installed via `npm link`
+Smoke on the **first free port from 3458 up**, never a fixed one. 3456 (dev) and
+3457 (prod) belong to the human's own cockpits, and 3458 can be taken as well
+(v1.1.23: the website dev server was on it). Whatever already listens there is
+not yours to stop; the block below just moves on to the next port.
 
-The cockpit binary picks up `PORT=3458` from env and binds there. `env -i` strips inherited env (notably any `COCKPIT_PORT` leaked from a running dev cockpit) so the smoke can't accidentally probe the wrong instance.
+The cockpit binary picks up `PORT` from env and binds there. `env -i` strips inherited env (notably any `COCKPIT_PORT` leaked from a running dev cockpit) so the smoke can't accidentally probe the wrong instance.
 
 **Port isolation is NOT enough — you MUST also isolate the data dir with `COCKPIT_HOME`.** Cockpit guards on its data dir (`~/.cockpit/server.json`), not on the port: if *any* cockpit (the dev one on 3456, a prod one on 3457) is already running off the default `~/.cockpit`, the smoke instance refuses to boot with:
 
@@ -149,12 +150,14 @@ The cockpit binary picks up `PORT=3458` from env and binds there. `env -i` strip
   Data dir: /Users/<you>/.cockpit
 ```
 
-…and exits before binding 3458, so all three probes fail with `Couldn't connect to server` — a false negative that looks like a broken tarball (cost ~5 min of confused debugging in v1.0.230). Point `COCKPIT_HOME` at a throwaway temp dir so the smoke gets its own data dir and can't collide with a cockpit the human is actively using.
+…and exits before binding the port, so all three probes fail with `Couldn't connect to server` — a false negative that looks like a broken tarball (cost ~5 min of confused debugging in v1.0.230). Point `COCKPIT_HOME` at a throwaway temp dir so the smoke gets its own data dir and can't collide with a cockpit the human is actively using.
 
 ```bash
 # Boot the JUST-PACKED tarball, not the globally-linked cockpit.
 # Re-install into a temp dir if you don't already have one from step 2a.
 SMOKE_PORT=3458
+while lsof -i :$SMOKE_PORT -sTCP:LISTEN -P -n >/dev/null; do SMOKE_PORT=$((SMOKE_PORT + 1)); done
+echo "smoke port: $SMOKE_PORT"      # 2b-bis and 2c need the same value
 # $SMOKE_HOME from 2a: HOME (keeps the native-host registration off the real ~,
 # see "Isolate HOME") and data dir (avoids the "already running cockpit" guard).
 env -i PATH="$PATH" HOME="$SMOKE_HOME" COCKPIT_HOME="$SMOKE_HOME/.cockpit" PORT=$SMOKE_PORT COCKPIT_ENV=prod COCKPIT_NO_OPEN=1 \
@@ -270,7 +273,7 @@ injection is broken.
 
 #### 2c. Cleanup — kill the smoke process and remove the tarball/install dir
 
-The single `kill $COCK_PID` above only signals the wrapper process; the underlying `node` server (the actual port listener) often survives and keeps listening on `$SMOKE_PORT`. A leftover smoke instance on 3458 will silently absorb the **next** release's probes and make `/api/version` look broken (the stale instance is on old code where `/api/version` returns `{"version":""}` because it reads `process.cwd()/package.json` from outside the repo) — costing 10+ minutes of confused debugging. Kill the whole process tree:
+The single `kill $COCK_PID` above only signals the wrapper process; the underlying `node` server (the actual port listener) often survives and keeps listening on `$SMOKE_PORT`. A leftover instance keeps running from an install dir that 2c is about to delete, and holds its port until someone notices. Kill the whole process tree:
 
 ```bash
 # Kill the node child + the wrapper, then verify the port is free.
@@ -278,7 +281,7 @@ pkill -P $COCK_PID 2>/dev/null
 kill    $COCK_PID 2>/dev/null
 sleep 2
 lsof -i :$SMOKE_PORT -sTCP:LISTEN -P -n >/dev/null && {
-  echo "❌ $SMOKE_PORT still bound — leftover smoke process. Investigate before next release."
+  echo "❌ $SMOKE_PORT still bound — leftover smoke process. Stop it before deleting its install dir."
   lsof -i :$SMOKE_PORT -sTCP:LISTEN -P -n
   exit 1
 }
@@ -297,7 +300,9 @@ grep -q "$SMOKE_DIR" ~/.cockpit/bridge/bridge-host.sh 2>/dev/null && {
 rm -rf "$SMOKE_DIR" "$SMOKE_HOME" surething-cockpit-*.tgz
 ```
 
-If `$SMOKE_PORT` is unexpectedly already bound when you START step 2b, that's almost always a leftover from a previous release that wasn't cleaned up. Check `ps -o pid,lstart,command -p <pid>` to confirm it's a smoke leftover (started today, command is `cockpit`, `/api/version` returns `{"version":""}`) before killing — don't blow away an unrelated cockpit the human is actively using.
+If 2b skipped a port, see what holds it with `ps -o pid,lstart,command -p <pid>` and
+`lsof -a -p <pid> -d cwd`. Stop it only when it is provably a smoke leftover (it runs from a
+temp install dir); otherwise leave it alone, it is something the human is using.
 
 🛑 **Confirm with human before pushing.**
 
@@ -326,7 +331,7 @@ If it fails:
 - **Transient infra**: `@vscode/ripgrep` 403 (GitHub releases rate limit), `npm ci` ECONNRESET, GH API 504 — `gh run rerun <id>` is fine.
 - **Real failure** in npm publish or build: stop, report, do not retry blindly. Possible recovery is `npm publish` manually (see `.github/RELEASING.md` "Manual Publishing"), but only after diagnosing.
   - A manual `npm publish` ships **without** `desktop-checksums.json` (only the workflow generates it), so `cockpit app install` refuses that version. Prefer fixing and re-running the workflow — the Release step uploads over an existing Release, so a rerun after a failed `npm publish` is safe.
-  - A desktop build failure blocks the whole release by design (app and npm versions are pinned together).
+  - A desktop or Android build failure blocks the whole release by design (app and npm versions are pinned together).
 
 ### Step 5 — Verify npm published
 
@@ -337,13 +342,13 @@ npm view @surething/cockpit bin
 
 Expected: `version` matches new tag, `dist-tags.latest` matches, `bin` includes `cockpit`.
 
-Also confirm the desktop app shipped:
+Also confirm the desktop and Android apps shipped:
 
 ```bash
 gh release view v1.0.x --repo Surething-io/cockpit --json assets --jq '.assets[].name'
 ```
 
-Expected: `OpenCockpit-<version>-mac-arm64.zip`, `-mac-x64.zip`, `-win-x64.zip`, the macOS `.dmg` files, and `SHA256SUMS`.
+Expected: `OpenCockpit-<version>-mac-arm64.zip`, `-mac-x64.zip`, `-win-x64.zip`, the macOS `.dmg` files, `-android.apk`, and `SHA256SUMS`.
 
 ### Step 6 — Replace the auto-generated release body with hand-authored notes
 

@@ -15,6 +15,8 @@ import type { IncomingMessage } from 'node:http';
 import { BlockList, isIP, SocketAddress } from 'node:net';
 import { hostname as osHostname } from 'os';
 import { activeAccessToken } from '../../packages/shared/utils/src/remoteAccess.mjs';
+import { SESSION_ACCESS_PREFIX, matchSessionAccess } from '../../packages/shared/utils/src/sessionAccess.mjs';
+import { remoteEndpoints } from '../../bin/cli/registry.mjs';
 
 export const COOKIE_NAME = 'cockpit_token';
 const QUERY_KEY = 'token';
@@ -280,7 +282,7 @@ export function createAccessGate(trustedProxyConfig = '', audit?: (event: AuthAu
 // ============================================================================
 // Origin / Host gate — independent of token mode, always on.
 //
-// Two browser-borne attacks reach a local-only server even with no token:
+// Three browser-borne attacks reach a local-only server even with no token:
 //
 //   1. DNS rebinding: an attacker page on evil.example re-resolves its own name
 //      to 127.0.0.1. The browser then treats our responses as same-origin to the
@@ -291,6 +293,10 @@ export function createAccessGate(trustedProxyConfig = '', audit?: (event: AuthAu
 //      `parseJsonRaw` happily parses it — e.g. dispatching a bypassPermissions
 //      agent run in an arbitrary cwd. Browsers always attach `Origin` to such
 //      requests; curl, the cockpit CLI and skills never do.
+//   3. Cross-site GET: any website can load our GET endpoints as an image or a
+//      script, or frame a page of ours to trick a click out of the user. Such a
+//      request carries no Origin. The browser does say who made it, in
+//      Sec-Fetch-Site (https and localhost only), which a page cannot forge.
 //
 // Rules (KISS):
 //   - A dedicated listener accepts only the Host matching the bound IP.
@@ -303,6 +309,10 @@ export function createAccessGate(trustedProxyConfig = '', audit?: (event: AuthAu
 //     Non-loopback peers (LAN with COCKPIT_HOST=0.0.0.0) are not checked here.
 //   - A state-changing request (non GET/HEAD/OPTIONS) or a WebSocket upgrade
 //     that carries an Origin must be same-origin with Host. No Origin → pass.
+//   - Whatever the method, a request from another site (Sec-Fetch-Site:
+//     cross-site) passes only if it opens a page in a tab: a link to us. Other
+//     ports of this computer are `same-site` and pass. So a new GET endpoint
+//     needs no check of its own; without the header (curl, plain http) → pass.
 // ============================================================================
 
 export interface OriginGateInput {
@@ -314,6 +324,10 @@ export interface OriginGateInput {
   forwarded: string | undefined;
   directHost?: string;
   isWs: boolean;
+  /** Sec-Fetch-Site, -Mode and -Dest. */
+  fetchSite?: string;
+  fetchMode?: string;
+  fetchDest?: string;
 }
 
 export type OriginGateDecision = { action: 'pass' } | { action: 'deny'; reason: string };
@@ -380,6 +394,10 @@ export function checkOriginGate(
     }
   }
 
+  if (input.fetchSite === 'cross-site' && !(input.fetchMode === 'navigate' && input.fetchDest === 'document')) {
+    return { action: 'deny', reason: 'cross-site' };
+  }
+
   const mutating = input.isWs || !SAFE_METHODS.has((input.method || 'GET').toUpperCase());
   if (mutating && input.origin !== undefined) {
     if (!input.host) return { action: 'deny', reason: 'missing host' };
@@ -404,6 +422,36 @@ export function checkOriginGate(
   return { action: 'pass' };
 }
 
+// ============================================================================
+// Session access (PDR-0016): the credential of one chat session on another
+// computer. It opens the endpoints behind `cockpit --on` and nothing else, is
+// checked before the token gate, and is never treated as local: presenting it
+// through a tunnel that ends at loopback must not widen it.
+// ============================================================================
+
+/** Its own path segments only: no `%`, no `..`, nothing the app could read as another route. */
+const SESSION_ENDPOINTS = [
+  { method: 'GET', pattern: /^\/api\/(?:health|version)$/ },
+  ...remoteEndpoints().map(({ method, path }) => ({
+    method,
+    pattern: new RegExp(`^${path.replace(/\[[^\]]+\]/g, '[A-Za-z0-9_-]+')}$`),
+  })),
+];
+
+function sessionAccess(input: { method?: string; url: string; authHeader?: string; isWs: boolean }) {
+  const credential = input.authHeader?.startsWith('Bearer ') ? input.authHeader.slice(7).trim() : '';
+  if (!credential.startsWith(SESSION_ACCESS_PREFIX)) return null;
+  const entry = matchSessionAccess(credential);
+  // Not a guess at the access token (256 random bits): counting it would lock out the
+  // user's own browser on that computer once access was taken back.
+  if (!entry) return { action: 'deny' as const };
+  const path = input.url.split('?')[0];
+  if (input.isWs || !SESSION_ENDPOINTS.some((e) => e.method === input.method && e.pattern.test(path))) {
+    return { action: 'forbidden' as const, reason: 'a session of another computer can use overview and session commands only' };
+  }
+  return { action: 'pass' as const, local: false, authenticatedUpdate: false, remotePeer: undefined, sessionOf: entry.label };
+}
+
 const FORWARDING_HEADERS = [
   'x-forwarded-for', 'x-real-ip', 'forwarded', 'x-forwarded-proto', 'x-forwarded-host', 'x-forwarded-port',
 ];
@@ -421,6 +469,7 @@ function adaptRequest(req: IncomingMessage, direct: boolean, isWs: boolean) {
     remoteAddr: req.socket.remoteAddress, directHost: direct ? req.socket.localAddress : undefined,
     authHeader: headers.authorization, cookieHeader: headers.cookie, isWs, direct,
     forwarded: forwarded ? 'forwarded' : undefined,
+    fetchSite: header('sec-fetch-site'), fetchMode: header('sec-fetch-mode'), fetchDest: header('sec-fetch-dest'),
     forwardedFor: header('x-forwarded-for'),
     forwardedHttps: header('x-forwarded-proto')?.split(',')[0].trim() === 'https',
   };
@@ -441,6 +490,9 @@ export function createRequestGate(trustedProxyConfig = '', audit?: (event: AuthA
     }
     const origin = checkOriginGate(input, { identity, requireToken: Boolean(token), allowedHosts });
     if (origin.action === 'deny') return { action: 'forbidden' as const, reason: origin.reason };
+
+    const session = sessionAccess(input);
+    if (session) return session;
 
     const peer = normalizeAddress(input.remoteAddr);
     const trustedProxy = !identity.direct && !!peer && (identity.loopback || isTrusted(peer));

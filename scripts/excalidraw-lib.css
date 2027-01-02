@@ -1,0 +1,57 @@
+/*
+ * Tailwind entry for /html-lib/excalidraw-viewer.css (built by scripts/build-html-lib.mjs).
+ * Same approach and token caveats as csv-lib.css / pdf-lib.css.
+ */
+@layer theme, base, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+
+@source "../packages/feature/explorer/src/client/ExcalidrawView.tsx";
+@source "../packages/shared/ui/src/StateNotice.tsx";
+@source "../packages/shared/ui/src/Button.tsx";
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-foreground-faint: hsl(var(--slate-9));
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-brand: var(--brand);
+  --color-hover: var(--tint-hover);
+  --color-active: var(--tint-active);
+  --color-red-9: hsl(var(--red-9));
+  --color-red-11: hsl(var(--red-11));
+  --text-caption: 0.75rem;
+  --text-caption--line-height: calc(1 / 0.75);
+  --text-body: 0.875rem;
+  --text-body--line-height: calc(1.25 / 0.875);
+}
+
+@layer base {
+  /* Preflight stand-in, scoped to the widget only. */
+  .cockpit-excalidraw {
+    font-family: var(--font-sans);
+    color: var(--foreground);
+  }
+  .cockpit-excalidraw *,
+  .cockpit-excalidraw *::before {
+    box-sizing: border-box;
+    border: 0 solid;
+  }
+  .cockpit-excalidraw p {
+    margin: 0;
+  }
+  .cockpit-excalidraw button {
+    margin: 0;
+    padding: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    cursor: pointer;
+  }
+  .cockpit-excalidraw svg {
+    display: block;
+  }
+}

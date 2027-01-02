@@ -142,7 +142,8 @@ interface ScheduleTaskPopoverProps {
   /** Laid out inside a pane (the Tasks board's Settings tab) rather than floating:
    *  no frame or title, no close on an outside click, and the pane scrolls. */
   embedded?: boolean;
-  onCreate: (params: TaskParams) => void;
+  /** Return false to keep the form open and retain the draft. */
+  onCreate: (params: TaskParams) => void | false;
   /** Edit mode: pass in existing task data */
   editTask?: TaskParams & { id: string };
   onUpdate?: (id: string, params: TaskParams) => void;
@@ -299,8 +300,8 @@ export function ScheduleTaskPopover({ onClose, unanchored, embedded, onCreate, e
 
     if (isEdit && editTask && onUpdate) {
       onUpdate(editTask.id, params);
-    } else {
-      onCreate(params);
+    } else if (onCreate(params) === false) {
+      return;
     }
 
     onClose();

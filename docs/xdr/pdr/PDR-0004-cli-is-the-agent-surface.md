@@ -49,7 +49,7 @@ look. This is the CLI's vision only; it does not change how the Cockpit UI is po
   project   list · open · close · star · unstar · show  (by directory; the user's sidebar list)
   bot · skill · html  list · add · rm            what the user registers; rm never deletes files
   model list · usage
-  guide [--install|--uninstall] [--for claude|codex]
+  guide [--full] [--install|--uninstall] [--for claude|codex]
   ```
 
   Following up a session is `session <sid> send`, which goes through the delegate endpoint —
@@ -114,8 +114,14 @@ look. This is the CLI's vision only; it does not change how the Cockpit UI is po
   paths independently of conversation text. Count a path once per session and label inferred
   script writes. Concurrent sessions share the tree, so a snapshot can corroborate a matching
   tool call but cannot establish authorship on its own.
-- **Self-describing.** `cockpit guide` (and `--help --json`) is generated from the command
-  registry; `guide --install` adds a `cockpit` skill to each installed outside agent
+- **One manual, two readers** (2026-12-31). `/cc` inside Cockpit and `cockpit guide` outside it have one
+  job, so they are one text, `skills/cc/SKILL.md`: what Cockpit is made of, what the user's words
+  mean, how to reach a goal, what to ask first. The domain list and the verbs to ask about are
+  filled in from the registry; the few lines only one reader needs are marked in the file. Before,
+  the skill's hand-kept domain list missed `alias`, and an outside agent got a list of
+  commands with no advice on when to use them.
+- **Self-describing.** `cockpit guide --full` (every verb with its arguments) and `--help --json` are
+  generated from the command registry; `guide --install` adds a `cockpit` skill to each installed outside agent
   (`~/.claude/skills/`, `~/.codex/skills/`) whose body points at `cockpit guide` — a pointer,
   not a copy, so it never goes stale across versions. Its description carries the triggers
   (a secret, cross-project code search, past sessions, a logged-in browser, …), since that is
@@ -169,6 +175,8 @@ look. This is the CLI's vision only; it does not change how the Cockpit UI is po
   passes 2 MB.
 
 ## Verified by
+- `constraints/cli-guide-is-the-cc-manual.test.ts`: the skill and `cockpit guide` are one text but for the
+  marked parts, with every domain and every verb to ask about.
 - `constraints/skills-reach-cockpit-through-cli.test.ts`: no shipped skill names a Cockpit API URL
   or curls a URL held in a shell variable.
 - `constraints/skills-call-the-cli-as-it-is.test.ts`: every CLI command a skill writes — directly

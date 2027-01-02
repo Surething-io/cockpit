@@ -93,3 +93,46 @@ it('delivers deletion during idle snapshot send after its captured deletion list
     expect(yield* Queue.take(output)).toMatchObject({ type: 'run-event', message: { type: 'recovery-deleted', deletion: second } });
   })));
 });
+
+it('sends attached images as URLs the image route answers from the live run', async () => {
+  const { GET } = await import('@cockpit/feature-agent/server/api/session/image');
+  const key = 'session-stream-images';
+  const data = Buffer.alloc(30_000, 7).toString('base64');
+  const other = Buffer.alloc(30_000, 9).toString('base64');
+  const image = (bytes: string) => ({ type: 'base64' as const, media_type: 'image/png' as const, data: bytes });
+  const take = (count: number, during?: () => void) => Effect.runPromise(Effect.scoped(Effect.gen(function* () {
+    const output = yield* Queue.unbounded<unknown>();
+    yield* Effect.forkScoped(handleSessionStream({
+      send: (message) => Effect.gen(function* () {
+        if ((message as { type: string }).type === 'ping') return;
+        yield* Queue.offer(output, message);
+        if ((message as { type: string }).type === 'run-snapshot') yield* Effect.sync(() => during?.());
+      }), messages: Stream.empty, close: Effect.void,
+    }, key));
+    const taken = [];
+    for (let i = 0; i < count; i++) taken.push(yield* Queue.take(output));
+    return JSON.parse(JSON.stringify(taken));
+  })));
+  const load = async (url: string) => Buffer.from(await (await GET(new Request(`http://test.local${url}`))).arrayBuffer()).toString('base64');
+  startRun(key, '/isolated-test', 'Look', 'images', 'claude', [image(data)]);
+  try {
+    const undelivered = { type: 'error', error: 'Not delivered', undeliveredInputs: [{ inputId: 'late', images: [image(other)] }] };
+    const [snapshot, injected, failure] = await take(3, () => {
+      appendRun(key, { type: 'user', _human: true, _turnId: 'late', message: { content: '' }, _images: [image(other)] });
+      appendRun(key, undelivered);
+    });
+    const seeded = snapshot.events[0]._images[0];
+    const late = injected.message._images[0];
+    expect(seeded).toMatchObject({ data: '', dataLength: data.length });
+    expect(late).toMatchObject({ data: '', dataLength: other.length });
+    expect(await load(seeded.url)).toBe(data);
+    expect(await load(late.url)).toBe(other);
+    expect(failure.message).toEqual(undelivered);
+    // The run itself still holds the bytes, and a failed one hands them out.
+    markRunIdle(key, 'error');
+    const [failed] = await take(1);
+    expect(failed.events[0]._images).toEqual([image(data)]);
+  } finally {
+    markRunIdle(key); releaseRun(key);
+  }
+});

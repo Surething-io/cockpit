@@ -58,7 +58,7 @@ cockpit ~/code/my-project
 cockpit app install
 ```
 
-桌面 App 是本机 Cockpit 的窗口：需要时它会用 `cockpit start` 拉起服务，关掉窗口服务照样在跑。更新、卸载和常见问题见 [桌面 App](/zh/docs/get-started/desktop-app/)。
+桌面 App 是本机 Cockpit 的窗口：需要时它会用 `cockpit start` 拉起服务，关掉窗口服务照样在跑。它也能同时打开[其他电脑](/zh/docs/get-started/desktop-app/#多台电脑)上的 Cockpit。更新、卸载和常见问题见 [桌面 App](/zh/docs/get-started/desktop-app/)。
 
 ### 或者装成网页应用（PWA）
 
@@ -74,6 +74,8 @@ cockpit app install
 
 让电脑和手机加入同一个 Tailnet。在 Cockpit 中开启 **Tailscale DNS** 或 Tailscale **IP 直连**后，点击项目顶栏的 **在手机上打开**。扫码会打开手机版，电脑上有正在打开的会话时会直达该会话。二维码包含访问令牌，请按密码保管。
 
+Android 手机可以装[手机 App](/zh/docs/get-started/phone-app/)，用它扫同一个二维码，还能同时放下多台电脑。
+
 要用手机访问电脑上运行的 Cockpit，见 [本机远程访问](/zh/docs/get-started/remote-access/)。如果想把 Cockpit 常驻在服务器上，见 [服务端部署](/zh/docs/get-started/server-deployment/)。
 
 ## 开始聊天
@@ -83,7 +85,6 @@ UI 加载完会落在 **Agent** 面板，默认是 Claude tab。
 1. 在底部输入框打字，`Enter` 发送。
 2. `Shift+Enter` 换行。
 3. 粘贴图片自动作为附件。
-4. 行首加 `!` 直接执行 shell 命令 —— 输出作为上下文回传给 AI。
 
 每个 tab 独立 —— 点 tab 旁边的 `+` 按钮新开一个，点侧栏里的 sessions 图标打开跨项目的 Session Browser。
 
@@ -201,16 +202,19 @@ Cockpit 真正发挥威力的地方是**并行工作流** —— 同时开多个
 ## 升级
 
 ```bash
-npm install -g @surething/cockpit@latest
-```
-
-或者用内置帮手：
-
-```bash
 cockpit update
 ```
 
-两者等价。设置、会话、Skills 和 API key 都存在 `~/.cockpit/` 下，升级时保留。
+它会安装最新版本；服务正在运行时会自动重启，正在运行的终端和 agent 会中断。
+
+也可以直接用 npm，但它不会重启服务，所以要先停止：
+
+```bash
+cockpit stop
+npm install -g @surething/cockpit@latest
+```
+
+设置、会话、Skills 和 API key 都存在 `~/.cockpit/` 下，升级时保留。
 
 ## 卸载
 

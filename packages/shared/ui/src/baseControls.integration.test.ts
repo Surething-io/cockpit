@@ -30,7 +30,7 @@ function Toc() {
   const text = useRef(null);
   return <div id="outer" style={{ height: 300, overflow: 'auto' }}><div style={{ height: 200 }} />
     <div style={{ display: 'flex', height: variant === 'toc' ? 250 : 'auto' }}>
-      <TocSidebar content={'# One\\n# Two'} containerRef={text} />
+      <TocSidebar content={'# One\\n# Two'} containerRef={text} defaultCollapsed={variant === 'toc-narrow'} />
       <div id="text" ref={text} style={{ overflow: 'auto', flex: 1 }}>
         <h1 data-source-start="1" style={{ height: 600, margin: 0 }}>One</h1><h1 id="two" data-source-start="2" style={{ height: 600, margin: 0 }}>Two</h1>
       </div></div><div style={{ height: 900 }} /></div>;
@@ -126,9 +126,14 @@ describe.skipIf(!browser)('base controls', () => {
     await until('location.pathname === "/" && document.readyState === "complete" && !!document.getElementById("opener")');
     await key('Tab');
     await key('Enter');
-    await until(DIALOG);
+    // Shown is not ready: the focus, and on a touch screen the entry that answers Back, come a render later.
+    await until(`${DIALOG} && document.querySelector("[role=dialog]").contains(document.activeElement)${touch ? ' && !!history.state?.cockpitOverlay' : ''}`);
   };
-  const back = async () => { await evaluate('history.back()'); await sleep(200); };
+  /** Until the page has answered it; one that leaves the page ends the wait as well. */
+  const back = async () => {
+    await send('Runtime.evaluate', { awaitPromise: true, expression: 'new Promise((done) => { addEventListener("popstate", () => setTimeout(done), { once: true }); history.back(); })' });
+    await sleep(200);
+  };
   beforeEach(() => open(), 30_000);
 
   it('a contents entry scrolls the text to its heading and leaves the page around it alone', async () => {
@@ -138,6 +143,25 @@ describe.skipIf(!browser)('base controls', () => {
     await until('document.getElementById("text").scrollTop === 600');
     expect(await evaluate('document.getElementById("outer").scrollTop')).toBe(0);
   });
+
+  it('remembers whether the contents are folded, apart for hosts that start folded', async () => {
+    const shown = '!!document.querySelector("nav")';
+    const toggle = 'document.querySelector("#outer button").click()';
+    await open('toc');
+    expect(await evaluate(shown)).toBe(true);
+    await evaluate(toggle);
+    await until(`!${shown}`);
+    await open('toc');
+    expect(await evaluate(shown)).toBe(false);
+    await evaluate(toggle);
+    await until(shown);
+    await open('toc-narrow');
+    expect(await evaluate(shown)).toBe(false);
+    await evaluate(toggle);
+    await until(shown);
+    await open('toc-narrow');
+    expect(await evaluate(shown)).toBe(true);
+  }, 30_000);
 
   it('a contents entry scrolls the page when the text has no height of its own', async () => {
     await open('toc-page');

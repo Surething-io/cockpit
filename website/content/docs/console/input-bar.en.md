@@ -32,6 +32,7 @@ If `firstWord` is in the set below, you get an interactive PTY (full terminal â€
 
 ```
 zsh  bash  sh  fish  nu
+cmd  powershell  pwsh
 python  python3  node  irb  lua
 vim  nvim  vi  nano  emacs
 top  htop  less  man

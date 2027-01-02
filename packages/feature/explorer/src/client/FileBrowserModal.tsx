@@ -28,8 +28,9 @@ import { FileTree, type GitStatusMap, type GitStatusCode } from './FileTree';
 import { ChangeSummaryBar, ChangeTotals, GitFileTree, buildGitFileTree, collectFilesUnderNode } from './GitFileTree';
 import { MenuContainerProvider } from '@cockpit/shared-ui';
 import { CodeViewer } from '@cockpit/feature-explorer';
-import { isMarkdownFile, isHtmlFile, isJsonFile, isCsvFile, isSkillFile, isBotFile, formatAsHumanReadable, THEME_JSON_COLORS, JsonCollapseContext } from './toolCallUtils';
+import { isMarkdownFile, isHtmlFile, isJsonFile, isCsvFile, isExcalidrawFile, isSkillFile, isBotFile, formatAsHumanReadable, formatLargeJson, THEME_JSON_COLORS, JsonCollapseContext } from './toolCallUtils';
 import { CsvTableView } from './CsvTableView';
+import { ExcalidrawPreview } from './ExcalidrawPreview';
 import { ExternalLink, BookmarkPlus, SquareTerminal, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { toExternalBrowserAppUrl, toLocalAppUrl } from '@cockpit/shared-utils';
 import { useAddHtmlApp } from './htmlApps/useAddHtmlApp';
@@ -204,11 +205,14 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
   // size); FileBrowserModal re-renders on unrelated events (e.g. a chat-tab
   // session switch re-renders the whole panel), so compute it only when the
   // JSON content actually changes rather than on every render.
+  // `largeText` is set instead of `tree` when the document has too many values
+  // to render as elements; it goes to the virtualized CodeViewer.
   const jsonPreviewFormatted = useMemo(() => {
     const fc = fileTree.fileContent;
     const path = fileTree.selectedPath;
     if (!fc || fc.type !== 'text' || typeof fc.content !== 'string' || !path || !isJsonFile(path)) return null;
-    return formatAsHumanReadable(fc.content, THEME_JSON_COLORS);
+    const largeText = formatLargeJson(fc.content);
+    return { largeText, tree: largeText === null ? formatAsHumanReadable(fc.content, THEME_JSON_COLORS) : null };
   }, [fileTree.fileContent, fileTree.selectedPath]);
 
   // Collapse-all / expand-all command for the JSON preview. Broadcast through
@@ -753,7 +757,8 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
           jsonPreviewSearch.open();
           return;
         }
-        if (fileTree.previewMarkdown && fileTree.selectedPath && isJsonFile(fileTree.selectedPath)) {
+        // A large JSON preview is a CodeViewer, which has its own search bar.
+        if (fileTree.previewMarkdown && fileTree.selectedPath && isJsonFile(fileTree.selectedPath) && jsonPreviewFormatted?.largeText == null) {
           e.preventDefault();
           jsonSearch.open();
           return;
@@ -811,7 +816,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose, fileTree.showBlame, fileTree.blameSelectedCommit, fileTree, showQuickOpen, lspReferences.visible, lspReferences.closeReferences, showSearchPanel, handleNavBack, handleNavForward, jsonSearch, jsonPreview, compareMdPreview, closeCompareMdPreview, jsonPreviewSearch, activeTab, handleCopyFile, handlePaste, activeView, onViewChange]);
+  }, [onClose, fileTree.showBlame, fileTree.blameSelectedCommit, fileTree, showQuickOpen, lspReferences.visible, lspReferences.closeReferences, showSearchPanel, handleNavBack, handleNavForward, jsonSearch, jsonPreviewFormatted, jsonPreview, compareMdPreview, closeCompareMdPreview, jsonPreviewSearch, activeTab, handleCopyFile, handlePaste, activeView, onViewChange]);
 
   // All panels mount together. Wait for the first visit before fetching the
   // full index and starting the watcher, then keep the panel in sync across
@@ -2056,7 +2061,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                               carries the diff overlay across. */}
                           <DiffDensityToggle value={treeDiffDensity} onChange={setTreeDiffDensity} />
                           <DiffViewModeToggle value={treeDiffViewMode} onChange={setTreeDiffViewMode} />
-                          {!isMarkdownFile(fileTree.selectedPath) && !isHtmlFile(fileTree.selectedPath) && !isJsonFile(fileTree.selectedPath) && !isCsvFile(fileTree.selectedPath) && (
+                          {!isMarkdownFile(fileTree.selectedPath) && !isHtmlFile(fileTree.selectedPath) && !isJsonFile(fileTree.selectedPath) && !isCsvFile(fileTree.selectedPath) && !isExcalidrawFile(fileTree.selectedPath) && (
                             <button
                               onClick={() => setEditorMode('map')}
                               className="px-1.5 py-0.5 text-xs rounded transition-colors text-muted-foreground hover:bg-hover"
@@ -2093,7 +2098,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                               isMultilineValue) — objects and arrays always render in full,
                               so this is not a JSON-tree collapse. Shown only while the JSON
                               preview is actually on screen, i.e. not in blame view. */}
-                          {fileTree.fileContent?.type === 'text' && isJsonFile(fileTree.selectedPath) && fileTree.previewMarkdown && !fileTree.showBlame && (
+                          {fileTree.fileContent?.type === 'text' && isJsonFile(fileTree.selectedPath) && fileTree.previewMarkdown && !fileTree.showBlame && jsonPreviewFormatted?.largeText == null && (
                             <div className="flex items-center gap-0.5 rounded border border-border overflow-hidden">
                               {([true, false] as const).map((collapsed) => (
                                 <button
@@ -2111,12 +2116,12 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                               ))}
                             </div>
                           )}
-                          {fileTree.fileContent?.type === 'text' && (isMarkdownFile(fileTree.selectedPath) || isHtmlFile(fileTree.selectedPath) || isJsonFile(fileTree.selectedPath) || isCsvFile(fileTree.selectedPath)) && (() => {
+                          {fileTree.fileContent?.type === 'text' && (isMarkdownFile(fileTree.selectedPath) || isHtmlFile(fileTree.selectedPath) || isJsonFile(fileTree.selectedPath) || isCsvFile(fileTree.selectedPath) || isExcalidrawFile(fileTree.selectedPath)) && (() => {
                             // Preview toggle: ON → main area renders the md / html / json
                             // / csv preview in-place (replacing CodeViewer). HTML uses its OWN
                             // flag (previewHtml, default OFF) so an interactive+SDK preview
                             // never auto-renders — the click is the trust gesture. md/json
-                            // keep the shared, default-on previewMarkdown flag, and so does csv.
+                            // keep the shared, default-on previewMarkdown flag, and so do csv and excalidraw.
                             const isHtml = isHtmlFile(fileTree.selectedPath);
                             const on = isHtml ? fileTree.previewHtml : fileTree.previewMarkdown;
                             const toggle = () => isHtml ? fileTree.setPreviewHtml(v => !v) : fileTree.setPreviewMarkdown(v => !v);
@@ -2185,7 +2190,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                               </>
                             );
                           })()}
-                          {fileTree.fileContent?.type === 'text' && !((fileTree.previewMarkdown && (isMarkdownFile(fileTree.selectedPath) || isJsonFile(fileTree.selectedPath) || isCsvFile(fileTree.selectedPath))) || (fileTree.previewHtml && isHtmlFile(fileTree.selectedPath))) && (
+                          {fileTree.fileContent?.type === 'text' && !((fileTree.previewMarkdown && (isMarkdownFile(fileTree.selectedPath) || isJsonFile(fileTree.selectedPath) || isCsvFile(fileTree.selectedPath) || isExcalidrawFile(fileTree.selectedPath))) || (fileTree.previewHtml && isHtmlFile(fileTree.selectedPath))) && (
                             <button
                               onClick={fileTree.handleToggleBlame}
                               disabled={fileTree.isLoadingBlame}
@@ -2205,7 +2210,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                           )}
                           {/* Edit — semi-stable (hidden only in md-preview submode), so it sits
                               left of the always-present Copy / Code Map right-edge anchors. */}
-                          {fileTree.fileContent?.type === 'text' && !((fileTree.previewMarkdown && (isMarkdownFile(fileTree.selectedPath) || isJsonFile(fileTree.selectedPath) || isCsvFile(fileTree.selectedPath))) || (fileTree.previewHtml && isHtmlFile(fileTree.selectedPath))) && (
+                          {fileTree.fileContent?.type === 'text' && !((fileTree.previewMarkdown && (isMarkdownFile(fileTree.selectedPath) || isJsonFile(fileTree.selectedPath) || isCsvFile(fileTree.selectedPath) || isExcalidrawFile(fileTree.selectedPath))) || (fileTree.previewHtml && isHtmlFile(fileTree.selectedPath))) && (
                             <button
                               onClick={() => fileTree.setShowEditor(true)}
                               className="px-1.5 py-0.5 text-xs rounded transition-colors text-muted-foreground hover:bg-hover"
@@ -2236,7 +2241,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                               physically gone when Code Map mode is on.
                               Hidden for markdown — code-structure map is
                               meaningless for prose. */}
-                          {fileTree.fileContent?.type === 'text' && !isMarkdownFile(fileTree.selectedPath) && !isHtmlFile(fileTree.selectedPath) && !isJsonFile(fileTree.selectedPath) && !isCsvFile(fileTree.selectedPath) && (
+                          {fileTree.fileContent?.type === 'text' && !isMarkdownFile(fileTree.selectedPath) && !isHtmlFile(fileTree.selectedPath) && !isJsonFile(fileTree.selectedPath) && !isCsvFile(fileTree.selectedPath) && !isExcalidrawFile(fileTree.selectedPath) && (
                             <button
                               onClick={() => setEditorMode('map')}
                               className="px-1.5 py-0.5 text-xs rounded transition-colors text-muted-foreground hover:bg-hover"
@@ -2322,6 +2327,14 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                           <div className="h-full flex items-center justify-center">
                             <span className="inline-block w-6 h-6 border-2 border-brand border-t-transparent rounded-full animate-spin" />
                           </div>
+                        ) : (fileTree.previewMarkdown && isJsonFile(fileTree.selectedPath) && !fileTree.showBlame && jsonPreviewFormatted?.largeText != null) ? (
+                          // Reformatted text: its lines are not the file's lines, so no
+                          // comments, blame or editing here — exit preview for those.
+                          <CodeViewer
+                            key={fileTree.selectedPath}
+                            content={jsonPreviewFormatted.largeText}
+                            filePath={fileTree.selectedPath}
+                          />
                         ) : (fileTree.previewMarkdown && isJsonFile(fileTree.selectedPath) && !fileTree.showBlame) ? (
                           // In-place JSON preview — same toggle UX as markdown/html.
                           // Reuses the tool-list human-readable renderer, but with the
@@ -2331,7 +2344,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                             <div className="flex-1 overflow-auto px-6 py-4">
                               <pre ref={jsonPreRef} className="whitespace-pre-wrap break-words font-mono" style={{ fontSize: '0.8125rem', lineHeight: '1.5' }}>
                                 <JsonCollapseContext.Provider value={jsonCollapse}>
-                                  {jsonPreviewFormatted}
+                                  {jsonPreviewFormatted?.tree}
                                 </JsonCollapseContext.Provider>
                               </pre>
                             </div>
@@ -2343,6 +2356,13 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
                           <CsvTableView
                             content={fileTree.fileContent.content}
                             filePath={fileTree.selectedPath}
+                            className="h-full"
+                          />
+                        ) : (fileTree.previewMarkdown && isExcalidrawFile(fileTree.selectedPath) && !fileTree.showBlame) ? (
+                          // Keyed by file: zoom belongs to one drawing.
+                          <ExcalidrawPreview
+                            key={fileTree.selectedPath}
+                            content={fileTree.fileContent.content}
                             className="h-full"
                           />
                         ) : (fileTree.previewMarkdown && isMarkdownFile(fileTree.selectedPath) && !fileTree.showBlame) ? (

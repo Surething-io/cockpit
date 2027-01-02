@@ -41,6 +41,7 @@ export * from './CodeInputCards';
 
 // Image preview
 export * from './ImagePreview';
+export { ImageOverlay, ZoomableImage } from './ZoomableImage';
 
 // AIBridge — IoC slot for "send selected text to AI" used by non-chat features
 export { AIBridgeProvider, useAIBridge, type AIBridge } from './AIBridge';

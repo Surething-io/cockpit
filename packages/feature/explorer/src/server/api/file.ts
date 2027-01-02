@@ -25,6 +25,7 @@ import {
   MAX_IMAGE_SIZE,
 } from "@cockpit/feature-explorer/server/files/shared"
 
+import { HOME_DIR, expandHomePath } from "@cockpit/shared-utils"
 import { readTextPreview } from '../files/textPreview'
 
 const jsonResp = (body: unknown, status: number, extra?: HeadersInit): Response =>
@@ -39,7 +40,9 @@ const jsonResp = (body: unknown, status: number, extra?: HeadersInit): Response 
 export const GET = handler((req) =>
   Effect.gen(function* () {
     const sp = new URL(req.url).searchParams
-    const filePath = sp.get("path")
+    const requestedPath = sp.get("path")
+    // A browser cannot expand `~` itself (see homePath.ts).
+    const filePath = requestedPath && expandHomePath(requestedPath, HOME_DIR)
     const raw = sp.get("raw") === "true"
 
     if (!filePath) {
@@ -194,7 +197,7 @@ export const GET = handler((req) =>
 
     const text = yield* readTextPreview(absolutePath)
     if (text.kind !== "text") {
-      const error = text.kind === "too-large" ? "File too large (over 10MB)"
+      const error = text.kind === "too-large" ? `File too large (over ${Math.floor(MAX_TEXT_SIZE / 1024 / 1024)}MB)`
         : text.kind === "binary" ? "File appears to be binary" : "Not a regular file"
       return jsonResp({ error, category: text.kind, size: text.size }, text.kind === "too-large" ? 413 : 409)
     }

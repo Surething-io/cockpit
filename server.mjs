@@ -13,6 +13,7 @@ import { registerLocalUpdatePeer, resolveCockpitHome } from './bin/update-contro
 import { initializeAccessToken } from './packages/shared/utils/src/remoteAccess.mjs';
 import { installCliShim } from './bin/cli/shim.mjs';
 import { disableReactAsyncDebugTracking } from './bin/devAsyncHooks.mjs';
+import { loadSessionAccess } from './packages/shared/utils/src/sessionAccess.mjs';
 import { createActivityLedger } from './packages/shared/utils/src/activityLedger.mjs';
 import { installConsoleRedaction } from './packages/shared/utils/src/redactConsole.mjs';
 import { secretEnvValues, setSecretValues } from './packages/shared/utils/src/redactSecrets.mjs';
@@ -340,6 +341,7 @@ app.prepare().then(async () => {
     const { createAuthAudit } = await import(dev ? './src/lib/authAudit.ts' : './dist/authAudit.mjs');
     audit = createAuthAudit(join(cockpitHome, 'logs', 'auth-audit.log'));
   }
+  await loadSessionAccess(cockpitHome);
   const gateRequest = auth.createRequestGate(process.env.COCKPIT_TRUSTED_PROXIES, audit);
   // v2 P8: HTTP intercepts (handleTerminalApi / handleBrowserApi) moved to src/lib/httpApi.ts
   const { handleUpgrade, broadcastToGlobalState, startConnectedDeviceTracking } = await import(dev ? './src/lib/wsServer.ts' : './dist/wsServer.mjs');
@@ -413,6 +415,11 @@ app.prepare().then(async () => {
   const markRequest = (req, decision) => {
     req.headers['x-cockpit-local'] = decision.local ? '1' : '0';
     req.headers['x-cockpit-authenticated-update'] = decision.authenticatedUpdate ? '1' : '0';
+    // A session of another computer: it is who the user allowed, and no run of ours.
+    if (decision.sessionOf) {
+      req.headers['x-cockpit-caller'] = decision.sessionOf.replace(/[^\x20-\x7e]+/g, '').trim() || 'another computer';
+      delete req.headers['x-cockpit-run-id'];
+    }
   };
 
   // ============================================
@@ -495,6 +502,10 @@ app.prepare().then(async () => {
     };
   };
 
+  // Who may frame Cockpit: itself, and pages of this computer (a Cockpit under development is
+  // viewed in the browser bubble of another). Elsewhere a page could trick clicks out of the user.
+  const FRAME_ANCESTORS = "frame-ancestors 'self' http://localhost:* http://127.0.0.1:*";
+
   // Every listener shares this factory. Host, Origin, and token checks run
   // before app code on both HTTP requests and WebSocket upgrades.
   // With a `localPort` proxy, requests that pass go to that local service instead
@@ -508,6 +519,7 @@ app.prepare().then(async () => {
         return;
       }
       markRequest(req, decision);
+      res.setHeader('Content-Security-Policy', FRAME_ANCESTORS);
       if (req.url?.startsWith('/api/')) gzipJsonResponse(req, res);
       // After gzip, so it wraps outermost and reads the body uncompressed.
       if (req.url?.startsWith('/api/')) activity.observe(req, res);

@@ -8,7 +8,7 @@
  *   - bin/cockpit.mjs routes from the registry, not from its own list of names;
  *     the commands that run Cockpit itself are the exception, so those it routes and
  *     those the registry lists are the same set, and none shares a domain's name;
- *   - `--help`, `--help --json` and `cockpit guide` render the registry: every
+ *   - `--help`, `--help --json` and `cockpit guide --full` render the registry: every
  *     domain and verb, nothing else, with the output version.
  *
  * Why: dispatch used to be a chain of `argv[2] === '…'` checks plus a hand-kept
@@ -161,8 +161,8 @@ describe('CliRegistrySingleSource — what is derived from it', () => {
     expect(listed.filter((name) => domains.has(name))).toEqual([]);
   });
 
-  it('`cockpit guide` names every domain and verb', async () => {
-    const r = await runCli(['guide'], { port });
+  it('`cockpit guide --full` names every domain and verb', async () => {
+    const r = await runCli(['guide', '--full'], { port });
     expect(r.code, r.stderr).toBe(0);
     const missing = probesOf(reg)
       .filter((ex) => !r.stdout.includes(`${ex.domain} `) || !new RegExp(`\\b${ex.verb.verb}\\b`).test(r.stdout))

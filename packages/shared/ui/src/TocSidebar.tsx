@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Tooltip } from './Tooltip';
+import { useLocalChoice } from './localFlag';
 
 // ============================================
 // TocSidebar — Reusable Markdown table of contents sidebar
@@ -45,6 +46,12 @@ export function extractToc(content: string): TocItem[] {
 const HEADING_SELECTOR = (line: number) =>
   `h1[data-source-start="${line}"], h2[data-source-start="${line}"], h3[data-source-start="${line}"], h4[data-source-start="${line}"], h5[data-source-start="${line}"], h6[data-source-start="${line}"]`;
 
+// Folded or not is remembered per device for every document. Hosts that start folded keep their
+// own choice: opening the contents in a cramped board says nothing about the other previews.
+const TOC_STATE = 'cockpit:toc';
+const TOC_STATE_NARROW = 'cockpit:toc-narrow';
+const TOC_STATES = ['open', 'collapsed'] as const;
+
 interface TocSidebarProps {
   /** Markdown source used to extract headings */
   content: string;
@@ -52,14 +59,16 @@ interface TocSidebarProps {
   containerRef: React.RefObject<HTMLElement | null>;
   /** Sidebar width class, defaults to w-80 */
   width?: string;
-  /** Start collapsed to the thin rail — for hosts already short on width. */
+  /** Collapsed to the thin rail until the user opens it — for hosts already short on width. */
   defaultCollapsed?: boolean;
 }
 
 export function TocSidebar({ content, containerRef, width = 'w-80', defaultCollapsed = false }: TocSidebarProps) {
   const { t } = useTranslation();
   const tocItems = useMemo(() => extractToc(content), [content]);
-  const [collapsed, setCollapsed] = useState(defaultCollapsed);
+  const [state, setState] = useLocalChoice(
+    defaultCollapsed ? TOC_STATE_NARROW : TOC_STATE, TOC_STATES, defaultCollapsed ? 'collapsed' : 'open');
+  const collapsed = state === 'collapsed';
   const [activeHeadingLine, setActiveHeadingLine] = useState<number | null>(null);
 
   // Click TOC item → scroll to corresponding heading
@@ -121,7 +130,7 @@ export function TocSidebar({ content, containerRef, width = 'w-80', defaultColla
       <div className="flex items-center justify-between px-2 py-1.5 border-b border-border flex-shrink-0">
         {!collapsed && <span className="text-xs font-medium text-muted-foreground">{t('editor.toc')}</span>}
         <button
-          onClick={() => setCollapsed(v => !v)}
+          onClick={() => setState(collapsed ? 'open' : 'collapsed')}
           className="p-0.5 text-muted-foreground hover:text-foreground hover:bg-hover rounded transition-colors"
           title={collapsed ? t('editor.expandToc') : t('editor.collapseToc')}
         >

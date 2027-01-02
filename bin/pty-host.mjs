@@ -299,8 +299,10 @@ async function serve() {
       cwd: msg.cwd,
       env: msg.env,
       stdio: ['pipe', 'pipe', 'pipe'],
-      // Own process group: Ctrl-C from the bubble signals the group.
-      detached: true,
+      // Own process group: Ctrl-C from the bubble signals the group. Windows has
+      // no such signal (interruptPidTree stops each process), and there `detached` means no
+      // console, where PowerShell exits at once with code 0 and no output.
+      detached: process.platform !== 'win32',
       windowsHide: true,
     });
     if (!child.pid) {

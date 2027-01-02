@@ -6,8 +6,8 @@ OpenCockpit 支持 10 个 AI 引擎，包括 Claude、Codex、Antigravity（Gemi
 
 | 引擎 | 登录 | 模型 | 图片 | 计费 |
 |---|---|---|---|---|
-| [Claude](#claude) | `claude` CLI 登录 | 最新版,固定 | ✅ | Anthropic;每个会话显示 USD |
-| [Codex](#codex) | `codex` CLI 登录 | 你的 CLI 跑什么就是什么 | ✅ | OpenAI 订阅 |
+| [Claude](#claude) | `claude` CLI 登录 | 每个会话自选 | ✅ | Anthropic;每个会话显示 USD |
+| [Codex](#codex) | `codex` CLI 登录 | 每个会话自选 | ✅ | OpenAI 订阅 |
 | [Antigravity](#antigravity) | 运行 `agy` 用 Google 账号登录 | `agy models` 列出的 Gemini 模型 | 视模型而定 | Google 账号套餐 |
 | [Grok Build](#grok-build) | `grok login` | Grok 4.7 / 4.6 / 4.5 | ✅ | xAI 订阅 |
 | [DeepSeek](#deepseek) | API key | 实时列表 | 看模型 | 预充值余额 |
@@ -32,7 +32,7 @@ npm install -g @anthropic-ai/claude-code
 claude   # 按提示在浏览器里登录一次
 ```
 
-- **模型:** Anthropic 当前推荐的模型,没有选择器;SDK 更新时跟着变。
+- **模型:** 新会话默认用你上次在这个浏览器或 App 里选的 Claude 模型。没选过的话,Cockpit 读 `~/.claude/settings.json`(或 `$CLAUDE_CONFIG_DIR/settings.json`)里的 `model`,也没有就用内置默认模型。已有会话保持自己的模型不变。
 - **图片:** PNG / JPEG / WEBP / GIF,每张最大 5 MB,一条消息可以带多张。
 - **成本:** 每条消息都显示 token 和会话的 USD 累计。
 - **第一条消息就报 "Not logged in"** —— 在终端跑 `claude` 把登录走完;Cockpit 只能用那边已经能用的登录态。
@@ -41,7 +41,7 @@ claude   # 按提示在浏览器里登录一次
 
 Cockpit 在底层跑 OpenAI 的 `codex` CLI,用你的 Codex / ChatGPT 登录。装好 CLI(见 OpenAI 文档),跑一次 `codex` 登录,然后在引擎菜单选 **Codex**。
 
-- **模型:** 你装的 `codex` 跑什么就是什么,没有选择器。
+- **模型:** 新会话默认用你上次在这个浏览器或 App 里选的 Codex 模型。没选过的话,Cockpit 读 `~/.codex/config.toml`(或 `$CODEX_HOME/config.toml`)顶层的 `model`,也没有就用内置默认模型。已有会话保持自己的模型不变。
 - **图片:** 以文件形式传给 CLI。
 - **成本:** 不显示 —— 去 OpenAI 控制台看。
 - **"`codex` not found" 或发了没反应** —— CLI 不在 PATH 上(用 `codex --version` 确认)。登录过期就再跑一次 `codex`。
@@ -138,13 +138,13 @@ GLM 选择器里的 **Region** 默认按界面语言定(English → 国际站,�
 
 - **计费由端点决定。** 同一个 key 在方舟的按量端点上也能用,但 Cockpit 只调套餐的端点(`https://ark.cn-beijing.volces.com/api/coding/v3`)。没有有效套餐时,这个端点返回 **400 `InvalidSubscription`**,不会按量扣费。
 - **用量:** 没有额度接口。模型选择器旁边的链接直达套餐页,那是唯一能看余量的地方。
-- **模型:** 套餐没有列模型的接口,选择器显示的是下面这张套餐模型表。默认 **`deepseek-v4-pro`**。每个模型都有 Low / High / Max 思考档位,除 `glm-5.3` 和 `glm-5.3-flash` 外都能关掉(Off)。
+- **模型:** 套餐没有列模型的接口,选择器显示的是下面这张套餐模型表。默认 **`deepseek-v4-pro`**。每个模型都有 Low / High / Max 思考档位,除 `glm-5.3-flash` 外都能关掉(Off)。
 
 | 系列 | 模型 | 能否看图 |
 |---|---|---|
-| DeepSeek | `deepseek-v4-pro`、`deepseek-v4-flash`、`deepseek-v4.1-flash`、`deepseek-v4.1-flash-economy` | 只有 `v4.1` 系 |
-| GLM | `glm-5.4`、`glm-5.3`、`glm-5.3-flash` | 除 `glm-5.3` 外 |
-| Kimi | `kimi-k3.1-pro`、`kimi-k2.8-preview` | ✅ |
+| DeepSeek | `deepseek-v4-pro`、`deepseek-v4.1-flash`、`deepseek-v4.1-flash-economy` | 只有 `v4.1` 系 |
+| GLM | `glm-5.4`、`glm-5.3-flash` | ✅ |
+| Kimi | `kimi-k3.1-pro` | ✅ |
 | 豆包 | `doubao-seed-evolving`、`doubao-seed-2.1-pro`、`doubao-seed-2.1-lite`、`doubao-seed-2.0-mini` | ✅ |
 
 ### Bailian
@@ -166,13 +166,15 @@ GLM 选择器里的 **Region** 默认按界面语言定(English → 国际站,�
 唯一全程跑在你自己机器上的引擎:不要 key,不上云,不按 token 计费。适合离线、不能离开本机的代码,或者自定义模型。
 
 1. 装 [Ollama](https://ollama.com/) 并保持运行(桌面 App,或 `ollama serve`)。Cockpit 不会替你启动它。
-2. 拉一个模型。写代码我们推荐 **`qwen3.8:27b`**:
+2. 拉一个模型。写代码我们推荐 **`qwen4:35b-a3b-q4_K_M`**(下载约 37 GB,需要 Ollama 0.40.21 或更高版本):
 
 ```bash
-ollama pull qwen3.8:27b
+ollama pull qwen4:35b-a3b-q4_K_M
 ```
 
-3. 给它开长上下文(见下)。我们自己跑 `qwen3.8:27b` 用 **192K**。
+内存较小的机器可以改用 `qwen3.8:27b`(下载约 18 GB)。
+
+3. 给它开长上下文(见下)。我们自己在 32 GB 显存的显卡上跑 `qwen4:35b-a3b-q4_K_M`,用 **192K**。
 4. 新 tab 的引擎菜单选 **Ollama**。选择器列出你拉过的模型,带每个模型的上下文窗口和思考档位。新 tab 默认用你上次用的模型,没有的话用列表第一个。
 
 Ollama 和[纯 Key 引擎](#由什么驱动)跑在同一个运行时上,工具、快照、fork 都一样,能不能看图和思考档位按每个模型上报的来。Ollama 没报工具能力的模型会被拒绝,提示 *"this model does not report tool support"* —— agent 离不开工具。
@@ -181,20 +183,20 @@ Ollama 和[纯 Key 引擎](#由什么驱动)跑在同一个运行时上,工具�
 
 不专门设置的话,Ollama 提供的上下文远小于模型本身支持的,agent 几次工具调用就能塞满。Cockpit 用 Ollama 实际提供的窗口 —— 先看已加载的 runner,再看模型的 `num_ctx` —— 并在快溢出前压缩。
 
-要让 `qwen3.8:27b` 跑在 192K(196,608 token),可以给整个服务设:
+要让 `qwen4:35b-a3b-q4_K_M` 跑在 192K(196,608 token),可以给整个服务设:
 
 ```bash
 OLLAMA_CONTEXT_LENGTH=196608 ollama serve
 ```
 
-或者做一个单独的模型固化进去,然后在 Cockpit 里选 `qwen3.8:27b-192k`:
+或者做一个单独的模型固化进去,然后在 Cockpit 里选 `qwen4:35b-192k`:
 
 ```bash
 cat > Modelfile <<'MF'
-FROM qwen3.8:27b
+FROM qwen4:35b-a3b-q4_K_M
 PARAMETER num_ctx 196608
 MF
-ollama create qwen3.8:27b-192k -f Modelfile
+ollama create qwen4:35b-192k -f Modelfile
 ```
 
 长窗口在模型权重之外还要额外占内存。模型加载失败或慢得动不了,就把数字调小。

@@ -23,7 +23,7 @@ Direct IP access uses HTTP over the encrypted Tailscale connection. You can enab
 
 Once remote access is on, **Open on phone** appears in the project top bar when you use `127.0.0.1`. Its QR code can open the current session on your phone. Check **Settings → Remote access → Connected devices** for the online device count, browsers, source IPs, and connection types.
 
-- **Android**. Add the Cockpit link to Native Alpha to open it in the app or create a Home screen shortcut. [Native Alpha](https://github.com/cylonid/NativeAlphaForAndroid)
+- **Android**. Install the [OpenCockpit phone app](/en/docs/get-started/phone-app/) and scan this code with it. One app holds several computers. A browser works too.
 - **iPhone**. Open Cockpit in Safari. For quick access, choose **Share → Add to Home Screen**. [Apple Support](https://support.apple.com/guide/iphone/iphea86e5236/ios)
 
 ## Open a local service from your phone

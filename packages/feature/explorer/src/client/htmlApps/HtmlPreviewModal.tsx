@@ -19,8 +19,10 @@ import { HtmlAppSource } from './HtmlAppSource';
  * SECURITY: opening this modal is an explicit user gesture, so the preview is
  * trusted (bash SDK enabled) — see the security note in HtmlAppFrame.
  */
-export function HtmlPreviewModal({ filePath, content, cwd, onClose, onContentSearch }: {
+export function HtmlPreviewModal({ filePath, content, hash = '', cwd, onClose, onContentSearch }: {
   filePath: string; content: string; cwd?: string;
+  /** Anchor to open the page at, with its `#`. */
+  hash?: string;
   onClose: () => void;
   onContentSearch?: (query: string) => void;
 }) {
@@ -88,7 +90,7 @@ export function HtmlPreviewModal({ filePath, content, cwd, onClose, onContentSea
           </button>
           <button
             onClick={() => {
-              const appUrl = toLocalAppUrl(filePath, cwd);
+              const appUrl = toLocalAppUrl(filePath, cwd) + hash;
               window.open(toExternalBrowserAppUrl(appUrl, window.location.origin), '_blank');
             }}
             title={t('browser.openInNewWindow')}
@@ -104,6 +106,7 @@ export function HtmlPreviewModal({ filePath, content, cwd, onClose, onContentSea
             <HtmlAppFrame
               content={content}
               filePath={filePath}
+              hash={hash}
               cwd={cwd}
               // Search jumps to the explorer panel — close the modal so the
               // results aren't hidden underneath it.

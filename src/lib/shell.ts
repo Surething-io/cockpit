@@ -6,92 +6,78 @@
  * must not import node `fs`/`child_process`. This module is only imported from
  * server code (src/lib/effect/*), so it can.
  */
-import { existsSync } from "fs"
-import { execSync, spawn, type ChildProcess } from "child_process"
-import { isWindows, getDefaultShell } from "@cockpit/shared-utils"
+import { accessSync, constants, statSync } from "fs"
+import { userInfo } from "os"
+import { basename, delimiter, isAbsolute, join } from "path"
+import { spawn, type ChildProcess } from "child_process"
+import { isWindows, getDefaultPath, sanitizedSpawnEnv } from "@cockpit/shared-utils"
 
-let bashCache: string | null | undefined
-let gitBashCache: string | null | undefined
-let pwshCache: string | undefined
+export { resolveBashShell } from "@cockpit/shared-utils/commandShell"
+
+function isExecutableFile(path: string): boolean {
+  try {
+    accessSync(path, constants.X_OK)
+    return statSync(path).isFile()
+  } catch {
+    return false
+  }
+}
+
+/** The shell on the user's account record; null when the uid has no record. */
+function accountShell(): string | null {
+  try {
+    return userInfo().shell
+  } catch {
+    return null
+  }
+}
+
+/** Shells that end the session at once; service accounts are often given one. */
+const NO_LOGIN = new Set(["nologin", "false", "true"])
 
 /**
- * Git Bash (MSYS2) only — deliberately no WSL fallback.
- *
- * Git Bash runs *in* the Windows process/filesystem namespace, so a `C:\…` cwd
- * and the paths Cockpit hands the agent stay valid. WSL's `bash.exe` does not:
- * it would put the shell in a Linux namespace where the same directory is
- * `/mnt/c/…`, giving one session two path vocabularies. Use resolveBashShell()
- * when a WSL bash is an acceptable last resort; use this when it is not.
+ * The shell a new interactive terminal opens on macOS / Linux: the user's own,
+ * as their system terminal does — `$SHELL`, then the account's login shell —
+ * so prompt, aliases and PATH match. zsh, bash and sh are only fallbacks, so a
+ * stale `$SHELL` or a no-login account still gets a working terminal.
  */
-export function resolveGitBash(): string | null {
-  if (!isWindows) return null
-  if (gitBashCache !== undefined) return gitBashCache
+export function resolveInteractiveShell({
+  shell = process.env.SHELL,
+  account = accountShell,
+  path = getDefaultPath(),
+}: { shell?: string; account?: () => string | null; path?: string } = {}): string {
+  const usable = (file: string | null | undefined): file is string =>
+    !!file && isAbsolute(file) && !NO_LOGIN.has(basename(file)) && isExecutableFile(file)
 
-  const envShell = process.env.SHELL
-  const candidates = [
-    ...(envShell && /bash(\.exe)?$/i.test(envShell) ? [envShell] : []),
-    "C:\\Program Files\\Git\\bin\\bash.exe",
-    "C:\\Program Files (x86)\\Git\\bin\\bash.exe",
-    ...(process.env.ProgramFiles ? [`${process.env.ProgramFiles}\\Git\\bin\\bash.exe`] : []),
-  ]
-  for (const c of candidates) {
-    if (existsSync(c)) return (gitBashCache = c)
+  if (usable(shell)) return shell
+  const login = account()
+  if (usable(login)) return login
+  for (const name of ["zsh", "bash", "sh"]) {
+    for (const dir of path.split(delimiter)) {
+      const file = join(dir, name)
+      if (usable(file)) return file
+    }
   }
-  // Don't cache a null result: the user may install Git Bash later and we
-  // shouldn't keep reporting "not found" until the process restarts.
-  return null
+  return "/bin/sh"
 }
 
 /**
- * PowerShell for Windows: PowerShell 7+ (`pwsh.exe`) when installed, otherwise
- * the in-box Windows PowerShell 5.1, which is always present. Never returns
- * `cmd.exe` — callers use this as an interactive shell and cmd lacks the
- * argument forms they rely on.
- */
-export function resolveWindowsPowerShell(): string {
-  if (pwshCache !== undefined) return pwshCache
-  try {
-    const found = execSync("where pwsh", { encoding: "utf-8", timeout: 3000 })
-      .trim()
-      .split(/\r?\n/)[0]
-    if (found && existsSync(found)) return (pwshCache = found)
-  } catch {
-    /* PowerShell 7 not installed — fall through to the in-box one */
-  }
-  return (pwshCache = "powershell.exe")
-}
-
-/**
- * Resolve the bash executable used to run `cockpit.bash` commands with
- * `["--login", "-c", cmd]`.
- *  - posix: the user's login shell (bash/zsh both accept `--login -c`).
- *  - Windows: Git Bash (MSYS2, handles `C:\` cwd + paths) preferred, then a
- *    `bash` on PATH (may be WSL). Returns null when none is installed — the
- *    caller surfaces a clear "install Git Bash/WSL" error instead of spawning
- *    `cmd --login -c` (which would misbehave).
+ * `overrides` on top of the server's own environment, for Windows terminals.
  *
- * A WSL bash is tolerated here because this channel runs one-shot commands
- * whose output is piped straight back, so the namespace mismatch is contained.
+ * macOS and Linux start from a short list because a login shell fills in the
+ * rest. Nothing does that on Windows: without SystemRoot PowerShell does not
+ * even start, and npm needs APPDATA. Names are case-insensitive there (`Path`
+ * and `PATH` are one variable), so an override replaces any spelling.
  */
-export function resolveBashShell(): string | null {
-  if (!isWindows) return getDefaultShell()
-  if (bashCache !== undefined) return bashCache
-
-  const gitBash = resolveGitBash()
-  if (gitBash) return (bashCache = gitBash)
-
-  // Last resort: a `bash` on PATH (often WSL's System32\bash.exe).
-  try {
-    const found = execSync("where bash", { encoding: "utf-8", timeout: 3000 })
-      .trim()
-      .split(/\r?\n/)[0]
-    if (found && existsSync(found)) return (bashCache = found)
-  } catch {
-    /* not on PATH */
+export function windowsTerminalEnv(
+  overrides: Record<string, string | undefined>,
+  base: NodeJS.ProcessEnv = process.env,
+): Record<string, string> {
+  const env = new Map<string, [string, string]>()
+  for (const [key, value] of [...Object.entries(sanitizedSpawnEnv({}, base)), ...Object.entries(overrides)]) {
+    if (value !== undefined) env.set(key.toUpperCase(), [key, value])
   }
-  // Don't cache a null result: the user may install Git Bash/WSL later and we
-  // shouldn't keep reporting "not found" until the process restarts.
-  return null
+  return Object.fromEntries(env.values())
 }
 
 /**

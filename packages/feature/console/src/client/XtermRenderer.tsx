@@ -6,6 +6,7 @@ import type { ITheme } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
 import { useThemeSafe } from '@cockpit/shared-ui';
+import { attachHiddenRenderGuard } from './hiddenRenderGuard';
 
 /**
  * xterm palettes, one per theme.
@@ -309,6 +310,7 @@ export const XtermRenderer = memo(forwardRef<XtermSearchHandle, XtermRendererPro
     term.loadAddon(fitAddon);
     term.loadAddon(searchAddon);
     term.open(containerRef.current);
+    const detachRenderGuard = attachHiddenRenderGuard(term, containerRef.current);
 
     // Terminal queries (OSC 10/11/12/4 colors, CSI 6n cursor position, DA)
     // are answered by xterm.js as usual: CLIs block on them — survey-based
@@ -343,6 +345,7 @@ export const XtermRenderer = memo(forwardRef<XtermSearchHandle, XtermRendererPro
     writtenLenRef.current = 0;
 
     return () => {
+      detachRenderGuard();
       term.dispose();
       termRef.current = null;
       fitAddonRef.current = null;

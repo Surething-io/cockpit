@@ -1,5 +1,6 @@
 'use client';
 
+import { messageImageSrc } from './messageImage';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { HistoryFailure } from './chatHistoryState';
@@ -28,7 +29,7 @@ const RecoveryCopy = memo(function RecoveryCopy({ copy, onDismiss }: { copy: His
       <pre className="whitespace-pre-wrap break-words select-text">{text}</pre>
       {copy.messages.flatMap((message) => (message.images ?? []).map((image, index) => (
         // Recovery images have no transcript action controls.
-        <img key={`${message.id}-${index}`} src={`data:${image.media_type};base64,${image.data}`} alt={t('chat.recoveryAttachment')} className="mt-2 max-h-40 max-w-full object-contain" />
+        <img key={`${message.id}-${index}`} src={messageImageSrc(image)} alt={t('chat.recoveryAttachment')} className="mt-2 max-h-40 max-w-full object-contain" />
       )))}
     </details>
     {onDismiss && (

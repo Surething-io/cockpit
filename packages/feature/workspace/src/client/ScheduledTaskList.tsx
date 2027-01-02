@@ -21,8 +21,9 @@ import {
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
 import { isTaskListMessage } from './projectSidebarMessages';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
-const projectName = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).pop() || cwd;
+const projectName = (cwd: string) => pathBaseName(cwd);
 
 /**
  * Scheduled tasks for the column's task scope, fetched in this iframe (the list

@@ -1,3 +1,4 @@
+import { dirname } from 'node:path';
 import { Effect } from 'effect';
 import { AppError } from '@cockpit/effect-core';
 import { rewriteTranscript } from '../server/transcriptWrite';
@@ -10,7 +11,8 @@ export const openPiSessionForWrite = (path: string) => Effect.gen(function* () {
     try: async () => {
       if (legacyIds) await rewriteTranscript(path, entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n');
       const { SessionManager } = await import('@earendil-works/pi-coding-agent');
-      return SessionManager.open(path);
+      // Without the folder, Pi would write a fork to its own default one, outside Cockpit's store.
+      return SessionManager.open(path, dirname(path));
     },
     catch: (cause) => new AppError({ message: `Cannot open Pi session for writing ${path}`, cause }),
   });

@@ -14,6 +14,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
+import { createRequestGate } from '../src/lib/auth';
 
 const SERVER = readFileSync(join(__dirname, '..', 'server.mjs'), 'utf8');
 
@@ -50,5 +51,26 @@ describe('OriginGateOnEveryEntry', () => {
   it('the upgrade handler calls the shared request gate first', () => {
     const body = blockAfter(SERVER, SERVER.search(/\.on\(\s*['"]upgrade['"]/));
     expect(firstStatement(body)).toMatch(/gateRequest\(req, direct, true, tailnetProxy\)/);
+  });
+
+  it('the request gate passes on what the browser says about who is asking', () => {
+    const gate = createRequestGate();
+    const ask = (headers: Record<string, string>) => gate(
+      { method: 'GET', url: '/api/projects', headers: { host: 'localhost:3457', ...headers }, socket: { remoteAddress: '127.0.0.1' } } as never, false, false).action;
+    expect(ask({ 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'no-cors', 'sec-fetch-dest': 'image' })).toBe('forbidden');
+    expect(ask({ 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' })).toBe('forbidden');
+    expect(ask({ 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' })).toBe('pass');
+    expect(ask({ 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' })).toBe('pass');
+  });
+
+  it('every page of ours says who may frame it, and the unused image endpoint is off', async () => {
+    const handler = SERVER.slice(SERVER.indexOf('function createCockpitServer('), SERVER.indexOf("server.on('upgrade'"));
+    const header = handler.indexOf("res.setHeader('Content-Security-Policy', FRAME_ANCESTORS)");
+    expect(header).toBeGreaterThan(handler.indexOf('localPort.request(req, res)'));
+    expect(header).toBeLessThan(handler.indexOf('handleBrowserApi(req, res)'));
+    // Browsers send Sec-Fetch-* over https and to localhost only: this covers plain http elsewhere.
+    expect(SERVER).toMatch(/FRAME_ANCESTORS = "frame-ancestors 'self' http:\/\/localhost:\* http:\/\/127\.0\.0\.1:\*"/);
+    const { default: config } = await import('../next.config.mjs');
+    expect((await config('phase-production-server')).images).toEqual({ unoptimized: true });
   });
 });

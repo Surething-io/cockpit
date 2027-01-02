@@ -1,0 +1,367 @@
+/* The main window's own page: the rail, or the start page when no computer is
+   listed. The machine's view covers everything right of the rail. Widths, header
+   and fold button are those of Cockpit's project sidebar (ProjectSidebar.tsx).
+   With ?float it is the folded rail: a view over the machine's page, as wide as its
+   edge until the pointer comes there (RAIL_EDGE, RAIL_WIDE and RAIL_SLIDE_MS in main.mjs). */
+body {
+  display: flex;
+  overflow: hidden;
+}
+
+svg {
+  flex-shrink: 0;
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+nav {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  width: 196px;
+  border-right: 1px solid var(--border);
+  background: var(--card);
+}
+
+.float,
+.float body {
+  background: transparent;
+}
+
+.float nav {
+  height: 100%;
+  box-shadow: 0 0 14px rgba(0, 0, 0, 0.35); /* ui-check-ignore: a floating panel over any page, both themes */
+  transition: transform 0.16s ease-out;
+}
+
+.float nav.out {
+  box-shadow: none;
+  transform: translateX(-100%);
+}
+
+.float #fold svg {
+  transform: rotate(180deg);
+}
+
+#edge {
+  position: fixed;
+  inset: 0 auto 0 0;
+  display: flex;
+  align-items: center;
+  width: 8px;
+}
+
+#handle {
+  width: 4px;
+  height: 44px;
+  margin-left: 2px;
+  border-radius: 999px;
+  background: var(--muted-foreground);
+  opacity: 0.45;
+}
+
+#handle.waits {
+  background: var(--running);
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .float nav {
+    transition: none;
+  }
+}
+
+.head {
+  position: relative;
+  padding: 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+#create,
+.line {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  width: 100%;
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+  text-align: left;
+}
+
+#create {
+  padding: 0.5rem;
+}
+
+#create:hover,
+.line:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#fold {
+  position: absolute;
+  top: 50%;
+  right: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem;
+  border-radius: var(--radius);
+  background: var(--popover);
+  box-shadow: var(--shadow);
+  opacity: 0;
+  transform: translateY(-50%);
+}
+
+.head:hover #fold,
+#fold:focus-visible {
+  opacity: 1;
+}
+
+#list {
+  flex: 1;
+  padding: 0.5rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.row {
+  position: relative;
+  padding: 2px 0;
+}
+
+.row.dragging {
+  opacity: 0.5;
+}
+
+.row.before::before,
+.row.after::after {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: var(--brand);
+  content: '';
+}
+
+.row.before::before {
+  top: -1px;
+}
+
+.row.after::after {
+  bottom: -1px;
+}
+
+.line {
+  position: relative;
+  padding: 0.25rem 0.5rem;
+  cursor: pointer;
+}
+
+.machine {
+  display: flex;
+  flex: 1;
+  gap: 0.5rem;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+}
+
+/* In the row, as the note and close buttons of a project, and in place of the marks:
+   there is room for the name or for both, and the tooltip says what the marks do. */
+.actions {
+  display: none;
+  flex-shrink: 0;
+}
+
+.line:hover .actions,
+.line:has(:focus-visible) .actions {
+  display: flex;
+}
+
+.line:hover :is(.news, .state),
+.line:has(:focus-visible) :is(.news, .state) {
+  display: none;
+}
+
+.action {
+  display: flex;
+  padding: 0.25rem;
+  border-radius: calc(var(--radius) - 4px);
+  color: var(--muted-foreground);
+}
+
+.action:hover {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+
+.action.remove:hover {
+  color: var(--error);
+}
+
+.action svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+.line.selected {
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+.selected .name {
+  color: var(--brand);
+}
+
+/* The colours of a project's number (sessionNumberStyles.ts), here and below. */
+.square {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 1.714rem;
+  height: 1.714rem;
+  border: 1px solid transparent;
+  border-radius: calc(var(--radius) - 2px);
+  background: color-mix(in srgb, var(--muted-foreground) 15%, transparent);
+  font-size: var(--text-micro);
+  font-weight: 500;
+}
+
+.square svg,
+.state svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+.selected .square {
+  background: color-mix(in srgb, var(--brand) 15%, transparent);
+  color: var(--brand);
+}
+
+.away .square {
+  opacity: 0.6;
+}
+
+.state {
+  display: flex;
+}
+
+/* The unread count of the project sidebar (GlobalSessionMonitor.tsx). */
+.news {
+  flex-shrink: 0;
+  min-width: 18px;
+  padding: 0 0.286rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--running) 15%, transparent);
+  color: var(--running);
+  font-size: var(--text-caption);
+  font-weight: 500;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* Sessions at work there: as a project's running number (.square-running in globals.css).
+   The ring stands still and its bright part runs along it. */
+@property --turn {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes turn {
+  to {
+    --turn: 360deg;
+  }
+}
+
+.running .square {
+  background: color-mix(in srgb, var(--running) 15%, transparent);
+  color: var(--running);
+}
+
+.running .square::after {
+  position: absolute;
+  inset: -3px; /* 2px outside the border box: this counts from inside its 1px border */
+  padding: 1px; /* the width of the ring */
+  border-radius: var(--radius);
+  background: conic-gradient(
+    from var(--turn),
+    transparent 0deg,
+    color-mix(in srgb, var(--running) 8%, transparent) 70deg,
+    color-mix(in srgb, var(--running) 40%, transparent) 220deg,
+    var(--running) 330deg,
+    transparent 330deg
+  );
+  mask:
+    linear-gradient(black, black) content-box exclude,
+    linear-gradient(black, black);
+  animation: turn 0.9s linear infinite;
+  content: '';
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .running .square::after {
+    animation: none;
+  }
+}
+
+main,
+.waiting {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1.25rem;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+h1 {
+  font-size: var(--text-title);
+  font-weight: 600;
+}
+
+h2 {
+  font-size: var(--text-body);
+  font-weight: 600;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  width: min(560px, 100%);
+}
+
+section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+section p {
+  flex: 1;
+}

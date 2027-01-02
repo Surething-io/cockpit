@@ -18,6 +18,7 @@
 
 @source "../packages/shared/ui/src/MarkdownRenderer.tsx";
 @source "../packages/shared/ui/src/TocSidebar.tsx";
+@source "../packages/shared/ui/src/markdownTable.ts";
 @source "../packages/shared/ui/src/Tooltip.tsx";
 @source "../packages/shared/ui/src/standalone/cockpitMarkdown.tsx";
 

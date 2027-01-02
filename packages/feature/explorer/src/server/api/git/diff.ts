@@ -16,6 +16,7 @@ import path from "path"
 import { Effect } from "effect"
 import { handler, ok } from "@cockpit/effect-runtime/server"
 import { ValidationError } from "@cockpit/effect-core"
+import { revPath } from "@cockpit/feature-explorer/server/effect/gitPaths"
 
 const execFileAsync = promisify(execFile)
 
@@ -86,27 +87,27 @@ export const GET = handler((req) =>
     let isDeleted = false
 
     if (type === "staged") {
-      const head = yield* readGitShowFlag(["show", `HEAD:${headFile}`], cwd)
+      const head = yield* readGitShowFlag(["show", revPath("HEAD", headFile)], cwd)
       oldContent = head.content
       isNew = head.missing
 
-      const staged = yield* readGitShowFlag(["show", `:${file}`], cwd)
+      const staged = yield* readGitShowFlag(["show", revPath("", file)], cwd)
       newContent = staged.content
       isDeleted = staged.missing
     } else {
       if (type === "worktree") {
         // HEAD -> disk: ignore the index entirely so staged and unstaged
         // edits show up as a single change set.
-        const head = yield* readGitShowFlag(["show", `HEAD:${headFile}`], cwd)
+        const head = yield* readGitShowFlag(["show", revPath("HEAD", headFile)], cwd)
         oldContent = head.content
         isNew = head.missing
       } else {
         // Try staging first, fall back to HEAD, otherwise mark as isNew
-        const staged = yield* readGitShowFlag(["show", `:${file}`], cwd)
+        const staged = yield* readGitShowFlag(["show", revPath("", file)], cwd)
         if (!staged.missing) {
           oldContent = staged.content
         } else {
-          const head = yield* readGitShowFlag(["show", `HEAD:${headFile}`], cwd)
+          const head = yield* readGitShowFlag(["show", revPath("HEAD", headFile)], cwd)
           if (!head.missing) {
             oldContent = head.content
           } else {

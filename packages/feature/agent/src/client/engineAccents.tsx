@@ -246,7 +246,7 @@ export function EnginePickerTrigger({
       ref={buttonRef}
       type="button"
       onClick={onClick}
-      className="flex items-center gap-1 rounded px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50 disabled:cursor-not-allowed"
+      className="flex items-center gap-1 rounded px-2 py-0.5 text-caption text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50 disabled:cursor-not-allowed"
       title={title}
       data-testid={testId}
     >

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>File Viewer</title>
 <meta name="cockpit-name" content="file-viewer">
-<meta name="description" content="Preview local files: markdown (with TOC), json, csv, images, pdf, and other text files">
+<meta name="description" content="Preview local files: markdown (with TOC), json, csv, excalidraw drawings, images, pdf, and other text files">
 <meta name="cockpit-icon" content="📄">
 <!-- Opt into the SDK's theme handling: follows the Cockpit host, falls back to
      the OS outside it, and mounts the top-right light/dark toggle. -->
@@ -64,6 +64,8 @@
   .pdf-view { position: fixed; inset: 0; }
   /* ---- CSV view: CockpitCsv widget owns its own scroll container ---- */
   .csv-view { position: fixed; inset: 0; }
+  /* ---- Excalidraw view: CockpitExcalidraw widget owns its own scroll container ---- */
+  .excalidraw-view { position: fixed; inset: 0; }
   /* ---- Bar + content stack (CSV raw mode) ----
      In table mode the toggle lives at the right end of the widget's own filter
      toolbar. Raw mode has no widget toolbar, so the page draws a bar with the
@@ -76,6 +78,7 @@
     flex: none; display: flex; align-items: center; justify-content: flex-end;
     gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--border);
   }
+  .viewer-bar.start { justify-content: flex-start; }
   .viewer-bar button {
     font-family: var(--font-sans); font-size: 12px; line-height: 16px;
     padding: 4px 8px; border: 1px solid var(--border); border-radius: 4px;

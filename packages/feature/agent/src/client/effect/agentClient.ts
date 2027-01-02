@@ -237,6 +237,10 @@ export const loadUserMessageIndex = (
   httpPostJson<UserMessageIndex>("/api/session/user-messages", { cwd, sessionId })
 
 // ─────────────────────────────────────────────────────────
+export const loadNativeModelDefaults = () =>
+  shareInFlight('/api/native-model-defaults',
+    httpJson<import('../../shared/nativeModelDefaults').NativeModelDefaults>('/api/native-model-defaults'));
+
 // /api/settings (duplicated here to avoid an agent → workspace reverse dependency)
 // ─────────────────────────────────────────────────────────
 
@@ -426,21 +430,6 @@ export interface SkillsResponse {
 
 export const loadSkills = (): Effect.Effect<SkillsResponse, AppError> =>
   shareInFlight("/api/skills", httpJson<SkillsResponse>("/api/skills"))
-
-// ─────────────────────────────────────────────────────────
-// /api/bash — execute shell command via Bash tool
-// ─────────────────────────────────────────────────────────
-
-export interface BashResponse {
-  stdout?: string
-  stderr?: string
-  exitCode?: number
-  [key: string]: unknown
-}
-
-export const runBashCommand = (
-  body: { command: string; cwd?: string; [key: string]: unknown }
-): Effect.Effect<BashResponse, AppError> => httpPostJson("/api/bash", body)
 
 // ─────────────────────────────────────────────────────────
 // /api/session-by-path (used inside Chat.tsx; complements the helper inside useChatHistory)
@@ -645,6 +634,8 @@ export const loadOllamaModelsWithAutoStart = (
 
 export interface FileReadResponse {
   content?: string
+  /** The absolute path that was read, with `~` and `..` resolved. */
+  path?: string
   error?: string
 }
 

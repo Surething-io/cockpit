@@ -12,6 +12,7 @@ import {
 } from './effect/workspaceClient';
 import { FolderPicker } from './FolderPicker';
 import { SessionTitle, EngineBadge, SessionNumberBadge, type SessionListItem } from '@cockpit/feature-agent';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 // The picker is one column of names, so the full-width board would be mostly
 // empty space; it gets its own compact shell, never wider than the board (so
@@ -167,7 +168,7 @@ export function SessionBrowser({ isOpen, onClose, onSelectSession, onAddProject,
 
   const handleSessionClick = (cwd: string, session: SessionInfo) => {
     // Extract sessionId from sessionPath (filename without .jsonl)
-    const fileName = session.path.split('/').pop() || '';
+    const fileName = pathBaseName(session.path);
     const sessionId = session.sessionId || fileName.replace('.jsonl', '');
 
     // Use onSelectSession callback if provided; otherwise notify parent Workspace to open
@@ -355,7 +356,7 @@ export function SessionBrowser({ isOpen, onClose, onSelectSession, onAddProject,
                     {!state.isLoading && !state.error && (
                       <div className={MODAL_CARD_GRID_CLASS}>
                         {state.sessions.map((session) => {
-                          const fileName = session.path.split('/').pop() || '';
+                          const fileName = pathBaseName(session.path);
                           const sessionId = session.sessionId || fileName.replace('.jsonl', '');
                           const number = sessionNumbers[`${project.fullPath}\n${sessionId}`];
                           const [mappedProjectNumber, sessionNumber] = number?.split('.') ?? [];
@@ -369,7 +370,7 @@ export function SessionBrowser({ isOpen, onClose, onSelectSession, onAddProject,
                             <div className="flex items-center gap-1.5 mb-1">
                               <EngineBadge engine={session.engine} />
                               <h4 className="flex flex-1 min-w-0 items-center gap-1 text-xs font-medium text-foreground">
-                                <SessionTitle cwd={project.fullPath} sessionId={session.sessionId || session.path.split('/').pop()?.replace(/\.jsonl$/, '') || ''} title={session.title} titleRevision={session.titleRevision} />
+                                <SessionTitle cwd={project.fullPath} sessionId={session.sessionId || pathBaseName(session.path).replace(/\.jsonl$/, '')} title={session.title} titleRevision={session.titleRevision} />
                               </h4>
                               {number && <SessionNumberBadge projectNumber={mappedProjectNumber} sessionNumber={sessionNumber} bot={session.bot} className="ml-auto" />}
                             </div>

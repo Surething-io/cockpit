@@ -1069,7 +1069,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         // Edge fade: content dissolves into the bars above and below instead of
         // being cut by a hard line. A mask (not a gradient overlay) so it works
         // on any background and never intercepts clicks.
-        className="relative flex-1 min-h-0 overflow-y-auto px-8 py-4 [mask-image:linear-gradient(to_bottom,transparent,black_24px,black_calc(100%-24px),transparent)]"
+        className="relative flex-1 min-h-0 overflow-y-auto px-8 phone:pl-3 py-4 [mask-image:linear-gradient(to_bottom,transparent,black_24px,black_calc(100%-24px),transparent)]"
       >
         {messages.length === 0 && !isLoading ? (
           <div className="flex items-center justify-center h-full text-foreground-subtle">
@@ -1211,6 +1211,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           direction. */}
       {(recentUserMessages.length > 0 || showTopButton || showBottomButton) && (
         <nav
+          data-jump-rail
           className="absolute top-1/2 z-10 flex -translate-y-1/2 flex-col items-center gap-2"
           style={{ right: 'max(0.5rem, calc(50% - var(--chat-column) / 2 - 2.25rem))' }}
           aria-label={t('chat.recentUserMessages')}

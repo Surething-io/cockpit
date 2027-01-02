@@ -16,8 +16,16 @@ import {
   getRunRecoveries,
   getRecoveryDeletions,
   addRunListener,
+  getRunInfo,
   type RunEvent,
 } from "@cockpit/feature-agent/server/sessionRunHub"
+import { compactRunEvent } from "@cockpit/feature-agent/server/api/session/compactImages"
+
+/** Attached images leave as URLs, so a phone gets the run's text without waiting for them. */
+const toWire = (key: string, event: unknown): unknown => {
+  const run = getRunInfo(key)
+  return run ? compactRunEvent(event, run.cwd, run.sessionId ?? key) : event
+}
 
 const HEARTBEAT = Schedule.spaced("30 seconds")
 
@@ -65,7 +73,9 @@ export const handleSessionStream = (
         // turn launched with neither text nor images does not have.
         runId: snap.runId,
         outputTokens: snap.outputTokens,
-        events: snap.events,
+        // A failed run keeps its images inline: it leaves memory soon, and the engine may
+        // never have written them to the transcript.
+        events: snap.status === "error" ? snap.events : snap.events.map((event) => toWire(sessionId, event)),
       })
     } else {
       yield* conn.send({ type: "run-idle", recoveries, recoveryDeletions: getRecoveryDeletions(sessionId) })
@@ -80,7 +90,7 @@ export const handleSessionStream = (
     yield* Stream.fromQueue(queue).pipe(
       Stream.filter((ev) => ev.seq > snapshotSeq),
       Stream.mapEffect((ev) =>
-        conn.send({ type: "run-event", seq: ev.seq, message: ev.message })
+        conn.send({ type: "run-event", seq: ev.seq, message: toWire(sessionId, ev.message) })
       ),
       Stream.runDrain
     )

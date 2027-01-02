@@ -24,6 +24,7 @@ import {
   isImageFile,
   isMarkdownFile,
 } from './index';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 // ============================================
 // FilePreview - File preview component
@@ -91,7 +92,7 @@ function FilePreview({ filePath }: FilePreviewProps) {
         absPath={filePath}
         className="flex items-center justify-center h-full overflow-auto"
         imgClassName="max-w-full max-h-full object-contain"
-        alt={filePath.split('/').pop() || 'image'}
+        alt={pathBaseName(filePath) || 'image'}
       />
     );
   }

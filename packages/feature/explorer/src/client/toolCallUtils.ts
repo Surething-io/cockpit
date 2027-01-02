@@ -1,5 +1,6 @@
 import React from 'react';
 import i18n from '@cockpit/shared-i18n';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 // ============================================
 // JSON utility functions
@@ -78,12 +79,104 @@ export const THEME_JSON_COLORS: JsonColors = {
 export type JsonCollapseCommand = { version: number; collapsed: boolean };
 export const JsonCollapseContext = React.createContext<JsonCollapseCommand>({ version: 0, collapsed: false });
 
+/**
+ * Value budget for the readable tree. Each value costs several elements and
+ * nothing here is virtualized, so the cost is linear in the VALUE count, not in
+ * bytes: a 1.4MB file with 58k values takes 0.6s of DOM work alone, and a 7.7MB
+ * one with 1.5M values never finishes and freezes the page. The same bytes as
+ * plain text lay out in well under a second.
+ */
+export const MAX_READABLE_JSON_VALUES = 20_000;
+
+/** Line width that short containers and runs of scalars are packed into. */
+const COMPACT_LINE_WIDTH = 100;
+
+function exceedsReadableBudget(root: unknown): boolean {
+  const stack: unknown[] = [root];
+  let count = 0;
+  while (stack.length > 0) {
+    if (++count > MAX_READABLE_JSON_VALUES) return true;
+    const value = stack.pop();
+    if (value === null || typeof value !== 'object') continue;
+    for (const child of Object.values(value)) {
+      stack.push(child);
+      // One huge array must not be copied in full just to be rejected.
+      if (stack.length > MAX_READABLE_JSON_VALUES) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Indented JSON text that keeps short containers on one line and packs arrays
+ * of scalars. Plain `JSON.stringify(v, null, 2)` puts every scalar on its own
+ * line, which for a large file exceeds the tallest element a browser can scroll.
+ */
+function stringifyCompact(value: unknown, indent: number): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  const isArray = Array.isArray(value);
+  const [open, close] = isArray ? '[]' : '{}';
+  const children = Object.values(value);
+  if (children.length === 0) return open + close;
+
+  const parts = isArray
+    ? children.map(v => stringifyCompact(v, indent + 1))
+    : Object.entries(value).map(([k, v]) => `${JSON.stringify(k)}: ${stringifyCompact(v, indent + 1)}`);
+  const flat = children.every(v => v === null || typeof v !== 'object');
+
+  if (flat) {
+    let width = 0;
+    for (const part of parts) {
+      width += part.length + 2;
+      if (width > COMPACT_LINE_WIDTH) break;
+    }
+    if (width <= COMPACT_LINE_WIDTH) return open + parts.join(', ') + close;
+  }
+
+  const pad = '  '.repeat(indent + 1);
+  const lines: string[] = [];
+  if (flat && isArray) {
+    let line = '';
+    for (const part of parts) {
+      if (line && line.length + part.length + 2 > COMPACT_LINE_WIDTH) {
+        lines.push(line);
+        line = part;
+      } else {
+        line = line ? `${line}, ${part}` : part;
+      }
+    }
+    lines.push(line);
+  } else {
+    for (const part of parts) lines.push(part);
+  }
+  return `${open}\n${pad}${lines.join(`,\n${pad}`)}\n${'  '.repeat(indent)}${close}`;
+}
+
+/**
+ * Formatted text for JSON too large for the readable tree, or null when the
+ * tree is fine (or the content is not valid JSON). Hosts that can virtualize
+ * should show this in a CodeViewer.
+ */
+export function formatLargeJson(content: string): string | null {
+  // Every value takes at least two characters (itself plus a separator).
+  if (content.length < MAX_READABLE_JSON_VALUES * 2) return null;
+  try {
+    const parsed = JSON.parse(content);
+    return exceedsReadableBudget(parsed) ? stringifyCompact(parsed, 0) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Over-budget documents come back as one plain string, so no caller can
+ *  freeze the page by forgetting to check the size first. */
 export function formatAsHumanReadable(
   content: string,
   colors: JsonColors = THEME_JSON_COLORS,
 ): React.ReactNode {
   try {
     const parsed = JSON.parse(content);
+    if (exceedsReadableBudget(parsed)) return stringifyCompact(parsed, 0);
     return formatValueHumanReadable(parsed, 0, colors);
   } catch {
     return content;
@@ -249,6 +342,10 @@ export function isCsvFile(filePath: string): boolean {
   return lower.endsWith('.csv') || lower.endsWith('.tsv');
 }
 
+export function isExcalidrawFile(filePath: string): boolean {
+  return filePath.toLowerCase().endsWith('.excalidraw');
+}
+
 export function isJsonFile(filePath: string): boolean {
   return filePath.toLowerCase().endsWith('.json');
 }
@@ -260,13 +357,13 @@ export function isJsonFile(filePath: string): boolean {
  * the registry would get a nonsense command name.
  */
 export function isSkillFile(filePath: string): boolean {
-  const base = filePath.slice(filePath.lastIndexOf('/') + 1);
+  const base = pathBaseName(filePath);
   return base.toLowerCase() === 'skill.md';
 }
 
 /** A Bot manifest: registering it adds the containing directory to bot.json. */
 export function isBotFile(filePath: string): boolean {
-  const base = filePath.slice(filePath.lastIndexOf('/') + 1);
+  const base = pathBaseName(filePath);
   return base.toLowerCase() === 'bot.md';
 }
 

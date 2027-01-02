@@ -53,7 +53,7 @@ export { SessionCompleteToastContainer, showSessionCompleteToast } from './Sessi
 // Chat ancillary UI
 export { TimeZoneSelect } from './TimeZoneSelect';
 export { ScheduleTaskPopover, type TaskParams as ScheduleTaskParams } from './ScheduleTaskPopover';
-export { scheduleTarget } from './scheduleTarget';
+export { scheduleTarget, type DraftNativeModel } from './scheduleTarget';
 export { COLUMN_HEADER_ROW } from './columnHeaderRow';
 export { QuickInstructionsPopover } from './QuickInstructionsPopover';
 export { TokenStatsModal } from './TokenStatsModal';
@@ -123,7 +123,9 @@ export { parsePullRequestQuery, matchesPullRequestQuery } from '../shared/pullRe
 export { orderTasks as orderScheduledTasks, formatNextFire, formatType as formatTaskSchedule, getTaskEngine, getEngineTooltip as getTaskEngineTooltip, isFinished as isTaskFinished, inFlightText as taskInFlightText, resultText as taskResultText, getStatusText as getTaskStatusText } from './ScheduledTasksPanel';
 export { getTaskSummary, type ScheduledTask } from './useScheduledTasks';
 export { GLOBAL_STATE_FEED_URL } from './globalStateFeed';
-export { AssistantFace, AssistantIcon } from './AssistantIcon';
+export { ASSISTANT_BUBBLE, AssistantBubbleMark } from './AssistantBubbleMark';
+export { AssistantIcon } from './AssistantIcon';
+export { AssistantBubble } from './mobile/AssistantBubble';
 export { assistantStatus } from '../shared/assistant';
 
 // Form controls, shown in the component overview (/ui-lab)

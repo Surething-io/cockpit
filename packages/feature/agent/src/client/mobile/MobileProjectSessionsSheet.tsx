@@ -15,6 +15,7 @@ import { dateGroupOf, type DateGroupKey } from '../ProjectSessionsModal';
 import type { SessionListItem } from '../../shared/sessionDto';
 import type { GlobalSession } from '../GlobalSessionMonitor';
 import { MobileStatusChip, type OpenableSession } from './MobileSessionList';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 const DATE_GROUPS: ReadonlyArray<{ key: DateGroupKey; labelKey: string }> = [
   { key: 'today', labelKey: 'sessions.dateToday' },
@@ -28,7 +29,7 @@ const DATE_GROUPS: ReadonlyArray<{ key: DateGroupKey; labelKey: string }> = [
 const PAGE = 50;
 
 const sessionIdOf = (s: SessionListItem) =>
-  s.sessionId || (s.path.split('/').pop() || '').replace('.jsonl', '');
+  s.sessionId || pathBaseName(s.path).replace('.jsonl', '');
 
 interface MobileProjectSessionsSheetProps {
   cwd: string;
@@ -180,7 +181,7 @@ export function MobileProjectSessionsSheet({ cwd, currentSessionId, globalSessio
           <div className="min-w-0 flex-1">
             <div className="text-sm font-medium">{t('sessions.projectSessions')}</div>
             <div className="truncate text-xs text-muted-foreground">
-              {cwd.split('/').pop()}
+              {pathBaseName(cwd)}
               {sessions ? ` · ${filtered.length}` : ''}
             </div>
           </div>

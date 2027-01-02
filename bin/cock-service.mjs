@@ -17,6 +17,7 @@ import { fileURLToPath } from 'url';
 import { SERVER_JSON_PATH, LOG_DIR, SERVER_LOG_PATH, COCKPIT_HOME_DIR, launchPort, serverEnv } from './cockpitHome.mjs';
 import { rotateIfLarge } from './rotateLog.mjs';
 import { heapArgs } from './heapLimit.mjs';
+import { missingAgentBinaries } from '../scripts/agentBinaries.mjs';
 import { canonicalPath, readUpdateState, stageLocalUpdater, updateJob, updatePaths } from './update-control.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -125,6 +126,10 @@ export async function start({ quiet = false } = {}) {
     console.error('Run: npm run build');
     return 1;
   }
+
+  // Same check as the foreground start: it also puts back a Grok its installer removed.
+  const missing = missingAgentBinaries();
+  if (missing.length) console.error(`Warning: the native ${missing.join(' and ')} CLI binary is missing — see cockpit doctor.`);
 
   mkdirSync(LOG_DIR, { recursive: true });
   // Rotate before opening: once the fd is held, renaming the file underneath it

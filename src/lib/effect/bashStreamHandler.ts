@@ -17,7 +17,7 @@
  *   server → client: { type: "stdout"|"stderr", id, data }
  *                    { type: "exit", id, code } | { type: "error", id, message }
  *
- * Security: same posture as /api/bash — this is an RCE channel. The WS upgrade
+ * Security: this is an RCE channel. The WS upgrade
  * is covered by server.mjs's token gate (open when no --token, cookie-gated when
  * set); this handler adds no auth of its own.
  */

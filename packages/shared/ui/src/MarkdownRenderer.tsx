@@ -24,6 +24,8 @@ import { remarkFrontmatterTable } from './markdownFrontmatter';
 import { normalizeMathDelimiters, remarkMathGuard } from './markdownMath';
 import { remarkCjk } from './markdownCjk';
 import { remarkSessionLinks, SESSION_LINK_ATTR } from './markdownSessionLinks';
+import { remarkHtmlPaths } from './markdownHtmlPaths';
+import { tableCellWidth } from './markdownTable';
 import { SessionLinkChip } from './SessionLinkChip';
 import { createLazyModule, useLazyModule } from './lazyModule';
 
@@ -50,6 +52,8 @@ const katexModule = createLazyModule<Pluggable>(() => import('./markdownKatex').
 // `remarkSessionLinks` turns bare `/project?…` session links into chips.
 const REMARK_PLUGINS = [...remarkFrontmatterTable, remarkGfm, ...remarkCjk, remarkMath, remarkMathGuard, remarkAlert, remarkSessionLinks];
 const REMARK_PLUGINS_NO_MATH = [...remarkFrontmatterTable, remarkGfm, ...remarkCjk, remarkAlert, remarkSessionLinks];
+const REMARK_PLUGINS_HTML_PATHS = [...REMARK_PLUGINS, remarkHtmlPaths];
+const REMARK_PLUGINS_NO_MATH_HTML_PATHS = [...REMARK_PLUGINS_NO_MATH, remarkHtmlPaths];
 const REHYPE_PLUGINS_NO_MATH: PluggableList = [rehypeRaw];
 let rehypePluginsWithMath: PluggableList | undefined;
 function rehypePluginsFor(katex: Pluggable | undefined): PluggableList {
@@ -76,6 +80,11 @@ interface MarkdownRendererProps {
    * Same-document `#anchor` links are always handled internally (smooth scroll).
    */
   onLinkClick?: (href: string) => boolean;
+  /**
+   * Turn local `.html` paths in the text into links (see markdownHtmlPaths.ts).
+   * Only for a host whose onLinkClick opens them.
+   */
+  linkHtmlPaths?: boolean;
   /**
    * Absolute directory this document lives in — the base for resolving
    * document-relative image srcs to their `/apps/local` URL. Omit (agent chat
@@ -491,11 +500,11 @@ function createMarkdownComponents(
       <div className="md-figure overflow-x-auto" {...rest}><table className="min-w-full border border-border">{children}</table></div>
     ),
     thead: ({ children, node: _node, ...rest }: ComponentPropsWithoutRef<'thead'> & ExtraProps) => <thead className="bg-accent" {...rest}>{children}</thead>,
-    th: ({ children, node: _node, ...rest }: ComponentPropsWithoutRef<'th'> & ExtraProps) => (
-      <th className="px-4 py-2 text-left font-semibold border-b border-border" {...rest}>{children}</th>
+    th: ({ children, node, ...rest }: ComponentPropsWithoutRef<'th'> & ExtraProps) => (
+      <th className={`px-4 py-2 text-left font-semibold border-b border-border ${tableCellWidth(node?.children)}`} {...rest}>{children}</th>
     ),
-    td: ({ children, node: _node, ...rest }: ComponentPropsWithoutRef<'td'> & ExtraProps) => (
-      <td className="px-4 py-2 border-b border-border" {...rest}>{children}</td>
+    td: ({ children, node, ...rest }: ComponentPropsWithoutRef<'td'> & ExtraProps) => (
+      <td className={`px-4 py-2 border-b border-border ${tableCellWidth(node?.children)}`} {...rest}>{children}</td>
     ),
     hr: ({ node: _node, ...rest }: ComponentPropsWithoutRef<'hr'> & ExtraProps) => <hr className="border-border" {...rest} />,
     img: ({ src, alt, node: _node, height, width, style, ...props }: ComponentPropsWithoutRef<'img'> & ExtraProps) => {
@@ -522,7 +531,7 @@ function createMarkdownComponents(
   };
 }
 
-export const MarkdownRenderer = memo(function MarkdownRenderer({ content, isUser = false, isStreaming = false, enableMath = true, isDark: isDarkProp, rehypePlugins, onLinkClick, basePath }: MarkdownRendererProps) {
+export const MarkdownRenderer = memo(function MarkdownRenderer({ content, isUser = false, isStreaming = false, enableMath = true, isDark: isDarkProp, rehypePlugins, onLinkClick, linkHtmlPaths = false, basePath }: MarkdownRendererProps) {
   // Use global Theme Context to avoid each component creating its own MutationObserver.
   // Context is nullable: the standalone /html-lib bundle renders without a
   // ThemeProvider and passes isDark as a prop instead.
@@ -546,7 +555,9 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({ content, isUser
   const mayHaveMath = enableMath && !isUser && (content.includes('$') || content.includes('\\(') || content.includes('\\['));
   const katex = useLazyModule(katexModule, mayHaveMath);
   const mathReady = enableMath && katex !== undefined;
-  const remarkPlugins = mathReady ? REMARK_PLUGINS : REMARK_PLUGINS_NO_MATH;
+  const remarkPlugins = linkHtmlPaths
+    ? (mathReady ? REMARK_PLUGINS_HTML_PATHS : REMARK_PLUGINS_NO_MATH_HTML_PATHS)
+    : (mathReady ? REMARK_PLUGINS : REMARK_PLUGINS_NO_MATH);
   const rehypePluginsBase = rehypePluginsFor(mathReady ? katex : undefined);
 
   // After streaming or for historical messages, detect and pre-process ASCII art

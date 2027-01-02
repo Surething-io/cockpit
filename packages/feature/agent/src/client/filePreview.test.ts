@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getFilePreviewKind, parseLocalFileLink, resolveToolFilePreviewPath } from './filePreview';
+import { getFilePreviewKind, parseLocalFileLink, resolveHtmlLinkPath, resolveToolFilePreviewPath, toolFiles } from './filePreview';
 
 describe('tool file preview paths', () => {
   it.each(['assets/picture.png', './assets/picture.png', '../picture.png', 'README', 'a #1%20?.png'])('resolves literal %s using the owning session cwd', (path) => {
@@ -25,6 +25,29 @@ describe('tool file preview paths', () => {
   });
 });
 
+describe('files listed under a message', () => {
+  const call = (id: string, name: string, state: { isLoading?: boolean; isError?: boolean } = {}) =>
+    ({ id, name, input: { file_path: '/tmp/a.png' }, ...state });
+
+  it.each(['Read', 'Edit', 'Write'])('lists the file of a %s only once it has succeeded', (name) => {
+    expect(toolFiles([call('1', name, { isLoading: true })])).toEqual([]);
+    expect(toolFiles([call('1', name, { isLoading: false, isError: true })])).toEqual([]);
+    expect(toolFiles([call('1', name, { isLoading: false })]).map((file) => file.path)).toEqual(['/tmp/a.png']);
+  });
+
+  it('keeps a file, and its last successful Read, while a later call runs or after it fails', () => {
+    for (const later of [{ isLoading: true }, { isError: true }]) {
+      expect(toolFiles([call('1', 'Read'), call('2', 'Read'), call('3', 'Edit', later), call('4', 'Read', later)]))
+        .toEqual([{ path: '/tmp/a.png', readCallId: '2' }]);
+    }
+  });
+
+  it('ignores other tools and messages without calls', () => {
+    expect(toolFiles([call('1', 'Bash')])).toEqual([]);
+    expect(toolFiles(undefined)).toEqual([]);
+  });
+});
+
 describe('chat file previews', () => {
   it.each(['/tmp/cockpit-codex-review.APElEH', '/tmp/README', '/tmp/source.ts', '/tmp/data.json'])('opens %s as source without a suffix allowlist', (path) => {
     expect(parseLocalFileLink(path, '/project')?.abs).toBe(path);
@@ -32,12 +55,27 @@ describe('chat file previews', () => {
     expect(getFilePreviewKind({ path, source: 'tool' })).toBe('text');
   });
 
-  it('requires an explicit tool-file gesture to execute HTML', () => {
+  it('runs HTML named by the reply or a tool call, not HTML linked from a document', () => {
     expect(getFilePreviewKind({ path: '/tmp/unreviewed.html', source: 'link' })).toBe('text');
     expect(getFilePreviewKind({ path: '/tmp/app.html', source: 'tool' })).toBe('html');
+    expect(getFilePreviewKind({ path: '/tmp/app.html', source: 'reply' })).toBe('html');
   });
 
-  it.each([['guide.md', 'markdown'], ['table.csv', 'csv'], ['table.tsv', 'csv'], ['picture.png', 'image']])('preserves the %s renderer', (path, kind) => {
+  it.each([
+    ['file:///project/docs/a%231.html', '/project/docs/a#1.html'],
+    ['/project/a.html#section', '/project/a.html'],
+    ['docs/a%20b.html', '/project/docs/a b.html'],
+    ['../map/index.html', '/project/../map/index.html'],
+    ['~/map/index.html', '~/map/index.html'],
+    ['/other/a.html', null],
+    ['docs/a.html#L12', null],
+    ['docs/a.md', null],
+    ['https://example.com/a.html', null],
+  ])('resolves the HTML link %s to %s', (href, path) => {
+    expect(resolveHtmlLinkPath(href, '/project')).toBe(path);
+  });
+
+  it.each([['guide.md', 'markdown'], ['table.csv', 'csv'], ['table.tsv', 'csv'], ['board.excalidraw', 'excalidraw'], ['picture.png', 'image']])('preserves the %s renderer', (path, kind) => {
     expect(getFilePreviewKind({ path, source: 'link' })).toBe(kind);
   });
 

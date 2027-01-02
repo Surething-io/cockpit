@@ -29,6 +29,7 @@ All from `@cockpit/shared-ui` (`packages/shared/ui/src/`), for the desktop UI an
 | `confirm()` | A yes/no question | `Toast.tsx` | 2026-12-25 |
 | `toast()` | A short result. Pass a longer `duration` for text that takes reading | `Toast.tsx` | 2026-12-25 |
 | `MODAL_SHELL_CLASS` and variants | Full-height boards: session lists, skills, scheduled tasks | `modalShell.ts` | in use before |
+| `ImageOverlay`, `ZoomableImage` | A full-screen image: pinch or wheel to zoom, one finger or a mouse drag to pan. On a phone a swipe in from either edge closes it, a tap beside it does not | `ZoomableImage.tsx` | not yet |
 | `Tooltip` | An extra explanation that is also available elsewhere | `Tooltip.tsx` | in use before |
 | `MenuSelect` | One value out of a fixed list; `searchable` for a long one. Agent feature only so far | `packages/feature/agent/src/client/MenuSelect.tsx` | in use before |
 
@@ -68,6 +69,10 @@ screen, not in bulk.
 | 12.25px | `text-body` | `text-sm` | body text, fields |
 | 14px | `text-title` | `text-base` | dialog and section titles |
 | 15.75px | `text-heading` | `text-lg` | page title |
+
+These are the desktop sizes, on a 14px root. `/m` has a 16px root (`data-mobile-app` in
+`globals.css`), so there the steps are 11.4, 12, 14, 16 and 18px. A size written in px does not
+follow. In a component shared with the desktop, `phone:` applies on `/m` only. A field on `/m` is at least `text-title`, or iOS zooms the page when it gets the focus.
 
 - Only steps defined in `globals.css` exist: `red-9`, `red-10` and `red-11`, but no `red-3`. For a
   tint use an opacity, `bg-red-9/10`.

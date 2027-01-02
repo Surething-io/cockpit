@@ -42,6 +42,22 @@ async function preview(path: string, cwd: string | undefined, expected: 'image' 
   results.push(`${expected}: ${path}`);
 }
 
+/** Click an html path written in the reply, on the phone (no Explorer) or the desktop. */
+async function previewReplyHtml(path: string, cwd: string, desktop: boolean) {
+  let sentToExplorer = false;
+  flushSync(() => root.render(<MessageBubble key={`reply:${desktop}:${path}`} cwd={cwd} snapshotsEnabled={false}
+    onOpenFileLink={desktop ? () => { sentToExplorer = true; } : undefined}
+    message={{ id: 'reply-html', role: 'assistant', content: `open \`${path}\``, timestamp: new Date().toISOString() }} />));
+  const link = [...document.querySelectorAll<HTMLAnchorElement>('#root a')].find(a => a.textContent === path);
+  if (!link) throw new Error(`Path is not a link: ${path}`);
+  link.click();
+  await waitFor(() => !!document.querySelector('iframe'));
+  const src = decodeURIComponent(document.querySelector('iframe')!.src);
+  if (!src.endsWith(`${__PROJECTS__[0]}/page.html${path.match(/#.*/)?.[0] ?? ''}`)) throw new Error(`Wrong page: ${src}`);
+  if (sentToExplorer) throw new Error('HTML went to the Explorer');
+  results.push(`reply html: ${path}`);
+}
+
 (async () => {
   await preview('./assets/image #1%.png', __PROJECTS__[0], 'image');
   await preview('./assets/image #1%.png', __PROJECTS__[1], 'image');
@@ -49,5 +65,10 @@ async function preview(path: string, cwd: string | undefined, expected: 'image' 
   await preview('README', __PROJECTS__[0], 'text');
   await preview('missing.png', __PROJECTS__[0], 'missing');
   await preview('assets/image.png', undefined, 'disabled');
+  for (const desktop of [false, true]) {
+    await previewReplyHtml(`${__PROJECTS__[0]}/page.html`, __PROJECTS__[0], desktop);
+    await previewReplyHtml(`${__PROJECTS__[0]}/page.html#t/structure`, __PROJECTS__[0], desktop);
+    await previewReplyHtml('../owner/page.html', __PROJECTS__[1], desktop);
+  }
   document.getElementById('result')!.textContent = JSON.stringify({ passed: results });
 })().catch(error => { document.getElementById('result')!.textContent = JSON.stringify({ error: String(error), passed: results }); });

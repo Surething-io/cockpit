@@ -1,3 +1,5 @@
+import { onWords } from './client.mjs';
+
 /** How a message sent into a session stands: shared by `session <id> send` and `comment send`. */
 
 /** `queued (#2)`, or null when it went in at once. */
@@ -8,4 +10,4 @@ export function queuedNote(queued) {
 }
 
 /** The command that waits for the answer to it. */
-export const waitCommand = (r) => `cockpit session ${r.sessionId} wait${r.inputId ? ` --input ${r.inputId}` : ''}`;
+export const waitCommand = (r) => `${['cockpit', ...onWords()].join(' ')} session ${r.sessionId} wait${r.inputId ? ` --input ${r.inputId}` : ''}`;

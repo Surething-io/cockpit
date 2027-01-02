@@ -71,6 +71,22 @@ export const CLAUDE_MODELS: ReadonlyArray<{
   { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5', thinking: true },
 ];
 
+/**
+ * The catalogue id behind a model name from the user's own config, which may carry a
+ * context-window or date suffix (`claude-opus-5-6[1m]`, `claude-haiku-4-5-20251001`).
+ * Aliases (`opus`) come back unchanged: which version they run is up to Claude Code.
+ */
+export function bareClaudeModelId(model: string): string {
+  return model.trim().replace(/\[1m\]$/i, '').replace(/-\d{8}$/, '');
+}
+
+/**
+ * Efforts offered for a Claude model the catalogue does not know, such as an alias. No
+ * `xhigh` or `ultracode`: not every model has them, and the engine would run another
+ * effort than the one shown.
+ */
+export const GENERIC_CLAUDE_EFFORTS: ReadonlyArray<ClaudeEffort> = ['low', 'medium', 'high', 'max', 'ultrathink'];
+
 export const CODEX_MODELS: ReadonlyArray<{
   id: CodexModelId;
   label: string;

@@ -13,6 +13,12 @@ import { Effect } from "effect"
 import { handler, ok } from "@cockpit/effect-runtime/server"
 import { AppError, ValidationError } from "@cockpit/effect-core"
 import { isImagePath } from "@cockpit/feature-explorer/server/files/shared"
+import {
+  fromRepoPath,
+  parsePrefix,
+  revPath,
+  SHOW_PREFIX_ARGS,
+} from "@cockpit/feature-explorer/server/effect/gitPaths"
 
 const execFileAsync = promisify(execFile)
 
@@ -56,7 +62,7 @@ const blobExists = (
   rev: string,
   file: string
 ): Effect.Effect<boolean> =>
-  runGit(["cat-file", "-e", `${rev}:${file}`], cwd).pipe(
+  runGit(["cat-file", "-e", revPath(rev, file)], cwd).pipe(
     Effect.as(true),
     Effect.orElseSucceed(() => false)
   )
@@ -81,8 +87,12 @@ const getChangedFiles = (cwd: string, hash: string) =>
           [...q, "show", hash, "--numstat", "--format="],
         ]
 
-    const [nameStatus, numstat] = yield* Effect.all(
-      [runGit(nameStatusCmd, cwd), runGit(numstatCmd, cwd)],
+    const [nameStatus, numstat, prefix] = yield* Effect.all(
+      [
+        runGit(nameStatusCmd, cwd),
+        runGit(numstatCmd, cwd),
+        runGit(SHOW_PREFIX_ARGS, cwd).pipe(Effect.map(parsePrefix)),
+      ],
       { concurrency: "unbounded" }
     )
 
@@ -141,9 +151,9 @@ const getChangedFiles = (cwd: string, hash: string) =>
           statsMap.get(oldPath || "") || { additions: 0, deletions: 0 }
 
         files.push({
-          path,
+          path: fromRepoPath(prefix, path),
           status,
-          oldPath,
+          oldPath: oldPath && fromRepoPath(prefix, oldPath),
           additions: stats.additions,
           deletions: stats.deletions,
         })
@@ -185,10 +195,10 @@ const getFileDiff = (cwd: string, hash: string, file: string) =>
     }
 
     const oldContent = parentHash
-      ? yield* runGitOrEmpty(["show", `${parentHash}:${file}`], cwd)
+      ? yield* runGitOrEmpty(["show", revPath(parentHash, file)], cwd)
       : ""
 
-    const newContent = yield* runGitOrEmpty(["show", `${hash}:${file}`], cwd)
+    const newContent = yield* runGitOrEmpty(["show", revPath(hash, file)], cwd)
 
     const isNew = oldContent === "" && newContent !== ""
     const isDeleted = oldContent !== "" && newContent === ""

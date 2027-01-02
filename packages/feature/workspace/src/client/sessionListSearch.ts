@@ -8,6 +8,7 @@ import {
   type RecentSessionInfo,
   type ScheduledTask,
 } from '@cockpit/feature-agent';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 /**
  * Filtering for the session column's cross-project lists. Pure, so the match
@@ -20,7 +21,7 @@ import {
 
 export type TitleOf = (session: { cwd: string; sessionId: string; title?: string; titleRevision?: number }) => string;
 
-const projectNameOf = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).pop() || cwd;
+const projectNameOf = (cwd: string) => pathBaseName(cwd);
 
 /** Global scope: effective title, last user message, project name or path. */
 export function filterSessions(sessions: readonly GlobalSession[], keyword: string, titleOf: TitleOf): GlobalSession[] {

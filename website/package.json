@@ -14,7 +14,7 @@
     "og": "node scripts/generate-og.mjs",
     "lastmod": "node scripts/docs-lastmod.mjs",
     "preview": "npx wrangler pages dev out --compatibility-date=2024-09-23",
-    "test:seo": "node scripts/check-seo.mjs && node --test scripts/try.test.mjs",
+    "test:seo": "node scripts/check-seo.mjs && node --test scripts/try.test.mjs scripts/android.test.mjs",
     "typecheck": "tsc --noEmit",
     "tour": "node scripts/tour/capture.mjs"
   },
@@ -34,7 +34,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.1.6",
-    "sharp": "0.34.5",
+    "sharp": "0.35.6",
     "tailwindcss": "^4",
     "typescript": "5.9.3"
   },

@@ -244,9 +244,9 @@ export function OllamaModelPicker({ currentModel, onModelChange, onConnectionCha
       {/* Server URL section */}
       <div className="px-3 py-1.5">
         <div className="flex items-center justify-between mb-1.5">
-          <span className="text-[11px] font-medium text-muted-foreground">Server URL</span>
+          <span className="text-caption font-medium text-muted-foreground">Server URL</span>
           {baseHint && !configLoading && (
-            <span className="text-[10px] text-muted-foreground/70">{baseHint}</span>
+            <span className="text-micro text-muted-foreground/70">{baseHint}</span>
           )}
         </div>
         {configLoading ? (
@@ -263,12 +263,12 @@ export function OllamaModelPicker({ currentModel, onModelChange, onConnectionCha
               onKeyDown={(e) => { if (e.key === 'Enter' && !isImeKey(e)) handleSaveBaseUrl(); }}
               placeholder="http://127.0.0.1:11434"
               spellCheck={false}
-              className={`flex-1 min-w-0 text-xs px-2 py-1 rounded bg-secondary text-foreground border border-border focus:outline-none font-mono ${ENGINE_MENU_INPUT_FOCUS}`}
+              className={`flex-1 min-w-0 text-xs touch:text-title px-2 py-1 rounded bg-secondary text-foreground border border-border focus:outline-none font-mono ${ENGINE_MENU_INPUT_FOCUS}`}
             />
             <button
               onClick={handleSaveBaseUrl}
               disabled={savingConfig}
-              className={`text-[11px] px-2 py-1 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${ENGINE_MENU_SAVE}`}
+              className={`text-caption px-2 py-1 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${ENGINE_MENU_SAVE}`}
             >
               {savingConfig ? '...' : 'Save'}
             </button>
@@ -279,9 +279,9 @@ export function OllamaModelPicker({ currentModel, onModelChange, onConnectionCha
       {/* API Key section */}
       <div className="px-3 py-1.5">
         <div className="flex items-center justify-between mb-1.5">
-          <span className="text-[11px] font-medium text-muted-foreground">API Key</span>
+          <span className="text-caption font-medium text-muted-foreground">API Key</span>
           {keyHint && hasKey && !configLoading && (
-            <span className="text-[10px] text-muted-foreground/70">{keyHint}</span>
+            <span className="text-micro text-muted-foreground/70">{keyHint}</span>
           )}
         </div>
         {configLoading ? null : hasKey && !editingKey ? (
@@ -291,14 +291,14 @@ export function OllamaModelPicker({ currentModel, onModelChange, onConnectionCha
             </code>
             <button
               onClick={beginEditKey}
-              className="text-[11px] px-2 py-1 rounded bg-secondary hover:bg-hover text-foreground transition-colors"
+              className="text-caption px-2 py-1 rounded bg-secondary hover:bg-hover text-foreground transition-colors"
               disabled={savingConfig}
             >
               Edit
             </button>
             <button
               onClick={handleClearKey}
-              className="text-[11px] px-2 py-1 rounded text-red-11 hover:bg-red-500/10 transition-colors"
+              className="text-caption px-2 py-1 rounded text-red-11 hover:bg-red-500/10 transition-colors"
               disabled={savingConfig}
             >
               Clear
@@ -314,19 +314,19 @@ export function OllamaModelPicker({ currentModel, onModelChange, onConnectionCha
               onKeyDown={(e) => { if (e.key === 'Enter') handleSaveKey(); }}
               placeholder="optional — for authenticated servers"
               spellCheck={false}
-              className={`flex-1 min-w-0 text-xs px-2 py-1 rounded bg-secondary text-foreground border border-border focus:outline-none font-mono ${ENGINE_MENU_INPUT_FOCUS}`}
+              className={`flex-1 min-w-0 text-xs touch:text-title px-2 py-1 rounded bg-secondary text-foreground border border-border focus:outline-none font-mono ${ENGINE_MENU_INPUT_FOCUS}`}
             />
             <button
               onClick={handleSaveKey}
               disabled={savingConfig || !keyInput.trim()}
-              className={`text-[11px] px-2 py-1 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${ENGINE_MENU_SAVE}`}
+              className={`text-caption px-2 py-1 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${ENGINE_MENU_SAVE}`}
             >
               {savingConfig ? '...' : 'Save'}
             </button>
             {hasKey && (
               <button
                 onClick={() => { setEditingKey(false); setKeyInput(''); }}
-                className="text-[11px] px-2 py-1 rounded text-muted-foreground hover:text-foreground transition-colors"
+                className="text-caption px-2 py-1 rounded text-muted-foreground hover:text-foreground transition-colors"
               >
                 Cancel
               </button>
@@ -334,7 +334,7 @@ export function OllamaModelPicker({ currentModel, onModelChange, onConnectionCha
           </div>
         )}
         {configError && (
-          <div className="mt-1 text-[11px] text-red-11">{configError}</div>
+          <div className="mt-1 text-caption text-red-11">{configError}</div>
         )}
       </div>
 
@@ -342,7 +342,7 @@ export function OllamaModelPicker({ currentModel, onModelChange, onConnectionCha
 
       {/* Model section */}
       <div className="px-3 pt-1 pb-0.5">
-        <span className="text-[11px] font-medium text-muted-foreground">Model</span>
+        <span className="text-caption font-medium text-muted-foreground">Model</span>
       </div>
       <div className="max-h-[240px] overflow-y-auto">
         {loading || starting ? (
@@ -372,11 +372,11 @@ export function OllamaModelPicker({ currentModel, onModelChange, onConnectionCha
                 <EngineCheck selected={selected} />
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="truncate">{m.name.replace(/:latest$/, '')}</span>
-                  {levels && <span className="text-[10px] text-muted-foreground" title="Thinking" data-testid="ollama-model-traits">{levels}</span>}
+                  {levels && <span className="text-micro text-muted-foreground" title="Thinking" data-testid="ollama-model-traits">{levels}</span>}
                 </span>
                 <span className="flex flex-col items-end gap-0.5 whitespace-nowrap text-muted-foreground tabular-nums">
                   <span>{m.parameter_size || formatSize(m.size)}</span>
-                  {context !== undefined && <span className="text-[10px]"
+                  {context !== undefined && <span className="text-micro"
                     title={`${m.contextSource === 'configured' ? 'Configured context budget' : 'Ollama context window'}: ${context.toLocaleString('en-US')} tokens`}
                     data-testid="ollama-model-context">
                     {m.contextSource === 'configured' ? 'Configured: ' : ''}{formatContextWindow(context)}

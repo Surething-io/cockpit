@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Copy, QrCode } from 'lucide-react';
+import { Copy, ExternalLink, QrCode, Smartphone } from 'lucide-react';
 import { Effect } from 'effect';
 import { useTranslation } from 'react-i18next';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
@@ -26,7 +26,7 @@ type QrState =
  * network listener address. When token mode is on, the phone signs in on first scan.
  */
 export function MobileQrButton({ cwd, sessionId }: MobileQrButtonProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   // Already on the phone (a narrow window or a touch screen showing the desktop
   // UI): a code to scan with a phone is pointless there; UseMobileButton is the
   // way to /m instead.
@@ -141,6 +141,20 @@ export function MobileQrButton({ cwd, sessionId }: MobileQrButtonProps) {
               {t('tabManagerTopBar.phoneQrTokenWarning')}
             </p>
           )}
+          {/* A link, not a second code: two side by side get mixed up, and the one above signs in. */}
+          <div className="-mx-3 -mb-3 mt-3 border-t border-border p-1">
+            <a
+              href={`https://opencockpit.dev/${i18n.language.startsWith('zh') ? 'zh' : 'en'}/docs/get-started/phone-app/`}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => setOpen(false)}
+              className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-caption text-brand hover:bg-hover"
+            >
+              <Smartphone aria-hidden className="h-4 w-4 flex-shrink-0" />
+              <span className="min-w-0 flex-1">{t('tabManagerTopBar.getAndroidApp')}</span>
+              <ExternalLink aria-hidden className="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
+            </a>
+          </div>
         </div>
       )}
     </div>

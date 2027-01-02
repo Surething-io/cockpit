@@ -170,7 +170,7 @@ function NewTabButton({ onNewTab, onNewCodexTab, onNewGrokTab, onNewAgyTab, onNe
 // with the row, nudged up when it would run off the bottom.
 // ============================================
 
-function RowSchedulePopover({ anchor, onClose, onCreate }: { anchor: { top: number; left: number }; onClose: () => void; onCreate: (params: ScheduleTaskParams) => void }) {
+function RowSchedulePopover({ anchor, onClose, onCreate }: { anchor: { top: number; left: number }; onClose: () => void; onCreate: (params: ScheduleTaskParams) => void | false }) {
   const ref = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(anchor.top);
   const [left, setLeft] = useState(anchor.left);
@@ -220,7 +220,7 @@ interface TabBarProps {
   /** Row hover actions. Favorite needs a session id (a blank chat has none);
    *  scheduling needs the tab's project. */
   onTogglePin?: (tabId: string) => void;
-  onScheduleTask?: (tabId: string, params: ScheduleTaskParams) => void;
+  onScheduleTask?: (tabId: string, params: ScheduleTaskParams) => void | false;
   /** The session the floating assistant bubble opens (PDR-0007), and marking it. */
   assistantSessionId?: string;
   onToggleAssistant?: (tabId: string) => void;

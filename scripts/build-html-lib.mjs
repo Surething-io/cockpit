@@ -8,6 +8,8 @@
  *   json-viewer.js      — window.CockpitJson (readable JSON, inline-styled)
  *   csv-viewer.{js,css} — window.CockpitCsv (CSV/TSV table, see
  *                         packages/feature/explorer/src/standalone/cockpitCsv.tsx)
+ *   excalidraw-viewer.{js,css} — window.CockpitExcalidraw (read-only drawings, see
+ *                         packages/feature/explorer/src/standalone/cockpitExcalidraw.tsx)
  *
  * Each bundle is SELF-CONTAINED (own React copy; widgets expose imperative
  * APIs precisely so the host page's React version never matters). Per bundle:
@@ -61,11 +63,69 @@ const BUNDLES = [
     entry: "packages/feature/explorer/src/standalone/cockpitCsv.tsx",
     twEntry: "scripts/csv-lib.css",
   },
+  {
+    name: "excalidraw-viewer",
+    entry: "packages/feature/explorer/src/standalone/cockpitExcalidraw.tsx",
+    twEntry: "scripts/excalidraw-lib.css",
+    plugins: [excalidrawFonts()],
+    // The view only takes its notices from shared-ui; the full index pulls in node-only code.
+    alias: { "@cockpit/shared-ui": path.join(root, "packages/shared/ui/src/StateNotice.tsx") },
+  },
 ]
+
+/**
+ * @excalidraw/utils ships as one 20 MB file: every font inlined as base64 (12 MB of it
+ * handwritten Chinese) plus the wasm that subsets fonts into an exported SVG. Move the
+ * Latin fonts into files the browser fetches when a drawing uses them, and drop the rest.
+ * Reads the unminified build, whose names and `woff2ServerPlugin` comments mark each font.
+ * Every step checks that it matched, so an upgrade that changes the layout fails here.
+ */
+function excalidrawFonts() {
+  const file = path.join(root, "node_modules/@excalidraw/utils/dist/dev/index.js")
+  const replace = (source, pattern, replacement) => {
+    const next = source.replace(pattern, replacement)
+    if (next === source) throw new Error(`[build-html-lib] @excalidraw/utils changed: ${pattern} not found`)
+    return next
+  }
+  return {
+    name: "excalidraw-fonts",
+    setup(b) {
+      b.onResolve({ filter: /^@excalidraw\/utils$/ }, () => ({ path: file }))
+      b.onLoad({ filter: /[\\/]@excalidraw[\\/]utils[\\/]dist[\\/]dev[\\/]index\.js$/ }, async () => {
+        let source = await readFile(file, "utf8")
+        const fonts = []
+        source = replace(
+          source,
+          /(\/\/ woff2ServerPlugin:\S*\/fonts\/(\w+)\/([\w-]+\.woff2)\nvar \w+ = )"data:font\/woff2;base64,([^"]+)"/g,
+          (_, head, family, name, base64) => {
+            if (family === "Xiaolai") return `${head}""`
+            const uri = `fonts/excalidraw/${name}`
+            fonts.push({ uri, bytes: Buffer.from(base64, "base64") })
+            return `${head}${JSON.stringify(uri)}`
+          },
+        )
+        if (source.includes("data:font/woff2;base64,d09G")) {
+          throw new Error("[build-html-lib] @excalidraw/utils changed: a font is still inlined")
+        }
+        source = replace(source, /, \.\.\.XiaolaiFontFaces\)/, ")")
+        // Only used to inline fonts into the SVG, which the viewer turns off.
+        source = replace(source, /(harfbuzz_wasm_default = __toBinary\d*\()`[^`]*`/, "$1``")
+        source = replace(source, /(woff2_wasm_default = __toBinary\d*\()`[^`]*`/, "$1``")
+        // No CDN fallback: a missing font shows the system one, offline and online alike.
+        source = replace(source, /urls\.push\(new URL\(assetUrl, _ExcalidrawFontFace\.ASSETS_FALLBACK_URL\)\);/, "")
+        for (const { uri, bytes } of fonts) {
+          await mkdir(path.dirname(path.join(outDir, uri)), { recursive: true })
+          await writeFile(path.join(outDir, uri), bytes)
+        }
+        return { contents: source, loader: "js", resolveDir: path.dirname(file) }
+      })
+    },
+  }
+}
 
 await mkdir(outDir, { recursive: true })
 
-for (const { name, entry, twEntry } of BUNDLES) {
+for (const { name, entry, twEntry, plugins, alias } of BUNDLES) {
   const outJs = path.join(outDir, `${name}.js`)
   const outCss = path.join(outDir, `${name}.css`)
 
@@ -86,9 +146,10 @@ for (const { name, entry, twEntry } of BUNDLES) {
     // Aliasing shared-i18n to bare `i18next` makes components that import the
     // app-wide dictionary module (e.g. toolCallUtils) resolve to that same
     // instance — the full ~84KB×2 global dict never enters a bundle.
-    alias: { "@cockpit/shared-i18n": "i18next" },
+    alias: { "@cockpit/shared-i18n": "i18next", ...alias },
     loader: { ".woff2": "file", ".woff": "file", ".ttf": "file" },
     assetNames: "fonts/[name]-[hash]",
+    plugins,
     // Fixed mount point: the lib is always served from /html-lib/
     publicPath: "/html-lib/",
     logLevel: "warning",

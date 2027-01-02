@@ -14,6 +14,9 @@
  *   - what happens when nothing answers: start the server in the background,
  *     once, and retry (PDR-0004). COCKPIT_NO_AUTOSTART=1 turns that off.
  *
+ *   - which computer it is for: `--on NAME` sends it to the same server under
+ *     /api/on/NAME, which passes it on (PDR-0016);
+ *
  *   - what a missing route means: the server answered 404 with no JSON body, so
  *     it has no such endpoint — almost always a CLI newer (or older) than the
  *     server. One look at /api/version turns that into "server vX, CLI vY"
@@ -93,6 +96,20 @@ export function setWriteCommand(name) {
   command = name;
 }
 
+let on = null;
+/** `--on NAME`: from now on every request is for that computer (set by the dispatcher). */
+export function setOn(name) {
+  on = name;
+}
+
+/** The words that repeat `--on` in a command printed for the caller; none for this computer. */
+export function onWords() {
+  return on ? ['--on', on] : [];
+}
+
+/** A full path, on whichever system the other computer runs. */
+const FULL_PATH = /^(?:\/|[A-Za-z]:[\\/])/;
+
 /**
  * The current directory as the caller named it. `process.cwd()` is the
  * resolved path (`/private/tmp/x` on macOS for `/tmp/x`, the target of any
@@ -115,9 +132,15 @@ export function logicalCwd() {
  * The project a command acts on: `--cwd` (relative to the logical cwd), else
  * the Cockpit session's own directory (`COCKPIT_CWD` — a `cd` this turn made
  * must not move it), else the logical cwd. Every domain that takes `--cwd`
- * resolves it here.
+ * resolves it here. With `--on` it is a path of the other computer: nothing here can
+ * stand in for it or complete it.
  */
 export function projectDir(given) {
+  if (on) {
+    if (typeof given === 'string' && FULL_PATH.test(given)) return given;
+    process.stderr.write(`cockpit: --on ${on} needs --cwd with a full path on that computer; nothing was run\n`);
+    process.exit(EXIT.USAGE);
+  }
   if (typeof given === 'string' && given) return resolve(logicalCwd(), given);
   return resolve(logicalCwd(), process.env.COCKPIT_CWD || '.');
 }
@@ -280,6 +303,7 @@ export async function cockpitFetch(path, init = {}) {
   if (helpOnly && (init.method ?? 'GET') !== 'GET') {
     throw new Error(`--help was given, so ${path} was not called; run the command without --help to do it`);
   }
+  if (on) path = `/api/on/${encodeURIComponent(on)}${path}`;
   let res;
   try {
     res = await once(path, init);

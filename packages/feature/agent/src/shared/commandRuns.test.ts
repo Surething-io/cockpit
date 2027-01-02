@@ -27,7 +27,7 @@ describe('resolveExit', () => {
 
 describe('shell tool helpers', () => {
   it('recognises shell tools across engines and reads their command', () => {
-    expect(['Bash', 'bash', 'exec_command'].every(isShellTool)).toBe(true);
+    expect(['Bash', 'bash', 'PowerShell', 'exec_command'].every(isShellTool)).toBe(true);
     expect(isShellTool('Edit')).toBe(false);
     expect(commandText(bash({ input: { command: 'npm test' } }))).toBe('npm test');
     expect(commandText(bash({ input: { cmd: ['go', 'test'] } }))).toBe('go test');

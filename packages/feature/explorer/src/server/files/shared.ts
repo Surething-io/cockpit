@@ -12,7 +12,7 @@ import path from 'path';
 // -------- Size limits --------
 
 /** Hard upper bound for text preview (bytes). */
-export const MAX_TEXT_SIZE = 10 * 1024 * 1024; // 10 MB
+export const MAX_TEXT_SIZE = 20 * 1024 * 1024; // 20 MB
 
 /** Hard upper bound for image preview via /read (bytes). */
 export const MAX_IMAGE_SIZE = 50 * 1024 * 1024; // 50 MB

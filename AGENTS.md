@@ -110,6 +110,8 @@ framework boot. See `MODULES.md` for the dependency rules.
   from servers authenticated by a per-boot token (`/ws/browser-ext`). No
   page-facing channel and no header/cookie rewriting — the trust model is in
   the header of `chrome-extension/background.js`; keep it that way
+- `/mobile/` - Phone app (Expo), a thin shell around `/m` with its own
+  dependencies and toolchain; see `mobile/README.md`
 - `/bin/` - CLI entry points (`cockpit.mjs`, `postinstall.mjs`)
 
 ## HTML Apps Runtime
@@ -134,8 +136,8 @@ Making it unconditional is free because **injection was never a security
 boundary**: any page served here is same-origin and can open its own WebSocket
 to `/ws/bash` regardless. **The real gate is `checkOriginGate` in
 `src/lib/auth.ts`**, which `server.mjs` runs first on every HTTP request and
-every WebSocket upgrade (Host check against DNS rebinding, Origin check against
-cross-site pages; pinned by `constraints/origin-gate-on-every-entry.test.ts`).
+every WebSocket upgrade (Host check against DNS rebinding, Origin and
+Sec-Fetch-Site checks against cross-site pages, ADR-0010; pinned by `constraints/origin-gate-on-every-entry.test.ts`).
 `/ws/bash` adds one stricter rule on top in `src/lib/wsServer.ts` — a missing
 Origin is rejected too — but that is hardening, not the boundary. Either way a
 same-origin page passes, which means the security decision is *what you choose
@@ -191,6 +193,8 @@ npm run install:local  # Build, install as the global cockpit and restart it (~4
                  # switch to the next `cockpit restart`; `-- --desktop` forces the desktop app
 npm run lint     # Run ESLint
 npm run check:push  # lint + types + decision records + all tests (~2 min); `git push` runs it via .githooks/pre-push
+npm run check:deps  # high/critical advisories in shipped dependencies (daily in CI): upgrade, or list in
+                 # scripts/deps-ignored.json with a reason and an expiry date
 cockpit          # Start production server on port 3457 (prefer this — primary entry)
 cockpit-dev      # Start dev server on port 3456 (dev only; no short alias)
 cockpit -v       # Show version

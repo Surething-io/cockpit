@@ -76,6 +76,7 @@ Open two chats side by side and send a message to the other pane to compare answ
 ### 4. Anywhere
 
 - **Desktop app** for macOS and Windows — a dedicated window onto your local server. → [Desktop app](https://opencockpit.dev/en/docs/get-started/desktop-app/)
+- **Android app** — scan a QR code to connect; one app holds several computers. → [Phone app](https://opencockpit.dev/en/docs/get-started/phone-app/)
 - **Phone UI** at `/m` — new chats, model pickers, dictation and history; scan the QR code in the top bar to open it.
 - **Remote access** over Tailscale or your LAN, with token authentication. → [Remote access](https://opencockpit.dev/en/docs/get-started/remote-access/)
 
@@ -115,7 +116,7 @@ Other engines are set up per tab — see [Engines](https://opencockpit.dev/en/do
 
 ### Windows
 
-Experimental: tested in CI, with far less real-world use than macOS and Linux. The Console uses Git Bash when [Git for Windows](https://git-scm.com/download/win) is installed and PowerShell otherwise. Or run everything inside WSL2 as an ordinary Linux install — but keep Cockpit and your code on the same side, since Windows and WSL paths don't resolve across.
+Experimental: tested in CI, with far less real-world use than macOS and Linux. The Console runs commands in PowerShell. Skills and HTML apps use bash, so install [Git for Windows](https://git-scm.com/download/win) for those. Or run everything inside WSL2 as an ordinary Linux install — but keep Cockpit and your code on the same side, since Windows and WSL paths don't resolve across.
 
 ### From source
 

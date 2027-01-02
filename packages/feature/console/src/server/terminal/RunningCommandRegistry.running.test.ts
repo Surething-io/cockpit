@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll, beforeAll } from 'vitest';
+import { describe, it, expect, afterAll, beforeAll, vi } from 'vitest';
 import { spawn, type ChildProcess } from 'child_process';
 import fs from 'fs/promises';
 import os from 'os';
@@ -62,20 +62,26 @@ describe('listAllRunning', () => {
 });
 
 describe('interruptCommand', () => {
-  // Generous timeout: on Windows interruptPidTree reads the process table
-  // through a cold PowerShell (several seconds on CI) before signalling.
+  // stdout is a pipe the grandchild holds too: the command only closes once both are gone.
   it('kills the whole process tree and keeps the bubble as a finished entry', async () => {
     const projectCwd = path.join(os.tmpdir(), `cockpit-interrupt-${Date.now()}`);
-    // A shell with a grandchild, like a real bubble running `npm run dev`.
-    const child = spawn('sh', ['-c', 'sleep 300 & wait'], { stdio: 'ignore' });
+    // A process with a child of its own, like a real bubble running `npm run dev`. Node on both
+    // levels, not `sh -c 'sleep 300 &'`: Git's shell on Windows starts its own programs through a
+    // process that is gone at once, which leaves them outside the tree Windows knows.
+    const grandchild = 'console.log("up"); setInterval(() => {}, 1000)';
+    const child = spawn(process.execPath, ['-e',
+      `require('child_process').spawn(process.execPath, ['-e', ${JSON.stringify(grandchild)}], { stdio: 'inherit' })`,
+    ], { stdio: ['ignore', 'pipe', 'ignore'] });
     children.push(child);
+    const grandchildUp = new Promise((resolve) => child.stdout.once('data', resolve));
     track(projectCwd, 'cmd-int', child);
-    await sleep(200); // grandchild spawned + placeholder written
+    await grandchildUp;
+    const historyPath = getTerminalHistoryPath(projectCwd, 'default');
+    await vi.waitFor(async () => expect(await fs.readFile(historyPath, 'utf-8')).toContain('cmd-int'), { timeout: 5_000, interval: 25 });
 
     expect(interruptCommand('cmd-int')).toBe(true);
     // The registry empties before the JSONL is rewritten, so poll the file for
     // the finalized entry rather than the registry plus a fixed delay.
-    const historyPath = getTerminalHistoryPath(projectCwd, 'default');
     let entry: { running?: boolean; exitCode?: number } | undefined;
     for (const deadline = Date.now() + 10_000; Date.now() < deadline; await sleep(100)) {
       const content = await fs.readFile(historyPath, 'utf-8').catch(() => '');

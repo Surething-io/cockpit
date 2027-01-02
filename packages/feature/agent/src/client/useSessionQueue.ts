@@ -181,7 +181,7 @@ export function useQueuedSend(options: UseQueuedSendOptions) {
     const refused = forms.find((form): form is Extract<QueuedForm, { ok: false }> => !form.ok);
     if (refused) {
       handBack();
-      toast(tr(refused.reason === 'bash' ? 'chat.queueRefusedBash' : 'chat.queueRefusedPlanToggle'), 'error');
+      toast(tr('chat.queueRefusedPlanToggle'), 'error');
       return;
     }
     const items: ChatQueueMessage[] = wanted.map((message, i) => {

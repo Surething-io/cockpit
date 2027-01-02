@@ -24,6 +24,8 @@ const eslintConfig = defineConfig([
     "public/html-lib/**",
     // Standalone marketing site with its own toolchain
     "website/**",
+    // Phone app with its own toolchain (Expo)
+    "mobile/**",
   ]),
   // Desktop app CommonJS files: Electron's sandboxed preload and
   // electron-builder hooks must be CommonJS, so require() is the only option.

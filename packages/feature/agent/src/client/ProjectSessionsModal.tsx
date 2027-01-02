@@ -16,6 +16,7 @@ import { SessionNumberBadge } from './SessionNumberBadge';
 import { SessionTranscriptPreview } from './SessionTranscriptPreview';
 import { formatRelativeTime } from './SessionRowParts';
 import type { SessionListItem } from '../shared/sessionDto';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 /** Rows come straight from /api/sessions/projects/[encodedPath]. */
 type SessionInfo = SessionListItem;
@@ -49,7 +50,7 @@ export function dateGroupOf(timestamp: number, now: number = Date.now()): DateGr
 
 /** sessionId from the row, falling back to the transcript's file name. */
 const sessionIdOf = (session: SessionInfo) =>
-  session.sessionId || (session.path.split('/').pop() || '').replace('.jsonl', '');
+  session.sessionId || pathBaseName(session.path).replace('.jsonl', '');
 
 interface ProjectSessionsModalProps {
   isOpen: boolean;

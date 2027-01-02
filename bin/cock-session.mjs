@@ -28,7 +28,7 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { EXIT, HttpError, callJson, failWith, printJsonDoc, projectDir } from './cli/client.mjs';
+import { EXIT, HttpError, callJson, failWith, onWords, printJsonDoc, projectDir } from './cli/client.mjs';
 import { cliName, countBy, emitList, oneLine } from './cli/list.mjs';
 import { shellWord } from '../packages/shared/utils/src/shellWord.mjs';
 import { queuedNote, waitCommand } from './cli/receipt.mjs';
@@ -46,6 +46,16 @@ function task(flags) {
   if (flags.brief && flags.prompt) usage('give --brief or --prompt, not both');
   if (flags.prompt) return { prompt: flags.prompt };
   if (!flags.brief) usage('--brief FILE (or -) or --prompt TEXT is required');
+  // The other computer cannot read a file of this one: the text goes along.
+  if (onWords().length) {
+    try {
+      const prompt = readFileSync(flags.brief === '-' ? 0 : resolve(flags.brief), 'utf8');
+      if (prompt.trim()) return { prompt };
+    } catch (err) {
+      usage(`cannot read --brief ${flags.brief}: ${err.message}`);
+    }
+    usage(`--brief ${flags.brief} is empty`);
+  }
   if (flags.brief !== '-') return { briefPath: resolve(flags.brief) };
   // The session reads the brief after we return, so it must outlive this process.
   const dir = mkdtempSync(join(tmpdir(), 'cockpit-brief-'));
@@ -214,7 +224,7 @@ async function read(sessionId, flags) {
     const end = before === undefined ? total : Math.min(before, total);
     const shown = end <= start ? 'no turns' : `turns ${start + 1}-${end} of ${total}`;
     console.log(`${page?.title || '(untitled)'}${page?.engine ? `  [${page.engine}]` : ''}  ${shown}`);
-    if (page?.hasMore) console.log(`  earlier: ${shellWord(cliName())} session ${sessionId} read --before ${start}`);
+    if (page?.hasMore) console.log(`  earlier: ${[cliName(), ...onWords()].map(shellWord).join(' ')} session ${sessionId} read --before ${start}`);
     let turn = null;
     for (const m of messages) {
       if (m.turn && m.turn !== turn) { turn = m.turn; console.log(`\n══ turn ${turn}`); }
@@ -308,7 +318,7 @@ async function wait(sessionId, flags) {
   if (flags.json) printJsonDoc(last);
   else {
     printReport(last);
-    if (last.status === 'running') console.log(`still running — run the same wait again: cockpit session ${sessionId} wait${flags.input ? ` --input ${flags.input}` : ''}`);
+    if (last.status === 'running') console.log(`still running — run the same wait again: ${waitCommand({ sessionId, inputId: flags.input })}`);
   }
 }
 

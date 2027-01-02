@@ -44,6 +44,7 @@ const TOOL_ICONS: Record<string, string> = {
   Edit: '📝',
   ApplyPatch: '🧩',
   Bash: '💻',
+  PowerShell: '💻',
   Glob: '🔍',
   Grep: '🔎',
   WebFetch: '🌐',
@@ -80,7 +81,7 @@ function describeToolCall(toolCall: ToolCallInfo, cwd?: string) {
   const isSkill = name === 'Skill';
 
   const getDisplayInfo = (): string | null => {
-    if (name === 'Bash' && input.command && typeof input.command === 'string') {
+    if ((name === 'Bash' || name === 'PowerShell') && input.command && typeof input.command === 'string') {
       return input.command;
     }
     if (name === 'ApplyPatch' && Array.isArray(input.changes)) {
@@ -132,7 +133,7 @@ function describeToolCall(toolCall: ToolCallInfo, cwd?: string) {
   };
 
   const displayInfo = getDisplayInfo();
-  const skipRelativePath = name === 'Glob' || name === 'Grep' || name === 'Bash' || name === 'ApplyPatch' || isAgentTool || isWorkflow || isSkill;
+  const skipRelativePath = name === 'Glob' || name === 'Grep' || name === 'Bash' || name === 'PowerShell' || name === 'ApplyPatch' || isAgentTool || isWorkflow || isSkill;
   const displayPath = displayInfo ? (skipRelativePath ? displayInfo : shortenPath(displayInfo, cwd)) : null;
   return { icon: TOOL_ICONS[name] || '🔧', displayInfo, displayPath };
 }
@@ -307,7 +308,7 @@ export function ToolCallModal({ toolCall, cwd, sessionId, disableOverlays = fals
     <div className="border-b border-line-1 last:border-b-0">
       <button
         onClick={() => toggleExpanded(rowToken)}
-        className="w-full px-3 py-1.5 flex items-center gap-2 text-left hover:bg-hover transition-colors"
+        className="w-full px-3 py-1.5 phone:py-1 flex items-center gap-2 text-left hover:bg-hover transition-colors"
       >
         <span className="text-sm">{toolIcon}</span>
         <span className="font-medium text-sm text-foreground flex-shrink-0">

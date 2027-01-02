@@ -6,7 +6,8 @@
  *
  *   Claude  @anthropic-ai/claude-agent-sdk-<platform>-<arch>/claude
  *   Codex   @openai/codex-<platform>-<arch>/vendor/<target-triple>/bin/codex
- *   Grok    @xai-official/grok/bin/grok-native[.exe] (extracted at install time)
+ *   Grok    @xai-official/grok/bin/grok-native, or on Windows
+ *           @xai-official/grok-win32-<arch>/bin/grok.exe (both extracted at install time)
  *
  * npm can silently skip an optional sub-package during an in-place `npm i -g` upgrade when the
  * parent's version bumps. The install still exits 0, so nothing notices until a message is sent:
@@ -72,29 +73,59 @@ function hasCodexBinary() {
   }
 }
 
-/** Resolve only the pinned package; never use the CLI's mutable ~/.grok/bin copy. */
-export function bundledGrokBinary() {
-  const cliDir = packageDir('@xai-official/grok');
-  if (!cliDir) return null;
-  const binary = join(cliDir, 'bin', process.platform === 'win32' ? 'grok-native.exe' : 'grok-native');
-  return existsSync(binary) ? binary : null;
+/** The pinned Grok packages: the launcher's directory and the platform one, null when absent. */
+function grokDirs() {
+  const cli = packageDir('@xai-official/grok');
+  if (!cli) return null;
+  try {
+    const cliRequire = createRequire(join(cli, 'package.json'));
+    const name = `@xai-official/grok-${process.platform}-${process.arch}`;
+    return { cli, platform: dirname(cliRequire.resolve(`${name}/package.json`)) };
+  } catch {
+    return { cli, platform: null };
+  }
 }
 
-/** Upstream extracts beside its launcher only on Unix/npm; Windows needs this too. */
+/** Where the binary may sit, in the order resolveGrokBinary looks. */
+function grokPaths({ cli, platform }) {
+  const exe = process.platform === 'win32' ? '.exe' : '';
+  return {
+    native: join(cli, 'bin', `grok-native${exe}`),
+    packaged: platform && join(platform, 'bin', `grok${exe}`),
+  };
+}
+
+/** Resolve only the pinned package; never use the CLI's mutable ~/.grok/bin copy. */
+export function bundledGrokBinary() {
+  const dirs = grokDirs();
+  if (!dirs) return null;
+  const { native, packaged } = grokPaths(dirs);
+  return [native, packaged].find((file) => file && existsSync(file)) ?? null;
+}
+
+/**
+ * Extract Grok when its own postinstall does not leave a binary in the package. That script
+ * usually finishes after ours, so the place matters; it is 200 MB, so there is only one:
+ *
+ *   Windows      a global install deletes bin/grok-native.exe and never writes it. Extract
+ *                into the platform package, even over a grok-native that is about to go.
+ *   macOS/Linux  it writes bin/grok-native itself, so use that same path. Beside a grok from
+ *                xAI's own installer it deletes the file instead; missingAgentBinaries
+ *                puts it back once npm is done.
+ */
 export function prepareGrokBinary() {
-  if (bundledGrokBinary()) return;
-  const cliDir = packageDir('@xai-official/grok');
-  if (!cliDir) return;
-  const cliRequire = createRequire(join(cliDir, 'package.json'));
-  const platformPackage = `@xai-official/grok-${process.platform}-${process.arch}`;
-  const platformDir = dirname(cliRequire.resolve(`${platformPackage}/package.json`));
-  const suffix = process.platform === 'win32' ? '.exe' : '';
-  const source = join(platformDir, 'bin', `grok${suffix}`);
-  const target = join(cliDir, 'bin', `grok-native${suffix}`);
+  const dirs = grokDirs();
+  if (!dirs) return;
+  if (!dirs.platform) throw new Error(`@xai-official/grok-${process.platform}-${process.arch} is not installed`);
+  const { native, packaged } = grokPaths(dirs);
+  const isWindows = process.platform === 'win32';
+  const doomed = isWindows && process.env.npm_config_global === 'true' ? native : null;
+  const existing = bundledGrokBinary();
+  if (existing && (existing !== doomed || existsSync(packaged))) return;
+  const target = isWindows ? packaged : native;
   const temp = `${target}.tmp.${process.pid}`;
-  const bytes = existsSync(`${source}.br`) ? brotliDecompressSync(readFileSync(`${source}.br`)) : readFileSync(source);
-  writeFileSync(temp, bytes, { mode: 0o755 });
-  if (process.platform !== 'win32') chmodSync(temp, 0o755);
+  writeFileSync(temp, brotliDecompressSync(readFileSync(`${packaged}.br`)), { mode: 0o755 });
+  if (!isWindows) chmodSync(temp, 0o755);
   renameSync(temp, target);
 }
 
@@ -105,11 +136,17 @@ export function prepareGrokBinary() {
  * returns labels rather than booleans: every call site has to tell the user WHICH engine is
  * broken, and deriving that from separate booleans at multiple call sites is the same sentence written
  * four times.
+ *
+ * A Grok that can be extracted again is not missing: it is put back here, because an updater
+ * from an older release calls only this function on the version it has just installed.
  */
 export function missingAgentBinaries() {
   const missing = [];
   if (!hasClaudeBinary()) missing.push('Claude');
   if (!hasCodexBinary()) missing.push('Codex');
+  try {
+    if (!bundledGrokBinary()) prepareGrokBinary();
+  } catch { /* reported as missing below */ }
   if (!bundledGrokBinary()) missing.push('Grok');
   return missing;
 }

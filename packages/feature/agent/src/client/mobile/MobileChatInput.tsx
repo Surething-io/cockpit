@@ -1,12 +1,14 @@
 'use client';
 
-import { useState, useCallback, useRef, useLayoutEffect, type KeyboardEvent, type MutableRefObject } from 'react';
-import { Button, isImeKey } from '@cockpit/shared-ui';
+import { useState, useCallback, useRef, useLayoutEffect, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react';
+import { Button, ImagePreview, isImeKey, toast } from '@cockpit/shared-ui';
 import { ProjectFilePicker } from '@cockpit/feature-explorer';
-import { CornerDownRight, FilePlus, GitBranch, ListOrdered, ListPlus, Send, Square, TextCursorInput, X } from 'lucide-react';
+import { CornerDownRight, FilePlus, GitBranch, ImagePlus, ListOrdered, ListPlus, Loader2, Send, Square, TextCursorInput, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { CommandAutocompleteMenu, useCommandAutocomplete } from '../commandAutocomplete';
 import { CommandTextarea } from '../CommandTextarea';
+import type { ImageInfo } from '../types';
+import { attachImage } from './attachImage';
 import { MobileQuickInstructionsSheet } from './MobileQuickInstructionsSheet';
 import { handleComposerFileShortcut, useComposerFilePicker } from '../useComposerFilePicker';
 
@@ -17,15 +19,18 @@ interface MobileChatInputProps {
   isActive: boolean;
   // May reject (a mid-run injection the server refused): the text is handed back.
   // While a run is live it joins that run, or waits for the next turn where it cannot.
-  onSend: (content: string) => void | Promise<void>;
+  onSend: (content: string, images?: ImageInfo[]) => void | Promise<void>;
   // Run messages one after another, each after the previous turn has finished
-  // (the queue button, and a quick-instruction group's remaining steps).
-  onQueue: (steps: string[]) => void | Promise<void>;
+  // (the queue button, and a quick-instruction group's remaining steps). Images go
+  // with the first.
+  onQueue: (steps: string[], images?: ImageInfo[]) => void | Promise<void>;
   // Filled in here: hands a message the queue refused back to the box.
-  restoreDraftRef: MutableRefObject<(text: string) => void>;
+  restoreDraftRef: MutableRefObject<(text: string, images?: ImageInfo[]) => void>;
   onStop: () => void;
   // True while a run is active (this session is streaming or running elsewhere).
   isRunning: boolean;
+  // True for the moment a new chat is still loading its default model.
+  sendBlocked?: boolean;
   // Opens the project's git changes — the desktop composer's git button. Usable mid-run.
   onShowGitChanges?: () => void;
   // The engine's predicted next message (see useChatStream's promptSuggestion), or null.
@@ -38,10 +43,19 @@ interface MobileChatInputProps {
   starter?: string;
 }
 
-export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, restoreDraftRef, onStop, isRunning, onShowGitChanges, suggestion, enterSends = false, starter }: MobileChatInputProps) {
+export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, restoreDraftRef, onStop, isRunning, sendBlocked, onShowGitChanges, suggestion, enterSends = false, starter }: MobileChatInputProps) {
   const { t } = useTranslation();
   const [input, setInput] = useState('');
-  restoreDraftRef.current = (text: string) => setInput((prev) => prev || text);
+  const [images, setImages] = useState<ImageInfo[]>([]);
+  // Images still being read. Sending waits for them, or they would land in the next message.
+  const [readingImages, setReadingImages] = useState(0);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  // Never overwrites something typed or attached meanwhile.
+  const restoreDraft = (text: string, attached?: ImageInfo[]) => {
+    setInput((prev) => prev || text);
+    if (attached?.length) setImages((prev) => (prev.length ? prev : attached));
+  };
+  restoreDraftRef.current = restoreDraft;
   // A quick-instruction group picked from the sheet: its first step is in the box,
   // the rest wait here and follow it in order once the box is sent. A tap only ever
   // fills on /m (see MobileQuickInstructionsSheet); sending stays an explicit act.
@@ -73,16 +87,42 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
 
   const submit = useCallback((mode: 'send' | 'queue' = 'send') => {
     const content = input.trim();
-    if (!content) return;
+    if ((!content && images.length === 0) || readingImages > 0 || sendBlocked) return;
+    const attached = images.length > 0 ? images : undefined;
     setInput('');
+    setImages([]);
     const armed = armedSteps;
     setArmedSteps([]);
-    const delivery = armed.length > 0 || mode === 'queue' ? onQueue([content, ...armed]) : onSend(content);
+    const delivery = armed.length > 0 || mode === 'queue' ? onQueue([content, ...armed], attached) : onSend(content, attached);
     void Promise.resolve(delivery).catch(() => {
-      // Never overwrite something typed meanwhile.
-      setInput((prev) => prev || content);
+      restoreDraftRef.current(content, attached);
     });
-  }, [input, armedSteps, onSend, onQueue]);
+  }, [input, images, readingImages, sendBlocked, armedSteps, onSend, onQueue, restoreDraftRef]);
+
+  const addImages = useCallback(async (files: File[]) => {
+    setReadingImages((n) => n + files.length);
+    // One at a time: several full-size photos decoded at once can exhaust a phone's memory.
+    for (const file of files) {
+      try {
+        const image = await attachImage(file);
+        setImages((prev) => [...prev, image]);
+      } catch {
+        toast(t('mobile.imageUnreadable'), 'error');
+      }
+      setReadingImages((n) => n - 1);
+    }
+  }, [t]);
+
+  const handlePaste = useCallback((e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(e.clipboardData.files).filter((file) => file.type.startsWith('image/'));
+    if (files.length === 0) return;
+    e.preventDefault();
+    void addImages(files);
+  }, [addImages]);
+
+  const removeImage = useCallback((id: string) => {
+    setImages((prev) => prev.filter((image) => image.id !== id));
+  }, []);
 
   const runGroup = useCallback((steps: string[]) => {
     setQuickOpen(false);
@@ -113,10 +153,12 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
     });
   }, []);
 
+  const hasContent = !!input.trim() || images.length > 0;
+
   // No Tab key on a phone screen: the suggestion is a chip above the box, and a tap fills it
   // in (the /m rule — a tap fills, sending stays an explicit act). Only while the
   // box is empty and idle, the same condition under which the desktop shows it.
-  const showSuggestion = !!suggestion && !input && !isRunning && armedSteps.length === 0;
+  const showSuggestion = !!suggestion && !input && images.length === 0 && !isRunning && armedSteps.length === 0;
   const shownStarter = showSuggestion || input || armedSteps.length > 0 ? undefined : starter;
   // What Tab fills in: always something on screen, the chip or the example.
   const tabFill = showSuggestion ? suggestion : shownStarter;
@@ -149,6 +191,11 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
 
   return (
     <div className="border-t border-border bg-card px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      {images.length > 0 && (
+        <div className="-mx-3 -mt-2 mb-2">
+          <ImagePreview images={images} onRemove={removeImage} />
+        </div>
+      )}
       {armedSteps.length > 0 && (
         <div className="mb-1.5 flex items-center gap-1.5 rounded-lg bg-brand/10 px-2.5 py-1.5 text-xs text-brand">
           <ListOrdered className="h-3.5 w-3.5 flex-shrink-0" />
@@ -211,6 +258,19 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
             onClick={openFilePicker}
           />
         )}
+        <input
+          ref={imageInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            // Cleared so that picking the same image again still counts as a change.
+            e.target.value = '';
+            void addImages(files);
+          }}
+        />
         <CommandTextarea
           textareaRef={textareaRef}
           matchLine={autocomplete.matchLine}
@@ -226,27 +286,42 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
           }}
           onBlur={() => setFocus('blurred')}
           onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
           rows={1}
           placeholder={shownStarter ?? t('mobile.messagePlaceholder')}
           wrapperClassName="flex-1 min-w-0"
-          boxClassName="rounded-2xl border border-border px-4 py-2.5 text-base leading-snug"
+          boxClassName="rounded-2xl border border-border pl-4 pr-10 py-2.5 text-base leading-snug"
           colorClassName="bg-background text-foreground"
           className="scrollbar-hide resize-none outline-none focus:border-brand"
         />
-        {/* Running with text: queue it for after this turn, beside Send (which joins the turn). */}
-        {isRunning && input.trim() && (
+        {/* Inside the box's right edge: the row has no width to spare for another button.
+            The zero-width anchor follows the box, whatever stands to its right. */}
+        <div className="relative -ml-1.5 h-11 w-0 flex-shrink-0">
+          <button
+            type="button"
+            onClick={() => imageInputRef.current?.click()}
+            aria-label={t('mobile.addImage')}
+            aria-busy={readingImages > 0}
+            className="absolute bottom-0 right-0 flex h-11 w-10 items-center justify-center rounded-full text-muted-foreground active:bg-active"
+          >
+            {readingImages > 0 ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-5 w-5" />}
+          </button>
+        </div>
+        {/* Running with a message: queue it for after this turn, beside Send (which joins the turn). */}
+        {isRunning && hasContent && (
           <button
             type="button"
             onClick={() => submit('queue')}
+            disabled={readingImages > 0}
             aria-label={t('chat.queueMessage')}
-            className="flex h-11 w-10 flex-shrink-0 items-center justify-center rounded-full text-brand active:bg-active"
+            className="flex h-11 w-10 flex-shrink-0 items-center justify-center rounded-full text-brand active:bg-active disabled:opacity-40"
           >
             <ListPlus className="h-5 w-5" />
           </button>
         )}
-        {/* Running: Stop, until there is text that can join the run — then Send
+        {/* Running: Stop, until there is a message that can join the run — then Send
             takes the slot (Stop is back as soon as the box is empty again). */}
-        {isRunning && !input.trim() ? (
+        {isRunning && !hasContent && readingImages === 0 ? (
           <button
             type="button"
             onClick={onStop}
@@ -259,7 +334,7 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
           <button
             type="button"
             onClick={() => submit()}
-            disabled={!input.trim()}
+            disabled={!hasContent || readingImages > 0 || sendBlocked}
             aria-label={t('mobile.send')}
             className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-brand text-white active:scale-95 disabled:opacity-40"
           >

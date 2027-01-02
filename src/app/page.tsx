@@ -1,6 +1,7 @@
 import { Metadata } from 'next';
 // Per-file import, not the barrel: see the note in layout.tsx.
 import { Workspace } from '@cockpit/feature-workspace/app/Workspace';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 // Disable static pre-rendering; use dynamic rendering
 export const dynamic = 'force-dynamic';
@@ -12,7 +13,7 @@ interface HomePageProps {
 export async function generateMetadata({ searchParams }: HomePageProps): Promise<Metadata> {
   const params = await searchParams;
   const cwd = params.cwd;
-  const dirName = cwd?.split('/').filter(Boolean).pop();
+  const dirName = cwd && pathBaseName(cwd);
   return {
     // Project name only; the installed PWA window already shows the app name
     // from manifest `name` (see Workspace.tsx title update).

@@ -109,8 +109,15 @@ export const API_KEY_MODELS: Record<ApiKeyEngine, Effect.Effect<EngineModelInfo[
     provider: 'glm', label: 'GLM', store: glmApiKey,
     url: async () => `${(await readEngineEndpoints(glmProvider)).openAiBaseUrl}/models`,
   }),
-  // kimi-k3 is still served for existing sessions, but announced as going offline.
-  ark: tableModels('ark', ['kimi-k3']),
+  // Retired from the plan, or closed to new users ahead of it. Their capability entries stay,
+  // so a saved session reaches the plan and gets its answer rather than a local refusal.
+  // https://ark.volcengine.com/region:cn-beijing/docs/coding-plan-personal-model-deprecation
+  ark: tableModels('ark', [
+    'kimi-k3', // offline 2026-11-25
+    'glm-5.3', // offline 2027-01-05
+    'deepseek-v4-flash', // offline 2027-01-06
+    'kimi-k2.8-preview', // offline 2027-01-06
+  ]),
   bailian: tableModels('bailian'),
 };
 

@@ -32,6 +32,7 @@ const knownSecrets = (u: Utils) => [
   u.GLM_CREDENTIALS_FILE,
   u.OLLAMA_CONFIG_FILE,
   u.PUSH_VAPID_FILE,
+  u.MACHINE_GRANTS_CREDENTIALS_FILE,
 ];
 
 const groupOrOtherBits = (path: string) => statSync(path).mode & 0o077;
@@ -53,6 +54,7 @@ describe('SecretFilesOwnerOnly', () => {
     await deepseekApiKey.write('sk-deepseek');
     await kimiApiKey.write('sk-kimi');
     await glmApiKey.write('sk-glm');
+    await utils.mutateJsonFile(utils.MACHINE_GRANTS_CREDENTIALS_FILE, [], () => []);
     await utils.writeOllamaStoredConfig({ apiKey: 'ollama-key' });
     const { getVapid } = await import('../packages/feature/agent/src/server/push/push');
     await getVapid();

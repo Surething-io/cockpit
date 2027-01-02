@@ -46,6 +46,7 @@ import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { growth } from '../../../../../../../constraints/growth';
 import { getCodeIndex, invalidateIndex } from './codeIndex';
 import { getServerParser } from './serverTreeSitter';
 import { DECLARATION_BINDINGS, constantString, extractRawCalls } from '../../../common/syntax/extractCalls';
@@ -337,17 +338,20 @@ describe('call resolution contract (CR1–CR4)', () => {
   });
 
   it('extracting calls is linear in their number (scope bindings are not rescanned per call)', async () => {
-    const body = Array.from({ length: 2000 }, (_, i) => `  const v${i} = 1;\n  m();`).join('\n');
-    const src = `function m() { return 0; }\nexport function big() {\n${body}\n}\n`;
-    const tree = (await getServerParser('typescript')).parse(src)!;
+    const parser = await getServerParser('typescript');
+    const trees: { delete(): void }[] = [];
+    const parse = (n: number) => {
+      const body = Array.from({ length: n }, (_, i) => `  const v${i} = 1;\n  m();`).join('\n');
+      const tree = parser.parse(`function m() { return 0; }\nexport function big() {\n${body}\n}\n`)!;
+      trees.push(tree);
+      return { n, tree };
+    };
     try {
-      const start = performance.now();
-      const calls = extractRawCalls(tree.rootNode);
-      const ms = performance.now() - start;
-      expect(calls.filter(c => c.calleeName === 'm')).toHaveLength(2000);
-      expect(ms).toBeLessThan(500); // per-call rescans took seconds at this size
+      expect(growth(60, 8, parse, ({ n, tree }) => {
+        expect(extractRawCalls(tree.rootNode).filter(c => c.calleeName === 'm')).toHaveLength(n);
+      })).toBeLessThan(24);
     } finally {
-      tree.delete();
+      for (const tree of trees) tree.delete();
     }
   }, 60_000);
 

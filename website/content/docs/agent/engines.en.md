@@ -6,8 +6,8 @@ Coming from `ANTHROPIC_BASE_URL` overrides or a gateway in front of Claude Code?
 
 | Engine | Sign in | Models | Images | Billing |
 |---|---|---|---|---|
-| [Claude](#claude) | `claude` CLI login | Latest, fixed | ✅ | Anthropic; USD shown per session |
-| [Codex](#codex) | `codex` CLI login | Whatever your CLI runs | ✅ | OpenAI subscription |
+| [Claude](#claude) | `claude` CLI login | Pick per chat | ✅ | Anthropic; USD shown per session |
+| [Codex](#codex) | `codex` CLI login | Pick per chat | ✅ | OpenAI subscription |
 | [Antigravity](#antigravity) | Google sign-in via `agy` | Gemini models from `agy models` | Per model | Google account plan |
 | [Grok Build](#grok-build) | `grok login` | Grok 4.7 / 4.6 / 4.5 | ✅ | xAI subscription |
 | [DeepSeek](#deepseek) | API key | Live list | Per model | Prepaid balance |
@@ -32,7 +32,7 @@ npm install -g @anthropic-ai/claude-code
 claude   # follow the browser login once
 ```
 
-- **Model:** Anthropic's current recommended model, with no picker; it changes when the SDK updates.
+- **Model:** New chats start with your last Claude model pick in this browser or app. If you haven't picked one, Cockpit reads `model` from `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR/settings.json`), and uses its built-in default if there is none. Existing sessions keep their own model.
 - **Images:** PNG / JPEG / WEBP / GIF up to 5 MB each, several per message.
 - **Cost:** tokens and the running USD total show on every message.
 - **"Not logged in" on the first message** — run `claude` in a terminal and finish the login; Cockpit can only use a login that already works there.
@@ -41,7 +41,7 @@ claude   # follow the browser login once
 
 Cockpit runs OpenAI's `codex` CLI under the hood with your Codex / ChatGPT login. Install the CLI (see OpenAI's docs), run `codex` once to sign in, then pick **Codex** in the engine menu.
 
-- **Model:** whatever your `codex` install runs; there's no picker.
+- **Model:** New chats start with your last Codex model pick in this browser or app. If you haven't picked one, Cockpit reads the top-level `model` from `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`), and uses its built-in default if there is none. Existing sessions keep their own model.
 - **Images:** passed to the CLI as files.
 - **Cost:** not shown — check your OpenAI dashboard.
 - **"`codex` not found" or nothing happens** — the CLI isn't on your PATH (`codex --version` to check). For an expired login, run `codex` again.
@@ -138,13 +138,13 @@ Volcengine's (火山方舟) **Coding Plan**: DeepSeek, GLM, Kimi and Doubao mode
 
 - **Billing is set by the endpoint.** The same key also works on Ark's pay-as-you-go endpoint, but Cockpit only calls the plan's (`https://ark.cn-beijing.volces.com/api/coding/v3`). Without an active plan, that endpoint refuses with **400 `InvalidSubscription`** instead of billing you.
 - **Usage:** there's no quota API. The link next to the model picker opens the plan page, the only place to see what's left.
-- **Models:** the plan has no listing API, so the picker shows the plan's table below. Default **`deepseek-v4-pro`**. Every model offers Low / High / Max thinking, and all but `glm-5.3` and `glm-5.3-flash` can turn it Off.
+- **Models:** the plan has no listing API, so the picker shows the plan's table below. Default **`deepseek-v4-pro`**. Every model offers Low / High / Max thinking, and all but `glm-5.3-flash` can turn it Off.
 
 | Family | Models | Images |
 |---|---|---|
-| DeepSeek | `deepseek-v4-pro`, `deepseek-v4-flash`, `deepseek-v4.1-flash`, `deepseek-v4.1-flash-economy` | `v4.1` only |
-| GLM | `glm-5.4`, `glm-5.3`, `glm-5.3-flash` | All but `glm-5.3` |
-| Kimi | `kimi-k3.1-pro`, `kimi-k2.8-preview` | ✅ |
+| DeepSeek | `deepseek-v4-pro`, `deepseek-v4.1-flash`, `deepseek-v4.1-flash-economy` | `v4.1` only |
+| GLM | `glm-5.4`, `glm-5.3-flash` | ✅ |
+| Kimi | `kimi-k3.1-pro` | ✅ |
 | Doubao | `doubao-seed-evolving`, `doubao-seed-2.1-pro`, `doubao-seed-2.1-lite`, `doubao-seed-2.0-mini` | ✅ |
 
 ### Bailian
@@ -166,13 +166,15 @@ Alibaba Cloud's (百炼) **Token Plan**, personal edition: Qwen, DeepSeek and GL
 The only engine that runs entirely on your machine: no key, no cloud, no per-token cost. Use it offline, for code that mustn't leave your laptop, or for custom models.
 
 1. Install [Ollama](https://ollama.com/) and keep it running (the desktop app, or `ollama serve`). Cockpit doesn't start it for you.
-2. Pull a model. Our pick for coding is **`qwen3.8:27b`**:
+2. Pull a model. Our pick for coding is **`qwen4:35b-a3b-q4_K_M`** (about a 37 GB download; needs Ollama 0.40.21 or later):
 
 ```bash
-ollama pull qwen3.8:27b
+ollama pull qwen4:35b-a3b-q4_K_M
 ```
 
-3. Give it a long context window (below). We run `qwen3.8:27b` at **192K**.
+On a machine with less memory, use `qwen3.8:27b` instead (about an 18 GB download).
+
+3. Give it a long context window (below). We run `qwen4:35b-a3b-q4_K_M` at **192K** on a GPU with 32 GB of memory.
 4. Pick **Ollama** in a new tab's engine menu. The picker lists what you've pulled, with each model's context window and thinking levels. A new tab starts on the model you used last, else the first one listed.
 
 Ollama shares the [API-key engines' runtime](#what-runs-them), so tools, snapshots and forking work the same, and image support and thinking controls follow what each model reports. A model Ollama doesn't report as tool-capable is refused with *"this model does not report tool support"*, since an agent can't work without tools.
@@ -181,20 +183,20 @@ Ollama shares the [API-key engines' runtime](#what-runs-them), so tools, snapsho
 
 Unless told otherwise, Ollama serves a much smaller context than the model supports, and an agent fills a short window within a few tool calls. Cockpit uses the window Ollama actually serves — from the loaded runner, else the model's `num_ctx` — and compacts before it overflows.
 
-To serve `qwen3.8:27b` at 192K (196,608 tokens), set it for the whole server:
+To serve `qwen4:35b-a3b-q4_K_M` at 192K (196,608 tokens), set it for the whole server:
 
 ```bash
 OLLAMA_CONTEXT_LENGTH=196608 ollama serve
 ```
 
-or bake it into a model of its own, then pick `qwen3.8:27b-192k` in Cockpit:
+or bake it into a model of its own, then pick `qwen4:35b-192k` in Cockpit:
 
 ```bash
 cat > Modelfile <<'MF'
-FROM qwen3.8:27b
+FROM qwen4:35b-a3b-q4_K_M
 PARAMETER num_ctx 196608
 MF
-ollama create qwen3.8:27b-192k -f Modelfile
+ollama create qwen4:35b-192k -f Modelfile
 ```
 
 A long window costs memory on top of the weights. If the model fails to load or crawls, lower the number.

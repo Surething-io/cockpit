@@ -15,8 +15,8 @@
  * so the description carries the triggers (a secret, cross-project code search,
  * past sessions, a logged-in browser, …).
  *
- * The body is a POINTER to `cockpit guide`, never a copy of it: the guide is
- * generated from the registry of the installed version, so a copy would go
+ * The body is a POINTER to `cockpit guide`, never a copy of it: the guide
+ * describes the installed version, so a copy would go
  * stale on the next update while the pointer stays true.
  *
  * Ours or not is decided by the MANAGED line in SKILL.md: a skill of the same
@@ -50,8 +50,8 @@ export function skillText(cli) {
     '',
     '# Cockpit',
     '',
-    `Run \`${cli} guide\` first: it is the reference for the installed version (domains, verbs,`,
-    `flags, output, exit codes). \`${cli} <domain> --help\` covers one domain.`,
+    `Run \`${cli} guide\` first: the manual for the installed version (what Cockpit is made of, how to`,
+    `reach a goal with it, what to ask the user first). \`${cli} <domain> --help\` covers one domain.`,
     '',
     `- Name yourself on every call: \`--as <name>\` or \`COCKPIT_CALLER=<name>\`. What you change`,
     '  shows up on the Cockpit board under that name, with a link — tell the user where to look.',

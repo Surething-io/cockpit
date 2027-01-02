@@ -18,6 +18,7 @@ import { loadSkills as loadSkillsEff, loadSlashCommands } from './effect/agentCl
 import { matchCommandLine, type CommandSpan } from '../shared/commandLine';
 import type { MentionableSession } from '../shared/sessionMention';
 import { COMMAND_CHIP_BASE_CLASS } from './CommandTextarea';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 // ============================================
 // Shared line-led `/`, `/@`, and `@` autocomplete for plain <textarea> hosts.
@@ -51,7 +52,7 @@ export interface CommandInfo {
 }
 
 /** A session Bot's project, shown beside its name so two same-named sessions can be told apart. */
-const projectName = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).pop() ?? cwd;
+const projectName = (cwd: string) => pathBaseName(cwd);
 
 interface SkillInfo {
   id: string;
@@ -472,17 +473,17 @@ export function CommandAutocompleteMenu({ ac, className = '' }: CommandAutocompl
         return (
           <div key={cmd.sessionKey ?? cmd.name}>
             {isFirstCommand && (
-              <div className="px-4 py-1 text-[10px] uppercase tracking-wider text-muted-foreground bg-muted/40">
+              <div className="px-4 py-1 text-micro uppercase tracking-wider text-muted-foreground bg-muted/40">
                 Commands
               </div>
             )}
             {isFirstSkill && (
-              <div className="px-4 py-1 text-[10px] uppercase tracking-wider text-muted-foreground bg-muted/40">
+              <div className="px-4 py-1 text-micro uppercase tracking-wider text-muted-foreground bg-muted/40">
                 Skills
               </div>
             )}
             {isFirstBot && (
-              <div className="px-4 py-1 text-[10px] uppercase tracking-wider text-muted-foreground bg-muted/40">
+              <div className="px-4 py-1 text-micro uppercase tracking-wider text-muted-foreground bg-muted/40">
                 Bots
               </div>
             )}

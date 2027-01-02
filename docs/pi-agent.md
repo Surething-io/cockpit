@@ -1,6 +1,6 @@
 # Embedded Pi agent
 
-Cockpit embeds `@earendil-works/pi-coding-agent` 1.4.0 for Ollama, DeepSeek,
+Cockpit embeds `@earendil-works/pi-coding-agent` 1.12.0 for Ollama, DeepSeek,
 Kimi, GLM, Ark (Volcengine Coding Plan) and Bailian (Alibaba Cloud Token Plan). Claude continues to use Claude Agent SDK; Codex continues to
 use its app-server. Node.js 22.19 or newer is required.
 
@@ -44,8 +44,8 @@ modules) and the bundled ESM production server without requiring Pi via CJS.
 - `server/engines/piEvents.ts`: presentation and snapshot event projection.
 
 Pi's native tools are used directly. Tool path presentation follows the pinned
-Pi resolver's normalization of @ prefixes, home directories, file URLs, Unicode
-spaces and Windows shell paths. Contract tests compare projection with paths
+Pi resolver: the path as written, with home directories, file URLs and Windows
+shell paths resolved. Contract tests compare projection with paths
 received by the real native write tool's filesystem operations. Bash adds Cockpit's sanitized environment
 and session identifiers through Pi's spawn hook. Project context files and
 skills use Pi discovery. Automatic extension and prompt-template discovery
@@ -104,7 +104,7 @@ model ID within the current provider). Other providers use Cockpit's existing
 saved credentials and regional endpoints.
 
 This adapts the subprocess/JSON protocol and single/parallel/chain semantics of
-Pi 1.4.0's official `examples/extensions/subagent`. It replaces the example's
+Pi 1.12.0's official `examples/extensions/subagent`. It replaces the example's
 predefined-agent lookup with per-call instructions, uses Effect-scoped process
 ownership, and bridges the embedded runtime's effective model configuration.
 Pi still owns every child's agent loop, tools and provider requests. `/dl`,

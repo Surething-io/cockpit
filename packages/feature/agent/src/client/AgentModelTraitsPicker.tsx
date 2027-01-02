@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Portal, usePanelPortalTarget } from '@cockpit/shared-ui';
 import {
   ENGINE_MENU_CLASS,
@@ -11,7 +12,7 @@ import {
   useKeepMenuInViewport,
 } from './engineAccents';
 import { formatCodexModelLabel, formatModelLabel } from './modelLabel';
-import { CLAUDE_MODELS, CODEX_MODELS } from '../shared/agentModels';
+import { bareClaudeModelId, CLAUDE_MODELS, CODEX_MODELS, GENERIC_CLAUDE_EFFORTS } from '../shared/agentModels';
 import type {
   ChatEngine,
   ClaudeEffort,
@@ -87,8 +88,13 @@ function codexModelLabel(model: CodexModelId): string {
   return CODEX_MODELS.find((candidate) => candidate.id === model)?.label ?? formatCodexModelLabel(model);
 }
 
+function findClaudeModel(model: ClaudeModelId) {
+  const id = bareClaudeModelId(model);
+  return CLAUDE_MODELS.find((candidate) => candidate.id === id);
+}
+
 function claudeModelLabel(model: ClaudeModelId): string {
-  const known = CLAUDE_MODELS.find((candidate) => candidate.id === model);
+  const known = findClaudeModel(model);
   if (known) return known.label;
   // A model dropped from the menu (superseded by a cheaper, stronger one) stays
   // pinned on the sessions already using it, so name it the same way the menu
@@ -97,15 +103,15 @@ function claudeModelLabel(model: ClaudeModelId): string {
 }
 
 function supportsFast(model: string): boolean {
-  return CLAUDE_MODELS.find((m) => m.id === model)?.fast === true;
+  return findClaudeModel(model)?.fast === true;
 }
 
 function supportsThinking(model: string): boolean {
-  return CLAUDE_MODELS.find((m) => m.id === model)?.thinking === true;
+  return findClaudeModel(model)?.thinking === true;
 }
 
 export function defaultClaudeEffort(model: ClaudeModelId): ClaudeEffort | undefined {
-  const descriptor = CLAUDE_MODELS.find((candidate) => candidate.id === model);
+  const descriptor = findClaudeModel(model);
   return descriptor ? descriptor.defaultEffort : DEFAULT_CLAUDE_EFFORT;
 }
 
@@ -113,14 +119,15 @@ export function resolveClaudeEffortForModel(
   model: ClaudeModelId,
   effort: ClaudeEffort | undefined,
 ): ClaudeEffort | undefined {
-  const descriptor = CLAUDE_MODELS.find((candidate) => candidate.id === model);
+  const descriptor = findClaudeModel(model);
   const supported = descriptor?.effort;
   if (effort && (!descriptor || supported?.includes(effort))) return effort;
   return defaultClaudeEffort(model);
 }
 
-function claudeEffortOptions(model: ClaudeModelId): ReadonlyArray<{ id: ClaudeEffort; label: string }> {
-  const supported = CLAUDE_MODELS.find((candidate) => candidate.id === model)?.effort;
+export function claudeEffortOptions(model: ClaudeModelId): ReadonlyArray<{ id: ClaudeEffort; label: string }> {
+  const descriptor = findClaudeModel(model);
+  const supported = descriptor ? descriptor.effort : GENERIC_CLAUDE_EFFORTS;
   if (!supported) return [];
   return supported.map((id) => CLAUDE_EFFORTS.find((option) => option.id === id) ?? { id, label: id });
 }
@@ -131,6 +138,7 @@ function MenuRow<T extends string>({
   label,
   description,
   defaultValue,
+  defaultLabel,
   onSelect,
 }: {
   value: T;
@@ -138,6 +146,7 @@ function MenuRow<T extends string>({
   label: string;
   description?: string;
   defaultValue?: boolean;
+  defaultLabel: string;
   onSelect: (value: T) => void;
 }) {
   return (
@@ -155,12 +164,12 @@ function MenuRow<T extends string>({
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate">{label}</span>
-        {description && <span className="mt-0.5 block text-[10px] text-muted-foreground">{description}</span>}
+        {description && <span className="mt-0.5 block text-micro text-muted-foreground">{description}</span>}
       </span>
       <span className="shrink-0">
         {defaultValue && (
-          <span className="rounded bg-muted px-1.5 text-[10px] font-medium text-muted-foreground">
-            Default
+          <span className="rounded bg-muted px-1.5 text-micro font-medium text-muted-foreground">
+            {defaultLabel}
           </span>
         )}
       </span>
@@ -176,6 +185,7 @@ export function TraitSelect<T extends string>({
   onSelect,
   icon,
   testId,
+  defaultLabel = 'Default',
 }: {
   title: string;
   selected: T;
@@ -184,6 +194,7 @@ export function TraitSelect<T extends string>({
   onSelect: (value: T) => void;
   icon?: React.ReactNode;
   testId?: string;
+  defaultLabel?: string;
 }) {
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -243,7 +254,7 @@ export function TraitSelect<T extends string>({
             className={`${ENGINE_MENU_CLASS} min-w-[190px]`}
             style={{ top: pos.top, left: pos.left }}
           >
-            <div className="px-3 pb-1 text-[11px] font-medium text-muted-foreground">{title}</div>
+            <div className="px-3 pb-1 text-caption font-medium text-muted-foreground">{title}</div>
             <div className="flex flex-col">
               {items.map((item) => (
                 <MenuRow
@@ -253,6 +264,7 @@ export function TraitSelect<T extends string>({
                   label={item.label}
                   description={item.description}
                   defaultValue={item.defaultValue}
+                  defaultLabel={defaultLabel}
                   onSelect={(next) => {
                     onSelect(next);
                     setOpen(false);
@@ -268,6 +280,7 @@ export function TraitSelect<T extends string>({
 }
 
 export function AgentModelTraitsPicker(props: AgentModelTraitsPickerProps) {
+  const { t } = useTranslation();
   const engine = props.engine ?? 'claude';
   const isClaude = engine === 'claude';
 
@@ -310,6 +323,7 @@ export function AgentModelTraitsPicker(props: AgentModelTraitsPickerProps) {
           onSelect={handleCodexModel}
           icon={<EngineIcon engine="codex" />}
           testId="codex-model-picker"
+          defaultLabel={t('chat.builtInDefaultModel')}
         />
         <TraitSelect
           title="Reasoning"
@@ -340,6 +354,7 @@ export function AgentModelTraitsPicker(props: AgentModelTraitsPickerProps) {
         onSelect={handleClaudeModel}
         icon={<EngineIcon engine="claude" />}
         testId="claude-model-picker"
+        defaultLabel={t('chat.builtInDefaultModel')}
       />
       {claudeEffort && claudeSupportedEfforts.length > 0 && (
         <TraitSelect

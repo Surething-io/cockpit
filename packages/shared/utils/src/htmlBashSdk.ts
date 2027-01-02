@@ -937,7 +937,8 @@ export function resolveLocalMediaUrl(
  * markdown (CockpitMarkdown + TocSidebar), images (themed, centered, fit/100%
  * toggle), pdf (CockpitPdf, Explorer's themed viewer), json (readable widget
  * with a raw-source toggle), csv/tsv (CockpitCsv table with a raw-source
- * toggle), txt (literal text).
+ * toggle), excalidraw (CockpitExcalidraw, read-only, with a raw-source toggle),
+ * txt (literal text).
  *
  * `chip` is the label the Console empty-state guide shows for the group. It
  * lives here rather than in ConsoleView on purpose: the two used to be written
@@ -953,6 +954,7 @@ const FILE_VIEWER_EXT_GROUPS = [
   { chip: "*.json", exts: ["json"] },
   { chip: "*.csv", exts: ["csv"] },
   { chip: "*.tsv", exts: ["tsv"] },
+  { chip: "*.excalidraw", exts: ["excalidraw"] },
 ] as const
 
 const FILE_VIEWER_EXT_RE = new RegExp(

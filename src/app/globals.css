@@ -9,6 +9,10 @@
    by packages/shared/ui/src/touchReveal.test.ts. */
 @custom-variant touch (@media (hover: none));
 
+/* The phone UI (/m), for components it shares with the desktop. On html, so that what is
+   portalled to body counts too. The desktop's own chat popup is not it, however narrow. */
+@custom-variant phone (html:has([data-mobile-app]) &);
+
 /* Stop compositor-level scroll chaining from propagating across frames to the parent frame */
 html, body {
   overscroll-behavior: none;
@@ -502,10 +506,10 @@ html, body {
   --color-blue-10: hsl(var(--blue-10));
   --color-blue-11: hsl(var(--blue-11));
 
-  /* Type scale by purpose (docs/UI.md), on the 14px root. caption / body / title / heading are
+  /* Type scale by purpose (docs/UI.md), on the 14px root (16px on /m). caption / body / title / heading are
    * the sizes of text-xs / text-sm / text-base / text-lg under a name that says what they are
    * for; micro replaces the hand-written 8-11px sizes. */
-  --text-micro: 10px;
+  --text-micro: calc(10rem / 14);
   --text-micro--line-height: 1.4;
   --text-caption: 0.75rem;
   --text-caption--line-height: calc(1 / 0.75);
@@ -526,6 +530,13 @@ html, body {
 /* ---- Base styles ---- */
 html {
   font-size: 14px; /* Reduced base font size */
+}
+
+/* The phone UI (/m) is held in the hand and read in passing: the 14px root left its hints at
+ * 10.5px. 16px also keeps iOS from zooming the page when a field gets the focus. On the root,
+ * not on the app's own element, so that rem spacing and menus portalled to body follow. */
+html:has([data-mobile-app]) {
+  font-size: 16px;
 }
 
 body {
@@ -1371,6 +1382,49 @@ code[class*="language-"] .token {
 
 @media (prefers-reduced-motion: reduce) {
   .session-number-running::after { animation: none; }
+}
+
+/* ---- The same for a square (a project's number): the ring has its shape ----
+ * Turning a square ring would swing its corners around, so the ring stands still and
+ * its bright part runs along it. For a square with a 1px border; set --square-radius
+ * to its corner radius. desktop/src/launcher/rail.css has a copy for the app. */
+@property --running-turn {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes running-turn {
+  to { --running-turn: 360deg; }
+}
+
+.square-running {
+  position: relative;
+}
+
+.square-running::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: -3px;
+  padding: 1px;
+  border-radius: calc(var(--square-radius, 4px) + 2px);
+  background: conic-gradient(
+    from var(--running-turn),
+    transparent 0deg,
+    hsl(var(--orange-11) / 0.08) 70deg,
+    hsl(var(--orange-11) / 0.4) 220deg,
+    hsl(var(--orange-11)) 330deg,
+    transparent 330deg
+  );
+  mask:
+    linear-gradient(black, black) content-box exclude,
+    linear-gradient(black, black);
+  animation: running-turn 900ms linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .square-running::after { animation: none; }
 }
 
 /* ---- Bot-session chip: the robot silhouette replaces the round wash ----

@@ -11,6 +11,18 @@ describe('project list', () => {
     expect(withProjectOpened(s, { cwd: 'b' })).toBe(s);
   });
 
+  it('opening below a project puts it right there, and keeps the active project active', () => {
+    for (const active of [0, 1, 2]) {
+      const s = state('abc', active);
+      for (const [after, order] of [['a', 'adbc'], ['b', 'abdc'], ['c', 'abcd'], ['x', 'abcd']]) {
+        const next = withProjectChange(s, { type: 'open', cwd: 'd', after });
+        expect(shape(next)).toEqual([order, order.indexOf('abc'[active])]);
+      }
+      expect(withProjectChange(s, { type: 'open', cwd: 'c', after: 'a' })).toBe(s);
+    }
+    expect(shape(withProjectChange(state('', 0), { type: 'open', cwd: 'd' }))).toEqual(['d', 0]);
+  });
+
   it('closing keeps the active project active, whichever one leaves', () => {
     for (const active of [0, 1, 2]) {
       for (const gone of ['a', 'b', 'c']) {
@@ -56,7 +68,7 @@ describe('project list', () => {
 
   it('two windows and the server end up with the same projects and stars, whatever each changed', () => {
     const changes: ProjectListChange[] = [
-      { type: 'open', cwd: 'x' }, { type: 'close', cwd: 'a' }, { type: 'star', cwd: 'b' }, { type: 'unstar', cwd: 'b' }, { type: 'reorder', cwds: ['c', 'b', 'a'] },
+      { type: 'open', cwd: 'x' }, { type: 'open', cwd: 'y', after: 'a' }, { type: 'close', cwd: 'a' }, { type: 'star', cwd: 'b' }, { type: 'unstar', cwd: 'b' }, { type: 'reorder', cwds: ['c', 'b', 'a'] },
     ];
     const list = (s: ReturnType<typeof state>) => s.projects.map((p) => p.cwd + ('starred' in p && p.starred ? '*' : '')).join(' ');
     for (const one of changes) for (const two of changes) {
@@ -80,6 +92,6 @@ describe('project list', () => {
   it('recognises only its own message', () => {
     const message = (...changes: unknown[]) => ({ type: 'project-list-changed', changes });
     expect(isProjectListMessage(message({ type: 'open', cwd: '/a' }, { type: 'reorder', cwds: ['/a'] }))).toBe(true);
-    for (const m of [null, {}, message({ type: 'rename', cwd: '/a' }), { type: 'project-state-changed', cwd: '/a' }, message({ type: 'open' }), { type: 'project-list-changed' }]) expect(isProjectListMessage(m)).toBe(false);
+    for (const m of [null, {}, message({ type: 'rename', cwd: '/a' }), { type: 'project-state-changed', cwd: '/a' }, message({ type: 'open' }), message({ type: 'open', cwd: '/a', after: 1 }), { type: 'project-list-changed' }]) expect(isProjectListMessage(m)).toBe(false);
   });
 });

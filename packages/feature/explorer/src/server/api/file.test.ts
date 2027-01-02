@@ -20,6 +20,7 @@ import { GET } from './file';
 import { GET as getText } from './files/text';
 import { GET as getStat } from './files/stat';
 import { GET as getRaw } from './files/read';
+import { MAX_TEXT_SIZE } from '../files/shared';
 
 const directory = mkdtempSync(join(tmpdir(), 'cockpit-file-route-'));
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
@@ -38,6 +39,12 @@ describe('generic file preview reads', () => {
     const projectResponse = await projectRead(file);
     expect(projectResponse.status).toBe(200);
     expect((await projectResponse.json()).content).toBe(content);
+  });
+
+  it('expands a leading ~ on the server', async () => {
+    // Reaching the lookup (not the "requires absolute path" rejection) is the expansion.
+    const error = await read(`~/cockpit-missing-${process.pid}.html`).then(() => null, (cause) => cause);
+    expect(JSON.stringify(error)).toContain('NotFoundError');
   });
 
   it('returns an empty string for an empty document', async () => {
@@ -72,7 +79,7 @@ describe('generic file preview reads', () => {
       const originalClose = descriptor.close.bind(descriptor);
       vi.spyOn(descriptor, 'stat').mockImplementationOnce(async () => {
         const before = await originalStat();
-        truncateSync(file, 10 * 1024 * 1024 + 1);
+        truncateSync(file, MAX_TEXT_SIZE + 1);
         return before;
       });
       vi.spyOn(descriptor, 'close').mockImplementation(async () => {
@@ -117,7 +124,7 @@ describe('generic file preview reads', () => {
     expect((await read(directory)).status).toBe(409);
     const file = join(directory, 'large');
     writeFileSync(file, '');
-    truncateSync(file, 10 * 1024 * 1024 + 1);
+    truncateSync(file, MAX_TEXT_SIZE + 1);
     expect((await read(file)).status).toBe(413);
   });
 });

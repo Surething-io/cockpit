@@ -15,6 +15,10 @@ const entry = (path: string, bytes = data) => ({ type: 'response_item', payload:
   { type: 'input_image', image_url: `data:image/png;base64,${bytes}` },
   { type: 'input_text', text: '</image>' },
 ] } });
+const read = (id: string, file_path: string, bytes: string, media_type = 'image/png') => [
+  { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Read', input: { file_path } }] } },
+  { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: [{ type: 'image', source: { type: 'base64', media_type, data: bytes } }] }] } },
+];
 
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), 'cockpit-session-image-'));
@@ -27,11 +31,17 @@ beforeAll(async () => {
     await writeFile(sessionPath, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
     stores.set(id, { sessionPath, engine: 'codex' });
   }
+  const claudePath = join(dir, 'claude.jsonl');
+  await writeFile(claudePath, [
+    ...read('first', '/tmp/shot.png', data), ...read('second', '/tmp/shot.png', 'ZGVm'),
+    ...read('relative', 'out/only.png', data), ...read('script', '/tmp/evil.png', data, 'text/html'),
+  ].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  stores.set('claude', { sessionPath: claudePath, engine: 'claude' });
   ({ GET } = await import('./image'));
 }, 30_000);
 afterAll(async () => { if (dir) await rm(dir, { recursive: true, force: true }); });
 
-const request = (sessionId: string, path = uploadPath) => GET(new Request(`http://test.local/api/session/image?${new URLSearchParams({ cwd: '/project', sessionId, path })}`));
+const request = (sessionId: string, path = uploadPath, toolCallId?: string) => GET(new Request(`http://test.local/api/session/image?${new URLSearchParams({ cwd: '/project', sessionId, path, ...(toolCallId ? { toolCallId } : {}) })}`));
 
 describe('session upload image endpoint', () => {
   it('restores exact bytes from earlier user input without the temporary file', async () => {
@@ -52,5 +62,27 @@ describe('session upload image endpoint', () => {
     expect((await request('ambiguous')).status).toBe(404);
     expect((await request('main', '../relative.png')).status).toBe(400);
     expect((await GET(new Request('http://test.local/api/session/image'))).status).toBe(400);
+  });
+});
+
+describe('Claude Read image endpoint', () => {
+  const bytes = async (response: Response) => Buffer.from(await response.arrayBuffer()).toString('base64');
+
+  it('restores what the given call saw when the path was read more than once', async () => {
+    const first = await request('claude', '/tmp/shot.png', 'first');
+    expect(first.status).toBe(200);
+    expect(first.headers.get('content-type')).toBe('image/png');
+    expect(await bytes(first)).toBe(data);
+    expect(await bytes(await request('claude', '/tmp/shot.png', 'second'))).toBe('ZGVm');
+  });
+
+  it('without a call id restores only an unambiguous path', async () => {
+    expect((await request('claude', '/tmp/shot.png')).status).toBe(404);
+    expect(await bytes(await request('claude', '/project/out/only.png'))).toBe(data);
+  });
+
+  it('rejects a call that read another path and a recorded type that is not an image', async () => {
+    expect((await request('claude', '/tmp/other.png', 'first')).status).toBe(404);
+    expect((await request('claude', '/tmp/evil.png', 'script')).status).toBe(404);
   });
 });

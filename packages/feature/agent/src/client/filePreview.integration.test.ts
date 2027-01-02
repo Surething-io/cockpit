@@ -30,6 +30,7 @@ beforeAll(async () => {
   for (const [index, project] of projects.entries()) {
     await mkdir(join(project, 'assets'), { recursive: true });
     await sharp({ create: { width: index + 1, height: 1, channels: 4, background: '#ff0000' } }).png().toFile(join(project, 'assets/image #1%.png'));
+    await writeFile(join(project, 'page.html'), '<p>page</p>');
     await writeFile(join(project, 'README'), index === 0 ? 'owner text fixture' : 'other project');
   }
 });
@@ -87,5 +88,5 @@ it.skipIf(!browser)('opens actual Read file buttons in an isolated browser', asy
   const result = html.match(/<pre id="result">([\s\S]*?)<\/pre>/)?.[1];
   expect(result).toBeTruthy();
   expect(result).not.toContain('error');
-  expect(JSON.parse(result!.replace(/&quot;/g, '"')).passed).toHaveLength(6);
+  expect(JSON.parse(result!.replace(/&quot;/g, '"')).passed).toHaveLength(12);
 }, 60_000);

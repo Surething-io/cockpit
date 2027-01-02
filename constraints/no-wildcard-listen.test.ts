@@ -7,7 +7,7 @@
  *
  * Why: the LAN review-share server bound `0.0.0.0` unconditionally, with a
  * raw-prefix route allowlist that `/review/%2e%2e/api/...` walked past — every
- * API (including `/api/bash`) was reachable from the LAN by default. The fix was
+ * API (shell channels included) was reachable from the LAN by default. The fix was
  * to delete that server; this check keeps a new one from being added back.
  */
 import { readFileSync, readdirSync, statSync } from 'fs';

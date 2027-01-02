@@ -78,6 +78,7 @@ Claude Code 和 Codex 都已经有了自己的桌面 App，多会话、终端、
 ### 4. 随处可用
 
 - **桌面 App**（macOS / Windows）—— 连本机服务的独立窗口。→ [桌面 App](https://opencockpit.dev/zh/docs/get-started/desktop-app/)
+- **Android App** —— 扫码连接，一个 App 放多台电脑。→ [手机 App](https://opencockpit.dev/zh/docs/get-started/phone-app/)
 - **手机界面** `/m` —— 新建对话、选模型、语音输入、看历史；扫顶栏的二维码直接打开。
 - **远程访问**：Tailscale 或局域网，带 token 鉴权。→ [远程访问](https://opencockpit.dev/zh/docs/get-started/remote-access/)
 
@@ -117,7 +118,7 @@ cockpit app install    # 安装桌面 App（macOS / Windows）
 
 ### Windows
 
-实验性支持：CI 有覆盖，但实际使用远少于 macOS 和 Linux。装了 [Git for Windows](https://git-scm.com/download/win) 时 Console 用 Git Bash，否则用 PowerShell。也可以把整个 Cockpit 跑在 WSL2 里，当普通 Linux 用 —— 但 Cockpit 和代码要放在同一边，Windows 和 WSL 的路径互相解析不了。
+实验性支持：CI 有覆盖，但实际使用远少于 macOS 和 Linux。Console 用 PowerShell 执行命令；Skills 和 HTML 应用用 bash，需要装 [Git for Windows](https://git-scm.com/download/win)。也可以把整个 Cockpit 跑在 WSL2 里，当普通 Linux 用 —— 但 Cockpit 和代码要放在同一边，Windows 和 WSL 的路径互相解析不了。
 
 ### 从源码安装
 

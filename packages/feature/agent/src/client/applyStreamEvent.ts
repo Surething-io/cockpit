@@ -405,6 +405,11 @@ export function applyStreamEvent(
           input = { id: `${id}-input`, role: 'user', content: pending.text ?? '', images: pending.images,
             liveInputId: pending.inputId };
           rows = [...rows, input];
+        } else if (pending.images?.length && input.images?.some(image => image.url)) {
+          // The run's URL stops answering once the run is dropped from memory; keep the bytes.
+          const kept = { ...input, images: pending.images };
+          rows = rows.map(row => row === input ? kept : row);
+          input = kept;
         }
         if (engine === 'codex') {
           // Admission to a run is not proof of consumption by its native task.

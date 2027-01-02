@@ -16,6 +16,7 @@ import {
 } from './effect/consoleClient';
 import { ShortIdBadge } from './ShortIdBadge';
 import { TerminalPreview } from './TerminalPreview';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 /** A stop that has not produced an exit by then is reported as failed. */
 const STOP_TIMEOUT_MS = 3000;
@@ -42,7 +43,7 @@ function formatDuration(ms: number): string {
 }
 
 function projectName(cwd: string): string {
-  return cwd.split(/[\\/]/).filter(Boolean).pop() || cwd;
+  return pathBaseName(cwd);
 }
 
 /** `cwd` relative to the project root, or '' when it is the root itself. */

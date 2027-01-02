@@ -53,7 +53,7 @@ function generateUniqueCommandId(): string {
 export const OPEN_PREFERRED_SHELL_COMMAND = '__cockpit_open_preferred_shell__';
 const OPEN_PREFERRED_SHELL_LABEL = 'shell';
 
-const PTY_COMMANDS = new Set([OPEN_PREFERRED_SHELL_COMMAND, 'zsh', 'bash', 'sh', 'fish', 'nu', 'python', 'python3', 'node', 'irb', 'lua', 'vim', 'nvim', 'vi', 'nano', 'emacs', 'top', 'htop', 'less', 'man']);
+const PTY_COMMANDS = new Set([OPEN_PREFERRED_SHELL_COMMAND, 'zsh', 'bash', 'sh', 'fish', 'nu', 'cmd', 'powershell', 'pwsh', 'python', 'python3', 'node', 'irb', 'lua', 'vim', 'nvim', 'vi', 'nano', 'emacs', 'top', 'htop', 'less', 'man']);
 function isPtyCommand(command: string): boolean {
   const firstWord = command.trim().split(/\s+/)[0];
   return PTY_COMMANDS.has(firstWord);

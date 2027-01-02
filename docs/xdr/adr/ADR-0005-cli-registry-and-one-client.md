@@ -27,7 +27,9 @@ taught curl instead. Bubble ids are 4 lowercase letters, so a bubble whose id ha
            example: string[] }           // argv after the domain that runs against a stub server
   ```
 
-  `cockpit.mjs` dispatches from it; `--help`, `--help --json` and `cockpit guide` render it.
+  `cockpit.mjs` dispatches from it; `--help`, `--help --json` and `cockpit guide --full` render it.
+  `cockpit guide` and the `/cc` skill are one text, `skills/cc/SKILL.md`, whose domain list and
+  ask-first verbs `bin/cli/manual.mjs` fills in from it (PDR-0004).
 - **Help is data, rendered once.** What a verb takes and prints lives in
   `bin/cli/help/<domain>.mjs` — `{ notes, exit, verbs: { <verb>: { args, about, flags, output,
   examples, exit } } }`, one entry per registry verb — and `bin/cli/help.mjs` renders it

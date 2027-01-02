@@ -42,7 +42,7 @@ export function EngineBadge({ engine, tooltip, size = 'md' }: EngineBadgeProps) 
   if (!isEngineAccentId(resolved)) {
     return (
       <span
-        className="shrink-0 px-1 py-0.5 text-[10px] leading-none font-medium rounded bg-muted text-muted-foreground"
+        className="shrink-0 px-1 py-0.5 text-micro leading-none font-medium rounded bg-muted text-muted-foreground"
         data-tooltip={tooltip ?? resolved}
       >
         {resolved}

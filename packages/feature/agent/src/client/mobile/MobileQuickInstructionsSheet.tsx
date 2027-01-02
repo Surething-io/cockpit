@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useEdgeSwipeBack, useHistoryBackClose } from '@cockpit/shared-ui';
-import { ChevronDown, ChevronRight, Folder, ListOrdered, Pin, Play, X } from 'lucide-react';
+import { ErrorNotice, useEdgeSwipeBack, useHistoryBackClose } from '@cockpit/shared-ui';
+import { ChevronDown, ChevronRight, Folder, ListOrdered, Pencil, Pin, Play, X } from 'lucide-react';
 import { BrowserRuntime } from '@cockpit/effect-runtime';
 import { collectPinned, groupSteps, pinKey, stripPinMarker } from '../pinnedInstructions';
 import {
@@ -13,6 +13,11 @@ import {
   type InstructionItem,
   type InstructionNode,
 } from '../effect/agentClient';
+import { MobileInstructionsEditor } from './MobileInstructionsEditor';
+
+type Scope = 'global' | 'project';
+/** Null while it loads. */
+type Loaded = InstructionNode[] | 'failed' | null;
 
 interface MobileQuickInstructionsSheetProps {
   cwd: string;
@@ -26,9 +31,9 @@ interface MobileQuickInstructionsSheetProps {
 
 /**
  * The composer's quick-instruction list on /m — the same global + project trees the
- * desktop QuickInstructionsPopover reads, as a bottom sheet. Read-only: creating,
- * grouping and reordering stay on the desktop, whose popover is built for a pointer
- * (hover flyouts, drag handles) and has no touch equivalent worth carrying here.
+ * desktop QuickInstructionsPopover reads, as a bottom sheet. Each list is edited as text
+ * (MobileInstructionsEditor), which also adds, groups and reorders: the popover's own
+ * per-row controls are built for a pointer (hover flyouts, drag handles).
  *
  * Tapping a row only FILLS the input; the composer's send button sends. Deliberately
  * NOT the desktop popover's behaviour (click sends, side icon fills): on a phone a stray
@@ -45,22 +50,24 @@ export function MobileQuickInstructionsSheet({ cwd, onInsert, onRunGroup, onClos
   // back to the list underneath. A drag from the left edge closes the sheet (= ✕).
   const rootRef = useRef<HTMLDivElement>(null);
   useEdgeSwipeBack(rootRef, onClose);
-  const [global, setGlobal] = useState<InstructionNode[] | null>(null);
-  const [project, setProject] = useState<InstructionNode[] | null>(null);
+  const [global, setGlobal] = useState<Loaded>(null);
+  const [project, setProject] = useState<Loaded>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [editing, setEditing] = useState<Scope | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
   // Reloaded on every open (the sheet unmounts on close), so desktop edits show up.
-  // A failed scope reads as empty rather than blocking the other one.
+  // A failed scope says so and cannot be edited: saving over it would replace what is stored.
   useEffect(() => {
     let cancelled = false;
     BrowserRuntime.runPromiseExit(loadGlobalInstructionsConfig()).then((exit) => {
-      if (!cancelled) setGlobal(exit._tag === 'Success' ? exit.value.instructions ?? [] : []);
+      if (!cancelled) setGlobal(exit._tag === 'Success' ? exit.value.instructions ?? [] : 'failed');
     });
     BrowserRuntime.runPromiseExit(loadProjectInstructionsConfig(cwd)).then((exit) => {
-      if (!cancelled) setProject(exit._tag === 'Success' ? exit.value.instructions ?? [] : []);
+      if (!cancelled) setProject(exit._tag === 'Success' ? exit.value.instructions ?? [] : 'failed');
     });
     return () => { cancelled = true; };
-  }, [cwd]);
+  }, [cwd, attempt]);
 
   const toggleGroup = (key: string) =>
     setExpanded((prev) => {
@@ -81,17 +88,30 @@ export function MobileQuickInstructionsSheet({ cwd, onInsert, onRunGroup, onClos
     </button>
   );
 
-  const renderScope = (scope: 'global' | 'project', label: string, nodes: InstructionNode[] | null) => {
-    // An empty scope is skipped entirely — the "nothing at all" hint covers the case
-    // where both are.
-    if (nodes && nodes.length === 0) return null;
+  const renderScope = (scope: Scope, label: string, nodes: Loaded) => {
     return (
       <section key={scope}>
-        <div className="sticky top-0 z-10 border-b border-border/60 bg-card px-4 py-1.5 text-xs font-medium text-muted-foreground">
-          {label}
+        <div className="sticky top-0 z-10 flex items-center border-b border-border/60 bg-card pl-4 text-xs font-medium text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate py-1.5">{label}</span>
+          {Array.isArray(nodes) && (
+            <button
+              type="button"
+              onClick={() => setEditing(scope)}
+              aria-label={t(scope === 'global' ? 'chat.editGlobalInstructions' : 'chat.editProjectInstructions')}
+              // The area a finger hits is taller than the header.
+              className="relative flex items-center gap-1 self-stretch px-4 text-brand before:absolute before:-inset-y-2 before:inset-x-0 active:bg-active"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              {t('common.edit')}
+            </button>
+          )}
         </div>
         {!nodes ? (
           <div className="px-4 py-3 text-sm text-muted-foreground">…</div>
+        ) : nodes === 'failed' ? (
+          <ErrorNotice className="m-3" title={t('chat.loadQuickInstructionsFailed')} onRetry={() => setAttempt((n) => n + 1)} />
+        ) : nodes.length === 0 ? (
+          <div className="px-4 py-3 text-sm text-muted-foreground">{t('chat.noQuickInstructions')}</div>
         ) : (
           nodes.map((node) => {
             if (!isInstructionGroup(node)) return renderItem(node, false);
@@ -131,11 +151,11 @@ export function MobileQuickInstructionsSheet({ cwd, onInsert, onRunGroup, onClos
     );
   };
 
-  const bothEmpty = global?.length === 0 && project?.length === 0;
+  const editable = editing && (editing === 'global' ? global : project);
   // The same pinned list the desktop dock shows (collectPinned), on top. A tap fills, as
   // everywhere on /m: an instruction goes into the box, a group puts its first step there
   // and the rest follow once it is sent.
-  const pinned = global && project ? collectPinned(global, project) : [];
+  const pinned = Array.isArray(global) && Array.isArray(project) ? collectPinned(global, project) : [];
 
   return (
     <div ref={rootRef} className="absolute inset-0 z-50 flex flex-col justify-end">
@@ -156,41 +176,44 @@ export function MobileQuickInstructionsSheet({ cwd, onInsert, onRunGroup, onClos
           </button>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-t border-border">
-          {bothEmpty ? (
-            <div className="px-4 py-8 text-center text-sm text-muted-foreground">{t('chat.noQuickInstructions')}</div>
-          ) : (
-            <>
-              {pinned.length > 0 && (
-                <section>
-                  <div className="sticky top-0 z-10 border-b border-border/60 bg-card px-4 py-1.5 text-xs font-medium text-muted-foreground">
-                    {t('chat.pinnedInstructions')}
-                  </div>
-                  {pinned.map((entry) => (
-                    <button
-                      key={pinKey(entry)}
-                      type="button"
-                      onClick={() => (entry.kind === 'group' ? onRunGroup?.(entry.steps) : onInsert(entry.text))}
-                      className="flex w-full items-center gap-2 border-b border-border/50 px-4 py-3 text-left text-sm active:bg-active"
-                    >
-                      {entry.kind === 'group'
-                        ? <ListOrdered className="h-4 w-4 flex-shrink-0 text-brand" />
-                        : <Pin className="h-4 w-4 flex-shrink-0 text-brand" />}
-                      <span className="min-w-0 flex-1 line-clamp-2 whitespace-pre-wrap break-words">
-                        {entry.kind === 'group' ? entry.name : entry.text}
-                      </span>
-                      {entry.kind === 'group' && (
-                        <span className="flex-shrink-0 text-xs text-muted-foreground">{t('chat.groupStepCount', { count: entry.steps.length })}</span>
-                      )}
-                    </button>
-                  ))}
-                </section>
-              )}
-              {renderScope('global', t('chat.globalInstructions'), global)}
-              {renderScope('project', t('chat.projectInstructions'), project)}
-            </>
+          {pinned.length > 0 && (
+            <section>
+              <div className="sticky top-0 z-10 border-b border-border/60 bg-card px-4 py-1.5 text-xs font-medium text-muted-foreground">
+                {t('chat.pinnedInstructions')}
+              </div>
+              {pinned.map((entry) => (
+                <button
+                  key={pinKey(entry)}
+                  type="button"
+                  onClick={() => (entry.kind === 'group' ? onRunGroup?.(entry.steps) : onInsert(entry.text))}
+                  className="flex w-full items-center gap-2 border-b border-border/50 px-4 py-3 text-left text-sm active:bg-active"
+                >
+                  {entry.kind === 'group'
+                    ? <ListOrdered className="h-4 w-4 flex-shrink-0 text-brand" />
+                    : <Pin className="h-4 w-4 flex-shrink-0 text-brand" />}
+                  <span className="min-w-0 flex-1 line-clamp-2 whitespace-pre-wrap break-words">
+                    {entry.kind === 'group' ? entry.name : entry.text}
+                  </span>
+                  {entry.kind === 'group' && (
+                    <span className="flex-shrink-0 text-xs text-muted-foreground">{t('chat.groupStepCount', { count: entry.steps.length })}</span>
+                  )}
+                </button>
+              ))}
+            </section>
           )}
+          {renderScope('global', t('chat.globalInstructions'), global)}
+          {renderScope('project', t('chat.projectInstructions'), project)}
         </div>
       </div>
+      {editing && Array.isArray(editable) && (
+        <MobileInstructionsEditor
+          scope={editing}
+          cwd={cwd}
+          nodes={editable}
+          onSaved={editing === 'global' ? setGlobal : setProject}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </div>
   );
 }

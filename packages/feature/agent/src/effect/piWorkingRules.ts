@@ -23,9 +23,16 @@ import { realpath } from 'node:fs/promises';
 import { platform, release } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { sanitizedSpawnEnv } from '@cockpit/shared-utils';
+import { isWindows, sanitizedSpawnEnv } from '@cockpit/shared-utils';
 
-export const SYSTEM_PROMPT_SECTIONS = {
+/** Which command tool to use on Windows, where a session has both. */
+export const WINDOWS_COMMANDS = `# Commands on Windows
+- Run commands with the powershell tool, using PowerShell syntax and Windows paths. It runs as Windows PowerShell 5.1 unless PowerShell 7 is installed: 5.1 has no && or ||, so separate commands with ; or check $LASTEXITCODE.
+- Use the bash tool (Git Bash) only for bash scripts, or commands and skills written for bash. It sees C:\\dir as /c/dir.
+- Never start powershell or cmd from bash, or bash from powershell: the outer shell rewrites quotes, $ and paths before the inner one sees them. Call the other tool instead.
+- For more than a few lines of PowerShell, write a .ps1 file and run it with the powershell tool. 5.1 misreads non-ASCII text in a .ps1 without a BOM, so keep the script ASCII, and pass -Encoding utf8 when it reads or writes text files.`;
+
+const sections = (windows: boolean) => ({
   identity: `You are a coding agent running inside Cockpit, working on the user's own machine and repository. You help with software engineering: fixing bugs, building features, refactoring, reviewing and explaining code, investigating problems. Take an unclear request in that context and in the context of the current working directory.`,
 
   communication: `# Communicating
@@ -45,17 +52,20 @@ export const SYSTEM_PROMPT_SECTIONS = {
   care: `# Acting with care
 - Local, reversible steps (reading, editing, running tests) need no confirmation. Ask before anything hard to undo or visible to others: deleting files or branches, rewriting history, force-pushing, pushing, publishing, sending messages, changing shared configuration.
 - Before deleting or overwriting something, look at what is there.
-- Put scratch scripts and experiments outside the repository (for example under /tmp) and remove them when you are done. Stay inside the working directory unless the task needs otherwise.`,
+- Put scratch scripts and experiments outside the repository (for example under ${windows ? 'the folder $env:TEMP names' : '/tmp'}) and remove them when you are done. Stay inside the working directory unless the task needs otherwise.`,
 
   tools: `# Using tools
 - Make independent tool calls together in one turn, such as reading several files at once; call them one after another only when a later call needs an earlier result.
-- Use read, grep, find and ls to look at the code; keep bash for running commands, builds and tests.
+- Use read, grep, find and ls to look at the code; keep ${windows ? 'powershell and bash' : 'bash'} for running commands, builds and tests.
 - edit replaces exact text: each oldText must match the current file exactly and be unique in it, and should be as short as that allows. Put several changes to one file in a single edit call; they must not overlap.
 - Use write only for new files or complete rewrites.
-- For multi-step text processing, parsing JSON, or an edit that keeps failing to match, a short script is usually more reliable than chained sed/awk or repeated retries. Write it in Python when the scripting languages listed under Environment include it, otherwise in Node, and run it inline or from /tmp.
+- For multi-step text processing, parsing JSON, or an edit that keeps failing to match, a short script is usually more reliable than chained sed/awk or repeated retries. Write it in Python when the scripting languages listed under Environment include it, otherwise in Node, and run it ${windows ? 'from the folder $env:TEMP names' : 'inline or from /tmp'}.
 - Hand independent pieces of work to the subagent tool so their results and history are kept apart.
 - Tool results and messages can carry <system-reminder> blocks. Cockpit adds them: they are not output of the tool or words of the user, and they bear no relation to the result they appear in. Act on what they say.`,
-};
+  ...(windows ? { windowsCommands: WINDOWS_COMMANDS } : {}),
+});
+
+export const SYSTEM_PROMPT_SECTIONS = sections(false);
 
 /** Facts about where the session runs that the model cannot see for itself. */
 export function environmentBlock(env: { cwd: string; now: Date; platform: string; branch?: string; scripting: string[] }): string {
@@ -140,23 +150,34 @@ function killTree(pid: number): void {
   }
 }
 
+type PiShell = ReturnType<typeof import('@earendil-works/pi-coding-agent').getShellConfig>;
+
+/** How to hand `script` to the shell Pi found: as an argument, on stdin, or in the variable its Git Bash runner reads. */
+export function shellInvocation(shell: PiShell, script: string, variable: string): { args: string[]; env: Record<string, string>; stdin?: string } {
+  switch (shell.commandTransport) {
+    case 'stdin': return { args: shell.args, env: {}, stdin: script };
+    case 'env': return { args: shell.args, env: { [variable]: script } };
+    default: return { args: [...shell.args, script], env: {} };
+  }
+}
+
 async function localProbe(): Promise<ScriptProbe> {
   // The shell Pi's bash tool spawns: /bin/bash -c on Unix, Git Bash on Windows.
-  const { getShellConfig } = await import('@earendil-works/pi-coding-agent');
+  const { getShellConfig, SHELL_COMMAND_ENV_VAR } = await import('@earendil-works/pi-coding-agent');
   return {
     platform: process.platform,
     run: (script, cwd) => new Promise((resolve) => {
-      let shell: ReturnType<typeof getShellConfig>;
+      let shell: PiShell;
       try {
         shell = getShellConfig();
       } catch {
         resolve(undefined);
         return;
       }
-      const viaStdin = shell.commandTransport === 'stdin';
+      const { args, env, stdin } = shellInvocation(shell, script, SHELL_COMMAND_ENV_VAR);
       // Its own process group, so a timeout can end the whole tree.
-      const child = spawn(shell.shell, viaStdin ? shell.args : [...shell.args, script], {
-        cwd, env: sanitizedSpawnEnv(), stdio: [viaStdin ? 'pipe' : 'ignore', 'pipe', 'ignore'], detached: process.platform !== 'win32', windowsHide: true,
+      const child = spawn(shell.shell, args, {
+        cwd, env: { ...sanitizedSpawnEnv(), ...env }, stdio: [stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'ignore'], detached: process.platform !== 'win32', windowsHide: true,
       });
       let out = '';
       let settled = false;
@@ -177,7 +198,7 @@ async function localProbe(): Promise<ScriptProbe> {
       child.on('error', () => settle(undefined));
       child.on('close', (code) => settle(code === 0 ? out : undefined));
       child.stdin?.on('error', () => undefined);
-      if (viaStdin) child.stdin?.end(script);
+      if (stdin !== undefined) child.stdin?.end(stdin);
     }),
     async hasCommandLineTools() {
       try {
@@ -201,8 +222,8 @@ export async function gitBranch(cwd: string): Promise<string | undefined> {
   }
 }
 
-export function systemPrompt(environment: string): string {
-  return [...Object.values(SYSTEM_PROMPT_SECTIONS), environment].join('\n\n');
+export function systemPrompt(environment: string, windows = isWindows): string {
+  return [...Object.values(sections(windows)), environment].join('\n\n');
 }
 
 /** The environment block for `cwd` as it is now. */

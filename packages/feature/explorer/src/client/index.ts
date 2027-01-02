@@ -30,6 +30,7 @@ export * from './InteractiveMarkdownPreview';
 export { DirectoryPane } from './directory/DirectoryPane';
 export * from './CsvTableView';
 export { CsvPreviewModal } from './CsvPreviewModal';
+export { ExcalidrawPreviewModal } from './ExcalidrawPreviewModal';
 export * from './HtmlAppFrame';
 export { HtmlAppsModal, type HtmlAppPreview } from './htmlApps/HtmlAppsModal';
 export { HtmlPreviewModal } from './htmlApps/HtmlPreviewModal';

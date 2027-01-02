@@ -8,6 +8,7 @@ OpenCockpit 是开源、自托管的 AI 编程驾驶舱 —— GLM、Kimi、火�
 - **多项目并行会话。** 跨不同项目同时跑 5+ 个 agent 会话。每个会话有自己的 tab；结束时桌面会弹 toast 通知你。
 - **代码感知的导航。** LSP 跳转定义、函数调用图（Code Map）、让 AI 通过 HTTP 探索项目图的 `/cg` 斜杠命令。
 - **浏览器或桌面 App。** 在任意浏览器里用，或者用 macOS、Windows 上的[桌面 App](/zh/docs/get-started/desktop-app/)。两种方式都在你自己的机器上运行，关掉窗口也不会中断。
+- **手机也能用。** 手机浏览器，或 Android [手机 App](/zh/docs/get-started/phone-app/)，都能查看进度、回复消息、新建会话。
 
 ## 三个面板
 
@@ -26,7 +27,6 @@ Cockpit 整个 UI 就是三个并行渲染的面板。它们永远不卸载 —�
 - **引擎。** Claude / Codex / DeepSeek / GLM（智谱）/ Kimi（月之暗面）/ Ark（火山方舟）/ Bailian（阿里云百炼）/ Ollama —— 每 tab 独立切换。Claude 开箱即用；其它一次性配 key（Ollama 连 key 都不用）。
 - **会话。** 把会话收藏到侧栏、fork 一份分叉对话、通过侧栏 sessions 图标打开 Session Browser 跨项目搜索，或者用 `/ss` 让 AI 按聊过的内容找回历史会话。
 - **AI 模式斜杠命令。** 在聊天输入框打 `/`，选择这次回复的工作方式。功能开发可按需使用 `/qa`（需求澄清）→ `/spec`（行为与验收规格）→ `/design`（技术设计与实施计划）→ `/go`（分步实现与验证）→ `/cr`（代码审查）。另有 `/fx`（故障分析）、`/ex`（深度分析）、`/cg`（CodeGraph 探索）和 `/cc`（Cockpit CLI 操作与验证）。简单改动不必走完每个阶段；通过 `SKILL.md` 安装的 Skills 也在同一菜单里。见 [Skills](/zh/docs/agent/skills/)。
-- **Shell 前缀。** 行首 `!` 表示输入是 shell 命令，输出会拼回 prompt。
 - **定时任务。** 侧栏面板支持一次性、间隔、cron 三种调度 —— 比如每天早上跑一次 prompt 总结昨天的 PR、每小时扫一次 release notes、每 5 分钟看一个长任务的进展。
 - **Skills。** `SKILL.md` 文件变成跨 tab 可调用的 `/skill-name` 命令。
 

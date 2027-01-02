@@ -13,6 +13,7 @@ import {
   deleteScheduledTask,
 } from './effect/scheduledTasksClient';
 import type { ScheduledTaskPatchRequest } from '../contract/scheduledTasks';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 export interface ScheduledTask {
   id: string;
@@ -74,7 +75,7 @@ export type TaskUpdate = Partial<Pick<
 
 /** Card / preview heading for a task: the last segment of its project path. */
 export function getProjectName(cwd: string): string {
-  return cwd.split('/').pop() || cwd;
+  return pathBaseName(cwd);
 }
 
 /**

@@ -1,0 +1,45 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' file:; style-src 'self' file:; img-src 'self' file: data:"
+    />
+    <title>OpenCockpit</title>
+    <link rel="stylesheet" href="./theme.css" />
+    <link rel="stylesheet" href="./rail.css" />
+  </head>
+  <body>
+    <div id="edge" hidden><span id="handle"></span></div>
+    <nav id="rail" hidden>
+      <div class="head">
+        <button id="create" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          <span class="name"></span>
+        </button>
+        <button id="fold" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 19l-7-7 7-7" /></svg>
+        </button>
+      </div>
+      <div id="list"></div>
+    </nav>
+    <main id="start" hidden>
+      <h1 id="start-title"></h1>
+      <div class="cards">
+        <section>
+          <h2 id="local-title"></h2>
+          <p id="local-body" class="caption"></p>
+          <button id="use-local" type="button" class="button primary"></button>
+        </section>
+        <section>
+          <h2 id="remote-title"></h2>
+          <p id="remote-body" class="caption"></p>
+          <button id="use-remote" type="button" class="button"></button>
+        </section>
+      </div>
+    </main>
+    <div id="waiting" class="waiting"><div class="spinner"></div></div>
+    <script src="./rail.js"></script>
+  </body>
+</html>

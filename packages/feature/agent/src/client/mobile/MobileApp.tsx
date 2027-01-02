@@ -1,14 +1,22 @@
 'use client';
 
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { MobileSessionList, type OpenableSession } from './MobileSessionList';
 import { MobileChat } from './MobileChat';
+import { CHAT_MARKER, isChatEntry, seededChatState } from './mobileRoute';
 import { useGlobalSessions } from './useGlobalSessions';
 import { sessionKey } from '../usePromptSuggestions';
 import type { GlobalSession } from '../GlobalSessionMonitor';
 import type { ChatEngine } from '../types';
-import type { AssistantState } from '../../shared/assistant';
+import { assistantStatus, type AssistantState } from '../../shared/assistant';
+import { useAssistantSession } from '../useAssistantSession';
+import { AssistantBubble } from './AssistantBubble';
+import { MobileAssistantPopup } from './MobileAssistantPopup';
+import type { BubbleAnchor } from './bubblePlace';
 import { overlayEntryOnTop } from '@cockpit/shared-ui';
+import { BrowserRuntime } from '@cockpit/effect-runtime';
+import { attachScrollRescue } from './scrollRescue';
+import { reportScrollFreeze } from '../effect/scrollFreezeClient';
 
 // Root of the mobile experience (/m). Two screens — recent-session list and a
 // single chat — laid out SIDE BY SIDE in a 2-page track. We own the horizontal
@@ -25,7 +33,7 @@ interface MobileAppProps {
   initialSessionId?: string;
   // SSR-provided session-list snapshot (see MobileSessionList.initialSessions).
   initialSessions?: GlobalSession[];
-  // SSR'd too: its row stands above the list, which would jump if it came later.
+  // SSR'd too, so its bubble does not wait for a request.
   initialAssistant?: AssistantState;
 }
 
@@ -51,9 +59,6 @@ function openSession(current: OpenSession | null, session: OpenableSession): Ope
   return { ...session, key };
 }
 
-// Marker stamped on the history entry pushed when a chat opens, so popstate
-// (system Back/Forward button) can tell chat-entry from list-entry.
-const CHAT_MARKER = 'cockpitMobileChat';
 // Fraction of page width a drag must pass to commit the page switch on release.
 const COMMIT_FRACTION = 0.25;
 
@@ -176,10 +181,39 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions, initi
     setShowChat(true);
     if (pushedRef.current) writeChatEntry(next);
     else {
-      window.history.pushState({ [CHAT_MARKER]: next }, '');
+      // From the assistant over the list: the chat takes the entry of the popup it closes.
+      if (overlayEntryOnTop()) window.history.replaceState({ [CHAT_MARKER]: next }, '');
+      else window.history.pushState({ [CHAT_MARKER]: next }, '');
       pushedRef.current = true;
     }
   }, [writeChatEntry]);
+
+  // The assistant (PDR-0007): a bubble on both pages that always opens its session in a popup over
+  // the one in view, also when that is the session's own: both follow each other live.
+  // `openedKey`: the session whose popup was opened; it stays mounted when folded, and a newly
+  // marked session starts folded.
+  const { session: assistant, asking } = useAssistantSession(initialAssistant);
+  const assistantKey = assistant && sessionKey(assistant.cwd, assistant.sessionId);
+  const [openedKey, setOpenedKey] = useState<string | null>(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantFrom, setAssistantFrom] = useState<BubbleAnchor>({ bottom: 0, below: 0 });
+  const openAssistant = useCallback((from: BubbleAnchor) => {
+    setOpenedKey(assistantKey);
+    setAssistantFrom(from);
+    setAssistantOpen(true);
+  }, [assistantKey]);
+  const foldAssistant = useCallback(() => setAssistantOpen(false), []);
+  const goToAssistant = useCallback(() => {
+    if (!assistant) return;
+    setAssistantOpen(false);
+    setOpenedKey(null);
+    handleSwitchSession(assistant);
+  }, [assistant, handleSwitchSession]);
+  const assistantState = assistantStatus(asking, assistant
+    ? globalSessions.find((s) => s.sessionId === assistant.sessionId && s.cwd === assistant.cwd)?.status : undefined);
+  const assistantShown = assistantOpen && openedKey === assistantKey;
+  const bubble = useMemo(() => (assistantKey ? <AssistantBubble state={assistantState} hidden={assistantShown} onOpen={openAssistant} /> : null),
+    [assistantKey, assistantState, assistantShown, openAssistant]);
 
   // A new chat got its session id: record it on the open chat (same key — no remount)
   // and on the history entry, so Back/Forward or a reload of state lands on the session
@@ -204,10 +238,11 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions, initi
   // entry so the system Back returns to the list rather than unloading the page.
   useEffect(() => {
     if (initialCwd && initialSessionId) {
-      window.history.pushState(
-        { [CHAT_MARKER]: { cwd: initialCwd, sessionId: initialSessionId, key: sessionKey(initialCwd, initialSessionId) } },
-        '',
-      );
+      const current: unknown = window.history.state;
+      const seeded = seededChatState(current, { cwd: initialCwd, sessionId: initialSessionId, key: sessionKey(initialCwd, initialSessionId) });
+      // A reload comes back to the chat's own entry: another on top would make Back land on the chat again.
+      if (isChatEntry(current)) window.history.replaceState(seeded, '');
+      else window.history.pushState(seeded, '');
       pushedRef.current = true;
     }
   }, [initialCwd, initialSessionId]);
@@ -255,6 +290,9 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions, initi
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  // Some Android WebView shells lose native scrolling for the whole page.
+  useEffect(() => attachScrollRescue((report) => { void BrowserRuntime.runPromiseExit(reportScrollFreeze(report)); }), []);
 
   // Touch swipe — bound natively (passive:false) so touchmove.preventDefault()
   // actually suppresses the browser's horizontal back-gesture + scroll chaining.
@@ -363,6 +401,8 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions, initi
   return (
     <div
       ref={containerRef}
+      // Sets the 16px root of the phone UI (globals.css).
+      data-mobile-app
       className="relative h-[100dvh] w-full overflow-clip"
       style={{ overscrollBehaviorX: 'none', touchAction: 'pan-y' }}
     >
@@ -381,7 +421,7 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions, initi
         }}
       >
         <div className="h-full w-1/2 overflow-hidden">
-          <MobileSessionList onOpen={handleOpen} onUseDesktop={handleUseDesktop} sessions={globalSessions} now={globalNow} initialAssistant={initialAssistant} />
+          <MobileSessionList onOpen={handleOpen} onUseDesktop={handleUseDesktop} sessions={globalSessions} now={globalNow} bubble={bubble} />
         </div>
         <div className="h-full w-1/2 overflow-hidden">
           {active && (
@@ -398,10 +438,14 @@ export function MobileApp({ initialCwd, initialSessionId, initialSessions, initi
               onOpenSession={handleSwitchSession}
               globalSessions={globalSessions}
               isActive={showChat}
+              bubble={bubble}
             />
           )}
         </div>
       </div>
+      {assistant && openedKey === assistantKey && (
+        <MobileAssistantPopup key={assistantKey} session={assistant} open={assistantOpen} from={assistantFrom} state={assistantState} globalSessions={globalSessions} onFold={foldAssistant} onGoToSession={goToAssistant} />
+      )}
     </div>
   );
 }

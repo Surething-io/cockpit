@@ -22,6 +22,8 @@ const nextConfig = {
   pageExtensions: ['tsx', 'ts', 'jsx', 'js', ...(dev ? ['dev.tsx'] : [])],
   // install-local.mjs runs tsc beside the build instead of inside it.
   typescript: { ignoreBuildErrors: process.env.COCKPIT_TYPES_CHECKED_SEPARATELY === '1' },
+  // Nothing uses next/image; its endpoint would decode any local image for whoever asks.
+  images: { unoptimized: true },
   // Allow loading dev resources (HMR, /_next/*) through tunnels — needed to test
   // the mobile /m route on a real phone via ngrok / Cloudflare quick tunnels.
   // Dev-only; wildcards cover the rotating tunnel hostnames so we don't have to

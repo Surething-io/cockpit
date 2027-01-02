@@ -28,6 +28,7 @@ import {
   parseCodexTranscriptFile,
   parseTranscriptFile,
 } from './session/transcriptParsers';
+import { compactImages } from './session/compactImages';
 import { compactToolResults } from './session/compactToolResults';
 import { historyWindowOf } from '../../server/historyWindow';
 import { readParsedHistory } from '../readParsedHistory';
@@ -515,8 +516,8 @@ export const POST = handler((req) =>
     // rendered user bubbles.
     const { totalTurns, hasMore, startTurnIndex, turnSizes } = parseResult;
     return ok({
-      // Long tool results go out as previews; see compactToolResults.
-      messages: compactToolResults(messages),
+      // Long tool results go out as previews, attached images as URLs.
+      messages: compactImages(compactToolResults(messages), cwd, sessionId),
       sessionId,
       ...metadata,
       defaultTitle: metadata.defaultTitle || title,

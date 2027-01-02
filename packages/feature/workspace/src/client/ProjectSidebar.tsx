@@ -20,6 +20,7 @@ import { handleProjectSidebarMessage } from './projectSidebarMessages';
 import { showGlobalSessionList, showScheduledTaskList } from './globalSessionsRelay';
 import { publishTopic } from '@cockpit/effect-react';
 import { Topics } from '@cockpit/effect-services';
+import { pathBaseName } from '@cockpit/shared-utils/pathBaseName';
 
 export interface ProjectInfo {
   cwd: string;
@@ -68,12 +69,6 @@ interface ProjectSidebarProps {
   draftCwds: ReadonlySet<string>;
   /** Live "project.session" coordinates, keyed `${cwd}\n${sessionId}`. */
   sessionNumbers: Record<string, string>;
-}
-
-// Extract project name from cwd
-function getProjectName(cwd: string): string {
-  const parts = cwd.split('/').filter(Boolean);
-  return parts[parts.length - 1] || cwd;
 }
 
 function AppsDockIcon({ className = '' }: { className?: string }) {
@@ -511,7 +506,7 @@ export function ProjectSidebar({
           >
             <ProjectItem
               index={index}
-              name={getProjectName(project.cwd)}
+              name={pathBaseName(project.cwd)}
               cwd={project.cwd}
               isActive={index === activeIndex}
               collapsed={collapsed}

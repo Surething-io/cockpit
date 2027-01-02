@@ -25,6 +25,7 @@ import { normalizeMathDelimiters, remarkMathGuard } from './markdownMath';
 import { remarkCjk } from './markdownCjk';
 import { remarkSessionLinks, SESSION_LINK_ATTR } from './markdownSessionLinks';
 import { remarkHtmlPaths } from './markdownHtmlPaths';
+import { tableCellWidth } from './markdownTable';
 import { SessionLinkChip } from './SessionLinkChip';
 import { createLazyModule, useLazyModule } from './lazyModule';
 
@@ -499,11 +500,11 @@ function createMarkdownComponents(
       <div className="md-figure overflow-x-auto" {...rest}><table className="min-w-full border border-border">{children}</table></div>
     ),
     thead: ({ children, node: _node, ...rest }: ComponentPropsWithoutRef<'thead'> & ExtraProps) => <thead className="bg-accent" {...rest}>{children}</thead>,
-    th: ({ children, node: _node, ...rest }: ComponentPropsWithoutRef<'th'> & ExtraProps) => (
-      <th className="px-4 py-2 text-left font-semibold border-b border-border" {...rest}>{children}</th>
+    th: ({ children, node, ...rest }: ComponentPropsWithoutRef<'th'> & ExtraProps) => (
+      <th className={`px-4 py-2 text-left font-semibold border-b border-border ${tableCellWidth(node?.children)}`} {...rest}>{children}</th>
     ),
-    td: ({ children, node: _node, ...rest }: ComponentPropsWithoutRef<'td'> & ExtraProps) => (
-      <td className="px-4 py-2 border-b border-border" {...rest}>{children}</td>
+    td: ({ children, node, ...rest }: ComponentPropsWithoutRef<'td'> & ExtraProps) => (
+      <td className={`px-4 py-2 border-b border-border ${tableCellWidth(node?.children)}`} {...rest}>{children}</td>
     ),
     hr: ({ node: _node, ...rest }: ComponentPropsWithoutRef<'hr'> & ExtraProps) => <hr className="border-border" {...rest} />,
     img: ({ src, alt, node: _node, height, width, style, ...props }: ComponentPropsWithoutRef<'img'> & ExtraProps) => {

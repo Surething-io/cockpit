@@ -29,7 +29,7 @@ import { MdPreviewModal } from './MdPreviewModal';
 import { TextPreviewModal } from './TextPreviewModal';
 import { readFileForPreview } from './effect/agentClient';
 import { useTranslation } from 'react-i18next';
-import { parseLocalFileLink, resolveHtmlLinkPath, linkHash, getFilePreviewKind, resolveToolFilePreviewPath, type FilePreviewRequest } from './filePreview';
+import { parseLocalFileLink, resolveHtmlLinkPath, linkHash, getFilePreviewKind, resolveToolFilePreviewPath, toolFiles, type FilePreviewRequest } from './filePreview';
 import { splitDecisionContext } from '../shared/decisionContext';
 import { parseMessageOrigin } from '../shared/messageOrigin';
 import { parseCommandPrompt, typedPromptText, type ParsedCommandPrompt } from '../shared/commandPrompt';
@@ -836,21 +836,8 @@ export const MessageBubble = memo(function MessageBubble({ message, cwd, session
     [message.toolCalls]
   );
 
-  // Deduplicate file paths from Read/Edit/Write. The reader, rather than a
-  // suffix allowlist, decides whether a file can be displayed.
-  const docFiles = useMemo(() => {
-    if (!message.toolCalls) return [];
-    // Path → its last successful Read, the version of the file this message ended on.
-    const files = new Map<string, string | undefined>();
-    for (const tc of message.toolCalls) {
-      if (tc.name === 'Read' || tc.name === 'Edit' || tc.name === 'Write') {
-        const fp = (tc.input as { file_path?: string }).file_path;
-        if (!fp) continue;
-        files.set(fp, tc.name === 'Read' && !tc.isError ? tc.id : files.get(fp));
-      }
-    }
-    return Array.from(files, ([path, readCallId]) => ({ path, readCallId }));
-  }, [message.toolCalls]);
+  // The reader, rather than a suffix allowlist, decides whether a file can be displayed.
+  const docFiles = useMemo(() => toolFiles(message.toolCalls), [message.toolCalls]);
 
   // Extract and parse thoughts from tool call inputs
   const thoughts = useMemo(() => {

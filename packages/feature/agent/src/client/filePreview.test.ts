@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getFilePreviewKind, parseLocalFileLink, resolveHtmlLinkPath, resolveToolFilePreviewPath } from './filePreview';
+import { getFilePreviewKind, parseLocalFileLink, resolveHtmlLinkPath, resolveToolFilePreviewPath, toolFiles } from './filePreview';
 
 describe('tool file preview paths', () => {
   it.each(['assets/picture.png', './assets/picture.png', '../picture.png', 'README', 'a #1%20?.png'])('resolves literal %s using the owning session cwd', (path) => {
@@ -22,6 +22,29 @@ describe('tool file preview paths', () => {
     expect(resolveToolFilePreviewPath('image.png', 'relative')).toBeNull();
     expect(resolveToolFilePreviewPath('', '/project')).toBeNull();
     expect(resolveToolFilePreviewPath('a\0.png', '/project')).toBeNull();
+  });
+});
+
+describe('files listed under a message', () => {
+  const call = (id: string, name: string, state: { isLoading?: boolean; isError?: boolean } = {}) =>
+    ({ id, name, input: { file_path: '/tmp/a.png' }, ...state });
+
+  it.each(['Read', 'Edit', 'Write'])('lists the file of a %s only once it has succeeded', (name) => {
+    expect(toolFiles([call('1', name, { isLoading: true })])).toEqual([]);
+    expect(toolFiles([call('1', name, { isLoading: false, isError: true })])).toEqual([]);
+    expect(toolFiles([call('1', name, { isLoading: false })]).map((file) => file.path)).toEqual(['/tmp/a.png']);
+  });
+
+  it('keeps a file, and its last successful Read, while a later call runs or after it fails', () => {
+    for (const later of [{ isLoading: true }, { isError: true }]) {
+      expect(toolFiles([call('1', 'Read'), call('2', 'Read'), call('3', 'Edit', later), call('4', 'Read', later)]))
+        .toEqual([{ path: '/tmp/a.png', readCallId: '2' }]);
+    }
+  });
+
+  it('ignores other tools and messages without calls', () => {
+    expect(toolFiles([call('1', 'Bash')])).toEqual([]);
+    expect(toolFiles(undefined)).toEqual([]);
   });
 });
 

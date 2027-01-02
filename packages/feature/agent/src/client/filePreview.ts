@@ -2,6 +2,7 @@ import { isMarkdownFile, isHtmlFile, isImageFile, isCsvFile, isExcalidrawFile, r
 import { relativeToRoot } from '@cockpit/shared-utils/pathWithin';
 import { isHomeRelativePath } from '@cockpit/shared-utils/homePath';
 import { fileUrlToPath, urlSuffix } from '@cockpit/shared-utils/fileUrl';
+import type { ToolCallInfo } from './types';
 
 export interface FilePreviewRequest {
   path: string;
@@ -11,6 +12,22 @@ export interface FilePreviewRequest {
   hash?: string;
   /** The Read this row stands for, so a deleted image can be restored as that call saw it. */
   toolCallId?: string;
+}
+
+/**
+ * The files a message's Read/Edit/Write calls worked on, each once, with its last successful
+ * Read: the version the message ended on. A call that is still running or that failed names a
+ * file that may not exist, so it lists nothing.
+ */
+export function toolFiles(toolCalls: ToolCallInfo[] = []): Array<{ path: string; readCallId?: string }> {
+  const files = new Map<string, string | undefined>();
+  for (const call of toolCalls) {
+    if (call.name !== 'Read' && call.name !== 'Edit' && call.name !== 'Write') continue;
+    const path = (call.input as { file_path?: string }).file_path;
+    if (!path || call.isLoading || call.isError) continue;
+    files.set(path, call.name === 'Read' ? call.id : files.get(path));
+  }
+  return Array.from(files, ([path, readCallId]) => ({ path, readCallId }));
 }
 
 /** Tool arguments are filesystem paths, not links: keep literal %, # and ? intact. */

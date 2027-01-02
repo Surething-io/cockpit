@@ -173,7 +173,7 @@ const resolveWithIntent = (runtime: ModelRuntime, config: PiAgentConfig, id: str
     if (!caps && native) caps = { contextWindow: native.contextWindow, maxOutputTokens: native.maxTokens, input: native.input,
       tools: true, thinking: native.reasoning ? 'optional' : 'none', defaultThinking: native.reasoning ? 'high' : 'off',
       compat: native.api === 'openai-completions' ? native.compat ?? {} : {}, thinkingLevelMap: native.thinkingLevelMap,
-      source: 'pi-coding-agent@1.4.0 model catalog', verifiedAt: '2026-11-02' };
+      source: 'pi-coding-agent@1.12.0 model catalog', verifiedAt: '2027-01-02' };
     if (explicit) {
       const deployed = config.engine === 'ollama' ? caps : undefined;
       caps = { ...(caps ?? { tools: true, defaultThinking: explicit.reasoning ? 'high' : 'off' }), source: deployed?.source ?? 'explicit models.json', verifiedAt: deployed?.verifiedAt ?? 'operator',

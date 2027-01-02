@@ -8,10 +8,10 @@ import { join, resolve } from 'path';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-/** Pi 1.4.0 resolveToCwd semantics; its resolver is not part of the public SDK. */
+/** Pi 1.12.0 resolveToCwd semantics: the path as written. Its resolver is not part of the public SDK. */
 export function piToolPath(input: string, cwd: string): string {
-  const normalize = (value: string, toolPath = false): string => {
-    let path = toolPath ? value.replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ').replace(/^@/, '') : value;
+  const normalize = (value: string): string => {
+    let path = value;
     if (process.platform === 'win32' && path.startsWith('/') && !path.startsWith('//') && !path.includes('\\')) {
       const match = path.match(/^\/(?:mnt\/|cygdrive\/)?([a-z])(?:\/(.*))?$/i);
       if (match) path = `${match[1].toUpperCase()}:\\${match[2]?.replaceAll('/', '\\') ?? ''}`;
@@ -20,7 +20,7 @@ export function piToolPath(input: string, cwd: string): string {
     if (path.startsWith('~/') || (process.platform === 'win32' && path.startsWith('~\\'))) return join(homedir(), path.slice(2));
     return path.startsWith('file://') ? fileURLToPath(path) : path;
   };
-  return resolve(normalize(cwd), normalize(input, true));
+  return resolve(normalize(cwd), normalize(input));
 }
 
 /** Normalize presentation only; Pi retains its native tool names and arguments. */

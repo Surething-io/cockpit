@@ -1,8 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { environmentBlock, gitBranch, pythonCommand, type ScriptProbe, scriptingLanguages, SYSTEM_PROMPT_SECTIONS, systemPrompt, WINDOWS_COMMANDS } from './piWorkingRules';
+import { environmentBlock, gitBranch, pythonCommand, type ScriptProbe, scriptingLanguages, shellInvocation, SYSTEM_PROMPT_SECTIONS, systemPrompt, WINDOWS_COMMANDS } from './piWorkingRules';
 
 describe('Cockpit system prompt', () => {
   it('names date, platform and branch, and nothing that changes within a session', () => {
@@ -35,6 +36,27 @@ describe('Cockpit system prompt', () => {
     const posix = systemPrompt('# Environment', false);
     expect(posix).toContain('/tmp');
     expect(posix).not.toMatch(/powershell|\$env:/i);
+  });
+});
+
+describe('handing a script to the shell Pi found', () => {
+  const script = 'printf "%s|" "two words"\necho $((1 + 1))';
+
+  it.skipIf(process.platform === 'win32').each([
+    ['an argument', { args: ['-c'] }],
+    ['stdin', { args: ['-s'], commandTransport: 'stdin' as const }],
+    // What Pi returns for Git Bash: a runner that reads the script from the variable.
+    ['the environment', { args: ['-c', 'eval -- "$PROBE_SCRIPT"'], commandTransport: 'env' as const }],
+  ])('runs it as %s', (_, config) => {
+    const { args, env, stdin } = shellInvocation({ shell: '/bin/bash', ...config }, script, 'PROBE_SCRIPT');
+    expect(execFileSync('/bin/bash', args, { env: { ...process.env, ...env }, input: stdin, encoding: 'utf8' })).toBe('two words|2\n');
+  });
+
+  it('runs in the shell of this machine, Git Bash on Windows', async () => {
+    const { getShellConfig, SHELL_COMMAND_ENV_VAR } = await import('@earendil-works/pi-coding-agent');
+    const shell = getShellConfig();
+    const { args, env, stdin } = shellInvocation(shell, script, SHELL_COMMAND_ENV_VAR);
+    expect(execFileSync(shell.shell, args, { env: { ...process.env, ...env }, input: stdin, encoding: 'utf8' })).toBe('two words|2\n');
   });
 });
 

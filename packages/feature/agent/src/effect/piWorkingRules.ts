@@ -150,23 +150,34 @@ function killTree(pid: number): void {
   }
 }
 
+type PiShell = ReturnType<typeof import('@earendil-works/pi-coding-agent').getShellConfig>;
+
+/** How to hand `script` to the shell Pi found: as an argument, on stdin, or in the variable its Git Bash runner reads. */
+export function shellInvocation(shell: PiShell, script: string, variable: string): { args: string[]; env: Record<string, string>; stdin?: string } {
+  switch (shell.commandTransport) {
+    case 'stdin': return { args: shell.args, env: {}, stdin: script };
+    case 'env': return { args: shell.args, env: { [variable]: script } };
+    default: return { args: [...shell.args, script], env: {} };
+  }
+}
+
 async function localProbe(): Promise<ScriptProbe> {
   // The shell Pi's bash tool spawns: /bin/bash -c on Unix, Git Bash on Windows.
-  const { getShellConfig } = await import('@earendil-works/pi-coding-agent');
+  const { getShellConfig, SHELL_COMMAND_ENV_VAR } = await import('@earendil-works/pi-coding-agent');
   return {
     platform: process.platform,
     run: (script, cwd) => new Promise((resolve) => {
-      let shell: ReturnType<typeof getShellConfig>;
+      let shell: PiShell;
       try {
         shell = getShellConfig();
       } catch {
         resolve(undefined);
         return;
       }
-      const viaStdin = shell.commandTransport === 'stdin';
+      const { args, env, stdin } = shellInvocation(shell, script, SHELL_COMMAND_ENV_VAR);
       // Its own process group, so a timeout can end the whole tree.
-      const child = spawn(shell.shell, viaStdin ? shell.args : [...shell.args, script], {
-        cwd, env: sanitizedSpawnEnv(), stdio: [viaStdin ? 'pipe' : 'ignore', 'pipe', 'ignore'], detached: process.platform !== 'win32', windowsHide: true,
+      const child = spawn(shell.shell, args, {
+        cwd, env: { ...sanitizedSpawnEnv(), ...env }, stdio: [stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'ignore'], detached: process.platform !== 'win32', windowsHide: true,
       });
       let out = '';
       let settled = false;
@@ -187,7 +198,7 @@ async function localProbe(): Promise<ScriptProbe> {
       child.on('error', () => settle(undefined));
       child.on('close', (code) => settle(code === 0 ? out : undefined));
       child.stdin?.on('error', () => undefined);
-      if (viaStdin) child.stdin?.end(script);
+      if (stdin !== undefined) child.stdin?.end(stdin);
     }),
     async hasCommandLineTools() {
       try {

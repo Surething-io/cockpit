@@ -126,9 +126,14 @@ describe.skipIf(!browser)('base controls', () => {
     await until('location.pathname === "/" && document.readyState === "complete" && !!document.getElementById("opener")');
     await key('Tab');
     await key('Enter');
-    await until(DIALOG);
+    // Shown is not ready: the focus, and on a touch screen the entry that answers Back, come a render later.
+    await until(`${DIALOG} && document.querySelector("[role=dialog]").contains(document.activeElement)${touch ? ' && !!history.state?.cockpitOverlay' : ''}`);
   };
-  const back = async () => { await evaluate('history.back()'); await sleep(200); };
+  /** Until the page has answered it; one that leaves the page ends the wait as well. */
+  const back = async () => {
+    await send('Runtime.evaluate', { awaitPromise: true, expression: 'new Promise((done) => { addEventListener("popstate", () => setTimeout(done), { once: true }); history.back(); })' });
+    await sleep(200);
+  };
   beforeEach(() => open(), 30_000);
 
   it('a contents entry scrolls the text to its heading and leaves the page around it alone', async () => {

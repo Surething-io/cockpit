@@ -1389,6 +1389,11 @@
   },
   "quickFileOpen": {
     "placeholder": "输入文件名快速打开...",
+    "fileSearch": "搜索项目文件",
+    "insertTitle": "插入文件路径",
+    "insertHint": "插入路径",
+    "loadingFiles": "正在加载项目文件…",
+    "loadFailed": "无法加载项目文件",
     "noMatch": "没有匹配的文件",
     "recent": "最近",
     "selectHint": "选择",

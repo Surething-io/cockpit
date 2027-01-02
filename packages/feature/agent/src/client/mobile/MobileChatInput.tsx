@@ -1,14 +1,16 @@
 'use client';
 
 import { useState, useCallback, useRef, useLayoutEffect, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react';
-import { ImagePreview, isImeKey, toast } from '@cockpit/shared-ui';
-import { CornerDownRight, GitBranch, ImagePlus, ListOrdered, ListPlus, Loader2, Send, Square, TextCursorInput, X } from 'lucide-react';
+import { Button, ImagePreview, isImeKey, toast } from '@cockpit/shared-ui';
+import { ProjectFilePicker } from '@cockpit/feature-explorer';
+import { CornerDownRight, FilePlus, GitBranch, ImagePlus, ListOrdered, ListPlus, Loader2, Send, Square, TextCursorInput, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { CommandAutocompleteMenu, useCommandAutocomplete } from '../commandAutocomplete';
 import { CommandTextarea } from '../CommandTextarea';
 import type { ImageInfo } from '../types';
 import { attachImage } from './attachImage';
 import { MobileQuickInstructionsSheet } from './MobileQuickInstructionsSheet';
+import { handleComposerFileShortcut, useComposerFilePicker } from '../useComposerFilePicker';
 
 interface MobileChatInputProps {
   // Project of the chat — selects the project quick-instruction list.
@@ -61,13 +63,16 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
   const [focus, setFocus] = useState<'initial' | 'focused' | 'blurred'>('initial');
   const [quickOpen, setQuickOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const { cwd: pickerCwd, open: openFilePicker, select: selectFile, close: closeFilePicker } =
+    useComposerFilePicker(isActive ? cwd : undefined, textareaRef, setInput);
+  const insertFileLabel = t('quickFileOpen.insertTitle', { defaultValue: 'Insert file path' });
   const autocomplete = useCommandAutocomplete({
     value: input,
     onChange: setInput,
     textareaRef,
     selfSessionId: sessionId,
     registryEnabled: focus !== 'initial',
-    menuEnabled: isActive && focus === 'focused' && !quickOpen,
+    menuEnabled: isActive && focus === 'focused' && !quickOpen && !pickerCwd,
   });
 
   // Auto-grow the textarea up to a few lines.
@@ -171,7 +176,7 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
   // Enter inserts a newline, and Cmd/Ctrl+Enter sends from a hardware keyboard.
   const handleAutocompleteKeyDown = autocomplete.handleKeyDown;
   const handleKeyDown = useCallback((e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (isImeKey(e) || handleAutocompleteKeyDown(e)) return;
+    if (isImeKey(e) || handleComposerFileShortcut(e, openFilePicker) || handleAutocompleteKeyDown(e)) return;
     if (e.key === 'Tab' && !e.shiftKey && tabFill) {
       e.preventDefault();
       fill(tabFill);
@@ -182,7 +187,7 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
     if (enterSends ? e.shiftKey : !mod) return;
     e.preventDefault();
     submit(enterSends && mod ? 'queue' : 'send');
-  }, [handleAutocompleteKeyDown, submit, enterSends, tabFill, fill]);
+  }, [handleAutocompleteKeyDown, submit, enterSends, tabFill, fill, openFilePicker]);
 
   return (
     <div className="border-t border-border bg-card px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
@@ -240,6 +245,19 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
         >
           <TextCursorInput className="h-5 w-5" />
         </button>
+        {cwd && (
+          <Button
+            variant="text"
+            size="sm"
+            className="h-11 w-9 shrink-0 justify-center"
+            icon={<FilePlus aria-hidden className="h-5 w-5" />}
+            title={insertFileLabel}
+            aria-label={insertFileLabel}
+            aria-haspopup="dialog"
+            aria-expanded={!!pickerCwd}
+            onClick={openFilePicker}
+          />
+        )}
         <input
           ref={imageInputRef}
           type="file"
@@ -324,6 +342,7 @@ export function MobileChatInput({ cwd, sessionId, isActive, onSend, onQueue, res
           </button>
         )}
       </div>
+      {pickerCwd && <ProjectFilePicker key={pickerCwd} cwd={pickerCwd} onSelectFile={selectFile} onClose={closeFilePicker} />}
       {quickOpen && (
         <MobileQuickInstructionsSheet
           cwd={cwd}

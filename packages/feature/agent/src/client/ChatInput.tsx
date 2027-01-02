@@ -3,12 +3,14 @@
 import { useState, useEffect, useLayoutEffect, useRef, KeyboardEvent, ClipboardEvent, useCallback, useMemo, memo } from 'react';
 import type { ImageInfo, ChatEngine } from './types';
 import { useTranslation } from 'react-i18next';
-import { ListPlus, Square, TextCursorInput } from 'lucide-react';
-import { isImeKey, ImagePreview, toast } from '@cockpit/shared-ui';
+import { FilePlus, ListPlus, Square, TextCursorInput } from 'lucide-react';
+import { Button, isImeKey, ImagePreview, toast } from '@cockpit/shared-ui';
+import { ProjectFilePicker } from '@cockpit/feature-explorer';
 import { QuickInstructionsPopover } from './QuickInstructionsPopover';
 import { useCommandAutocomplete, CommandAutocompleteMenu, type CommandInfo } from './commandAutocomplete';
 import { CommandTextarea } from './CommandTextarea';
 import { stripPinMarker } from './pinnedInstructions';
+import { handleComposerFileShortcut, useComposerFilePicker } from './useComposerFilePicker';
 
 // Migrated from src/components/project/ChatInput.tsx.
 
@@ -66,6 +68,9 @@ export const ChatInput = memo(function ChatInput({ onSend, onQueue, onRunGroup, 
     draftImages !== undefined && setDraftImages ? ([draftImages, setDraftImages] as const) : localImages;
   const [showQuickInstructions, setShowQuickInstructions] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const { cwd: pickerCwd, open: openFilePicker, select: selectFile, close: closeFilePicker } =
+    useComposerFilePicker(cwd, textareaRef, setInput);
+  const insertFileLabel = t('quickFileOpen.insertTitle', { defaultValue: 'Insert file path' });
   // Wraps the quick-instructions trigger + its popover; the popover measures
   // outside-click against this so the trigger can close what it opened.
   const quickInstructionsAnchorRef = useRef<HTMLDivElement>(null);
@@ -138,6 +143,7 @@ export const ChatInput = memo(function ChatInput({ onSend, onQueue, onRunGroup, 
     textareaRef,
     extraCommands: localCommands,
     selfSessionId: sessionId,
+    menuEnabled: !pickerCwd,
   });
 
   const handleSend = useCallback((mode: 'send' | 'queue' = 'send') => {
@@ -202,6 +208,8 @@ export const ChatInput = memo(function ChatInput({ onSend, onQueue, onRunGroup, 
       return;
     }
 
+    if (handleComposerFileShortcut(e, openFilePicker)) return;
+
     // Command list keyboard navigation takes precedence over send.
     if (commandAutocomplete.handleKeyDown(e)) return;
 
@@ -217,7 +225,7 @@ export const ChatInput = memo(function ChatInput({ onSend, onQueue, onRunGroup, 
       e.preventDefault();
       handleSend((e.metaKey || e.ctrlKey) && onQueue ? 'queue' : 'send');
     }
-  }, [commandAutocomplete, handleSend, suggestion, input, setInput, onQueue]);
+  }, [commandAutocomplete, handleSend, suggestion, input, setInput, onQueue, openFilePicker]);
 
   const handlePaste = useCallback((e: ClipboardEvent<HTMLTextAreaElement>) => {
     const items = e.clipboardData?.items;
@@ -324,6 +332,19 @@ export const ChatInput = memo(function ChatInput({ onSend, onQueue, onRunGroup, 
           </button>
         )}
 
+        {cwd && (
+          <Button
+            variant="text"
+            size="sm"
+            icon={<FilePlus aria-hidden className="h-5 w-5" />}
+            title={insertFileLabel}
+            aria-label={insertFileLabel}
+            aria-haspopup="dialog"
+            aria-expanded={!!pickerCwd}
+            onClick={openFilePicker}
+          />
+        )}
+
         {/* Quick instructions button */}
         <div className="relative" ref={quickInstructionsAnchorRef}>
           <button
@@ -394,6 +415,7 @@ export const ChatInput = memo(function ChatInput({ onSend, onQueue, onRunGroup, 
         )}
       </div>
 
+      {pickerCwd && <ProjectFilePicker key={pickerCwd} cwd={pickerCwd} onSelectFile={selectFile} onClose={closeFilePicker} />}
     </div>
   );
 });

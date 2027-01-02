@@ -718,6 +718,7 @@ function FileBrowserModalImpl({ onClose, cwd, initialTab = 'tree', tabSwitchTrig
       // Works from any panel: switch to Explorer if needed, then open Quick Open.
       // Prevents the browser print dialog from leaking through on Agent/Console panels.
       if ((e.metaKey || e.ctrlKey) && e.key === 'p' && !e.shiftKey && !e.altKey) {
+        if (e.defaultPrevented) return;
         e.preventDefault();
         if (!isExplorerActive) {
           onViewChange('explorer');

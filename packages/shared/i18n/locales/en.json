@@ -1393,6 +1393,11 @@
   },
   "quickFileOpen": {
     "placeholder": "Type file name to open...",
+    "fileSearch": "Search project files",
+    "insertTitle": "Insert file path",
+    "insertHint": "Insert path",
+    "loadingFiles": "Loading project files…",
+    "loadFailed": "Could not load project files",
     "noMatch": "No matching files",
     "recent": "Recent",
     "selectHint": "Select",

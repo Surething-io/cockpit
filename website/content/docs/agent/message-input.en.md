@@ -25,6 +25,12 @@ A row of small icons sits to the left of the textarea, left to right:
 
 These are all shortcuts for "let me line up some context before the AI starts typing."
 
+## Inserting a project file path
+
+With the message input focused, press **Cmd/Ctrl+P** or click **Insert file path**. Search by filename or path, then press Enter or select a result to insert a path relative to the chat's working directory. Escape closes the picker without changing the draft.
+
+The picker wraps the path in Markdown backticks so characters such as underscores display literally. It inserts text only: it does not attach the file contents or send the message. Outside the message input, Cmd/Ctrl+P still opens Quick Open in Explorer.
+
 ## Attaching images
 
 To attach an image, just **paste it** (`Cmd+V`). Cockpit accepts:

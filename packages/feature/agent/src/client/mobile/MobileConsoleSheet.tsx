@@ -14,23 +14,28 @@ export function MobileConsoleSheet({ cwd, onClose }: { cwd: string; onClose: () 
   useEdgeSwipeBack(rootRef, onClose);
   useHistoryBackClose(onClose);
 
-  // A soft keyboard can shrink and pan only the visual viewport, leaving
-  // 100dvh unchanged. Keep the terminal's touch keys above the keyboard.
+  // Where a soft keyboard shrinks the window, the sheet follows its parent (100dvh) by itself.
+  // Where it only shrinks and pans the visual viewport, keep the input and the terminal's touch
+  // keys above it. Never hold the sheet to a height the window no longer has: an Android WebView
+  // that is late to update the visual viewport would leave the input under the keyboard.
   useLayoutEffect(() => {
     const viewport = window.visualViewport;
     const sheet = rootRef.current;
     if (!viewport || !sheet) return;
     const fit = () => {
       if (viewport.scale !== 1) return;
-      sheet.style.top = `${viewport.offsetTop}px`;
-      sheet.style.height = `${viewport.height}px`;
+      const overlaid = viewport.height < window.innerHeight - 1;
+      sheet.style.top = overlaid ? `${viewport.offsetTop}px` : '';
+      sheet.style.height = overlaid ? `${viewport.height}px` : '';
     };
     fit();
     viewport.addEventListener('resize', fit);
     viewport.addEventListener('scroll', fit);
+    window.addEventListener('resize', fit);
     return () => {
       viewport.removeEventListener('resize', fit);
       viewport.removeEventListener('scroll', fit);
+      window.removeEventListener('resize', fit);
     };
   }, []);
 
